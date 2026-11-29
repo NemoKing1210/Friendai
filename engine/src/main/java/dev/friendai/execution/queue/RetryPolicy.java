@@ -67,7 +67,9 @@ public final class RetryPolicy {
         /** The job measured part of its work; replaying it would repeat that part. */
         PARTIAL,
         /** The job never started; the same request would be refused the same way. */
-        REFUSED
+        REFUSED,
+        /** The job may have changed the world before it stopped and saved nothing to continue from. */
+        UNRECORDED
     }
 
     private RetryPolicy() {}

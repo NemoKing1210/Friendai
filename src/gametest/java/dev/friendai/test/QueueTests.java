@@ -88,6 +88,35 @@ public final class QueueTests {
         }
     }
 
+    /** A task that dies after its tool may already have committed part of its work. */
+    private static final class CrashOnTickTask implements Task {
+        @Override
+        public String type() {
+            return "move_items";
+        }
+
+        @Override
+        public void start(TaskContext context) {}
+
+        @Override
+        public TaskStatus tick(TaskContext context) {
+            throw new IllegalStateException("crashed before it recorded where it stopped");
+        }
+
+        @Override
+        public void stop(TaskContext context) {}
+
+        @Override
+        public String describe() {
+            return "transfer";
+        }
+
+        @Override
+        public String resultSummary() {
+            return "unexpected completion";
+        }
+    }
+
     /** Ends at once with a measured remainder, the shape a delivery that ran short reports. */
     private static final class PartialWorkTask implements Task {
         @Override
@@ -664,6 +693,94 @@ public final class QueueTests {
                 RetryPolicy.Outcome.PARTIAL,
                 "a step that measured part of its work is not replayed blindly");
         h.assertValueEqual(coordinator.queue().jobCount(), 0, "the partial step is not queued again");
+        h.succeed();
+    }
+
+    /**
+     * A committing tool that died without recording where it stopped is not replayed through either retry path: the
+     * queue refuses the job and the menu answers with its own outcome, so a batch already withdrawn stays withdrawn
+     * once instead of twice. A tool that commits nothing has no such entry and is retried as before.
+     */
+    @GameTest(maxTicks = 300)
+    public void aCrashOnACommittingToolIsRefusedByBothRetryPaths(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        ExecutionCoordinator coordinator = companion.executionCoordinator();
+        coordinator.setCommitsWorldEffects(tool -> tool.equals("move_items"));
+        coordinator.resume();
+        Caller ownerCaller = new Caller(owner.getUUID(), "queue-test", AccessLevel.OWNER);
+        ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+
+        long crashed = coordinator.enqueue(
+                new QueuedStep(
+                        "move_items",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        owner.getUUID(),
+                        false),
+                ctx -> new CrashOnTickTask());
+        for (int i = 0;
+                i < 20
+                        && coordinator
+                                .queue()
+                                .job(crashed)
+                                .filter(job -> job.state() == JobState.FAILED)
+                                .isEmpty();
+                i++) coordinator.tick();
+        h.assertValueEqual(
+                coordinator.queue().job(crashed).orElseThrow().state(),
+                JobState.FAILED,
+                "the crashed transfer settles failed");
+        h.assertTrue(
+                coordinator.retryCheckpoints().peek(crashed).isPresent(),
+                "a crash on a committing tool keeps the marker that says it must not repeat");
+
+        ToolResult queueRetry = run(tools, "queue_edit", "{\"action\":\"retry\",\"job\":" + crashed + "}", ownerCaller);
+        h.assertTrue(queueRetry.error(), "the queue refuses to replay it: " + queueRetry.content());
+        h.assertTrue(
+                queueRetry.content().contains("move_items"),
+                "the refusal names the tool whose work may already be done: " + queueRetry.content());
+        h.assertValueEqual(
+                coordinator.queue().job(crashed).orElseThrow().state(),
+                JobState.FAILED,
+                "the refused job stays failed");
+        h.assertValueEqual(
+                coordinator.retryLast(crashed, "FAILED").outcome(),
+                RetryPolicy.Outcome.UNRECORDED,
+                "the menu also refuses and says why");
+        h.assertValueEqual(coordinator.queue().jobCount(), 1, "neither refusal queues a second attempt");
+
+        long search = coordinator.enqueue(
+                new QueuedStep(
+                        "search_resource",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        owner.getUUID(),
+                        false),
+                ctx -> new CrashOnTickTask());
+        for (int i = 0;
+                i < 20
+                        && coordinator
+                                .queue()
+                                .job(search)
+                                .filter(job -> job.state() == JobState.FAILED)
+                                .isEmpty();
+                i++) coordinator.tick();
+        h.assertTrue(
+                coordinator.retryLast(search, "FAILED").queued(),
+                "a crash on a tool that commits nothing is retried as before");
         h.succeed();
     }
 

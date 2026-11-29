@@ -427,6 +427,7 @@
   "friendai.menu.retry.succeeded": "%s уже завершено; повторно воно не виконається.",
   "friendai.menu.retry.partial": "%s уже зробив частину роботи; попроси залишок, а не повторюй усе.",
   "friendai.menu.retry.refused": "%s не вдалося почати; той самий запит знову відхилять.",
+  "friendai.menu.retry.unrecorded": "%s міг змінити світ до зупинки й не записав, де зупинився; перевір, що він зробив, перш ніж просити знову.",
   "friendai.debug.goal": "ціль",
   "friendai.debug.action.break": "Зламати",
   "friendai.debug.action.place": "Поставити",

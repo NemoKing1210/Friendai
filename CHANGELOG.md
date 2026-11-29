@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.235.13] - 2026-11-30
+
+### Fixed
+
+- Asking the companion to retry a failed item transfer or furnace batch now finishes the batch it had already taken instead of taking a second one; a step that may already have changed the world without recording what it did stays in the queue and is refused with an explanation until you check it.
+
 ## [0.235.12] - 2026-11-29
 
 ### Fixed

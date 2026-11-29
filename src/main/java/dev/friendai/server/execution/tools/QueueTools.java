@@ -786,6 +786,8 @@ public final class QueueTools implements FeatureToolContributor {
                     long id = required(args, "job");
                     var job = q.job(id).orElse(null);
                     JobData.validateTool(job, all, caller);
+                    var blocked = runner.retryBlockedReason(job);
+                    if (blocked.isPresent()) return error(blocked.get());
                     if (job.creativeSensitive() && !CreativeModeService.mayStartWorldChangingTask(c, caller.uuid())) {
                         return error(
                                 "Creative mode is active; only its online operator owner can retry world-changing tasks.");

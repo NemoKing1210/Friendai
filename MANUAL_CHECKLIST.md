@@ -741,6 +741,8 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Let a transfer fail its attempts while the destination is gone: after the last attempt the job stops with its own reason instead of withdrawing again on every retry.
 - [ ] Save and quit during the retry's wait, then reload: the job comes back with the items it had already withdrawn still carried, and finishes without a second withdrawal.
 - [ ] Smelt a batch, break the furnace mid-batch, then restore it: the retry continues the batch it had loaded rather than putting a fresh stack in.
+- [ ] After a transfer fails at the destination, retry it from the Tasks tab (not the menu button) once the destination is back: the first batch is delivered, exactly 5 ingots left the source, and the job row reads done. The failed row stays listed in between, so the retry still has a job to name.
+- [ ] A step that died by itself (a crash) instead of reporting a failure stays listed and refuses both retries with a line naming the tool; check what it did before asking again.
 
 ## Merging queued steps (TODO 146)
 

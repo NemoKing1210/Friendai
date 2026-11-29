@@ -6,11 +6,15 @@ import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.queue.FailurePolicy;
 import dev.friendai.execution.queue.GuardAction;
+import dev.friendai.execution.queue.Job;
 import dev.friendai.execution.queue.JobState;
 import dev.friendai.execution.queue.QueueSave;
 import dev.friendai.execution.queue.QueuedStep;
+import dev.friendai.execution.queue.RetryPolicy;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.execution.tool.ToolExecutor;
+import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.inventory.minecraft.task.CheckContainerTask;
 import dev.friendai.features.inventory.minecraft.task.MoveItemsTask;
@@ -1797,6 +1801,140 @@ public class StorageTests {
 
     private static int carried(CompanionEntity companion) {
         return companion.inventory().countItem(Items.IRON_INGOT);
+    }
+
+    /** The tool the queue knows this transfer by, registered exactly as the real tool surface does. */
+    private static long enqueueTransfer(CompanionEntity companion, Caller caller, BlockPos from, BlockPos to) {
+        JsonObject args = moveArgs(from, to);
+        ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
+                .bind(companion);
+        ToolResult result = tools.execute(
+                new dev.friendai.agent.llm.model.ToolCall("test", "move_items", args, args.toString(), null), caller);
+        if (result.error()) throw new IllegalStateException("move_items refused: " + result.content());
+        return companion.executionCoordinator().queue().jobs().getLast().id();
+    }
+
+    /** The id of the failed transfer that stays in the queue for its owner's decision. */
+    private static long failedJob(ExecutionCoordinator coordinator) {
+        return coordinator.queue().jobs().stream()
+                .filter(job -> job.state() == JobState.FAILED)
+                .mapToLong(Job::id)
+                .findFirst()
+                .orElse(0L);
+    }
+
+    /**
+     * A transfer that settled FAILED after withdrawing is retried through {@code queue_edit retry}: the progress its
+     * attempt saved is still there, so the retry delivers the batch it is carrying instead of taking a second one.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void aSettledTransferIsRetriedThroughTheQueueFromWhatItWithdrew(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(3, 2, 3, Blocks.CHEST);
+        containerAt(h, 3, 2, 3).setItem(0, new ItemStack(Items.IRON_INGOT, 10));
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 6, 2, 6);
+        CompanionEntity companion = wiredCompanion(h, new BlockPos(6, 2, 6), owner.getUUID());
+        Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
+        ExecutionCoordinator coordinator = companion.executionCoordinator();
+        enqueueTransfer(
+                companion, caller, h.absolutePos(new BlockPos(3, 2, 3)), h.absolutePos(new BlockPos(12, 2, 12)));
+        ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
+                .bind(companion);
+
+        long[] retried = {0L};
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            coordinator.tick();
+            switch (phase[0]) {
+                case 0 -> {
+                    if (carried(companion) == 5) {
+                        // The destination is gone after the withdrawal committed; the attempt ends FAILED.
+                        h.setBlock(12, 2, 12, Blocks.AIR);
+                        phase[0] = 1;
+                    }
+                }
+                case 1 -> {
+                    long failed = failedJob(coordinator);
+                    if (failed > 0 && carried(companion) == 5) {
+                        h.setBlock(12, 2, 12, Blocks.CHEST);
+                        JsonObject args = new JsonObject();
+                        args.addProperty("action", "retry");
+                        args.addProperty("job", failed);
+                        ToolResult retry = tools.execute(
+                                new dev.friendai.agent.llm.model.ToolCall(
+                                        "test", "queue_edit", args, args.toString(), null),
+                                caller);
+                        h.assertTrue(!retry.error(), "the queue retry was refused: " + retry.content());
+                        retried[0] = failed;
+                        phase[0] = 2;
+                    }
+                }
+                default -> {}
+            }
+            if (phase[0] == 2) {
+                h.assertValueEqual(
+                        coordinator.queue().job(retried[0]).orElseThrow().state(),
+                        JobState.DONE,
+                        "the retried job delivers and settles");
+                h.assertValueEqual(
+                        containerAt(h, 3, 2, 3).countItem(Items.IRON_INGOT), 5, "the source is taken exactly once");
+                h.assertValueEqual(
+                        containerAt(h, 12, 2, 12).countItem(Items.IRON_INGOT), 5, "the withdrawal is delivered");
+                h.assertValueEqual(carried(companion), 0, "nothing stays carried");
+            }
+        });
+    }
+
+    /**
+     * The same failure retried from the companion menu continues the withdrawal it made: the retried activation
+     * starts at STORE, so the source loses nothing more while the carried five reach the destination.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void aFailedTransferRetriedFromTheMenuResumesItsWithdrawal(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(3, 2, 3, Blocks.CHEST);
+        containerAt(h, 3, 2, 3).setItem(0, new ItemStack(Items.IRON_INGOT, 10));
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 6, 2, 6);
+        CompanionEntity companion = wiredCompanion(h, new BlockPos(6, 2, 6), owner.getUUID());
+        Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
+        ExecutionCoordinator coordinator = companion.executionCoordinator();
+        long job = enqueueTransfer(
+                companion, caller, h.absolutePos(new BlockPos(3, 2, 3)), h.absolutePos(new BlockPos(12, 2, 12)));
+
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            coordinator.tick();
+            switch (phase[0]) {
+                case 0 -> {
+                    if (carried(companion) == 5) {
+                        h.setBlock(12, 2, 12, Blocks.AIR);
+                        phase[0] = 1;
+                    }
+                }
+                case 1 -> {
+                    if (carried(companion) == 5 && coordinator.queue().job(job).isEmpty()) {
+                        h.setBlock(12, 2, 12, Blocks.CHEST);
+                        h.assertValueEqual(
+                                coordinator.retryLast(job, "FAILED").outcome(),
+                                RetryPolicy.Outcome.QUEUED,
+                                "the failed transfer is retried from the menu");
+                        phase[0] = 2;
+                    }
+                }
+                default -> {}
+            }
+            if (phase[0] == 2) {
+                h.assertValueEqual(
+                        containerAt(h, 3, 2, 3).countItem(Items.IRON_INGOT), 5, "the source is taken exactly once");
+                h.assertValueEqual(
+                        containerAt(h, 12, 2, 12).countItem(Items.IRON_INGOT), 5, "the withdrawal is delivered");
+                h.assertValueEqual(carried(companion), 0, "nothing stays carried");
+                h.assertTrue(
+                        coordinator.queue().jobCount() == 0,
+                        "the resumed transfer leaves the queue: "
+                                + coordinator.queue().jobs());
+            }
+        });
     }
 
     /** The failed attempt is queued again but not yet eligible: the attempt was recorded and the job is pending. */

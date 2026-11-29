@@ -427,6 +427,7 @@
   "friendai.menu.retry.succeeded": "%s already finished; it will not run twice.",
   "friendai.menu.retry.partial": "%s already did part of the work; ask for what is left instead.",
   "friendai.menu.retry.refused": "%s could not start; asking again the same way changes nothing.",
+  "friendai.menu.retry.unrecorded": "%s may have changed the world before it stopped and did not record where; check what it did before asking again.",
   "friendai.debug.goal": "goal",
   "friendai.debug.action.break": "Break",
   "friendai.debug.action.place": "Place",

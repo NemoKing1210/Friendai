@@ -267,7 +267,26 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return retryCheckpoints;
     }
 
-    /** Keeps a failed attempt's checkpoint for a job, so its next attempt resumes rather than repeats. */
+    /**
+     * Why a retry of this job must not restart it, or empty when the retry may continue. Only a committing tool that
+     * left the deliberate "wait for the owner" marker is refused: it crashed, so repeating it could apply an effect the
+     * world already saw. No entry at all means the attempt stopped cleanly without saving progress — it had not crossed
+     * its commit boundary yet — and that request may run again from intent.
+     */
+    public Optional<String> retryBlockedReason(Job job) {
+        if (job == null || !commitsWorldEffects.test(job.tool())) return Optional.empty();
+        if (!retryCheckpoints.peek(job.id()).map(entry -> !entry.resumable()).orElse(false)) return Optional.empty();
+        return Optional.of("the earlier " + job.tool()
+                + " may already have changed the world before it could record what it did;"
+                + " check what it did before asking for it again");
+    }
+
+    /**
+     * Keeps a failed attempt's checkpoint for a job, so its next attempt resumes rather than repeats. The queue's own
+     * retry and the owner's later {@code queue_edit retry} both read it, so it is kept whenever the attempt failed and
+     * the job is still listed; a job that leaves the queue takes its entry with it ({@code retainOnly}), and a caller
+     * that drops the job explicitly ({@link #retryLast}, a menu retry) carries it to the new one.
+     */
     private void rememberRetry(ActiveTask active, boolean crashed) {
         String tool = active.toolName();
         Optional<TaskState> state = crashed ? Optional.empty() : persistenceState(active.task(), "task " + tool);
@@ -700,10 +719,19 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             // The job is remembered but its step is not, so there is nothing to replay from this session.
             return new RetryAnswer(RetryPolicy.Outcome.NOTHING, tool);
         }
-        long newJobId = enqueue(started.step(), started.factory);
-        retryCheckpoints.carry(
-                last.jobId(), newJobId, fingerprint(started.step().args()));
-        queueDriver.queue().stampProvenance(newJobId, started.context());
+        Optional<RetryCheckpoints.Entry> progress = retryCheckpoints.peek(last.jobId());
+        if (progress.isPresent() && !progress.get().resumable()) {
+            // The attempt may have committed an effect before it crashed and saved no position to continue from.
+            // Restarting would apply that effect a second time, so the owner has to look before asking again.
+            return new RetryAnswer(RetryPolicy.Outcome.UNRECORDED, tool);
+        }
+        // The progress must belong to the new job before it can start, because enqueue may launch it synchronously.
+        long[] newJobId = {0L};
+        enqueue(started.step(), started.factory, id -> {
+            newJobId[0] = id;
+            retryCheckpoints.carry(last.jobId(), id, fingerprint(started.step().args()));
+        });
+        queueDriver.queue().stampProvenance(newJobId[0], started.context());
         return new RetryAnswer(RetryPolicy.Outcome.QUEUED, tool);
     }
 
@@ -743,7 +771,15 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     public long enqueue(QueuedStep step, StepFactory factory) {
-        return inTransition(() -> enqueueActive(step, factory));
+        return enqueue(step, factory, jobId -> {});
+    }
+
+    /**
+     * The same enqueue with a callback that runs once the job exists and before it can start. A retry uses it to attach
+     * the failed attempt's progress to the new job, which a synchronous start would otherwise overtake.
+     */
+    public long enqueue(QueuedStep step, StepFactory factory, java.util.function.LongConsumer prepare) {
+        return inTransition(() -> enqueueActive(step, factory, prepare));
     }
 
     /** The invocation the runner is inside, so a job queued by a tool call can keep its provenance. */
@@ -766,7 +802,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
     }
 
-    private long enqueueActive(QueuedStep step, StepFactory factory) {
+    private long enqueueActive(QueuedStep step, StepFactory factory, java.util.function.LongConsumer prepare) {
         syncSettings();
         stoppedByOrder = false;
         requireCreativeAuthorization(step.principal(), step.creativeSensitive());
@@ -775,6 +811,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             job = queueDriver.queue().stampProvenance(job.id(), invocationContext);
         }
         queueDriver.addFactory(job.id(), factory);
+        prepare.accept(job.id());
         noteDirectStarted(job.id(), job.tool());
         wakeQueue();
         if (activeTask() == null || activeTask().defaultActivity() || movementOrder(activeTask())) startNextQueued();
@@ -1257,6 +1294,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
         if (active.interrupt()) {
             if (active.jobId() > 0 && active.planId() == 0) noteDirectCancelled(active.jobId());
+            // The job is cancelled, not failed: a queue retry cannot reach it, so its progress would only linger.
             retryCheckpoints.drop(active.jobId());
             if (active.emit())
                 emit(sink -> sink.onFinished(
@@ -1274,8 +1312,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             boolean retried = false;
             if (status == TaskStatus.SUCCESS) queueDriver.finish(active.jobId(), result);
             else retried = queueDriver.fail(active.jobId(), result).retried();
-            // The failure keeps the job pending only when it may run again: that is the moment its progress matters.
-            if (retried) rememberRetry(active, crashed);
+            // Kept on every failure, retried by the queue or not: a job that settled FAILED can still be retried by the
+            // owner, and that retry must deliver the batch this attempt already withdrew.
+            if (status != TaskStatus.SUCCESS) rememberRetry(active, crashed);
             else retryCheckpoints.drop(active.jobId());
             if (active.planId() == 0) noteDirectEnded(active.jobId(), status, retried, workResult);
             if (!retried)
@@ -1298,7 +1337,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                                 result,
                                 workResult,
                                 active.execution()));
-                    queueDriver.remove(active.jobId());
+                    // A job that keeps a failed attempt's progress stays listed: its row and its entry are what let the
+                    // owner look at the world and decide whether to ask for it again.
+                    if (!retryCheckpoints.peek(active.jobId()).isPresent()) queueDriver.remove(active.jobId());
                 }
             } else if (isStructuredPlan(active.planId())) {
                 if (!retried) {

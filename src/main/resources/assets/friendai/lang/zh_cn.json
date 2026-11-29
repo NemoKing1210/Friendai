@@ -427,6 +427,7 @@
   "friendai.menu.retry.succeeded": "%s 已经完成；它不会再执行一遍。",
   "friendai.menu.retry.partial": "%s 已经完成了一部分；请索取剩余部分，而不是全部重来。",
   "friendai.menu.retry.refused": "%s 无法启动；用同样的方式再请求一次不会有改变。",
+  "friendai.menu.retry.unrecorded": "%s 在停下之前可能已经改变了世界，却没有记录停在哪里；请先确认它做了什么，再重新请求。",
   "friendai.debug.goal": "目标",
   "friendai.debug.action.break": "破坏",
   "friendai.debug.action.place": "放置",

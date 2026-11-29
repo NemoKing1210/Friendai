@@ -282,6 +282,7 @@ public final class CompanionRequestHandler {
             case SUCCEEDED -> Component.translatable("friendai.menu.retry.succeeded", TaskArgs.title(answer.tool()));
             case PARTIAL -> Component.translatable("friendai.menu.retry.partial", TaskArgs.title(answer.tool()));
             case REFUSED -> Component.translatable("friendai.menu.retry.refused", TaskArgs.title(answer.tool()));
+            case UNRECORDED -> Component.translatable("friendai.menu.retry.unrecorded", TaskArgs.title(answer.tool()));
         };
         if (message != null) player.sendSystemMessage(message, true);
     }
