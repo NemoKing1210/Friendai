@@ -2,6 +2,7 @@ package dev.friendai.agent.llm.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -165,6 +166,20 @@ class GeminiProtocolTest {
         assertEquals("call_0", r.toolCalls().get(0).id());
         assertEquals("call_1", r.toolCalls().get(1).id());
         assertEquals("given", r.toolCalls().get(2).id());
+    }
+
+    @Test
+    void aMalformedArgumentValueIsKeptForTheRegistryToRefuse() {
+        assertNull(protocol.fromWire(json("""
+                {"candidates":[{"content":{"parts":[
+                  {"functionCall":{"name":"stop","args":"all"}},
+                  {"functionCall":{"name":"stay"}}]}}]}""")).toolCalls().get(0).arguments());
+        assertEquals("\"all\"", protocol.fromWire(json("""
+                {"candidates":[{"content":{"parts":[{"functionCall":{"name":"stop","args":"all"}}]}}]}""")).toolCalls().get(0).rawArguments());
+        LlmResponse absent = protocol.fromWire(json("""
+                {"candidates":[{"content":{"parts":[{"functionCall":{"name":"stay"}}]}}]}"""));
+        assertEquals(
+                new JsonObject(), absent.toolCalls().get(0).arguments(), "an absent args key is a valid empty call");
     }
 
     @Test

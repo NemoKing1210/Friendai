@@ -71,6 +71,28 @@ public final class ProtocolSupport {
         return name == null || name.isBlank() ? ToolCall.UNNAMED : name;
     }
 
+    /**
+     * A tool call's arguments and their raw text, from a provider envelope.
+     *
+     * <p>An absent or null value is a valid call with no arguments. A JSON object is kept as it arrived. Anything
+     * else — a string, an array, a number — is malformed: it is kept as raw text with no parsed object, so
+     * {@link dev.friendai.execution.tool.ToolRegistry} refuses it as one ordered error instead of running the tool on
+     * defaults the model never asked for.
+     */
+    public record ToolArguments(JsonObject arguments, String raw) {}
+
+    public static ToolArguments toolArguments(JsonObject owner, String key) {
+        JsonElement value = owner == null ? null : owner.get(key);
+        if (value == null || value.isJsonNull()) {
+            return new ToolArguments(new JsonObject(), "{}");
+        }
+        if (value.isJsonObject()) {
+            JsonObject object = value.getAsJsonObject();
+            return new ToolArguments(object, object.toString());
+        }
+        return new ToolArguments(null, value.toString());
+    }
+
     public static JsonArray arr(JsonObject o, String key) {
         JsonElement e = o.get(key);
         return e != null && e.isJsonArray() ? e.getAsJsonArray() : new JsonArray();

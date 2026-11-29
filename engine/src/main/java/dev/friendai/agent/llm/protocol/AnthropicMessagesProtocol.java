@@ -169,12 +169,12 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
             if ("text".equals(type)) {
                 text.append(ProtocolSupport.str(block, "text"));
             } else if ("tool_use".equals(type)) {
-                JsonObject input = ProtocolSupport.obj(block, "input");
+                ProtocolSupport.ToolArguments input = ProtocolSupport.toolArguments(block, "input");
                 calls.add(new ToolCall(
                         ProtocolSupport.str(block, "id"),
                         ProtocolSupport.toolName(block, "name"),
-                        input == null ? new JsonObject() : input,
-                        input == null ? "{}" : input.toString(),
+                        input.arguments(),
+                        input.raw(),
                         null));
             }
         }

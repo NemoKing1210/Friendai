@@ -187,6 +187,44 @@ class ToolRegistryTest {
     }
 
     @Test
+    void anOptionalArgumentToolIsRefusedForAMalformedValueAndRunsOnAnAbsentOne() {
+        Tool<String> optional = new Tool<>() {
+            @Override
+            public String name() {
+                return "stop";
+            }
+
+            @Override
+            public String description() {
+                return "Stops work";
+            }
+
+            @Override
+            public JsonObject schema() {
+                return SchemaBuilder.object().string("what", "Which work").build();
+            }
+
+            @Override
+            public ToolResult execute(String ctx, JsonObject args) {
+                executed.add(args.has("what") ? args.get("what").getAsString() : "current");
+                return ToolResult.ok("ran");
+            }
+        };
+        ToolExecutor ex = new ToolRegistry<String>().register(optional).bind("c");
+
+        // The adapter's malformed value arrives with null arguments and the raw text, exactly as a bad OpenAI body
+        // does.
+        ToolResult refused = ex.execute(new ToolCall("1", "stop", null, "\"all\"", null));
+        assertTrue(refused.error(), refused.content());
+        assertEquals("Tool stop got invalid JSON arguments: \"all\"", refused.content());
+        assertTrue(executed.isEmpty(), "a malformed stop must not cancel running work");
+
+        ToolResult empty = ex.execute(call("stop", "{}"));
+        assertFalse(empty.error(), empty.content());
+        assertEquals(List.of("current"), executed, "an absent argument keeps the documented default");
+    }
+
+    @Test
     void guestSeesOnlyGuestTools() {
         var r = new ToolRegistry<String>()
                 .register(tool("chat", false, AccessLevel.GUEST))

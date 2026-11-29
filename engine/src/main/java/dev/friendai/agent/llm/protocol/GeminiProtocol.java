@@ -176,14 +176,13 @@ public final class GeminiProtocol implements LlmProtocol {
                 }
                 JsonObject fc = ProtocolSupport.obj(part, "functionCall");
                 if (fc != null) {
-                    JsonObject args = ProtocolSupport.obj(fc, "args");
-                    JsonObject safeArgs = args == null ? new JsonObject() : args;
+                    ProtocolSupport.ToolArguments args = ProtocolSupport.toolArguments(fc, "args");
                     String id = ProtocolSupport.str(fc, "id");
                     calls.add(new ToolCall(
                             id != null ? id : ProtocolSupport.callId(index),
                             ProtocolSupport.toolName(fc, "name"),
-                            safeArgs,
-                            safeArgs.toString(),
+                            args.arguments(),
+                            args.raw(),
                             ProtocolSupport.str(part, "thoughtSignature")));
                     index++;
                 }

@@ -2,6 +2,7 @@ package dev.friendai.agent.llm.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -167,6 +168,17 @@ class AnthropicMessagesProtocolTest {
                 StopReason.MAX_TOKENS,
                 protocol.fromWire(json("{\"stop_reason\":\"max_tokens\",\"content\":[]}"))
                         .stopReason());
+    }
+
+    @Test
+    void aMalformedInputValueIsKeptForTheRegistryToRefuse() {
+        LlmResponse r = protocol.fromWire(json("""
+                {"stop_reason":"tool_use","content":[
+                 {"type":"tool_use","id":"t1","name":"stop","input":"all"},
+                 {"type":"tool_use","id":"t2","name":"stay"}]}"""));
+        assertNull(r.toolCalls().get(0).arguments());
+        assertEquals("\"all\"", r.toolCalls().get(0).rawArguments());
+        assertEquals(new JsonObject(), r.toolCalls().get(1).arguments(), "an absent input is a valid empty call");
     }
 
     @Test

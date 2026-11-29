@@ -2,6 +2,7 @@ package dev.friendai.agent.llm.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
@@ -83,6 +84,18 @@ class OllamaProtocolTest {
         assertEquals(6, r.usage().outputTokens());
         assertEquals(StopReason.MAX_TOKENS, protocol.fromWire(json("""
                 {"message":{"role":"assistant","content":"cut"},"done_reason":"length"}""")).stopReason());
+    }
+
+    @Test
+    void aMalformedArgumentValueIsKeptForTheRegistryToRefuse() {
+        LlmResponse r = protocol.fromWire(json("""
+                {"message":{"role":"assistant","content":"","tool_calls":[
+                  {"function":{"name":"stop","arguments":"all"}},
+                  {"function":{"name":"stay"}}]},"done_reason":"stop"}"""));
+        assertNull(r.toolCalls().get(0).arguments());
+        assertEquals("\"all\"", r.toolCalls().get(0).rawArguments());
+        assertEquals(
+                new JsonObject(), r.toolCalls().get(1).arguments(), "an absent arguments key is a valid empty call");
     }
 
     @Test

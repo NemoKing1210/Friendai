@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.235.12] - 2026-11-29
+
+### Fixed
+
+- A malformed tool call from a provider (arguments sent as text instead of an object) is now refused as an error instead of being run with empty arguments, so a garbled "stop" can no longer cancel the companion's running work.
+
 ## [0.235.11] - 2026-11-29
 
 ### Fixed
