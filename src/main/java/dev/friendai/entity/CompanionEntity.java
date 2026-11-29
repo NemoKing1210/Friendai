@@ -592,7 +592,8 @@ public class CompanionEntity extends PathfinderMob {
         automaticBedSearchTicks = 0;
         List<BlockPos> beds = SleepTask.findNearbyBeds(level, blockPosition());
         if (!beds.isEmpty()) {
-            executionCoordinator.start(SleepTask.automatic(beds), "auto_sleep");
+            executionCoordinator.start(
+                    SleepTask.automatic(beds), "auto_sleep", null, false, ExecutionCoordinator.ORIGIN_AUTONOMY);
         }
     }
     /**
@@ -618,7 +619,12 @@ public class CompanionEntity extends PathfinderMob {
                     > STATION_RECOVERY_RADIUS * STATION_RECOVERY_RADIUS) {
                 continue;
             }
-            executionCoordinator.start(new CollectStationTask(station, pos), "collect_station");
+            executionCoordinator.start(
+                    new CollectStationTask(station, pos),
+                    "collect_station",
+                    null,
+                    false,
+                    ExecutionCoordinator.ORIGIN_AUTONOMY);
             return;
         }
     }

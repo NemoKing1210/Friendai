@@ -13,6 +13,7 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.server.creative.CreativeModeService;
+import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.plan.StepFactory;
@@ -75,9 +76,15 @@ public final class TaskToolRuntime {
                 }
 
                 if (definition.queueTraits().interrupts()) {
+                    // An urgent tool call is the owner's request, which the model drives on their behalf.
                     companion
                             .executionCoordinator()
-                            .interrupt(task, definition.name(), caller, definition.creativeSensitive());
+                            .interrupt(
+                                    task,
+                                    definition.name(),
+                                    caller,
+                                    definition.creativeSensitive(),
+                                    ExecutionCoordinator.ORIGIN_COMMAND);
                     return ToolResult.ok(
                             "task #" + companion.executionCoordinator().currentId() + " started: " + task.describe());
                 }

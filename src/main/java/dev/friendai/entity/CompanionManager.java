@@ -3,6 +3,7 @@ package dev.friendai.entity;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
+import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -366,7 +367,10 @@ public final class CompanionManager {
             CompanionEntity companion = existing.get();
             ensureName(companion);
             if (companion.level() == level) {
-                companion.executionCoordinator().start(new FollowTask(false), "follow");
+                // Summoning is the owner's command, even though the companion is the one that walks over.
+                companion
+                        .executionCoordinator()
+                        .start(new FollowTask(false), "follow", null, false, ExecutionCoordinator.ORIGIN_COMMAND);
             }
             return companion;
         }

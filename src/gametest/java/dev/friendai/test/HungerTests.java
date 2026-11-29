@@ -363,6 +363,8 @@ public class HungerTests {
         private final CompanionEntity companion;
         final List<String> notices = java.util.Collections.synchronizedList(new ArrayList<>());
         final List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
+        final List<dev.friendai.execution.log.TaskLogEvent> decisions =
+                java.util.Collections.synchronizedList(new ArrayList<>());
         volatile TaskStatus status;
         volatile String summary = "";
         volatile int getFoodRuns;
@@ -396,6 +398,11 @@ public class HungerTests {
         @Override
         public void onNotice(String text) {
             notices.add(text);
+        }
+
+        @Override
+        public void onDiagnostic(dev.friendai.execution.log.TaskLogEvent event) {
+            decisions.add(event);
         }
     }
 
@@ -623,6 +630,16 @@ public class HungerTests {
                     n.summary,
                     "I can't find any food here: no food in chests, no crops, no animals and no way to fish",
                     "summary");
+            // The claim is auditable: one decision record names the radii the scans used.
+            var decision = n.decisions.stream()
+                    .filter(event ->
+                            "food_nothing_available".equals(event.facts().get("reason")))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException("no record of the food scans: " + n.events));
+            h.assertTrue(
+                    decision.facts().get("options").contains("chest=16")
+                            && decision.facts().get("options").contains("hunting=24"),
+                    "the scans name their radii: " + decision.facts());
         });
     }
 

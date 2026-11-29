@@ -9,6 +9,7 @@ import dev.friendai.features.trading.minecraft.task.InspectTraderTask;
 import dev.friendai.features.trading.minecraft.task.RefreshTradesTask;
 import dev.friendai.features.trading.minecraft.tool.TradingTools;
 import dev.friendai.protocol.trading.TradeRequest;
+import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.UUID;
 import net.minecraft.network.chat.Component;
@@ -58,14 +59,24 @@ public final class TradeRequestHandler {
                     .find(player.getUUID())
                     .ifPresent(companion -> companion
                             .executionCoordinator()
-                            .start(new InspectTraderTask(inspect.traderId()), "traders_menu"));
+                            .start(
+                                    new InspectTraderTask(inspect.traderId()),
+                                    "traders_menu",
+                                    null,
+                                    false,
+                                    ExecutionCoordinator.ORIGIN_MENU));
         } else if (request instanceof TradeRequest.Refresh refresh) {
             if (!refresh.traderIds().isEmpty()) {
                 runtime.companions()
                         .find(player.getUUID())
                         .ifPresent(companion -> companion
                                 .executionCoordinator()
-                                .start(new RefreshTradesTask(refresh.traderIds()), "traders_menu"));
+                                .start(
+                                        new RefreshTradesTask(refresh.traderIds()),
+                                        "traders_menu",
+                                        null,
+                                        false,
+                                        ExecutionCoordinator.ORIGIN_MENU));
             }
         } else if (request instanceof TradeRequest.Forget forget) {
             if (!book.forget(forget.traderId())) {

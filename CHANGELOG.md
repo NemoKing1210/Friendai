@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.235.10] - 2026-11-29
+
+### Fixed
+
+- The companion's log now gives each routine record its real cause: a follow that makes way for work says why, a free-time shift is recorded before its plan starts, a "no food here" failure lists what it searched, and the companion's own errands are no longer logged as commands.
+
 ## [0.235.9] - 2026-11-25
 
 ### Fixed

@@ -44,7 +44,10 @@ final class ShiftPlanRequester {
         Optional<String> check(CompanionEntity companion, boolean ownerGoalActive, List<ReflexStep> steps);
     }
 
-    /** The plan queue the driver owns, in both of the shapes a proposal and a template arrive in. */
+    /**
+     * The plan queue the driver owns, in both of the shapes a proposal and a template arrive in. {@code recordStart}
+     * runs before the enqueue commits, so the shift's durable start is written before the plan's first task starts.
+     */
     interface Queuer {
         Optional<Long> queueJson(
                 UUID owner,
@@ -52,7 +55,8 @@ final class ShiftPlanRequester {
                 String goal,
                 JsonArray steps,
                 int minutes,
-                Map<String, TaskToolDefinition> tools);
+                Map<String, TaskToolDefinition> tools,
+                Runnable recordStart);
 
         Optional<Long> queueSteps(
                 UUID owner,
@@ -60,7 +64,8 @@ final class ShiftPlanRequester {
                 String goal,
                 List<ReflexStep> steps,
                 int minutes,
-                Map<String, TaskToolDefinition> tools);
+                Map<String, TaskToolDefinition> tools,
+                Runnable recordStart);
     }
 
     /** Closing the shift the driver owns. */
@@ -213,7 +218,13 @@ final class ShiftPlanRequester {
                     Optional<Long> plan = error != null || proposal == null
                             ? Optional.empty()
                             : queuer.queueJson(
-                                    owner, companion, state.shift().goal(), proposal.stepsJson(), minutes, planTools);
+                                    owner,
+                                    companion,
+                                    state.shift().goal(),
+                                    proposal.stepsJson(),
+                                    minutes,
+                                    planTools,
+                                    () -> recordShiftStart(owner, companion));
                     if (plan.isEmpty()) {
                         long now = FreeTimeDriver.now();
                         Throwable ownerError = error;
@@ -244,16 +255,15 @@ final class ShiftPlanRequester {
                                 && refusal.check(companion, false, template.get())
                                         .isEmpty()) {
                             Optional<Long> fallback = queuer.queueSteps(
-                                    owner, companion, state.shift().goal(), template.get(), minutes, taskTools);
+                                    owner,
+                                    companion,
+                                    state.shift().goal(),
+                                    template.get(),
+                                    minutes,
+                                    taskTools,
+                                    () -> recordShiftStart(owner, companion));
                             if (fallback.isPresent()) {
                                 service.linkPlan(owner, fallback.get());
-                                brains.logFreeTime(FreeTimeLogEvents.start(
-                                        owner,
-                                        companion.getUUID(),
-                                        brains.logSession(owner),
-                                        fallback.get(),
-                                        state.shift().need().name(),
-                                        state.shift().goal()));
                                 facts.invalidate(owner);
                                 budgets.apply(owner).failed();
                                 brains.plannerDebug(owner, "planner disposition=queued fallback");
@@ -283,13 +293,6 @@ final class ShiftPlanRequester {
                     }
                     logPlanner(owner, subject, "delivered", "", durationMs, plan.get());
                     service.linkPlan(owner, plan.get());
-                    brains.logFreeTime(FreeTimeLogEvents.start(
-                            owner,
-                            companion.getUUID(),
-                            brains.logSession(owner),
-                            plan.get(),
-                            state.shift().need().name(),
-                            state.shift().goal()));
                     facts.invalidate(owner);
                     brains.plannerDebug(owner, "planner disposition=queued plan #" + plan.get());
                 }));
@@ -311,17 +314,16 @@ final class ShiftPlanRequester {
         Optional<List<ReflexStep>> template = ReflexPlans.fallback(state.shift().need(), f);
         if (template.isPresent()
                 && refusal.check(companion, false, template.get()).isEmpty()) {
-            Optional<Long> fallback =
-                    queuer.queueSteps(owner, companion, state.shift().goal(), template.get(), minutes, taskTools);
+            Optional<Long> fallback = queuer.queueSteps(
+                    owner,
+                    companion,
+                    state.shift().goal(),
+                    template.get(),
+                    minutes,
+                    taskTools,
+                    () -> recordShiftStart(owner, companion));
             if (fallback.isPresent()) {
                 service.linkPlan(owner, fallback.get());
-                brains.logFreeTime(FreeTimeLogEvents.start(
-                        owner,
-                        companion.getUUID(),
-                        brains.logSession(owner),
-                        fallback.get(),
-                        state.shift().need().name(),
-                        state.shift().goal()));
                 facts.invalidate(owner);
                 budgets.apply(owner).failed();
                 brains.plannerDebug(owner, "planner disposition=queued fallback");
@@ -339,6 +341,24 @@ final class ShiftPlanRequester {
     private void logPlanner(
             UUID owner, PlanSubject subject, String disposition, String code, long durationMs, long planId) {
         brains.logPlanner(owner, new PlannerAttempt(subject, 1, disposition, code, durationMs, planId));
+    }
+
+    /**
+     * Writes the shift's durable start before its plan exists, so the first {@code task.start} never precedes the
+     * shift. The plan id is not known yet; the end record carries it once the plan is linked.
+     */
+    private void recordShiftStart(UUID owner, CompanionEntity companion) {
+        FreeTime state = service.state(owner);
+        if (state.shift() == null || state.shift().planId() != 0) {
+            return; // already recorded for this shift
+        }
+        brains.logFreeTime(FreeTimeLogEvents.start(
+                owner,
+                companion.getUUID(),
+                brains.logSession(owner),
+                0L,
+                state.shift().need().name(),
+                state.shift().goal()));
     }
 
     /** A planner proposal's steps in the shape the duplicate guard reads: a tool and its named arguments. */

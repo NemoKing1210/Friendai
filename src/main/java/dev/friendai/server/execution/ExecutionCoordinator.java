@@ -69,6 +69,16 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     /** The one reason running, frozen and restored work gives when the grant behind it was withdrawn. */
     static final String REVOKED = "the grant behind this work was revoked";
 
+    /**
+     * Who asked for a direct activation, recorded as the {@code task.start} origin: the owner's command or the brain's
+     * tool call, the companion's own decision, the owner's menu, or a restored activation after a reload.
+     */
+    public static final String ORIGIN_COMMAND = "command";
+
+    public static final String ORIGIN_AUTONOMY = "autonomy";
+    public static final String ORIGIN_MENU = "menu";
+    static final String ORIGIN_RESTORE = "restore";
+
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/task");
     private final CompanionEntity companion;
     private final IntSupplier timeoutSec;
@@ -871,10 +881,18 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     public int start(Task task, String toolName, Caller caller, boolean creativeSensitive) {
-        return inTransition(() -> startActive(task, toolName, caller, creativeSensitive));
+        return start(task, toolName, caller, creativeSensitive, ORIGIN_COMMAND);
     }
 
-    private int startActive(Task task, String toolName, Caller caller, boolean creativeSensitive) {
+    /**
+     * The same start, recording who asked for it: a command, the companion's own decision or the owner's menu. The
+     * origin only labels the activation; it never changes what runs.
+     */
+    public int start(Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
+        return inTransition(() -> startActive(task, toolName, caller, creativeSensitive, origin));
+    }
+
+    private int startActive(Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
         // New work given after a stop order releases the hold on goal nudges.
         stoppedByOrder = false;
         CreativeActionContext actionContext = actionContext(caller, creativeSensitive);
@@ -885,9 +903,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             // A frozen task keeps its own route and move-control command; the new task owns the body from its first
             // tick, so the old one must stop driving it here rather than when it is resumed.
             companion.withdrawMovement();
-        } else if (current != null && current.defaultActivity()) clearCurrentSilently();
+        } else if (current != null && current.defaultActivity()) clearDefaultActivity("replaced by a direct task");
         else if (current != null) cancelCurrent("replaced by a new task");
-        return begin(task, toolName, task.emitsEvents(), false, caller, actionContext, creativeSensitive);
+        return begin(task, toolName, task.emitsEvents(), false, caller, actionContext, creativeSensitive, origin);
     }
 
     public void restore(Task task) {
@@ -908,10 +926,15 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     public void interrupt(Task task, String toolName, Caller caller, boolean creativeSensitive) {
-        inTransition(() -> interruptActive(task, toolName, caller, creativeSensitive));
+        interrupt(task, toolName, caller, creativeSensitive, ORIGIN_AUTONOMY);
     }
 
-    private void interruptActive(Task task, String toolName, Caller caller, boolean creativeSensitive) {
+    /** The same interrupt, recording who asked for it; a reflex or the controller itself is not a command. */
+    public void interrupt(Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
+        inTransition(() -> interruptActive(task, toolName, caller, creativeSensitive, origin));
+    }
+
+    private void interruptActive(Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
         CreativeActionContext actionContext = actionContext(caller, creativeSensitive);
         requireCreativeAuthorization(actionContext == null ? null : actionContext.principal(), creativeSensitive);
         ActiveTask current = activeTask();
@@ -920,9 +943,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         } else if (current != null && current.jobId() > 0) {
             activeTasks.freezeCurrent();
             companion.withdrawMovement();
-        } else if (current != null && current.defaultActivity()) clearCurrentSilently();
+        } else if (current != null && current.defaultActivity()) clearDefaultActivity("replaced by an urgent task");
         else if (current != null) cancelCurrent("interrupted by urgent task");
-        begin(task, toolName, task.emitsEvents(), true, caller, actionContext, creativeSensitive);
+        begin(task, toolName, task.emitsEvents(), true, caller, actionContext, creativeSensitive, origin);
     }
 
     public void stop(String reason) {
@@ -1141,7 +1164,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             return;
         }
         if (activeTask() != null && activeTask().defaultActivity() && !mayFollowOwner.getAsBoolean())
-            clearCurrentSilently();
+            clearDefaultActivity("the companion may not follow the owner now");
         queueDriver.advanceClock();
         reconcileRepairs();
         expireDeadlines();
@@ -1325,12 +1348,25 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             Caller caller,
             CreativeActionContext actionContext,
             boolean creativeSensitive) {
-        return begin(task, name, emit, interrupt, caller, actionContext, creativeSensitive, 0, 0);
+        return begin(task, name, emit, interrupt, caller, actionContext, creativeSensitive, 0, 0, ORIGIN_COMMAND);
     }
 
     /** Starts a restored task whose activation keeps the active budget it already spent before the save. */
     private int beginRestored(Task task, int elapsedActiveTicks, int timeoutSec) {
-        return begin(task, task.type(), false, false, null, null, false, elapsedActiveTicks, timeoutSec);
+        return begin(
+                task, task.type(), false, false, null, null, false, elapsedActiveTicks, timeoutSec, ORIGIN_RESTORE);
+    }
+
+    private int begin(
+            Task task,
+            String name,
+            boolean emit,
+            boolean interrupt,
+            Caller caller,
+            CreativeActionContext actionContext,
+            boolean creativeSensitive,
+            String origin) {
+        return begin(task, name, emit, interrupt, caller, actionContext, creativeSensitive, 0, 0, origin);
     }
 
     private int begin(
@@ -1342,7 +1378,8 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             CreativeActionContext actionContext,
             boolean creativeSensitive,
             int elapsedActiveTicks,
-            int timeoutSec) {
+            int timeoutSec,
+            String origin) {
         ServerSettings settings = settingsSupplier.get();
         TaskStartContext start = new TaskStartContext(
                 name,
@@ -1358,7 +1395,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 settings,
                 baseContext(),
                 invocationContext,
-                "command");
+                origin);
         try {
             return activeTasks.start(task, start, elapsedActiveTicks, timeoutSec);
         } catch (RuntimeException e) {
@@ -1384,8 +1421,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         } else if (a.emit()) emit(sink -> sink.onCancelled(a.id(), a.execution(), a.toolName(), reason));
     }
 
-    private void clearCurrentSilently() {
-        activeTasks.stop(new StopRequest("cleared without cancellation event"), baseContext());
+    /**
+     * Stops the idle follow because real work needs the body. The reason is the one the {@code task.cancel} record
+     * carries, so it names the cause instead of a placeholder.
+     */
+    void clearDefaultActivity(String reason) {
+        activeTasks.stop(new StopRequest(reason), baseContext());
     }
     /** Idle-time start attempt, throttled so a blocked queue is not re-scanned every tick. */
     private boolean pollQueue() {
@@ -1442,8 +1483,8 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             maybeNoticeBlocked();
             return false;
         }
-        if (activeTask() != null && activeTask().defaultActivity()) clearCurrentSilently();
-        else if (activeTask() != null && movementOrder(activeTask())) clearCurrentSilently();
+        if (activeTask() != null && activeTask().defaultActivity()) clearDefaultActivity("replaced by queued work");
+        else if (activeTask() != null && movementOrder(activeTask())) clearDefaultActivity("replaced by queued work");
         else if (activeTask() != null) return false;
         Job job = candidate.get();
         StepFactory factory = queueDriver.factory(job.id());
@@ -1962,7 +2003,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                                 settings,
                                 baseContext(),
                                 LogContext.NONE,
-                                "autonomy"));
+                                ORIGIN_AUTONOMY));
             } catch (RuntimeException e) {
                 LOGGER.warn("Default follow failed to start", e);
             }

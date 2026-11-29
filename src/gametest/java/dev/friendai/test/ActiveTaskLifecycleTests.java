@@ -2366,6 +2366,53 @@ public class ActiveTaskLifecycleTests {
         });
     }
 
+    @GameTest(maxTicks = 80)
+    public void aDefaultFollowClearedForQueuedWorkNamesTheCause(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Events events = new Events();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> true);
+        runner.setEventSink(events);
+
+        runner.tick();
+        h.assertTrue(runner.currentIsDefaultActivity(), "the idle follow starts");
+        long job = runner.enqueue(
+                new QueuedStep(
+                        "wait", new JsonObject(), null, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of()),
+                context -> new WaitTask(40));
+
+        runner.tick();
+        TaskLogEvent cancel = events.named(LogEvents.TASK_CANCEL).stream()
+                .filter(event -> "follow".equals(event.tool()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("the cleared follow left no cancel record"));
+        h.assertValueEqual(cancel.facts().get("reason"), "replaced by queued work", "the cause is named");
+        h.assertTrue(
+                !cancel.facts().get("reason").contains("placeholder"),
+                "the placeholder reason must be gone: " + cancel.facts());
+        h.assertValueEqual(
+                runner.queue().job(job).orElseThrow().state(), JobState.RUNNING, "the queued job took the body");
+        runner.stop("test cleanup");
+        h.succeed();
+    }
+
+    @GameTest(maxTicks = 40)
+    public void aDirectStartRecordsItsRealOrigin(GameTestHelper h) {
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Events events = new Events();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(events);
+
+        runner.start(new StayTask(), "collect_station", null, false, ExecutionCoordinator.ORIGIN_AUTONOMY);
+        runner.start(new StayTask(), "stay");
+
+        List<TaskLogEvent> starts = events.named(LogEvents.TASK_START);
+        h.assertValueEqual(starts.get(0).facts().get("origin"), "autonomy", "a cleanup is not a command");
+        h.assertValueEqual(starts.get(1).facts().get("origin"), "command", "the default start is a command");
+        runner.stop("test cleanup");
+        h.succeed();
+    }
+
     @GameTest
     public void defaultFollowDoesNotExpire(GameTestHelper h) {
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

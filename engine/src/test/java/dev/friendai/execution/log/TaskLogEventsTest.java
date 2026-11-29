@@ -108,6 +108,20 @@ class TaskLogEventsTest {
     }
 
     @Test
+    void aCancellationNamesItsCauseAndKeepsTheActiveTickCount() {
+        var cancel = TaskLogEvents.cancelEvent(
+                new dev.friendai.foundation.diagnostics.LogContext("", 0, 0, 0, 0, 3, 0, 0, "", 0),
+                "follow",
+                "replaced by queued work",
+                12L,
+                java.util.Map.of("activeTicks", "12"));
+
+        assertEquals("replaced by queued work", cancel.facts().get("reason"));
+        assertEquals("cancelled", cancel.facts().get("disposition"));
+        assertEquals("12", cancel.facts().get("activeTicks"));
+    }
+
+    @Test
     void anEmptyToolNameIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> TaskLogEvents.start(OWNER, COMPANION, "s", 1L, 0L, 0L, " "));
     }

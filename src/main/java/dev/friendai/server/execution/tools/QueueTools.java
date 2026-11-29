@@ -295,6 +295,22 @@ public final class QueueTools implements FeatureToolContributor {
             Map<String, TaskToolDefinition> all,
             boolean linkGoal,
             java.util.Set<String> denied) {
+        return addPlan(access, c, caller, args, all, linkGoal, denied, null);
+    }
+
+    /**
+     * The same enqueue, running {@code recordStart} once the plan passed validation and just before it can start its
+     * first job. A caller that owns a durable shift record writes it there, so the plan never starts before the shift.
+     */
+    public static ToolResult addPlan(
+            QueueToolAccess access,
+            CompanionEntity c,
+            Caller caller,
+            JsonObject args,
+            Map<String, TaskToolDefinition> all,
+            boolean linkGoal,
+            java.util.Set<String> denied,
+            Runnable recordStart) {
         JsonArray input = args.getAsJsonArray("steps");
         String forbidden = findDeniedTool(input, denied);
         if (forbidden != null)
@@ -366,6 +382,9 @@ public final class QueueTools implements FeatureToolContributor {
         }
         java.util.function.LongConsumer attach =
                 planId -> goalToAttach.ifPresent(chosen -> access.linkPlan(c, planId, chosen));
+        if (recordStart != null) {
+            recordStart.run();
+        }
         long id;
         try {
             if (optimize && allActions(bound.nodes())) {

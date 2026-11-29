@@ -13,6 +13,7 @@ import dev.friendai.agent.autonomy.NeedsAssessor;
 import dev.friendai.agent.autonomy.ReflexPlans;
 import dev.friendai.agent.autonomy.ReflexStep;
 import dev.friendai.agent.autonomy.ShiftPolicy;
+import dev.friendai.agent.autonomy.ShiftStopWhen;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.construction.minecraft.build.BlueprintResolver;
 import dev.friendai.features.construction.minecraft.build.BlueprintStore;
@@ -37,7 +38,8 @@ final class ReflexQueue {
                 String goal,
                 List<ReflexStep> steps,
                 int minutes,
-                Map<String, TaskToolDefinition> tools);
+                Map<String, TaskToolDefinition> tools,
+                Runnable recordStart);
 
         /** The stage a shift started from no longer applies. */
         void stageCleared(UUID owner);
@@ -80,23 +82,35 @@ final class ReflexQueue {
         }
         boolean shelter = need.kind() == NeedKind.SHELTER || need.kind() == NeedKind.SURVIVE;
         int minutes = shelter ? FreeTimeDriver.SHELTER_MINUTES : s.shiftMinutes();
-        Optional<Long> plan =
-                host.queue(owner, companion, "free time: " + need.text(), steps.get(), minutes, taskTools);
-        if (plan.isEmpty()) {
-            service.cooldown(owner, need.kind(), nowMillis + s.failCooldownMin() * 60_000L);
-            return false;
-        }
-        host.stageCleared(owner);
-        service.beginShift(
-                owner, need.text(), List.of(), "", need.kind(), true, nowMillis, nowMillis + minutes * 60_000L);
-        service.linkPlan(owner, plan.get());
+        long deadline = nowMillis + minutes * 60_000L;
+        service.beginShift(owner, need.text(), List.of(), "", need.kind(), true, nowMillis, deadline);
+        // The start record is written before the enqueue: the plan's first task may begin on the same tick.
         brains.logFreeTime(FreeTimeLogEvents.start(
                 owner,
                 companion.getUUID(),
                 brains.logSession(owner),
-                plan.get(),
+                0L,
                 need.kind().name(),
                 need.text()));
+        Optional<Long> plan =
+                host.queue(owner, companion, "free time: " + need.text(), steps.get(), minutes, taskTools, () -> {});
+        if (plan.isEmpty()) {
+            service.stop(owner, "the queue refused the free-time plan", nowMillis, ShiftStopWhen.WORK_CONFLICTS);
+            service.cooldown(owner, need.kind(), nowMillis + s.failCooldownMin() * 60_000L);
+            brains.logFreeTime(FreeTimeLogEvents.end(
+                    owner,
+                    companion.getUUID(),
+                    brains.logSession(owner),
+                    0L,
+                    false,
+                    ShiftStopWhen.WORK_CONFLICTS.name(),
+                    "the queue refused the free-time plan",
+                    "",
+                    ""));
+            return false;
+        }
+        host.stageCleared(owner);
+        service.linkPlan(owner, plan.get());
         host.factsInvalidated(owner);
         return true;
     }

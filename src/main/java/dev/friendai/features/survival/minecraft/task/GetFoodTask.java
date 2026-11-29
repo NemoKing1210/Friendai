@@ -192,10 +192,18 @@ public final class GetFoodTask implements Task {
         }
         Option option = chooseOption(c);
         if (option == null) {
+            c.decision(
+                    dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION,
+                    "food_nothing_available",
+                    probedFacts(c));
             return fail(NOTHING_AVAILABLE);
         }
         Task task = subtask(c, option);
         if (task == null) {
+            c.decision(
+                    dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION,
+                    "food_option_unusable",
+                    probedFacts(c));
             return fail(NOTHING_AVAILABLE);
         }
         stepsRun++;
@@ -203,6 +211,30 @@ public final class GetFoodTask implements Task {
         current = task;
         current.start(c);
         return TaskStatus.RUNNING;
+    }
+
+    /**
+     * What the scans looked at, so a one-tick "nothing here" carries its evidence: the radius each option searched
+     * and the options already dropped as failed.
+     */
+    private java.util.Map<String, String> probedFacts(TaskContext c) {
+        java.util.Map<String, String> facts = new java.util.LinkedHashMap<>();
+        facts.put("ticks", Integer.toString(ticks));
+        facts.put("have", readyCount(c.companion()) + "/" + count);
+        facts.put(
+                "options",
+                "cooking=carried, chest=" + CONTAINER_RADIUS + ", baking=" + WHEAT_PER_BREAD + "wheat, harvesting="
+                        + CROP_RADIUS + ", hunting=" + HUNT_RADIUS + ", fishing rod=" + WATER_RADIUS);
+        if (!skipped.isEmpty()) {
+            facts.put(
+                    "skipped",
+                    skipped.stream()
+                            .map(Option::name)
+                            .map(name -> name.toLowerCase(java.util.Locale.ROOT))
+                            .reduce((a, b) -> a + "," + b)
+                            .orElse(""));
+        }
+        return facts;
     }
 
     private Option chooseOption(TaskContext c) {

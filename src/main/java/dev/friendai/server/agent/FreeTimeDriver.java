@@ -159,8 +159,9 @@ public final class FreeTimeDriver {
                             String goal,
                             List<ReflexStep> steps,
                             int minutes,
-                            Map<String, TaskToolDefinition> tools) {
-                        return FreeTimeDriver.this.queue(owner, companion, goal, steps, minutes, tools);
+                            Map<String, TaskToolDefinition> tools,
+                            Runnable recordStart) {
+                        return queue(owner, companion, goal, steps, minutes, tools, recordStart);
                     }
 
                     @Override
@@ -223,8 +224,9 @@ public final class FreeTimeDriver {
                             String goal,
                             JsonArray steps,
                             int minutes,
-                            Map<String, TaskToolDefinition> tools) {
-                        return FreeTimeDriver.this.queue(owner, companion, goal, steps, minutes, tools);
+                            Map<String, TaskToolDefinition> tools,
+                            Runnable recordStart) {
+                        return queue(owner, companion, goal, steps, minutes, tools, recordStart);
                     }
 
                     @Override
@@ -234,8 +236,9 @@ public final class FreeTimeDriver {
                             String goal,
                             List<ReflexStep> steps,
                             int minutes,
-                            Map<String, TaskToolDefinition> tools) {
-                        return FreeTimeDriver.this.queue(owner, companion, goal, steps, minutes, tools);
+                            Map<String, TaskToolDefinition> tools,
+                            Runnable recordStart) {
+                        return queue(owner, companion, goal, steps, minutes, tools, recordStart);
                     }
                 },
                 new PlanningPolicy(),
@@ -902,7 +905,8 @@ public final class FreeTimeDriver {
             String goal,
             List<ReflexStep> steps,
             int minutes,
-            Map<String, TaskToolDefinition> tools) {
+            Map<String, TaskToolDefinition> tools,
+            Runnable recordStart) {
         JsonArray array = new JsonArray();
         for (ReflexStep step : steps) {
             JsonObject o = new JsonObject();
@@ -910,7 +914,7 @@ public final class FreeTimeDriver {
             o.addProperty("args", step.args().toString());
             array.add(o);
         }
-        return queue(owner, companion, goal, array, minutes, tools);
+        return queue(owner, companion, goal, array, minutes, tools, recordStart);
     }
 
     /** As above, with the full normalized plan tree in the {@code queue_add} wire shape. */
@@ -920,7 +924,8 @@ public final class FreeTimeDriver {
             String goal,
             JsonArray steps,
             int minutes,
-            Map<String, TaskToolDefinition> tools) {
+            Map<String, TaskToolDefinition> tools,
+            Runnable recordStart) {
         JsonObject args = new JsonObject();
         String marked = goal.startsWith(PLAN_PREFIX) ? goal : PLAN_PREFIX + goal;
         args.addProperty("goal", marked.length() > 200 ? marked.substring(0, 200) : marked);
@@ -928,7 +933,8 @@ public final class FreeTimeDriver {
         args.addProperty("priority", -10);
         args.addProperty("on_failure", "stop_plan");
         args.addProperty("time_limit_min", minutes);
-        ToolResult result = QueueTools.addPlan(brains, companion, ownerCaller(owner), args, tools, false, DENIED);
+        ToolResult result =
+                QueueTools.addPlan(brains, companion, ownerCaller(owner), args, tools, false, DENIED, recordStart);
         Matcher matcher = PLAN_ID.matcher(result.content());
         if (result.error() || !matcher.find()) {
             FriendaiMod.LOGGER.debug("Free-time plan refused: {}", result.content());

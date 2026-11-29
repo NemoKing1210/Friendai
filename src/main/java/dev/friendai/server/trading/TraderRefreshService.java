@@ -8,6 +8,7 @@ import dev.friendai.features.trading.TradingRuntimeSettings;
 import dev.friendai.features.trading.minecraft.task.RefreshTradesTask;
 import dev.friendai.features.trading.minecraft.trading.TraderObserver;
 import dev.friendai.infrastructure.persistence.trading.TradeStore;
+import dev.friendai.server.execution.ExecutionCoordinator;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -72,7 +73,10 @@ public final class TraderRefreshService {
                 // for the model, and a success is not shared work with the owner.
                 runner.start(
                         new RefreshTradesTask(List.of(candidate.id()), now + policy.maxWaitTicks(), true),
-                        "refresh_trades");
+                        "refresh_trades",
+                        null,
+                        false,
+                        ExecutionCoordinator.ORIGIN_AUTONOMY);
                 break;
             }
         }
