@@ -1,5 +1,6 @@
 package dev.friendai.agent.llm.stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,6 +26,17 @@ class StreamAssemblyTest {
 
         assertTrue(assembly.started(), "a tool call arrived");
         assertFalse(assembly.terminal(), "nothing said the reply ended");
+    }
+
+    @Test
+    void aStreamedCallWithNoNameIsCarriedUnderThePlaceholderName() {
+        StreamAssembly assembly = new StreamAssembly();
+        assembly.toolCall(0, null, null, "{}");
+        assembly.stop(StopReason.TOOL_USE);
+
+        assertEquals(
+                dev.friendai.agent.llm.model.ToolCall.UNNAMED,
+                assembly.response().toolCalls().get(0).name());
     }
 
     @Test

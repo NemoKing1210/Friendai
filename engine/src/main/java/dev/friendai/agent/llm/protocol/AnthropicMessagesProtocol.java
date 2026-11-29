@@ -172,7 +172,7 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
                 JsonObject input = ProtocolSupport.obj(block, "input");
                 calls.add(new ToolCall(
                         ProtocolSupport.str(block, "id"),
-                        ProtocolSupport.str(block, "name"),
+                        ProtocolSupport.toolName(block, "name"),
                         input == null ? new JsonObject() : input,
                         input == null ? "{}" : input.toString(),
                         null));

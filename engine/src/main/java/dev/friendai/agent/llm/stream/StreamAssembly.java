@@ -109,7 +109,7 @@ public final class StreamAssembly {
             String raw = call.arguments.toString();
             tools.add(new ToolCall(
                     call.id.isBlank() ? ProtocolSupport.callId(entry.getKey()) : call.id,
-                    call.name,
+                    call.name.isBlank() ? ToolCall.UNNAMED : call.name,
                     ProtocolSupport.parseArguments(raw),
                     raw,
                     null));

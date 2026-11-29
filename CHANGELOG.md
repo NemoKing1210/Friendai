@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.235.11] - 2026-11-29
+
+### Fixed
+
+- A provider reply whose tool call has no name no longer freezes the companion: the call is refused with an explanation, the valid calls of the same reply still run, and the next message is answered normally.
+
 ## [0.235.10] - 2026-11-29
 
 ### Fixed

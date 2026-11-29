@@ -1418,7 +1418,73 @@ public final class CompanionBrain {
         } catch (RuntimeException e) {
             future = CompletableFuture.failedFuture(e);
         }
-        future.whenComplete((response, error) -> scheduler.execute(() -> onResponse(gen, response, error)));
+        future.whenComplete((response, error) -> scheduler.execute(() -> guardedResponse(gen, response, error)));
+    }
+
+    /**
+     * The last line of defence around one provider response. The tool loop has its own boundary, and every model call
+     * must end the turn even when something outside that boundary throws: a turn left {@code thinking} would swallow
+     * every later owner line, and the assistant message already in history could carry a call no result answers. The
+     * failed turn is reported, spoken as an error, and its unfinished tail is dropped from history before the next
+     * request can be poisoned by it.
+     */
+    private void guardedResponse(int gen, LlmResponse response, Throwable error) {
+        try {
+            onResponse(gen, response, error);
+        } catch (RuntimeException e) {
+            if (gen != generation) {
+                return; // a superseded turn threw while the owner's newer one is already running
+            }
+            LOGGER.warn("A response step failed outside its handler", e);
+            // endTurn owns every internal flag and the next turn; this path repairs history, reports and speaks.
+            reportTurnEnd("error");
+            dropUnansweredCallsFromHistory();
+            UserMessage message = ErrorMessages.forUser(e);
+            speakSafely("error", () -> speaker.error(message));
+            observe(o -> o.onDirectLine(message.key()));
+            endTurn();
+        }
+    }
+
+    /**
+     * Trims history back to the last user line when the tail holds an assistant call no tool result answers. A
+     * provider rejects such a history, so a step that died between remembering a call and recording its result must
+     * lose that tail rather than poison every later request of the turn.
+     */
+    private void dropUnansweredCallsFromHistory() {
+        java.util.List<Message> snapshot = memory.snapshot();
+        int unanswered = -1;
+        for (int i = snapshot.size() - 1; i >= 0; i--) {
+            Message message = snapshot.get(i);
+            if (message.role() == Role.USER) {
+                break;
+            }
+            if (message.role() == Role.ASSISTANT
+                    && !message.toolCalls().isEmpty()
+                    && !answeredBelow(snapshot, i, message.toolCalls().size())) {
+                unanswered = i;
+            }
+        }
+        if (unanswered < 0) {
+            return;
+        }
+        java.util.List<Message> kept = new java.util.ArrayList<>(snapshot.subList(0, unanswered));
+        memory.seed(kept);
+    }
+
+    /** Whether the tool results belonging to the assistant message at {@code at} are all present below it. */
+    private static boolean answeredBelow(java.util.List<Message> snapshot, int at, int calls) {
+        int answered = 0;
+        for (int i = at + 1; i < snapshot.size(); i++) {
+            Message message = snapshot.get(i);
+            if (message.role() == Role.ASSISTANT) {
+                break; // the next assistant message starts its own result group
+            }
+            if (message.role() == Role.TOOL) {
+                answered++;
+            }
+        }
+        return answered >= calls;
     }
 
     /**
@@ -1607,7 +1673,15 @@ public final class CompanionBrain {
         // A words-only turn has no schema to call: a call the provider typed anyway would start the very work the
         // turn exists to stop, so it is not accepted and not remembered as an answered call.
         boolean wordsOnly = socialTurn || (recoveryTurn && incidents.paused());
-        List<ToolCall> calls = wordsOnly ? List.of() : response.toolCalls();
+        // A provider envelope can carry a call with no name (a missing function block or a truncated stream). It is
+        // named here, before the assistant message is remembered, so the refusal and every later echo of this turn
+        // carry a string: a null name would break the offered-name check and poison the next request.
+        List<ToolCall> calls = wordsOnly
+                ? List.of()
+                : response.toolCalls().stream()
+                        .filter(java.util.Objects::nonNull)
+                        .map(ToolCall::normalized)
+                        .toList();
         if (!raw.isBlank() || !calls.isEmpty()) {
             String remembered = spoken != null ? spoken : (raw.isBlank() ? raw : ReplyGuard.SILENT);
             memory.add(Message.assistant(remembered, calls));
@@ -1776,6 +1850,13 @@ public final class CompanionBrain {
      * unavailable for this request.
      */
     private ToolResult notOffered(String tool) {
+        if (ToolCall.UNNAMED.equals(tool)) {
+            // The provider sent a call with no function name. Nothing can run, so the model is told to name it and the
+            // turn keeps going: the ordered result keeps this envelope's id and the valid calls of the batch run.
+            return ToolResult.error(
+                    "This tool call carried no tool name, so nothing was done. Send the call again with the tool's"
+                            + " name and its arguments.");
+        }
         if ("trade_item".equals(tool) && decision.mode() == TurnMode.CHAT) {
             return ToolResult.error("trading is not available for this request");
         }

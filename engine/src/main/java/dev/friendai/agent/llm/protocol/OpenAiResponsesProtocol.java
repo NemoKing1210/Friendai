@@ -134,7 +134,7 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
                 }
                 calls.add(new ToolCall(
                         id != null ? id : ProtocolSupport.callId(index),
-                        ProtocolSupport.str(item, "name"),
+                        ProtocolSupport.toolName(item, "name"),
                         ProtocolSupport.parseArguments(raw),
                         raw,
                         null));

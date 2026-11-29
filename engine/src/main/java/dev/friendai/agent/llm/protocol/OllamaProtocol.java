@@ -123,14 +123,11 @@ public final class OllamaProtocol implements LlmProtocol {
             int index = 0;
             for (JsonElement e : ProtocolSupport.arr(message, "tool_calls")) {
                 JsonObject fn = ProtocolSupport.obj(e.getAsJsonObject(), "function");
-                if (fn == null) {
-                    continue;
-                }
                 JsonObject args = ProtocolSupport.obj(fn, "arguments");
                 JsonObject safeArgs = args == null ? new JsonObject() : args;
                 calls.add(new ToolCall(
                         ProtocolSupport.callId(index),
-                        ProtocolSupport.str(fn, "name"),
+                        ProtocolSupport.toolName(fn, "name"),
                         safeArgs,
                         safeArgs.toString(),
                         null));

@@ -181,7 +181,7 @@ public final class GeminiProtocol implements LlmProtocol {
                     String id = ProtocolSupport.str(fc, "id");
                     calls.add(new ToolCall(
                             id != null ? id : ProtocolSupport.callId(index),
-                            ProtocolSupport.str(fc, "name"),
+                            ProtocolSupport.toolName(fc, "name"),
                             safeArgs,
                             safeArgs.toString(),
                             ProtocolSupport.str(part, "thoughtSignature")));

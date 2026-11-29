@@ -698,6 +698,68 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aNamelessCallIsRefusedAndTheValidCallOfTheSameBatchStillRuns() {
+        routedToolbox(true);
+        gateway.enqueue(calls("", call("u1", null), call("b2", "stop")));
+        gateway.enqueue(text("Stopped."));
+        gateway.enqueue(text("Still here."));
+
+        brain.post(said("where are you?"));
+
+        assertEquals(List.of("stop"), tools.executed, "only the named, offered call runs");
+        List<Message> results = toolResults(gateway.requests.get(1));
+        assertEquals(
+                List.of("u1", "b2"), results.stream().map(Message::toolCallId).toList());
+        assertTrue(
+                results.get(0).text().contains("no tool name"), results.get(0).text());
+        assertEquals("ok stop", results.get(1).text());
+        assertFalse(
+                gateway.requests.get(1).messages().stream()
+                        .flatMap(m -> m.toolCalls().stream())
+                        .anyMatch(c -> c.name() == null),
+                "a nameless call is never echoed back to the provider");
+        assertFalse(brain.isThinking(), "the turn finished instead of wedging on the malformed call");
+
+        brain.post(said("still there?"));
+        assertEquals(3, gateway.requests.size(), "the next owner turn is answered");
+        assertTrue(speaker.said.contains("Still here."), speaker.said.toString());
+    }
+
+    @Test
+    void aStepThatThrowsOutsideTheToolBoundaryEndsTheTurnAndDoesNotPoisonTheNextRequest() {
+        routedToolbox(true);
+        // Reading the settings inside the refusal path (a hidden, non-core tool) is outside the per-call tool
+        // boundary. It throws only once the request has been built, so the failure lands where the loop runs.
+        brain.setAgentSettings(() -> {
+            if (!gateway.requests.isEmpty()) {
+                throw new IllegalStateException("settings unavailable");
+            }
+            return AgentSettings.DEFAULTS;
+        });
+        gateway.enqueue(calls("", call("m1", "mine_blocks"), call("s2", "stop")));
+
+        brain.post(said("where are you?"));
+
+        assertFalse(brain.isThinking(), "a throw inside the response step must not leave the turn open");
+        assertFalse(brain.hasPendingWork());
+        assertFalse(speaker.errors.isEmpty(), "the owner hears that the turn failed");
+        assertTrue(tools.executed.isEmpty(), tools.executed.toString());
+
+        brain.setAgentSettings(() -> AgentSettings.DEFAULTS);
+        gateway.enqueue(text("Still here."));
+        brain.post(said("still there?"));
+
+        assertEquals(2, gateway.requests.size(), "the next owner turn reaches the provider");
+        assertTrue(speaker.said.contains("Still here."), speaker.said.toString());
+        assertFalse(
+                gateway.requests.get(1).messages().stream()
+                        .anyMatch(m -> m.role() == Role.ASSISTANT
+                                && !m.toolCalls().isEmpty()
+                                && toolResults(gateway.requests.get(1)).isEmpty()),
+                "the unanswered call was dropped from history instead of being sent again");
+    }
+
+    @Test
     void aNullProviderReplyFinishesTheFailedTurnAndUnblocksQueuedWork() {
         CompletableFuture<LlmResponse> pending = gateway.enqueuePending();
         gateway.enqueue(text("Second request answered"));

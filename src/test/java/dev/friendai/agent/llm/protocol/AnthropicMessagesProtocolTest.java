@@ -170,6 +170,17 @@ class AnthropicMessagesProtocolTest {
     }
 
     @Test
+    void aNamelessToolUseIsCarriedUnderThePlaceholderName() {
+        LlmResponse r = protocol.fromWire(json("""
+                {"stop_reason":"tool_use","content":[
+                 {"type":"tool_use","id":"u1","input":{}},
+                 {"type":"tool_use","id":"t2","name":"stay","input":{}}]}"""));
+        assertEquals(ToolCall.UNNAMED, r.toolCalls().get(0).name());
+        assertEquals("u1", r.toolCalls().get(0).id());
+        assertEquals("stay", r.toolCalls().get(1).name(), "a named sibling keeps its name");
+    }
+
+    @Test
     void sendsAnthropicVersionHeader() throws Exception {
         try (MockHttpServer server = new MockHttpServer()) {
             server.enqueue(200, "{\"stop_reason\":\"end_turn\",\"content\":[]}");

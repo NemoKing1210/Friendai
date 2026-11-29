@@ -648,6 +648,8 @@ const RU = {
   "Bad tool args": "Плохие аргументы инструмента",
   "Become an error result, never an exception.": "Становятся результатом-ошибкой, а не исключением.",
   "Ordered tool calls": "Упорядоченные вызовы",
+  "Nameless calls": "Вызовы без имени",
+  "A provider tool call with no name is refused with an explanation and never freezes the turn, so the rest of the reply and the next message still work.": "Вызов инструмента без имени отклоняется с пояснением и никогда не подвешивает ход, поэтому остальная часть ответа и следующее сообщение продолжают работать.",
   "Anthropic and Gemini get one merged result message.": "Anthropic и Gemini получают одно объединённое сообщение с результатами.",
   "Only offered tools": "Только предложенные инструменты",
   "A call to a schema this request did not carry is refused without effect; request_tools unlocks a hidden group for the next request.": "Вызов схемы, которой не было в этом запросе, отклоняется без последствий; request_tools открывает скрытую группу для следующего запроса.",

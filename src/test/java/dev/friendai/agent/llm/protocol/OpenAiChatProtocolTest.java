@@ -177,6 +177,25 @@ class OpenAiChatProtocolTest {
     }
 
     @Test
+    void aToolCallWithoutANameIsCarriedUnderThePlaceholderName() {
+        LlmResponse r = protocol.fromWire(json("""
+                {"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[
+                  {"id":"u1","type":"function","function":{"arguments":"{}"}},
+                  {"id":"u2","type":"function"},
+                  {"id":"c3","type":"function","function":{"name":"stay","arguments":"{}"}}]},
+                  "finish_reason":"tool_calls"}]}"""));
+        assertEquals(List.of(ToolCall.UNNAMED, ToolCall.UNNAMED, "stay"), names(r));
+        assertEquals(
+                List.of("u1", "u2", "c3"),
+                r.toolCalls().stream().map(ToolCall::id).toList(),
+                "the provider's ids and order survive a malformed envelope");
+    }
+
+    private static List<String> names(LlmResponse response) {
+        return response.toolCalls().stream().map(ToolCall::name).toList();
+    }
+
+    @Test
     void completeHitsChatCompletions() throws Exception {
         try (MockHttpServer server = new MockHttpServer()) {
             server.enqueue(200, TEXT_RESPONSE);

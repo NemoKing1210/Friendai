@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.provider.Endpoint;
 import java.net.URI;
 import java.util.ArrayList;
@@ -59,6 +60,15 @@ public final class ProtocolSupport {
         }
         JsonElement e = o.get(key);
         return e != null && e.isJsonObject() ? e.getAsJsonObject() : null;
+    }
+
+    /**
+     * The tool name a provider envelope carries. A missing, null or blank name becomes {@link ToolCall#UNNAMED}, so a
+     * malformed envelope still produces a call with an identity the brain can refuse and echo back.
+     */
+    public static String toolName(JsonObject o, String key) {
+        String name = o == null ? null : str(o, key);
+        return name == null || name.isBlank() ? ToolCall.UNNAMED : name;
     }
 
     public static JsonArray arr(JsonObject o, String key) {
