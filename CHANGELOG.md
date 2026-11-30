@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.236.2] - 2026-11-30
+
+### Fixed
+
+- A plan is now judged by what each of its branches actually delivers: two alternative steps that each hand over one item no longer pass for an order of two, and two hand-overs that each promise to keep some items no longer add their promises together.
+
 ## [0.236.1] - 2026-11-30
 
 ### Fixed

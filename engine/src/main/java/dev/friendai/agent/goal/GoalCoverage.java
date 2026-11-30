@@ -91,31 +91,17 @@ public final class GoalCoverage {
         for (OrderIntent.ItemNeed need : intent.items()) {
             // A possession question is answered from the owner's inventory, so no plan step is required.
             if (intent.possession() || need.ownerCount() == 0) continue;
-            int provenOwner = 0;
-            int obtained = 0;
-            for (QueuedStep step : steps) {
-                JsonObject args = step.args();
-                if (step.tool().equals("give_items") && inBatch(args, need.item())) {
-                    provenOwner += ownerCountIn(args, need.item());
-                } else if (PRODUCERS.contains(step.tool())) {
-                    obtained += plannedCount(args, need.item());
-                }
-            }
-            int plannedCompanion = 0;
-            for (QueuedStep step : steps) {
-                if (step.tool().equals("give_items") && inBatch(step.args(), need.item())) {
-                    plannedCompanion += retainIn(step.args(), need.item());
-                }
-            }
-            // A plan that obtains more than it hands over leaves the rest with the companion.
-            int provenCompanion = Math.max(plannedCompanion, obtained - provenOwner);
-            if (provenOwner < need.ownerCount()) {
+            // A plan is a tree: each arm of a conditional that decides this item is a path of its own, and a repeat
+            // guarantees only one iteration. The walk keeps the reading honest instead of summing the flattened tree.
+            PlanPathWalk.Reading reading =
+                    plan == null ? PlanPathWalk.Reading.NONE : PlanPathWalk.read(plan.nodes(), need.item(), PRODUCERS);
+            if (reading.owner() < need.ownerCount()) {
                 missing.add(new Missing(
                         need.item(),
                         need.ownerCount(),
                         need.companionCount(),
                         "no delivery of the requested quantity"));
-            } else if (provenCompanion < need.companionCount()) {
+            } else if (reading.companion() < need.companionCount()) {
                 missing.add(new Missing(
                         need.item(), need.ownerCount(), need.companionCount(), "the retained share is not planned"));
             }
@@ -230,69 +216,5 @@ public final class GoalCoverage {
                 collect(repeat.body(), steps);
             }
         }
-    }
-
-    private static String itemArg(JsonObject args) {
-        return args.has("item") && args.get("item").isJsonPrimitive()
-                ? args.get("item").getAsString()
-                : "";
-    }
-
-    /** How many of this item a step plans to obtain, including a batched {@code items} array. */
-    private static int plannedCount(JsonObject args, String item) {
-        if (itemArg(args).equals(item)) return intArg(args, "count", 1);
-        if (!args.has("items") || !args.get("items").isJsonArray()) return 0;
-        int total = 0;
-        for (JsonElement element : args.getAsJsonArray("items")) {
-            if (!element.isJsonObject()) continue;
-            JsonObject row = element.getAsJsonObject();
-            if (itemArg(row).equals(item)) total += intArg(row, "count", 1);
-        }
-        return total;
-    }
-
-    /** The requested owner quantity of this item in a single or batched give step. */
-    private static int ownerCountIn(JsonObject args, String item) {
-        if (itemArg(args).equals(item)) return intArg(args, "count", 1);
-        int total = 0;
-        for (JsonElement element : rows(args)) {
-            JsonObject row = element.getAsJsonObject();
-            if (itemArg(row).equals(item)) total += intArg(row, "count", 1);
-        }
-        return total;
-    }
-
-    /** The retained share of this item in a single or batched give step. */
-    private static int retainIn(JsonObject args, String item) {
-        if (itemArg(args).equals(item)) return intArg(args, "retain", 0);
-        int total = 0;
-        for (JsonElement element : rows(args)) {
-            JsonObject row = element.getAsJsonObject();
-            if (itemArg(row).equals(item)) total += intArg(row, "retain", 0);
-        }
-        return total;
-    }
-
-    private static java.util.List<JsonElement> rows(JsonObject args) {
-        if (!args.has("items") || !args.get("items").isJsonArray()) return java.util.List.of();
-        return args.getAsJsonArray("items").asList().stream()
-                .filter(JsonElement::isJsonObject)
-                .toList();
-    }
-
-    /** Whether one of the step's item rows (or its single item) names this item. */
-    private static boolean inBatch(JsonObject args, String item) {
-        if (itemArg(args).equals(item)) return true;
-        if (!args.has("items") || !args.get("items").isJsonArray()) return false;
-        for (JsonElement element : args.getAsJsonArray("items")) {
-            if (element.isJsonObject() && itemArg(element.getAsJsonObject()).equals(item)) return true;
-        }
-        return false;
-    }
-
-    private static int intArg(JsonObject args, String name, int fallback) {
-        return args.has(name) && args.get(name).isJsonPrimitive()
-                ? args.get(name).getAsInt()
-                : fallback;
     }
 }

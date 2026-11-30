@@ -939,3 +939,11 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       the next proposal, which digs the stone and hands over four, starts.
 - [ ] Queue the same order by hand with `queue_add` and only a `give_items` for two: the call is refused and names
       the four the owner asked for, while the full delivery is accepted.
+
+## A plan is judged per branch (TODO 205)
+
+- [ ] Ask for "bring me 2 bread". When the planner proposes a conditional that gives one bread on each arm, the
+      proposal is refused and names the two the owner asked for; the next proposal, which gives both in one step,
+      starts.
+- [ ] Ask for "give me 2 bread and keep 1" with two separate hand-overs that each say `retain: 1`: the plan is
+      refused for the kept share, while one hand-over that keeps one is admitted.

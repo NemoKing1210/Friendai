@@ -196,4 +196,74 @@ class GoalCoverageTest {
         assertTrue(GoalCoverage.checkPlan(intent, plan).covered());
         assertFalse(GoalCoverage.checkProof(intent, List.of()).covered(), "the stock is still owed at completion");
     }
+
+    /** A conditional on the ordered item decides which delivery happens: each arm is a path of its own. */
+    @Test
+    void twoExclusiveBranchesDeliveringOneEachDoNotCoverAnOrderForTwo() {
+        OrderIntent intent = OrderIntent.parse("give me 2 bread");
+        var plan = new PlanDefinition(List.of(new PlanNode.Conditional(
+                new Guard.HasItem("minecraft:bread", 2),
+                List.of(new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":1}"))),
+                List.of(new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":1}"))))));
+
+        var result = GoalCoverage.checkPlan(intent, plan);
+
+        assertFalse(result.covered(), "each successful path delivers only one");
+        assertTrue(result.describeMissing().contains("owner 2"), result.describeMissing());
+    }
+
+    @Test
+    void aBranchWhoseArmDeliversNothingDoesNotCoverTheOrder() {
+        OrderIntent intent = OrderIntent.parse("give me 2 bread");
+        var plan = new PlanDefinition(List.of(new PlanNode.Conditional(
+                new Guard.HasItem("minecraft:bread", 2),
+                List.of(new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":2}"))),
+                List.of(new PlanNode.Action(step("jump", "{}"))))));
+
+        assertFalse(
+                GoalCoverage.checkPlan(intent, plan).covered(),
+                "reaching the other arm is a successful run that delivers nothing");
+    }
+
+    @Test
+    void workAfterAConditionalBelongsToEveryPath() {
+        OrderIntent intent = OrderIntent.parse("give me 2 bread");
+        var plan = new PlanDefinition(List.of(
+                new PlanNode.Conditional(
+                        new Guard.HasItem("minecraft:bread", 2),
+                        List.of(new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":1}"))),
+                        List.of(new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":1}")))),
+                new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":1}"))));
+
+        assertTrue(
+                GoalCoverage.checkPlan(intent, plan).covered(),
+                "one given in either arm plus one after covers the order on both paths");
+    }
+
+    @Test
+    void aRepeatBodyIsCreditedOnceBecauseItMayRunOnce() {
+        OrderIntent intent = OrderIntent.parse("give me 2 bread");
+        var plan = new PlanDefinition(List.of(new PlanNode.Repeat(
+                List.of(new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":2}"))),
+                new Guard.HasItem("minecraft:bread", 9),
+                8)));
+
+        assertFalse(
+                GoalCoverage.checkPlan(intent, plan).covered(),
+                "a repeat that ends on its condition may never hand anything over");
+    }
+
+    @Test
+    void handoverRetainFloorsDoNotStack() {
+        // One given and two kept: two hand-overs that each keep one promise one kept item, never two.
+        OrderIntent intent = OrderIntent.parse("give me 3 bread and keep 2");
+        var plan = plan(
+                step("give_items", "{\"item\":\"minecraft:bread\",\"count\":2,\"retain\":1}"),
+                step("give_items", "{\"item\":\"minecraft:bread\",\"count\":2,\"retain\":1}"));
+
+        assertFalse(GoalCoverage.checkPlan(intent, plan).covered(), "two floors of one keep one");
+        assertTrue(
+                GoalCoverage.checkPlan(intent, plan).describeMissing().contains("retained share"),
+                GoalCoverage.checkPlan(intent, plan).describeMissing());
+    }
 }
