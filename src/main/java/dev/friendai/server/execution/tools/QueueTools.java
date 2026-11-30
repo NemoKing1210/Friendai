@@ -329,6 +329,26 @@ public final class QueueTools implements FeatureToolContributor {
             java.util.Set<String> denied,
             Runnable recordStart,
             dev.friendai.agent.goal.OrderIntent order) {
+        return addPlan(access, c, caller, args, all, linkGoal, denied, recordStart, order, null);
+    }
+
+    /**
+     * The same enqueue, running {@code onQueued} with the new plan id inside the enqueue's own prepare step, after the
+     * goal link and before the plan's first job can start. A caller that owns durable state about the plan (the shift
+     * of a free-time activity, which must own a failure of its own first activation) records it there, so the queue's
+     * synchronous start can never settle a plan its owner has not yet heard of.
+     */
+    public static ToolResult addPlan(
+            QueueToolAccess access,
+            CompanionEntity c,
+            Caller caller,
+            JsonObject args,
+            Map<String, TaskToolDefinition> all,
+            boolean linkGoal,
+            java.util.Set<String> denied,
+            Runnable recordStart,
+            dev.friendai.agent.goal.OrderIntent order,
+            java.util.function.LongConsumer onQueued) {
         JsonArray input = args.getAsJsonArray("steps");
         String forbidden = findDeniedTool(input, denied);
         if (forbidden != null)
@@ -407,8 +427,10 @@ public final class QueueTools implements FeatureToolContributor {
                         + ". Add the step that delivers each requested item and keeps the requested share.");
             }
         }
-        java.util.function.LongConsumer attach =
-                planId -> goalToAttach.ifPresent(chosen -> access.linkPlan(c, planId, chosen));
+        java.util.function.LongConsumer attach = planId -> {
+            goalToAttach.ifPresent(chosen -> access.linkPlan(c, planId, chosen));
+            if (onQueued != null) onQueued.accept(planId);
+        };
         if (recordStart != null) {
             recordStart.run();
         }

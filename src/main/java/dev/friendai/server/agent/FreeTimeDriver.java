@@ -946,16 +946,24 @@ public final class FreeTimeDriver {
         args.addProperty("priority", -10);
         args.addProperty("on_failure", "stop_plan");
         args.addProperty("time_limit_min", minutes);
-        ToolResult result =
-                QueueTools.addPlan(brains, companion, ownerCaller(owner), args, tools, false, DENIED, recordStart);
+        // The shift and the autonomy mark are recorded inside the enqueue, before its first job can start: a first
+        // step whose factory refuses synchronously then settles this shift instead of reaching the owner as a plan
+        // nobody owns, which would trigger a recovery turn and leave the shift reporting a vanished plan.
+        ToolResult result = QueueTools.addPlan(
+                brains, companion, ownerCaller(owner), args, tools, false, DENIED, recordStart, null, planId -> {
+                    // The plan exists but its first job has not started, so only a shift that is still waiting for
+                    // one may adopt it: a late answer must not re-link a shift that already settled or moved on.
+                    FreeTime state = freeTimeService.state(owner);
+                    if (state.shift() == null || state.shift().planId() != 0) return;
+                    companion.executionCoordinator().markAutonomousPlan(planId);
+                    freeTimeService.linkPlan(owner, planId);
+                });
         Matcher matcher = PLAN_ID.matcher(result.content());
         if (result.error() || !matcher.find()) {
             FriendaiMod.LOGGER.debug("Free-time plan refused: {}", result.content());
             return Optional.empty();
         }
-        long planId = Long.parseLong(matcher.group(1));
-        companion.executionCoordinator().markAutonomousPlan(planId);
-        return Optional.of(planId);
+        return Optional.of(Long.parseLong(matcher.group(1)));
     }
 
     static Caller ownerCaller(UUID owner) {

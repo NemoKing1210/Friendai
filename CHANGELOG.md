@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.237.3] - 2026-11-30
+
+### Fixed
+
+- A free-time activity whose very first step cannot start now ends with that concrete failure instead of sending you a report that its plan has disappeared.
+
 ## [0.237.2] - 2026-11-30
 
 ### Fixed

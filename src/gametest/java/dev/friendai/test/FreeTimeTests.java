@@ -1764,6 +1764,72 @@ public class FreeTimeTests {
         });
     }
 
+    /** A first step the game refuses as its task is built settles the shift, and the owner's plan recovery never runs. */
+    @GameTest(maxTicks = 400)
+    public void aFirstStepRefusalSettlesTheShiftAndNotTheOwner(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        MockOwner owner = mockOwner(h);
+        CompanionEntity companion = registered(h, owner.player().getUUID());
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
+        brains.setGatewayOverride(owner.player().getUUID(), (system, messages, tools) -> {
+            requests.incrementAndGet();
+            return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("no model in tests"));
+        });
+        // Both target=owner and x,y,z: the walk's own factory refuses this while it builds the task, during the
+        // enqueue, before the shift could previously have learned the plan id.
+        com.google.gson.JsonObject walk = new com.google.gson.JsonObject();
+        walk.addProperty("target", "owner");
+        walk.addProperty("x", 1);
+        walk.addProperty("y", 2);
+        walk.addProperty("z", 3);
+        var step = new dev.friendai.execution.queue.QueuedStep(
+                "go_to",
+                walk,
+                null,
+                java.util.List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                java.util.List.of());
+        com.google.gson.JsonObject entry = new com.google.gson.JsonObject();
+        entry.addProperty("tool", "go_to");
+        entry.addProperty("args", walk.toString());
+        com.google.gson.JsonArray stepsJson = new com.google.gson.JsonArray();
+        stepsJson.add(entry);
+        var proposal = new dev.friendai.agent.plan.PlanProposal(
+                new dev.friendai.execution.queue.PlanDefinition(
+                        java.util.List.of(new dev.friendai.execution.queue.PlanNode.Action(step))),
+                stepsJson,
+                "",
+                "");
+        brains.setPlannerOverride(owner.player().getUUID(), input -> CompletableFuture.completedFuture(proposal));
+        driver(h).start(companion, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "walk with me");
+
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner.player().getUUID());
+            // The director may begin its own next activity afterwards; this test is only about the refused shift.
+            var refused = state.history().stream()
+                    .filter(record -> "walk with me".equals(record.goal()))
+                    .toList();
+            h.assertValueEqual(refused.size(), 1, "exactly one record for the refused shift: " + state.history());
+            h.assertTrue(!refused.getFirst().success(), "the shift did not claim success");
+            h.assertTrue(
+                    refused.getFirst().summary().contains("give either target=owner or x,y,z"),
+                    "the record names the concrete failure: " + refused.getFirst());
+            // The director may have asked its own planner afterwards; a recovery turn for the refused plan would be
+            // an ordinary model request through the owner's brain queue instead, which the gateway would have seen.
+            var brain = brains.brainOf(owner.player().getUUID()).orElseThrow();
+            h.assertTrue(
+                    !brain.hasPendingWork(),
+                    "no queued turn exists after the refused shift settled: pending=" + brain.hasPendingWork());
+            h.assertTrue(
+                    !logged(h, owner.player().getUUID(), "plan=3"),
+                    "the refused plan never reached the owner's history");
+            driver(h).stop(owner.player().getUUID(), "test over");
+        });
+    }
+
     @GameTest(maxTicks = 200)
     public void failingPlannerTellsOwnerOneLocalizedLine(GameTestHelper h) {
         GameTestSupport.platform(h, 8);
