@@ -92,21 +92,583 @@ The November 26, 2026 execution audit starts at item 200. The items cover planne
 
 - [x] **223. Verify a finished build against the live footprint after cleanup.** `src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java:776` advances past already matching cells, `:1422` rechecks only paired blocks and `:1483` returns the pending success unchanged after scaffold cleanup. A player, fluid or block update can remove or change an earlier cell, and the build then returns success and deletes its resume record. **Done when** a bounded final pass verifies selected planned cells after cleanup, reports invalidated cells as remaining work and keeps the repair path. A GameTest changes an early ordinary cell during the build and checks the final result.
 
-- [ ] **224. Keep blueprint checkpoint I/O off the server tick.** `src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java:546` and `:1652` synchronously write the first and terminal snapshots, and `src/main/java/dev/friendai/features/construction/minecraft/build/BlueprintStore.java:157` calls `engine/src/main/java/dev/friendai/foundation/persistence/LatestWriteQueue.java:90`, which waits for the key lock and writes on the caller. Terminal deletion also takes that lock at `:115`. A slow disk or in-flight write stops the tick at build start, failure or completion. **Done when** a deliberately stalled writer leaves ticks responsive, first/terminal checkpoint acknowledgement stays ordered and a late write cannot resurrect a completed checkpoint.
+- [x] **224. Keep blueprint checkpoint I/O off the server tick.** `src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java:546` and `:1652` synchronously write the first and terminal snapshots, and `src/main/java/dev/friendai/features/construction/minecraft/build/BlueprintStore.java:157` calls `engine/src/main/java/dev/friendai/foundation/persistence/LatestWriteQueue.java:90`, which waits for the key lock and writes on the caller. Terminal deletion also takes that lock at `:115`. A slow disk or in-flight write stops the tick at build start, failure or completion. **Done when** a deliberately stalled writer leaves ticks responsive, first/terminal checkpoint acknowledgement stays ordered and a late write cannot resurrect a completed checkpoint.
 
-- [ ] **225. Enforce the autonomous building switch at plan admission and activation.** The settings text in `src/main/resources/assets/friendai/lang/en_us.json:1032` says that turning off building stops free time from placing blocks. `engine/src/main/java/dev/friendai/agent/autonomy/NeedsAssessor.java:143` filters agenda entries, but `src/main/java/dev/friendai/server/agent/planner/PlannerInputFactory.java:120` and `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:931` rely on a static deny list without placement tools. **Done when** an autonomous proposal cannot place blocks with the option off, including a held proposal after settings reload, and explicitly owner-directed construction remains available.
+- [x] **225. Enforce the autonomous building switch at plan admission and activation.** The settings text in `src/main/resources/assets/friendai/lang/en_us.json:1032` says that turning off building stops free time from placing blocks. `engine/src/main/java/dev/friendai/agent/autonomy/NeedsAssessor.java:143` filters agenda entries, but `src/main/java/dev/friendai/server/agent/planner/PlannerInputFactory.java:120` and `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:931` rely on a static deny list without placement tools. **Done when** an autonomous proposal cannot place blocks with the option off, including a held proposal after settings reload, and explicitly owner-directed construction remains available.
 
-- [ ] **226. Keep an explicit free-time wish from silently becoming unrelated work.** `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:313` keeps the owner's wish as shift goal but uses the general agenda to choose its need. When the planner is off, `src/main/java/dev/friendai/server/agent/ShiftPlanRequester.java:163` loses the explicit-wish distinction, and `:302` can enqueue a template for the unrelated agenda need. **Done when** planner-off either supplies a deterministic plan that matches the wish or explains why it cannot draft one, with no unrelated work enqueued.
+- [x] **226. Keep an explicit free-time wish from silently becoming unrelated work.** `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:313` keeps the owner's wish as shift goal but uses the general agenda to choose its need. When the planner is off, `src/main/java/dev/friendai/server/agent/ShiftPlanRequester.java:163` loses the explicit-wish distinction, and `:302` can enqueue a template for the unrelated agenda need. **Done when** planner-off either supplies a deterministic plan that matches the wish or explains why it cannot draft one, with no unrelated work enqueued.
 
-- [ ] **227. Compare the world targets of different companions' work.** `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:775` compares other owners' queues with `engine/src/main/java/dev/friendai/agent/autonomy/WorkConflict.java:52`; `:98` treats a raw target string as identity. `src/main/java/dev/friendai/features/places/minecraft/PlaceService.java:243` resolves a place in the companion's own records and dimension. Two different places called home can block one another, while the same actual site under different names can be worked twice. **Done when** distinct owners' homes or dimensions do not conflict and independently named references to the same worksite do.
+- [x] **227. Compare the world targets of different companions' work.** `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:775` compares other owners' queues with `engine/src/main/java/dev/friendai/agent/autonomy/WorkConflict.java:52`; `:98` treats a raw target string as identity. `src/main/java/dev/friendai/features/places/minecraft/PlaceService.java:243` resolves a place in the companion's own records and dimension. Two different places called home can block one another, while the same actual site under different names can be worked twice. **Done when** distinct owners' homes or dimensions do not conflict and independently named references to the same worksite do.
 
-- [ ] **228. Look beyond the first three acquisition variants when a local source exists.** `src/main/java/dev/friendai/features/acquisition/minecraft/task/BatchObtainTask.java:757` offers candidate variants in recipe preference order, keeping three until one is marked failed. `:705` can only rank that slice, so it can choose a speculative trip or serial failed attempts while a fourth valid recipe variant is already available nearby. **Done when** a bounded candidate search uses available evidence to prioritize the locally obtainable fourth variant over speculative work, with a recipe accepting four or more interchangeable ingredients.
+- [x] **228. Look beyond the first three acquisition variants when a local source exists.** `src/main/java/dev/friendai/features/acquisition/minecraft/task/BatchObtainTask.java:757` offers candidate variants in recipe preference order, keeping three until one is marked failed. `:705` can only rank that slice, so it can choose a speculative trip or serial failed attempts while a fourth valid recipe variant is already available nearby. **Done when** a bounded candidate search uses available evidence to prioritize the locally obtainable fourth variant over speculative work, with a recipe accepting four or more interchangeable ingredients.
 
-- [ ] **229. Release planner work when its free-time shift ends.** `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:365` invalidates planning on explicit stop, but `:386` and `:642` end a shift without doing so. `engine/src/main/java/dev/friendai/agent/plan/LlmPlanner.java:165` can start another attempt for the closed shift, and the stale request still occupies the planning slot until completion. **Done when** ending a shift on timeout, return or pause releases its pending request and stops retries, and an eligible new shift does not wait for the old provider.
+- [x] **308. Reserve an acquisition's fallback material while nothing is supplyable yet.** `src/main/java/dev/friendai/features/acquisition/minecraft/task/BatchObtainTask.java:439` (was `ac9d5d77`) replaced the reserve path's `choose(..., true)` with `NeedAllocation.allocate`, which reserves nothing when no candidate plan has supply, so the item the order is about to gather is no longer protected from support work; the planning pass kept its `fallback(next.need())`, and the reserve path lost it. Reproduced by `creative_material_tests_survival_batch_reserves_only_one_candidate_for_alternative_ingredients` (fails on HEAD: `{minecraft:crafting_table=1}` instead of one reserved plank). **Done when** the reserve path names the candidate the planning pass would fall back to, and that GameTest passes with the whole `creative_material_tests_*` class.
 
-- [ ] **230. Retain goal evidence referenced by live queue work.** `engine/src/main/java/dev/friendai/agent/goal/GoalBoard.java:181` trims finished goals after eight records regardless of live references. `src/main/java/dev/friendai/task/queue/CompanionGuardFacts.java:409` loses the completed outcome and the `goal_met` guard at `engine/src/main/java/dev/friendai/execution/queue/Guard.java:1183` becomes unknown. A held dependent plan can remain blocked after its already-met goal is evicted. **Done when** adding later goals and reloading cannot change a live dependency on a settled goal, and retained evidence is bounded and released once unreferenced.
+- [x] **229. Release planner work when its free-time shift ends.** `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:365` invalidates planning on explicit stop, but `:386` and `:642` end a shift without doing so. `engine/src/main/java/dev/friendai/agent/plan/LlmPlanner.java:165` can start another attempt for the closed shift, and the stale request still occupies the planning slot until completion. **Done when** ending a shift on timeout, return or pause releases its pending request and stops retries, and an eligible new shift does not wait for the old provider.
 
-- [ ] **231. Include declared tasks when scoping repair for an unstarted plan.** `engine/src/main/java/dev/friendai/execution/queue/PlanPatchPolicy.java:73` permits whole-tree replacement when no jobs have been emitted. `src/main/java/dev/friendai/server/agent/planner/PlannerInputFactory.java:224` scopes the repair from emitted jobs alone, so a tool outside generic recovery groups can vanish before the first job. **Done when** a held unstarted build plan can be repaired using the same build tool, while the planner still receives only the relevant recovery groups and declared tools.
+- [x] **230. Retain goal evidence referenced by live queue work.** `engine/src/main/java/dev/friendai/agent/goal/GoalBoard.java:181` trims finished goals after eight records regardless of live references. `src/main/java/dev/friendai/task/queue/CompanionGuardFacts.java:409` loses the completed outcome and the `goal_met` guard at `engine/src/main/java/dev/friendai/execution/queue/Guard.java:1183` becomes unknown. A held dependent plan can remain blocked after its already-met goal is evicted. **Done when** adding later goals and reloading cannot change a live dependency on a settled goal, and retained evidence is bounded and released once unreferenced.
+
+- [x] **231. Include declared tasks when scoping repair for an unstarted plan.** `engine/src/main/java/dev/friendai/execution/queue/PlanPatchPolicy.java:73` permits whole-tree replacement when no jobs have been emitted. `src/main/java/dev/friendai/server/agent/planner/PlannerInputFactory.java:224` scopes the repair from emitted jobs alone, so a tool outside generic recovery groups can vanish before the first job. **Done when** a held unstarted build plan can be repaired using the same build tool, while the planner still receives only the relevant recovery groups and declared tools.
+
+The November 30, 2026 follow-up audit starts at item 232. The findings below cover failures in save and restore, transfer accounting, turn ordering and planner admission at commit `5ffd20f8`.
+
+- [ ] **232. Load admitted work even when queue limits change or referenced archives exceed the history limit.** `src/main/java/dev/friendai/server/execution/persistence/TaskPersistenceCoordinator.java:81` decodes using current settings, and `engine/src/main/java/dev/friendai/execution/queue/QueueSave.java:202` rejects the entire queue when it exceeds current job, plan or archive limits. `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:1157` also deliberately retains referenced archives above the history limit under unchanged settings. The restore failure at `TaskPersistenceCoordinator.java:288` discards work, checkpoints and pause. **Done when** a lower admission limit preserves already-admitted work and holds across restart, and six archives referenced by a live plan round-trip under a five-entry history limit without losing the queue.
+
+- [ ] **233. Commit furnace input and fuel against the same live inventory.** `src/main/java/dev/friendai/features/cooking/minecraft/task/SmeltTask.java:713` plans from copied input stacks. At `:1004` fuel selection can spend those same items, and `:1022` loads the copied input before trying to remove it from inventory and ignoring the short debit. `src/main/java/dev/friendai/features/cooking/minecraft/FuelPolicy.java:41` allows logs as fallback fuel, so charcoal production can debit one batch and load it in both slots. **Done when** input and fuel allocations cannot overlap, removal and insertion settle together, and only the stock actually transferred is credited after inventory changes or a partial fit. Cover both furnace and campfire input paths.
+
+- [ ] **234. Revalidate a cooking batch before collecting or refuelling.** `src/main/java/dev/friendai/features/cooking/minecraft/task/SmeltTask.java:889` checks interaction during approach. At `:1184` the wait loop accepts any furnace at the coordinate, extracts any result and can refuel it at `:1238` without checking the loaded batch identity, current access, or a match to its recipe output. After a station is replaced or repurposed, unrelated output can be counted under the original recipe and the task can report success at `:1254`. **Done when** replacement, changed access and mismatched output stop the batch without taking or adding items, and the outcome is based on the original batch's verified result.
+
+- [ ] **235. Preserve delivery evidence while live goals still need it.** `src/main/java/dev/friendai/features/inventory/minecraft/task/GiveItemsTask.java:341` records the hand-over on the body. `src/main/java/dev/friendai/entity/CompanionEntity.java:146` never saves this state, `engine/src/main/java/dev/friendai/features/inventory/DeliveredLedger.java:57` drops it after 32 newer stack records, and `src/main/java/dev/friendai/task/queue/CompanionGuardFacts.java:200` relies on it to prove delivery. A multi-step order can hand over an item and lose proof before completion after a reload or many later stacks. **Done when** confirmed deliveries remain checkable by their live goal across reload and backlog turnover, unrelated old deliveries do not satisfy a new goal, and evidence can be pruned after its last reference ends.
+
+- [ ] **236. Validate tool-call correlation before applying world effects.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:1720` normalizes calls without checking unique IDs, then `:1746` can run two occurrences of one ID and `:1782` emits both results. The provider transcript can become ambiguous and the same item drop or enqueue can execute twice. **Done when** duplicate provider call IDs cannot yield duplicate effects or invalid tool history, while two calls with distinct IDs and equal arguments still run independently.
+
+- [ ] **237. Settle failed or truncated provider replies before admitting actions.** `engine/src/main/java/dev/friendai/agent/llm/protocol/OpenAiResponsesProtocol.java:144` treats a failed HTTP-200 response as an ordinary end when no calls were decoded. `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:1678` handles an exception but ignores the response stop reason, then `:1732` can close silently or `:1746` execute the available prefix of a truncated action batch. **Done when** provider failure and truncation produce a typed outcome, incomplete action batches cannot commit a prefix as if the reply ended normally, and the next owner turn starts.
+
+- [ ] **238. Preserve owner command order across voice and chat boundaries.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:836` selects the first audience and `:846` removes every matching event from the whole queue. With a turn pending, text A, voice B and text C become A+C followed by B. An older command can execute after the newer correction. **Done when** changing audience splits the principal's ordered stream at that boundary, gateway prompts and tool effects follow A, B, C, and each reply keeps its audience.
+
+- [ ] **239. Resume a count-mining job from its remaining quota after reload.** `src/main/java/dev/friendai/features/mining/minecraft/task/MineBlocksTask.java:517` and `:630` increment a live counter, but the task supplies no checkpoint and `src/main/java/dev/friendai/server/execution/persistence/TaskRestoreRegistry.java:60` excludes it from committing tools. `src/main/java/dev/friendai/server/execution/persistence/TaskPersistenceCoordinator.java:205` can rebuild it from the original arguments after it already broke blocks. **Done when** a four-block job saved after the first break removes only three more blocks after restore, and unreadable committing progress asks for a decision rather than silently replaying.
+
+- [ ] **240. Admit recovery plans for the work that remains on a partially met order.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java:443` computes fresh unmet criteria, but `:486` still passes the original full intent for an active goal. `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:413` checks that full intent, so a correct recovery plan for only the missing item is refused or must repeat a completed delivery. **Done when** a two-item order with one verified delivery accepts a recovery plan for the other item and still rejects omissions in the actual residual work.
+
+- [ ] **241. Keep build-site proof after the linked plan ends.** `src/main/java/dev/friendai/server/agent/tools/GoalTools.java:189` derives the site only from a live linked plan, while `src/main/java/dev/friendai/server/agent/CompanionSessions.java:861` releases that link at settlement. `engine/src/main/java/dev/friendai/agent/goal/GoalCoverage.java:194` then uses the no-site fallback, so an unrelated pre-existing block can prove a known-site build after plan archival. **Done when** the goal retains the evidence scope through plan release and reload, rejects a criterion elsewhere, and can still finish against verified results at the actual site.
+
+- [ ] **242. Calculate guaranteed retained stock at the end of every executable plan path.** `engine/src/main/java/dev/friendai/agent/goal/PlanPathWalk.java:63` subtracts a producer's own count from its planned count, while `:77` takes the larger retained share of mutually exclusive paths. Admission can reject a valid two-obtained/one-delivered plan or accept a plan where only one branch leaves the required stock. **Done when** the same tests accept a real surplus after hand-over and reject any plan with a successful branch that leaves too few items.
+
+- [ ] **243. Keep prerequisite archives referenced by live deferrals.** `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:1166` indexes job and plan guards but ignores the `until` guard in `engine/src/main/java/dev/friendai/execution/queue/QueueHold.java:12`. A timed deferral can lose proof of its completed prerequisite while waiting for the time condition, leaving the job held indefinitely. **Done when** a job deferred until both a plan completes and a wake time arrives becomes ready after the delay even if newer plans overflow archive history.
+
+- [ ] **244. Propagate planner stop and timeout to the active provider attempt.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java:338` returns a dependent future and `engine/src/main/java/dev/friendai/agent/plan/LlmPlanner.java:96` completes the request future on timeout without cancelling its transport. The obsolete exchange can stay active while another paid attempt begins. **Done when** owner stop or the attempt deadline cancels the current HTTP exchange, retries start only after the previous exchange is closed, and a late result cannot enter the queue.
+
+- [ ] **245. Apply the same measurable-order check to a preview and its approval.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java:356` validates a proposed owner order by sending only steps to `plan_validate`, but `:465` passes the original measurable intent at approval. A missing delivery can be presented as a ready proposal and then rejected deterministically after the owner approves it. **Done when** preview and approval use the same admission rules, an incomplete plan is refused before it is offered, and preview does not mutate the queue.
+
+- [ ] **246. Scope recipient and quantity modifiers to the action they describe.** `engine/src/main/java/dev/friendai/agent/goal/OrderIntent.java:209` computes recipient and retained-stock modifiers for the whole text, then `:237` applies them to every recognized item. In a combined delivery and gathering order this can require handing over the resource the owner only asked to mine. **Done when** a mixed order keeps each item's recipient and quantity attached to its own action, while an ambiguous clause is not turned into a mandatory delivery.
+
+- [ ] **247. Save long-running checkpointed tasks without timing out the save format.** `src/main/java/dev/friendai/features/farming/minecraft/task/TendFarmTask.java:115` disables timeout and still supplies a checkpoint at `:120`. `src/main/java/dev/friendai/server/execution/persistence/TaskPersistenceCoordinator.java:68` forwards elapsed active ticks unchanged to `src/main/java/dev/friendai/server/execution/persistence/SavedExecution.java:36`, which throws once the counter exceeds one million ticks. `src/main/java/dev/friendai/server/companion/persistence/CompanionBodyCodec.java:27` does not catch that failure. **Done when** an indefinite checkpointed task saves, restores and survives a death-carry save after exceeding that counter, while a timed task's remaining budget still survives reload.
+
+- [ ] **248. Preserve an unsupported execution record when the entity is saved again.** `src/main/java/dev/friendai/server/execution/persistence/SavedExecutionCodec.java:73` rejects a future version. `src/main/java/dev/friendai/server/execution/persistence/TaskPersistenceCoordinator.java:288` reports and discards it, and `src/main/java/dev/friendai/server/companion/persistence/CompanionBodyCodec.java:27` writes only live state. Saving the companion under an earlier mod version can erase the newer version's queue and checkpoints before the player reinstalls it. **Done when** loading and autosaving an entity with an unsupported execution version preserves the original payload and reports why it is unavailable, and current-format work still loads and saves normally.
+
+- [ ] **249. Make ground movement follow smooth, safe lines at arbitrary angles.** The companion already walks diagonally between neighbouring cells (`engine/src/main/java/dev/friendai/foundation/spatial/MoveGenerator.java:125`). `engine/src/main/java/dev/friendai/foundation/spatial/PathSmoother.java:43` merges only steps that point in the same direction, so an open-field route at an angle other than 0, 45 or 90 degrees can still alternate between cardinal and diagonal legs. `src/main/java/dev/friendai/world/movement/PathExecutor.java:477` steers through those legs, and `:745` requires a tighter arrival radius when the next leg turns. The companion can repeatedly aim, brake and correct its line on ground a player would cross in one motion.
+
+  **Route.** Extend the existing `Navigator`, `PathSmoother` and `PathSteering` flow. Keep A* for discovering traversable routes and their required actions. Within ordinary walk sections, test bounded shortcuts from the companion's actual feet toward a farther point. Allow direct travel at an arbitrary angle on open ground and choose smooth transitions where the route bends. Check the full body width, head clearance, support and actual floor height along each shortcut, including beside corners and over slabs, snow or carpet. Check the route against live terrain as it is followed. If a safe shortcut cannot be confirmed or an obstacle appears, follow the original safe leg or replan from the current position. Door use, jumps, drops, climbing, swimming, digging and placing supports are explicit action boundaries and keep their existing execution order and constraints.
+
+  **Steering.** Look ahead along the safe part of the route so the companion can turn progressively and keep moving through gentle bends. Brake for sharp turns, tight passages and the real destination. Skip intermediate cell centres when the body can cross the corridor safely, maintain the existing arrival precision for exact orders, and preserve the configured walking, sneaking and sprinting behaviour. Test follow retargeting from the live position so a moving owner does not cause backtracking, shuffling or repeated heading reversals. Keep shortcut checks and replans within the existing shared server-tick search budget.
+
+  **Low ceilings.** The maintainer observed repeated head collisions near overhead blocks. `engine/src/main/java/dev/friendai/foundation/spatial/MoveGenerator.java:144` checks the planned jump's cells, while `src/main/java/dev/friendai/world/movement/PathExecutor.java:517` can also request a jump as a generic stall recovery. Reproduce normal ascents, diagonal entries and stalled walking from off-centre positions. Before starting an ascent or a recovery jump, check clearance along the live body's path, including nearby overhangs and partial collision shapes. Where the opening is reachable, align under it before jumping. If the available clearance cannot support the move, choose another leg or report the block instead of retrying the same jump. In GameTests, a traversable low corridor and a corner with an overhang complete without head impacts, and a blocked ascent produces one bounded recovery without head-bumping loops.
+
+  **Descent during mining.** The maintainer observed slow movement onto lower blocks while gathering resources. `src/main/java/dev/friendai/features/mining/minecraft/mining/MiningSession.java:603` can plan and execute one exploration edge at a time, and `:411` handles a separate fallback that breaks the support after a stall. Record ticks spent searching, lining up at the edge, dropping, confirming the landing and resuming work. Prefer a nearby safe step-down or existing staircase when it reaches the work, and follow consecutive verified steps without waiting or replanning at every landing. Keep return-route checks, drop and lava limits, support protection, tool and inventory rules, and protection of drops before breaking anything. In GameTests, dry one-block and diagonal step-downs into an already-open mining route reach the next working stance with fewer non-moving ticks than the baseline. Unsafe drops or a blocked return still cause a clear refusal. Include a case with actual digging so the measured navigation improvement is separated from block break time.
+
+  **Canopy jumps and ledges.** The maintainer observed routes that looked correct in the overlay but failed during a turn or descent across trees. `src/main/java/dev/friendai/world/movement/PathExecutor.java:588` can accept take-off at the edge even when lateral alignment fails, and `:657` carries the take-off velocity through flight. Verify the route against the live approach direction, body clearance, take-off support, momentum and landing footprint. Slow down before a tight turn or exposed ledge, align before committing to the leap or step-down, and confirm stable footing before the next turn or jump. If the landing or approach becomes unsafe, brake while there is still support and replan. GameTests cover an angled approach, two gaps with a tight turn on a narrow intermediate landing, a lower landing followed by a turn, and a landing removed just before commitment. Accepted crossings land on the intended support without falling to the ground or taking fall damage. The changed route is refused before take-off when no safe alternative remains. Capture planned position, actual feet position, heading and movement phase on failure so the test distinguishes search from execution.
+
+  **Done when** a deterministic open-ground fixture with unequal X/Z displacement and an off-centre start stays near the direct line, travels at most 105% of the straight-line distance and has no intermediate halt caused by steering. A wide bend shows fewer sharp heading changes than the baseline. GameTests cover diagonal clearance by a wall or fence, a narrow L-shaped passage, uneven ground and a drop edge, a late obstruction, a moving follow target and precise arrival. Existing traversal tests cover doors, jumps, swimming, support placement and pause/resume. Record horizontal distance, movement ticks, sharp heading changes, stationary ticks after departure and search work before and after on the same fixtures. In a manual comparison, ordinary walking and following look continuous at player view.
+
+The vanilla capability follow-up starts at item 250. Items 251–258 and 260 build the first Survival itinerary. Item 250 verifies it from an empty inventory with one order, and item 259 covers the stronger case with no real players in the End. Items 261–274 broaden coverage beyond the first completion. Existing movement, persistence and planner work remains in its original items.
+
+- [ ] **250. Verify one complete Survival run in a real world.**
+
+  **Evidence and entry points.** `src/test/java/dev/friendai/server/agent/tools/ToolInventoryTest.java:55` checks the registry. `src/test/java/dev/friendai/agent/eval/LiveScenarioRunner.java:27` explicitly uses fake tools, and `engine/src/testFixtures/java/dev/friendai/agent/eval/ScenarioRunner.java:138` reports unscripted fake successes. Existing TODO 105 owns the live evaluation gap.
+
+  **Mini-plan.** Reuse the real-world evaluation work from item 105 and drive scripted decisions through the actual registry, queue and companion in Minecraft. Start with separate short stage fixtures and add a continuous seeded survival scenario once the required actions ship. Record inventory deltas, task effects, dimension, fight state, and completion/partial/blocker outcomes. Run at least two seeds or materially different fixture layouts for route variability. Keep a live-provider run optional so model behaviour and world execution can be measured independently.
+
+  **Dependencies.** Use the world execution backend from item 105. Run the full route after items 251–258 and 260. Treat item 259 as a separate acceptance gate for no real player in the End.
+
+  **Done when.** A deterministic acceptance scenario asserts real world effects at each stage and rejects a fake success, a supplied final inventory, or a dragon the owner defeated. Run from an empty bag with one owner order and no in-world help. The companion defeats the vanilla dragon, the vanilla exit portal opens, and the companion returns alive. Report the configuration, seed, time, deaths, recovery events and failure stage.
+
+- [ ] **251. Advance an approved objective in bounded, resumable stages.**
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/PlannerAdapter.java:64` caps model plans at twelve actions. `engine/src/main/java/dev/friendai/agent/plan/PlannerPrompt.java:20` asks for the whole objective. `src/main/java/dev/friendai/server/agent/AgentIdleTick.java:112` uses nudge backoff and existing goals. `engine/src/main/java/dev/friendai/execution/queue/Guard.java:344` onwards has item, block, dimension and other checkable conditions, but no dragon-fight completion evidence.
+
+  **Mini-plan.** Reuse the existing goal, guard, outcome and execution stores. Define stage transitions from live inventory, known places, portal and fight facts. Bind later stages to verified results instead of asking the model to invent future coordinates. Queue one bounded stage at a time. Update the planning prompt to ask for the current stage and add a typed next-stage or blocker result. Preserve stop, pause and explicit owner authorization through every hand-off.
+
+  **Dependencies.** Coordinate checkpoint safety with items 200, 232, 239 and 240. Use the stage fixtures from item 250 to verify the current and next objectives.
+
+  **Done when.** One approved order can continue from a completed stage without follow-up messages. Partial steps won't be repeated after reload, failed checks don't advance a stage, and an owner stop cancels continuation. Use TODO 200, 232, 239 and 240 as relevant prerequisites for safe execution and recovery.
+
+- [ ] **252. Reach a Nether portal from an empty inventory.**
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java:88` requires carried obsidian and ignition when no local portal exists. `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:694` bounds which block families can be explored without evidence. `src/main/java/dev/friendai/features/acquisition/minecraft/search/DropIndex.java:339` does not include obsidian in its surface families. `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:69` offers no directed bucket operation.
+
+  **Mini-plan.** Compose current felling, crafting, tool progression, excavation, food and ignition using a real survival fixture. Add lawful obsidian discovery from visible ruined portals/known sources. Use a safe mineral route with an acquired pickaxe first. Add portal casting as a separate optional route after checked bucket use. Connect verified inventory to existing portal construction.
+
+  **Dependencies.** Use existing crafting and mining first. Item 262 enables the optional portal-casting route.
+
+  **Done when.** The companion starts without gear, acquires the required pickaxe and other supplies, then builds and lights or validly uses a discovered portal. Verify actual tool durability and material consumption. Unreachable lava or no confirmed source gives a recoverable blocker.
+
+- [ ] **253. Carry a plan through a portal and find the way back.**
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java:88` registers portal travel with plannable=false. `src/main/java/dev/friendai/features/navigation/minecraft/task/TravelThroughPortalTask.java:143` selects nearby Nether portals, `:276` records the source, and `:441` can settle on the other side without storing that portal. `src/main/java/dev/friendai/server/agent/chat/CompanionRouting.java:36` restricts ordinary owner chat to the current dimension and hearing radius.
+
+  **Mini-plan.** Teach the existing portal task and `NavigationCheckpoints` to admit an explicit owner itinerary and retain the current step across the body replacement in `CompanionEntity.teleport`. Record both verified portal approaches and expected dimensions via the place book. Validate real landing support and a path out of the portal. Return or give a typed blocker on changed terrain. Persist the approval before departure and surface status and stop through an existing owner control surface if remote operation is in scope.
+
+  **Dependencies.** Provide the cross-dimension execution and return contract that items 257 and 260 will reuse.
+
+  **Done when.** Start from a newly created portal, travel beyond the local entry radius, reload, and return through the actual paired portal without spare obsidian or owner movement. An obstructed exit does not silently succeed. The existing direct travel contract still passes.
+
+- [ ] **254. Verify structure identity and reach a usable entrance.**
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/knowledge/search/StructureMarkers.java:75` includes a one-marker bastion entry with naturally occurring materials. `src/main/java/dev/friendai/features/acquisition/minecraft/search/SearchTargets.java:109` returns the remembered structure as a place. `src/main/java/dev/friendai/features/acquisition/minecraft/task/SearchResourceTask.java:385` uses a stronghold eye as a directional clue, and `src/gametest/java/dev/friendai/test/TargetSearchTests.java:372` checks eye spending.
+
+  **Mini-plan.** Separate clue, suspected location, verified structure and reachable entrance in the existing search/evidence model. Require corroboration or structural geometry before saving a verified site. For stronghold search, do not spend an eye if the operation cannot derive a clue. Inspect connected rooms for a valid portal ring once the stronghold is found.
+
+  **Dependencies.** Use the real-world search fixtures in item 250. Items 255 and 256 consume the verified result.
+
+  **Done when.** Natural blackstone and magma don't confirm a bastion. A legitimate fortress or bastion yields a verified approach. A stronghold marker alone cannot satisfy “find the End portal room.” A missing heading or exhausted search budget has an honest result and an interpretable resource debit.
+
+- [ ] **255. Obtain the real drops needed to craft Eyes of Ender.**
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/search/DropIndex.java:213` indexes mob loot, `src/main/java/dev/friendai/features/acquisition/minecraft/search/WorldScan.java:34` sets a local mob radius, and `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:1253` uses nearby mobs for hunt steps. `src/main/java/dev/friendai/features/trading/minecraft/tool/TradingTools.java:658` gates barter separately. Vanilla supplies both intermediate crafting recipes in its own data.
+
+  **Mini-plan.** Compose the verified fortress route with bounded encounter search, combat and pickup, then recheck actual rods, pearls, powder and finished eyes. Choose between qualified endermen, discovered loot and owner-authorized barter with live costs. Reuse the equipment, navigation and loot machinery. Maintain a supply target for eyes spent finding the portal separately from eyes needed to open the ring.
+
+  **Dependencies.** Use the fortress evidence from item 254 and portal itinerary from item 253.
+
+  **Done when.** In a real world fixture, the companion gets rods and pearls through gameplay and crafts eyes without preloaded ingredients. Include a poor drop roll, a failed hunt and a budgeted barter alternative. Losing a drop does not count toward the recipe.
+
+- [ ] **256. Activate a real End portal.**
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/interaction/minecraft/task/UseBlockTask.java:194` restricts generic block use to selected mechanisms. `src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java:42` requires a block item. `src/main/java/dev/friendai/task/interact/CompanionHands.java` owns permission-checked item interactions. Vanilla `net/minecraft/world/item/EnderEyeItem.java:36` applies eyes and validates the frame pattern.
+
+  **Mini-plan.** Take the verified ring and read its live shape and already-filled sockets. Request remaining eyes, approach each authorized empty socket, and use the existing hand adapter to perform the real vanilla interaction. Re-read the result and checkpoint only verified changes. Do not pass a raw setter as proof of activation.
+
+  **Dependencies.** Consumes the verified ring from item 254 and eyes from item 255. Item 257 starts only after activation is verified.
+
+  **Done when.** A partially filled ring consumes exactly the missing number of eyes, opens an actual traversable portal, and can resume mid-activation without double spending. Invalid shapes, lost access and changed frames fail safely.
+
+- [ ] **257. Enter the End and return through the exit portal.**
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java:191` rejects the End as destination/source. `src/main/java/dev/friendai/features/navigation/minecraft/task/TravelThroughPortalTask.java:698` searches Nether-portal blocks. Vanilla `net/minecraft/world/level/block/EndPortalBlock.java:63` accepts eligible non-player entities; exit destination differs from the player's bed return.
+
+  **Mini-plan.** Add entry and exit strategies to existing travel, with explicit active portal identity and landing verification. Start from the vanilla spawn platform, verify a safe way onto the island, resume the next stage and record the actual return destination before regrouping. Do not reuse Nether-frame construction or Nether coordinate scaling.
+
+  **Dependencies.** Build on items 253 and 256. Coordinate the exit verification with item 258.
+
+  **Done when.** Both legs use real vanilla portals, preserve the same approved objective through a save/reload and report the actual arrival dimension and place. Exercise safe movement from the End spawn platform and a changed or unavailable exit.
+
+- [ ] **258. Fight the dragon and prove the victory.**
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/combat/minecraft/tool/CombatTools.java:195` rejects avoided mobs. `engine/src/main/java/dev/friendai/foundation/targeting/ThreatRules.java:11` lists the dragon. Generic combat is built around ordinary targets in `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java`. Vanilla `net/minecraft/world/entity/boss/enderdragon/EnderDragon.java:434` attaches damage to multipart targeting and filters the source at line 448. Vanilla crystals have their own entity and damage lifecycle.
+
+  **Mini-plan.** Keep passive dragon avoidance and add a bounded, owner-approved boss task. Read live fight state, match the dragon and crystals to that fight, check loadout and cover, handle crystal healing and caged crystals, and change aim/tactics with phases. Verify a legal damage source in a GameTest before tackling the full fight. Write a typed victory receipt through `src/main/java/dev/friendai/server/agent/SessionEvents.java` and `engine/src/main/java/dev/friendai/agent/verify/OutcomeChecker.java`.
+
+  **Dependencies.** Requires the End travel and landing contract from item 257. Start with an observing player. Item 259 covers the case without real players in the End.
+
+  **Done when.** With an observing player in range who never fights, the companion damages the intended vanilla dragon, handles crystals, survives or reports a controlled failure, and only reports victory after the real fight settles and the exit opens. Optional egg collection gets its own world check. The test must reject a spawn removed by a command or by another actor as companion victory.
+
+- [ ] **259. Support an approved End expedition with no real player in the End.**
+
+  **Evidence and entry points.** Vanilla `net/minecraft/world/level/dimension/end/EnderDragonFight.java:177` gates updates on players in the boss event. At line 373 it populates participants from eligible `ServerPlayer` instances in that level. `engine/src/main/java/dev/friendai/agent/tick/GoalTickPolicy.java` also requires the owner online for ordinary goal nudges.
+
+  **Mini-plan.** Make this a separate compatibility and product decision after the observed fight. Verify the narrowest mechanism by which a named, approved companion can participate in a live End fight on a running server. Reuse the existing dimension and chunk lifecycle. Bound runtime and revoke the participant at stop, death, owner cancellation or world shutdown. Keep reward attribution and genuine fight progression observable. If the chosen compatibility seam cannot safely support this mode, pause the expedition with a clear presence requirement and leave the capability gap open.
+
+  **Dependencies.** Follow item 258. Review the vanilla compatibility seam and reward attribution with the maintainer before changing server behavior.
+
+  **Done when.** On a running dedicated server, with zero real players in the End, a single owner-approved expedition settles a genuine vanilla fight and returns. Verify stop, lease release and restart during the encounter.
+
+- [ ] **260. Recover across dimensions and continue from the next unfinished stage.**
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/task/RecoverDropsTask.java:92` abandons a death site in another dimension. `src/main/java/dev/friendai/entity/CompanionEntity.java:1545` handles body replacement on teleport. `src/main/java/dev/friendai/server/execution/persistence/TaskPersistenceCoordinator.java:205` is the restore/reconstruction boundary.
+
+  **Mini-plan.** Bind the death record and item receipts to the actual dimension. Reuse verified portal approaches and normal death recovery with a recovery budget and a minimum spare kit. On load, reconstruct the current stage from completed world effects and remaining work. Distinguish irrecoverable drops, a route that no longer exists, and a task that can safely retry. Confirm owner stop and cancellation still take precedence.
+
+  **Dependencies.** Reuse items 253 and 257. Test death and reload with the actual action checkpoints from items 256 and 258.
+
+  **Done when.** Test restart before and after a crossing, death in the Nether/End, expired or lost drops, and resume after partial activation. Nothing duplicates already committed material consumption or loot. An impossible retrieval returns a specific blocker and ends automatic retries.
+
+- [ ] **261. Add exact block use and redstone commissioning.**
+
+  **Files and steps.** `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:69` and `src/main/java/dev/friendai/features/interaction/minecraft/task/UseBlockTask.java:194` own the public tool and its restricted block-state handling. Extend them with narrow, typed desired states. Reuse permission-checked vanilla clicks, read state before and after, keep attempts bounded, and keep blueprint placement in its existing task. Expose allowed state and signal evidence to the planner.
+
+  **Done when.** Configure repeater delay and comparator mode at exact coordinates, verify the resulting signal in a test circuit, rerun idempotently, and refuse a protected or unreachable component.
+
+- [ ] **262. Use buckets for deliberate fluid work.**
+
+  **Files and steps.** `src/main/java/dev/friendai/features/fire/minecraft/FireHands.java:57` and `src/main/java/dev/friendai/task/interact/CompanionHands.java` already handle water and bucket use. Extend the interaction route with explicit source/cell selection, reach, protection and fluid footprint checks. Reuse rate limits and item reconciliation before integrating the action with farming or portal casting.
+
+  **Done when.** Fill a bucket from a verified source, irrigate the requested field cell and confirm the exact item and world outcomes before farming. A protected or wrong source, evaporation, flooding risk or lack of container yields a bounded refusal.
+
+- [ ] **263. Complete boat and minecart journeys.**
+
+  **Problem and entry points.** `src/main/java/dev/friendai/features/interaction/minecraft/task/MountTask.java:27` settles after attachment. `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:49` exposes boarding and dismounting without a journey goal. `src/main/java/dev/friendai/features/navigation/minecraft/task/FollowTask.java` owns following.
+
+  **Mini-plan.** Start with owner-driven passenger travel, stable vehicle identity, boarding permission and a verified stop at a destination. Hand movement to the vehicle while riding and rejoin ground navigation at a safe dismount. Add bounded boat piloting with approach, docking and collision checks, then validate minecart journeys over existing rails. Vehicle control must release cleanly on pause and cancellation.
+
+  **Done when.** The companion boards a real available passenger seat, crosses water and dismounts safely at a requested destination. An occupied seat yields a clear result. Separate fixtures cover an actual piloted crossing, an interrupted journey and a minecart reaching a real stop.
+
+- [ ] **264. Extend real inventory transfers to mobile storage.**
+
+  **Files and steps.** `src/main/java/dev/friendai/features/inventory/minecraft/tool/StorageTools.java:120` accepts fixed block coordinates. `src/main/java/dev/friendai/task/interact/ContainerAccess.java:37` resolves block entities. Add mobile endpoints keyed by entity UUID plus current level, with normal authorization and same inventory accounting. Resolve again at activation and transfer. Treat an owner Ender Chest as a distinct explicitly selected endpoint because its identity is the player, and validate game-side custody before enabling it.
+
+  **Done when.** A moving chest boat or chest minecart can exchange exact item quantities with a normal chest without choosing a nearby substitute. Restart and full-destination tests preserve the accounting. Player-scoped storage cannot open for a different owner.
+
+- [ ] **265. Expand farming to crops harvested by use.**
+
+  **Files and steps.** `src/main/java/dev/friendai/features/farming/minecraft/Crops.java:25` handles a limited set of harvest facts. `src/main/java/dev/friendai/features/farming/minecraft/FarmPass.java` owns the live pass. Add bounded harvest-by-use actions for sweet and glow berries before expanding other crop families. Verify that the adapter records actual harvested drops and only cares for the intended plant. Leave replanting logic with the existing farm.
+
+  **Dependencies.** Use item 262 for irrigation scenarios. Harvest-by-use should also work in an already irrigated field.
+
+  **Done when.** A mixed field harvests mature plants without breaking the bush, skips unripe/protected plants, keeps capacity and ordinary replant checks, and preserves the farm pass when interrupted.
+
+- [ ] **266. Reach End cities and bring back real loot.**
+
+  **Files and steps.** `engine/src/main/java/dev/friendai/features/knowledge/search/StructureMarkers.java:134` closes the current list without End cities. Extend `StructurePolicy` and the current search adapter with End-specific evidence. Reuse the End travel and anchor work with a separate vanilla End gateway route. Add safe ship access and confirmed retrieval using existing interaction and transfer tools where applicable.
+
+  **Dependencies.** Requires the fight and portal work in items 257–258. Gate the travel and loot checks on world evidence from item 254.
+
+  **Done when.** After a real fight, travel through an available gateway to the outer islands, locate a verified End city or ship, retrieve specific loot from the actual source and return. An accessible city and an accessible ship are distinct checks. Verify behavior after reload and when an approach crosses a void or is blocked.
+
+- [ ] **267. Glide and land in Survival with elytra.**
+
+  **Problem and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/tool/FlightTools.java:45` gates flight on creative mode. `src/main/java/dev/friendai/world/movement/FlightNavigator.java` supplies movement integration, and `src/main/java/dev/friendai/world/equipment/Equipment.java` owns equipment evaluation.
+
+  **Mini-plan.** Add a bounded Survival task with real elytra equipment and launch, vanilla rocket boost, terrain and route checks, reserve management, and landing. Reuse the existing task and movement seams with a Survival-specific control policy and item consumption. Use a plain verified rocket from item 270 and loot from item 266 in the end-to-end case.
+
+  **Dependencies.** Use the looted glider from item 266 and Survival boost rockets from item 270 in the full route fixture.
+
+  **Done when.** The companion equips a durable elytra, launches, boosts with one actual carried rocket, and lands safely using Survival movement. An unsafe launch, exhausted reserve or unavailable destination gives a concrete refusal.
+
+- [ ] **268. Complete a trial-chamber encounter and open a real vault.**
+
+  **Problem and entry points.** `engine/src/main/java/dev/friendai/features/knowledge/search/StructureMarkers.java:103` can identify trial chamber clues. `src/main/java/dev/friendai/features/interaction/minecraft/task/UseBlockTask.java:194` has no item-backed vault operation. Inspect the bundled 26.3 `TrialSpawner` and `VaultBlock` participation and reward rules before designing activation.
+
+  **Mini-plan.** Reuse verified structure searches, existing combat and inventory transfer. Add a bounded encounter task that follows observed spawner state and collects a real matching key. Use the carried key against an exact vault and verify the actual recipient and vanilla reward. Keep normal and ominous encounters distinct when choosing a key.
+
+  **Dependencies.** Reuse verified structure approaches from item 254. Use the interaction policy from item 261 where applicable.
+
+  **Done when.** A real fixture starts an approved encounter, produces and obtains the matching key, opens the intended vault and verifies its loot. Wrong key, another actor's reward and an already used/unavailable vault each settle safely.
+
+- [ ] **269. Keep a vanilla gameplay coverage matrix tied to released tools.**
+
+  **Files and steps.** `src/test/java/dev/friendai/server/agent/tools/ToolInventoryTest.java:41` distinguishes world assertions from registry checks. Use its emitted tool classifications and `site/app.js` capability entries as existing views. Add a gameplay-family matrix with existing owner/trusted/admin access, direct/queued availability, persistence and actual fixture evidence. Build world scenarios for missing families before adding fine-grained variants. Use the bundled story, Nether, End, adventure and husbandry advancements as an inventory of candidate scenarios and record the world condition separately from the player's own achievements.
+
+  **Dependencies.** Track item 250 as the progression benchmark. Use the matrix to scope and prioritize future vanilla scenarios.
+
+  **Done when.** Every advertised vanilla family identifies a real test or a labeled gap. Representative variants use the same data-driven adapter. The matrix distinguishes the main survival run from breadth milestones and from datapack-specific behavior.
+
+- [ ] **270. Craft input-dependent vanilla recipes.**
+
+  **Problem and entry points.** `src/main/java/dev/friendai/features/crafting/minecraft/RecipeIndex.java:110` indexes static recipe forms. `src/gametest/java/dev/friendai/test/CraftingTests.java:272` explicitly expects vanilla firework rockets and other special recipes to be skipped. `src/main/java/dev/friendai/features/crafting/minecraft/task/CraftTask.java` commits the live recipe result and item changes.
+
+  **Mini-plan.** Extend the existing recipe/task contract for results that depend on selected components, counts or patterns. Start with plain boost rockets for item 267. Add smithing trims as a separate fixture for upgrades that retain the base stack's components. Keep exact inputs, ingredient remainders and atomic accounting in the existing craft path. Expose supported recipes in the current recipe tools.
+
+  **Done when.** A plain rocket has the intended flight duration directly from the carried ingredients and consumes each stack exactly once. A supported trim changes the expected component and preserves enchantment and wear. An incomplete selection gives a recipe-specific refusal.
+
+- [ ] **271. Tame and ready a horse for the owner.**
+
+  **Problem and entry points.** `src/main/java/dev/friendai/features/animals/minecraft/task/TameTask.java:25` only tames wolves, cats and parrots. `src/main/java/dev/friendai/features/interaction/minecraft/task/MountTask.java:27` confirms attachment without establishing horse ownership or saddle readiness.
+
+  **Mini-plan.** Use native horse taming and equipment interactions through the existing animal and mount adapters. Match the explicit animal by identity and check current ownership before trying. Bound attempts and verify the real change to the owner's UUID and its saddle inventory. Reuse the vehicle dismount and movement hand-off from item 263 for trip tests.
+
+  **Done when.** The companion tames the intended wild horse for the owner and equips exactly one carried saddle. An occupied, protected or other-owned animal is preserved. An interrupted or unsuccessful attempt reports the live ownership and equipment state.
+
+- [ ] **272. Explore an ocean monument as a bounded underwater expedition.**
+
+  **Problem and entry points.** `engine/src/main/java/dev/friendai/features/knowledge/search/StructureMarkers.java:66` supports monument clues. `engine/src/main/java/dev/friendai/foundation/spatial/MoveGenerator.java` generates swimming and underwater movement, while `src/main/java/dev/friendai/features/brewing/minecraft/task/BrewTask.java` and `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java` own relevant loadout and defence behavior. There is no end-to-end monument workflow.
+
+  **Mini-plan.** Verify the monument approach using item 254. Derive the needed breathing, combat and recovery supplies from visible hazards. Use a bounded route with verified retreat points and water/air capabilities. Read the real mob and block outcomes before collecting requested loot. Keep guardian targeting and protection in the existing combat path.
+
+  **Done when.** One order reaches a verified monument, obtains a requested item through actual gameplay, and returns with its loot. A depleted breathing supply, unavailable exit or lost route causes timely retreat. Monitor damage and oxygen in a real fixture.
+
+- [ ] **273. Defend a village through a verified raid.**
+
+  **Problem and entry points.** `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java` fights nearby targets and manages retreat. `src/main/java/dev/friendai/server/agent/SessionEvents.java` and `engine/src/main/java/dev/friendai/execution/queue/Guard.java` own existing result evidence. Ordinary kills are insufficient to prove a particular raid ended.
+
+  **Mini-plan.** Verify the vanilla 26.3 conditions for a real raid, including player participation, before adding an owner-approved defence task. Bind the task to the live village and raid instance, defend through existing targeting and movement, and checkpoint between verified waves with supply and safety limits. Keep starting a raid a separately authorized action.
+
+  **Done when.** An observed real raid reaches a verified victory with the companion defending the intended village. Unrelated kills, a lost village and a fight ended by another actor cannot produce the companion's victory receipt.
+
+- [ ] **274. Support an owner-approved Wither expedition and beacon setup.**
+
+  **Problem and entry points.** `engine/src/main/java/dev/friendai/features/construction/special/StructureBook.java:16` currently registers golems and a Nether portal. `src/main/java/dev/friendai/features/construction/minecraft/task/SpecialStructureTask.java`, `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java` and `src/main/java/dev/friendai/features/interaction/minecraft/task/UseBlockTask.java` provide the existing structure, combat and block-use seams.
+
+  **Mini-plan.** Verify vanilla 26.3 creation, boss phase, loot and beacon-readback contracts. Validate the exact approved site, a retreat route and protected surroundings before using any trigger blocks. Stage resource gathering, actual summon, combat, verified Nether Star pickup and a separate beacon configuration through the existing queue. On reload, identify the live encounter before reusing resources.
+
+  **Done when.** A real Survival fixture checks one summon at the authorized site, actual boss defeat, one tracked Nether Star and a beacon applying the selected effect after a separate configuration step. Protected or unsafe sites, lost loot and a stopped order each produce a specific result.
+
+The expedition systems follow-up starts at item 275. Items 275–277 set the cancellation, evidence and replay contracts. Items 278–279 cover readiness and safe recovery. Items 280–282 improve planning guidance, grounding and owner feedback. Use these tasks with the existing goal and execution mechanisms in items 250–260.
+
+- [ ] **275. Preserve owner stop across a restart.**
+
+  **Problem and files.** `src/main/java/dev/friendai/server/execution/tools/ControlTools.java:125` marks an explicit stop. `src/main/java/dev/friendai/server/agent/AgentIdleTick.java:123` checks that marker before requesting more work. `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:392` reads it from live state. `src/main/java/dev/friendai/server/execution/persistence/TaskPersistenceCoordinator.java:52` saves the owner's manual pause but has no durable stop marker. An active goal can start asking for work again after reload.
+
+  **Mini-plan.** Give an explicit stop a durable, bounded meaning in the existing goal/execution document, even when no job is queued. Define which owner actions clear it. Inspect the chat tool, command and menu entry points together, and ensure automatic enqueueing cannot clear the owner's stop. Coordinate with staging in item 251 and cross-world recovery in item 260.
+
+  **Dependencies.** Required by items 251 and 260. Item 259 must also keep this cancellation state when there is no owner in the End.
+
+  **Done when.** Stop an active goal, reload and wait through multiple nudge intervals. No planner request or new task occurs until a valid owner instruction resumes work. Manual pause and routine cancellation retain their own behavior.
+
+- [ ] **276. Bind live checks to a dimension and persist facts that prove committed stages.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/execution/queue/Guard.java:863` describes a block with XYZ alone. `src/main/java/dev/friendai/task/queue/CompanionGuardFacts.java:309` reads the companion's current level. The same coordinates in another dimension can satisfy the wrong stage. `src/main/java/dev/friendai/server/agent/CompanionSession.java:42` keeps only a small transient set of verified receipts. `engine/src/main/java/dev/friendai/execution/TaskWorkResult.java:71` captures counts of verified items but has no typed portal or boss outcome. This is part of the implementation contract for items 251 and 260. Keep item 241's build-site proof and item 235's delivery proof in scope.
+
+  **Mini-plan.** Add dimension binding for new live checks and preserve interpretation of existing guards. Return unknown for unloaded or unavailable evidence. Derive typed domain results for irreversible events from the task and live world, correlate them with the goal and stage, and keep only the evidence that a live objective has to survive reload in `engine/src/main/java/dev/friendai/agent/goal/GoalSave.java` or the existing execution save according to ownership. Keep copied prose and recall hits out of the authoritative check. Read volatile inventory, routes and block state again at activation.
+
+  **Dependencies.** Implements the proof contract for items 251 and 260. Items 256–258 supply portal and fight outcomes. Coordinate with items 235 and 241 to reuse their delivery and site evidence.
+
+  **Done when.** Matching XYZ in two dimensions cannot complete the wrong criterion. An already-committed portal activation or encounter is recognized after reload without repeating the effect, while a current-state requirement still detects changed terrain or inventory. Verify expiry, cancellation, ownership and save size bounds.
+
+- [ ] **277. Declare restart policy with each tool that changes the world.**
+
+  **Problem and files.** `src/main/java/dev/friendai/server/execution/tools/TaskToolDefinition.java:14` declares plannability, restoration and checkpoint decoder. `src/main/java/dev/friendai/server/execution/persistence/TaskRestoreRegistry.java:60` separately lists three committing tool names. `src/main/java/dev/friendai/server/execution/persistence/TaskPersistenceCoordinator.java:205` can recreate another active job from its original arguments when it lacks a checkpoint. Item 239 fixes one instance for mining but new tasks can repeat the design error.
+
+  **Mini-plan.** Make each plannable contributor state what replay can safely do. Keep restartable queries, checkpointed tasks that must reconcile, and tasks requiring a fresh decision as explicit policies at the existing registration. Make registry tests reject missing declarations for saved world-changing work; retain feature-owned codecs. Review repeat after partial effects, especially portal activation, key spending and boss triggers.
+
+  **Dependencies.** Item 239 provides the first counted-mining case. Apply the declared policy to the irreversible effects in items 256, 258, 268 and 274.
+
+  **Done when.** A resume decision comes from the same definition that registered the task. An unreadable or missing checkpoint cannot replay already-applied effects. A safe read-only search keeps its current recovery path. Test forced reload after an actual side effect.
+
+- [ ] **278. Select a kit for the current expedition stage.**
+
+  **Problem and files.** `src/main/java/dev/friendai/server/agent/AutonomyFactsBuilder.java:118` counts a shield in the bag and `:141` summarizes armor as a tier from aggregate points. `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java:464` periodically equips best armor using the general rule. `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:1092` composes item reserves from material needs of current tasks and the remaining live queue. A stage not yet queued contributes no material needs through this path.
+
+  **Mini-plan.** Define bounded stage requirements for carried versus worn items, durability, ammunition, food, available effects and a return reserve. Extend `src/main/java/dev/friendai/world/equipment/Equipment.java` and the existing material reserve with scoped expedition needs while the goal is active. Reuse acquisition, brewing, enchantment and equip tasks to fill gaps, and let ordinary combat switch gear only within the active policy. Release reservations when the objective is finished or revoked.
+
+  **Dependencies.** Use the supplies and capability checks from items 252 and 255. Items 258, 267 and 272 should reuse the same readiness boundary.
+
+  **Done when.** Gear in the wrong slot, near-break equipment or missing ammo prevents departure with a useful reason. Automatic armor selection preserves a deliberately selected relevant enchantment or situational item. A reserved return item survives an intervening unload or routine job. Essential self-care overrides remain bounded and visible.
+
+- [ ] **279. Verify a safe retreat before resuming work.**
+
+  **Problem and files.** `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java:545` finishes retreat on timeout or disappearance of threats. At `:565` it submits a raw movement point to vanilla navigation. At `:614` it releases the execution hold. Neither arrival at a verified refuge nor recovered readiness is required at that boundary.
+
+  **Mini-plan.** Use existing known places, portal approaches and collision-aware movement for expedition retreat targets. Keep retreat attempts bounded. Feed actual refuge arrival and the current readiness policy into existing combat and queue holds. Release the hold after a verified safe state or settle the stage with a concrete blocker when recovery is impossible. Keep emergency combat responsive and quiet when nothing changed.
+
+  **Dependencies.** Use the readiness check from item 278, the known routes from items 253–254 and the movement behavior in item 249.
+
+  **Done when.** A blocked route or depleted supplies cannot release the same dangerous stage to run again. The companion reaches a genuinely supported refuge and resumes only after replenishing under the existing policy. A fixture covers a missing owner nearby, a blocked refuge and a successful recover-and-resume.
+
+- [ ] **280. Give the planner the instructions for the work it is deciding.**
+
+  **Problem and files.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java:138` selects instructions as an EVENT using only the goal text. `src/main/java/dev/friendai/server/instructions/SkillService.java:126` distinguishes CHAT, EVENT and other kinds. `engine/src/main/resources/assets/friendai/skills/index.json:137` triggers planning-recovery on failure vocabulary, which may exist only in the blocker. `engine/src/main/java/dev/friendai/agent/plan/PlannerPrompt.java:20` asks for the whole objective in one plan. The same policy is echoed in `engine/src/main/resources/assets/friendai/skills/smart-planning.txt`.
+
+  **Mini-plan.** Select instructions from the actual PlanSubject, authorized caller and bounded current facts about the stage or failure. Keep personal instructions owner-scoped and leave diagnostic text without permission effects. With item 251, update the built-in planning and recovery guidance and in-game examples in `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:649` (`planHelp`). Add short expedition sections explaining when to recheck the world, how to handle partial outcomes, and what to do if the next capability is unavailable. Validate advertised tool names and examples against the registry.
+
+  **Dependencies.** Update the staged plan contract with item 251. Keep proposal validation in item 245 and runtime guidance on the same semantics.
+
+  **Done when.** A captured planner request for a blocked stage includes the appropriate recovery instruction, an owner chat instruction reaches only the proper owner turn, and a guest request cannot pull in owner guidance. A stage requiring unknown information does not prompt the model to invent the future result.
+
+- [ ] **281. Resolve references against matching evidence before buying a plan.**
+
+  **Problem and files.** `src/main/java/dev/friendai/server/agent/perception/OwnerFocusBuilder.java:96` captures a NONE referent for no hit. `src/main/java/dev/friendai/server/agent/PlannerFacade.java:296` counts any place and passes any non-null referent to `engine/src/main/java/dev/friendai/agent/plan/PlanReferencePolicy.java:60`. A look into the sky or unrelated remembered home can clear an ambiguity gate. This is a grounding defect, independent of adding more memory.
+
+  **Mini-plan.** Require a real target in the expected dimension when the request refers to the player's aim. Distinguish location and ordinal references and resolve them against a matching place or explicit earlier alternatives. Use the existing utterance snapshot and place policy; recheck identity and protection at tool activation. Ask once when the reference is still unresolved.
+
+  **Dependencies.** Validate ambiguous references before item 251 admits the next stage. Use the verified place evidence from item 254 for structure references.
+
+  **Done when.** “The second version over there” without a matching target asks a clarifying question with zero model requests. Unrelated chatter, a home in another dimension and a NONE referent do not resolve it. Verified aim and a clear matching alternative still work.
+
+- [ ] **282. Show the owner what is stopping the approved job.**
+
+  **Problem and files.** `src/main/java/dev/friendai/server/net/SnapshotBuilder.java:123` exposes goal criteria and hold reason through the menu snapshot. `src/client/java/dev/friendai/client/ui/TasksTab.java:21` already displays task blockers. `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:1275` retains a typed planner failure for logs but reduces the fallback note to a code. At `:1732` a fallback with no actionable result or speakable answer can close without explaining the failure.
+
+  **Mini-plan.** Give the existing owner status and tasks view a compact stage, current dimension, verified evidence, blocker, and actionable next step when work needs a decision. Use typed reason and limit values, including planner failure details. Reuse the localized cause mapper in `engine/src/main/java/dev/friendai/agent/plan/PlanFailure.java:52` and existing stop, resume and retry controls. Add a concise player guide to `README.md`, a stage ownership note to `ARCHITECTURE.md`, and a repeatable play-through to `MANUAL_CHECKLIST.md` as capabilities land. Keep the capability matrix in item 269 synchronized.
+
+  **Dependencies.** Use current stage evidence from items 251 and 276, and the durable stop from item 275. Item 269 remains responsible for the capability matrix.
+
+  **Done when.** The owner can distinguish waiting for a route, no safe approach, insufficient supplies, a planner timeout and an action requiring approval. A silent fallback yields one localized actionable reason; a successful fallback avoids duplicate notices. Non-owners cannot see another player's private route or logs. The guide describes supported prerequisites, remote or offline conditions, stop/resume and the visible proof of completion.
+
+The following work removes word and phrase matching from decisions about what the companion should do. The LLM interprets player language through the existing turn loop. Server code validates typed requests against current state and access. Explicit controls carry action IDs. Apply this rule to fallbacks and built-in instructions as well as the main path.
+
+- [ ] **283. Let the model choose how to handle player messages.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/agent/route/TurnRouter.java` and `IntentVocabulary.java` use `engine/src/main/resources/agent/intents_en.json` and `intents_ru.json` to select tool families, conversation mode and planning. Wording alone can change which capabilities a player can reach and whether the planner sees their request.
+
+  **Mini-plan.** Use `CompanionBrain`, `ToolCatalog`, `request_tools` and `PlanningPolicy` to give the first model request a bounded catalogue and let the model choose whether to answer, request tools, clarify or ask for a plan. Use typed events and settings for deterministic routing constraints. Keep request budgets, ordered tool results and planner mode semantics. Remove the natural-language vocabularies once items 284–288 migrate their callers.
+
+  **Done when.** Equivalent requests in supported and unseen languages have access to the same tool families and planning path, including requests without familiar words. A conversational reply requires no preliminary classifier call. Scripted gateway tests cover tool discovery, plan requests, provider failure, budget exhaustion and correction ordering.
+
+- [ ] **284. Route conversational orders through the model and make immediate controls explicit.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/agent/chat/LocalOrders.java` maps exact phrases to immediate tool calls. `src/main/java/dev/friendai/server/agent/chat/ChatRouter.java` and `src/main/java/dev/friendai/server/net/VoiceTranscriptHandler.java` run that shortcut. `CompanionBrain.revisesTheCurrentOrder` uses phrase markers to discard an in-flight answer.
+
+  **Mini-plan.** Send natural-language stop, follow, stay, come, status, inventory and corrections through the same model turn path for text and voice. Give immediate stop and other required offline actions an explicit supported control, reusing `ControlRequest.Stop`, the companion menu, keybindings and existing commands where applicable. Keep cancellation and late-response rejection tied to explicit controls or structured turn state. Coordinate with items 238 and 275.
+
+  **Done when.** Ordinary text, including a bare “stop”, has no direct task effect before model interpretation. Explicit stop works with a disabled, silent or disconnected provider, invalidates late actions and does not require a spoken phrase. Chat and voice tests cover quotations, paraphrases, cancellation and message ordering.
+
+- [ ] **285. Bind plan approval and trade consent to explicit owner actions.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java` calls `TurnRouter.isPlanApproval` and `explicitlyRequestsTrading`, so short responses and trade phrases can change the queue or open a spending scope. The related safeguards are in `PlannerFacade`, `TradeAuthority` and items 140 and 245.
+
+  **Mini-plan.** Let the model interpret a request and prepare a preview or bounded trade proposal. Apply it through the existing plan admission or spending authority only with a typed owner action tied to that proposal, its current revision and limits. Specify the compatible control path and expiry in the design. Keep owner checks, budget reservations and revalidation at use.
+
+  **Done when.** No token, exact sentence or model assertion can by itself approve a pending plan or authorize spending. Tests cover valid approval, a different owner, quoted and hypothetical requests, stale and replayed confirmations, and altered costs or targets.
+
+- [ ] **286. Ground orders and references using model interpretation and typed evidence.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/agent/goal/OrderIntent.java` extracts quantities, recipients and build requirements from word lists. `agent/plan/PlanReferencePolicy.java` looks for fixed phrases to decide whether a reference needs evidence. `src/main/java/dev/friendai/server/agent/PlannerFacade.java` consumes both for plan admission.
+
+  **Mini-plan.** Have the model interpret the original order into typed requirements and references using the existing planner and tool contracts. Validate IDs, quantities, scopes, matching referents and completion evidence through `GoalCoverage`, the utterance snapshot and existing place and inventory lookups. Clarify ambiguous or unsupported requirements. Coordinate with items 240, 245, 246 and 281 so preview, admission and recovery share the validated requirements.
+
+  **Done when.** Equivalent multi-clause orders and references across languages reach the same admission checks. Tests reject wrong recipients, quantities, sites and dimensions, missing evidence and proposals that omit a confirmed requirement. A language, paraphrase or missed phrase cannot bypass validation or impose an unrelated requirement.
+
+- [ ] **287. Select instructions and free-time work using declared context and model decisions.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/features/instructions/SkillSelector.java` uses substring triggers to add instructions to the prompt. `src/main/java/dev/friendai/server/instructions/SkillService.java` derives some kinds from task ID substrings. Item 226 is changing the planner-off path for owner wishes and needs a follow-up if its fallback uses natural-language matching.
+
+  **Mini-plan.** Use typed turn, task and failure context, explicit instruction IDs and model selection from a bounded list. Preserve owner scope, activation and prompt budgets. For free time, let the model interpret a free-form wish through the existing planning path where available. Use structured choices for deterministic offline work and report when a free-form wish cannot be interpreted. Coordinate with items 226 and 280 and define compatibility for existing saved instructions.
+
+  **Done when.** Paraphrases, translations and accidental substring hits cannot change instruction eligibility or choose offline world work. An owner can explicitly select instruction guidance or a structured offline activity. Tests cover private guidance, a blocked plan, a free-form wish and a provider outage.
+
+- [ ] **288. Remove remaining word-dependent control decisions from speech, replies and recovery.**
+
+  **Problem and files.** `agent/turn/ReplyGuard.java`, `SpeechRepeat.java` and `CompanionBrain.coordinatesAllowed` inspect natural-language output or input. `agent/recover/RecoveryAdvisor.java` and `agent/autonomy/FreeTimeText.java` infer recovery details from diagnostic prose. `client/voice/WakeWordHandler.java` and `SherpaKeywordDetector.java` start capture on a supported phrase. `ChatRouter` also needs review for any requirement to type a companion name to route normal input.
+
+  **Mini-plan.** Trace remaining lexical checks in the production turn, speech, memory and recovery flows. Feed typed visibility, outcomes and diagnostics into server policy and let the model decide wording, relevant context and when clarification is needed. Use explicit recipient selection and phrase-free voice activation such as push-to-talk. Plan compatibility for saved settings and shipped controls before removing the wake-word path. Keep protocol parsing and exact IDs at their interfaces.
+
+  **Done when.** Translated or rephrased text cannot change privacy, select a recovery action, activate recording or address a different companion by substring. Owner controls, voice transcription and normal replies work without a fixed vocabulary. Cover typed private data, repeated or negated output, typed failure recovery and explicit microphone activation.
+
+- [ ] **289. Verify language independence through the real companion entry points.**
+
+  **Problem and files.** Model-driven interpretation spans chat, voice, planning, approvals and tools. Scripted successes alone cannot reveal translation gaps, excessive additional calls or unintended world effects. Extend the existing scenarios in `engine/src/testFixtures/java/dev/friendai/agent/eval/ScenarioRunner.java` and use the live-world work in item 105.
+
+  **Mini-plan.** Run equivalent natural-language requests in English, Russian, other shipped locales, a language with no former vocabulary and mixed-language input. Include paraphrases, negation, quotes, ambiguous targets, corrections, a provider outage and offline controls. Assert structured decisions, admission and observed effects. Record request counts, latency and token use for comparable turns. Audit all former vocabulary callers after items 283–288 land and remove dead dictionaries and tests that only pin word lists.
+
+  **Done when.** Scripted scenarios and representative live model runs demonstrate equivalent allowed world effects, clarifications and authorization across languages. Refused and ambiguous requests cause no unintended mutation. The report lists model and fixture scope, observed costs and any remaining language-dependent behavior that must be removed before closing this work.
+
+- [ ] **290. Show the owner's understood request before costly work starts.**
+
+  **Problem and files.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java` validates a proposed plan, and `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java` holds proposed work for approval. A technically valid plan can still pick the wrong entrance, draw materials from the wrong chest or overlook a limit the owner expressed in conversation.
+
+  **Mini-plan.** With items 285 and 286, add a short owner-visible summary to the existing preview for work that is hard to undo. Show the resolved target, important constraints and expected use of resources when they matter. Generate the wording from the same typed proposal the server validates. Let the owner correct one detail in chat or voice and review the updated proposal. Use structured action properties to decide when a preview is warranted, so straightforward, reversible actions stay quick.
+
+  **Done when.** A build preview names the selected entrance, source chest and excluded roof. The owner can change the chest without restating the order. The previous approval cannot start the revised work. An ordinary reversible action does not create an extra confirmation turn. Cover both paths with a scripted model and an execution fixture.
+
+- [ ] **291. Revise a live order while preserving verified progress.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java` can discard an in-flight answer when a correction matches its vocabulary. `src/main/java/dev/friendai/server/agent/PlannerFacade.java`, `src/main/java/dev/friendai/server/execution/tools/QueueTools.java` and `engine/src/main/java/dev/friendai/execution/queue/PlanPatchPolicy.java` own planning and queue repair. An owner who changes their mind after work starts needs a revision of the right order and a clear account of what still applies.
+
+  **Mini-plan.** Let the model interpret the correction against the existing active goal, plan and task state. Validate a revision against the live order identity and state before applying it through the existing hold, patch or replacement paths. Preserve observed effects and credit completed work only where it satisfies the updated requirements. Keep unrelated work intact and ask which order to change when the target is ambiguous. Preserve message order from item 238 and explicit approval from item 285.
+
+  **Done when.** During a partial delivery, “make it twelve” changes the outstanding count without repeating an accepted handover, and “spruce instead” credits only spruce against the new request. An obsolete planner result cannot apply after a newer correction, including when the old step was about to commit. Cover chat and voice, ambiguous targets and an unrelated active task.
+
+- [ ] **292. Give the companion verified outcomes for natural conversation.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/agent/turn/BrainEvent.java`, `CompanionSpeechPolicy.java` and `CompanionBrain.java` carry outcomes and decide whether a turn owes the player a reply. `src/main/java/dev/friendai/server/net/SnapshotBuilder.java` and `src/client/java/dev/friendai/client/ui/TasksTab.java` surface task status. The model needs enough verified evidence to answer precisely when asked, while routine work should still feel conversational.
+
+  **Mini-plan.** Use existing typed outcomes and feature-owned evidence such as `DeliveredLedger` to give the model and task view the requested and observed result. Keep detailed progress in the task view. Let the model choose a natural acknowledgment, a useful follow-up or silence when no reply is owed. Require a substantive answer to a direct question and preserve actionable feedback for a blocker that needs the owner. Keep the existing audience rules. Coordinate with items 235 and 282.
+
+  **Done when.** A normal handover can pass quietly or earn a short acknowledgment. A partial handover supports a natural follow-up, and a direct question about the count is answered from the observed transfer. Failed work cannot be described as completed. Tests check facts, audience and when feedback is needed without pinning a stock sentence or requiring a numeric spoken report after every task.
+
+- [ ] **293. Test whether the companion follows context and corrections in a live world.**
+
+  **Problem and files.** Item 289 covers language independence. Extend `engine/src/testFixtures/java/dev/friendai/agent/eval/ScenarioRunner.java` and the live-world harness in item 105 to check whether the model resolves ambiguous targets and revises ongoing work against actual world state. Model narration and tool calls alone do not prove which chest opened or what moved.
+
+  **Mini-plan.** Build fixtures with two nearby plausible chests, a clearly indicated target, a missing referent and an order revised during a partial transfer. Capture the utterance context through `src/main/java/dev/friendai/server/agent/perception/OwnerFocusBuilder.java`, then assert target identity, inventory deltas, queue state and preserved effects. Include a direct follow-up about what happened and a routine completion where detailed spoken reporting is optional. Fold the multilingual variants into item 289 and keep deterministic fixtures alongside representative live-model runs.
+
+  **Done when.** The indicated chest alone is affected, an unresolved reference causes no transfer, a late result cannot undo the owner's correction and the final inventory matches the amended order. A factual follow-up is grounded in those observations without requiring any particular phrasing.
+
+- [ ] **294. Remember which owner agreements still apply.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/features/memory/MemoryBook.java` holds owner memory. `src/main/java/dev/friendai/features/memory/minecraft/tool/MemoryTools.java` exposes memory operations, and `engine/src/main/java/dev/friendai/features/memory/retrieval/MemoryRetriever.java` selects context. The companion needs to distinguish a one-off instruction, a temporary exception, an ongoing preference and the owner's later withdrawal of that preference.
+
+  **Mini-plan.** Let the model interpret the scope and duration and ask when the distinction matters and is unclear. Extend existing owner memory and typed order context with the minimum scope, precedence and lifecycle data needed. When an exception expires, restore the applicable standing preference. A withdrawal must prevent an older memory or transcript from reviving the agreement. Keep owner isolation and current access and confirmation checks. Define compatibility for existing records and update the persistence documentation if the record changes.
+
+  **Done when.** A standing instruction to set aside half the iron survives a reload. An exception for the current job affects only that job. After the owner withdraws the standing instruction and reloads, neither old memory nor conversation history makes it apply again. Verify the resulting inventory and include an equivalent request in another language.
+
+- [ ] **295. Adapt reversible work within the owner's approved bounds.**
+
+  **Problem and files.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java` handles recovery planning. `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java` and `engine/src/main/java/dev/friendai/execution/queue/PlanPatchPolicy.java` own activation and plan repair. The companion should recover when a mundane source disappears and should involve the owner when a replacement changes the agreed result or authorization.
+
+  **Mini-plan.** Use typed requirements and live facts to give the model bounded alternatives through existing recovery. Validate equivalence against the approved item, location, access, quantity and costs at admission and activation. Preserve completed effects when retrying. When the best alternative changes an approved constraint or needs a new decision, hold the affected work and ask one specific question through the existing owner turn. Coordinate with items 285, 286 and 291.
+
+  **Done when.** If the chosen tree is already gone, an order for any nearby oak can use another valid oak without a question. If the owner specified that particular tree, or the fallback needs an unapproved rare resource or protected storage, work stays held without consuming or opening it. GameTests cover both paths and a candidate that becomes invalid before activation.
+
+- [ ] **296. Bind short answers to the clarification that is still open.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java` and `ConversationMemory.java` manage turns and history. `BrainEvent.PlayerSaid` carries the speaker and audience. A short answer after a pause can refer to an earlier question even when a different task or conversation has intervened.
+
+  **Mini-plan.** Extend the existing turn context to carry a bounded pending clarification with its owner, audience, task or proposal revision and available choices where applicable. Let the model interpret the reply in that context. Revalidate the referenced work before applying any decision. Expire the clarification when it has settled or the underlying work has changed. Ask which task the player means if multiple live clarifications fit. Keep item 285's explicit confirmation for actions that require it.
+
+  **Done when.** After a question about oak or spruce, a later “spruce” in the appropriate owner conversation updates the intended task. The same reply cannot mutate a completed or replaced task, cross an audience boundary or pick between two plausible tasks by guessing. Test interleaved chat and voice and a delayed answer.
+
+- [ ] **297. Make unsolicited companion speech timely and sparing.**
+
+  **Problem and files.** `src/main/java/dev/friendai/server/agent/social/SocialDirector.java` tracks topics and defers some notices. `engine/src/main/java/dev/friendai/agent/turn/CompanionSpeechPolicy.java` filters events and repeat blockers, and `BrainEvent.SocialOpening` carries urgency. A nearby danger, a blocker that needs an owner decision and the latest repeat of a known blocker have different reasons to interrupt the player.
+
+  **Mini-plan.** Reuse typed urgency, blocker identity and the existing owner-scoped topic history. Decide which events may interrupt, which can wait for a natural gap and which should update only the task view from item 282. Give the model room to respond naturally when an event is delivered. Preserve direct replies, audience rules, owner preferences and a fresh notification when the facts materially change. Coordinate with items 288 and 292.
+
+  **Done when.** A verified nearby danger can surface promptly, the same unchanged blocker does not keep interrupting, and a changed blocker that requires a decision is raised once. Direct questions still get an answer. Exercise the event sequence before and after reconnect and assert delivery and recipient without pinning the wording.
+
+- [ ] **298. Credit the owner's contribution to shared work.**
+
+  **Problem and files.** `engine/src/main/java/dev/friendai/agent/goal/GoalCoverage.java` checks requirements, and `src/main/java/dev/friendai/task/queue/CompanionGuardFacts.java` provides live world evidence. `src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java` already checks planned cells. A plan can outlast the world observations it was drafted from when the owner helps in parallel.
+
+  **Mini-plan.** Recheck the relevant remaining requirements at existing stage and activation boundaries. Credit verified world state such as correctly placed torches in the agreed area, then continue with the remaining cells. Keep action-specific evidence, including `DeliveredLedger` for handovers, attached to the action that produced it. Bound the checks and reuse existing goal, queue and evidence paths. Coordinate with items 235, 240 and 291.
+
+  **Done when.** In a GameTest the owner lights the first part of a tunnel after the plan starts. The companion completes the unlit part without replacing valid torches or spending duplicates. An item the owner acquired elsewhere does not count as a companion handover.
+
+- [ ] **299. Show the player the exact object or direction the companion means.**
+
+  **Problem and files.** `src/main/java/dev/friendai/features/interaction/minecraft/tool/BodyTools.java` provides `look_at` and `point_at`. `src/main/java/dev/friendai/server/agent/perception/OwnerFocusBuilder.java` captures the player's referent, and items 281 and 286 cover its interpretation. Spoken directions can still leave the owner choosing among nearby objects that look alike.
+
+  **Mini-plan.** Let the model pair a natural reply with an existing gesture or an offered escort, using the same resolved target for both. Revalidate its identity, dimension and visibility when the action starts. If pointing would be misleading, offer a verified direction or approach, or ask for clarification when the target cannot be resolved. Use the existing movement tools for an escort after the player accepts it.
+
+  **Done when.** With two nearby chests, a body-language GameTest verifies that the companion points at the selected one. For an entrance outside the player's view, the companion can offer to guide the player to a verified approach. A replaced or missing target produces no misleading gesture, and chat and voice variants require no fixed phrasing.
+
+- [ ] **300. Separate work the companion can finish alone from steps that need the owner.**
+
+  **Problem and files.** `src/main/java/dev/friendai/server/agent/CompanionSessions.java` controls join and leave behavior, and `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java` activates queued work. `engine/src/main/java/dev/friendai/execution/queue/QueueHold.java` carries hold conditions. The owner can step away while a job contains both independent work and steps that require a meeting or joint travel.
+
+  **Mini-plan.** Use existing queue guards and holds to express typed presence requirements such as a reachable owner in the same dimension. Continue eligible independent steps within the approved scope and existing offline-work settings. Wait safely at an agreed or verified nearby place for the dependent step. Revalidate presence, target and access when the owner returns, and surface a concise update through items 282, 292 and 297. Keep explicit stop, pause and revoked consent authoritative.
+
+  **Done when.** In a GameTest the owner leaves during an order with independent gathering and a handover. With offline work allowed, gathering can finish, and the companion holds the handover until a valid meeting. With offline work disabled, the companion follows that policy. Cover a changed dimension, returning to the meeting point, and a stop issued before return. Returning does not replay completed work.
+
+- [ ] **301. Separate verified stock from remembered container contents.**
+
+  **Existing behavior and gap.** `src/main/java/dev/friendai/features/inventory/minecraft/tool/StorageTools.java` implements `find_stored_item` with an optional `fresh_only` filter and sums all matching observations into one recorded total. `engine/src/main/java/dev/friendai/features/storage/StorageText.java` shows the age of individual observations. `src/gametest/java/dev/friendai/test/StorageTests.java` covers a live refresh that does not open a trapped chest. The total can still combine verified stock with observations from distant or changed containers, and a recent timestamp alone does not establish current contents.
+
+  **Mini-plan.** Reuse `src/main/java/dev/friendai/features/inventory/minecraft/storage/StorageIndexService.java` and the existing authorized refresh and inspection paths. Give the model distinct totals for contents verified for this query and contents only remembered. Keep remembered locations available as leads and preserve existing access and dimension checks. Make planning and spoken availability claims use those distinctions, with an optional check of a remembered source when the owner needs a definite answer.
+
+  **Done when.** With twelve iron verified in a barrel and eight last seen in a distant chest, the result reports twelve verified and eight remembered. Removing those eight before an authorized inspection updates the result without promising them as available. Extend the storage tests to cover a recent observation without live verification and ensure the read-only query still has no trapped-chest side effect.
+
+- [ ] **302. Show the current turn phase during a long wait.**
+
+  **Existing behavior and gap.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java` exposes `isThinking()`, which `src/main/java/dev/friendai/server/net/SnapshotBuilder.java` sends to `src/client/java/dev/friendai/client/ui/ControlTab.java`. There is also an in-world thinking animation. `CompanionBrainPlannerTest` confirms the same flag is active while the planner waits. The menu gives the owner the same status for preparing a plan and waiting for the companion model to reply.
+
+  **Mini-plan.** Derive a small typed phase from the existing turn lifecycle and expose it to the authorized viewer through the existing control snapshot. Keep the in-world indicator and the compact status for short turns. During a long wait, show a localized phase such as preparing a plan or waiting for a reply. Tie clearing to turn completion, failure, explicit stop and replacement. Use item 282 for blockers in already-approved work. Define compatibility with older protocol peers.
+
+  **Done when.** A held planner response and a held ordinary model response show distinct statuses to the owner. On completion, failure or cancellation the status clears, and a late response cannot restore it. Test the transitions with held futures and verify the resulting status in the control tab.
+
+- [ ] **303. Open the source request from a task.**
+
+  **Existing behavior and gap.** `src/client/java/dev/friendai/client/ui/TasksTab.java` expands work history by job ID. `src/client/java/dev/friendai/client/ui/MemoryTab.java` renders the conversation, and `engine/src/main/java/dev/friendai/features/memory/transcript/TranscriptEntry.java` gives each line a stable ID and an audience. `engine/src/main/java/dev/friendai/execution/history/TaskRecord.java` carries no link to the request, so the owner has to match a task to the conversation manually.
+
+  **Mini-plan.** Carry bounded references to the original request and any applied corrections from item 291 through existing job or plan provenance. Add an action in the task detail that opens the corresponding transcript lines in the existing memory view. Resolve references under the current audience and access rules. If a transcript line is cleared or expires, show that it is unavailable and keep the task detail readable. Avoid copying transcript text into task history. Define compatibility for older records and protocol peers.
+
+  **Done when.** Two similar orders start separate jobs, and each task opens its own request. A revised task also shows the applied correction. A viewer without access cannot infer private text from the link or its fallback. Clearing the transcript removes access through the task, and older records without links still render. Verify the owner flow and the access and retention cases.
+
+- [ ] **304. Retry a selected failed task from its history row.**
+
+  **Existing behavior and gap.** `src/client/java/dev/friendai/client/ui/ControlTab.java` sends `ControlRequest.RetryJob` with the ID and expected outcome, but `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java` evaluates that request against the last direct job. `src/client/java/dev/friendai/client/ui/TasksTab.java` can expand a specific history row and has no action to retry it. Existing queue tests cover a matching last job, a mismatched ID and unsafe replay.
+
+  **Mini-plan.** Extend the existing retry routing and execution policy so a supported history row can name the exact eligible job, including an older one with enough retained evidence. Revalidate the owner, job identity, expected outcome and replay policy on the server. Resume from valid checkpoints and preserve existing plan linkage and completed effects. Show a localized refusal in the selected row when the record cannot be retried safely. Keep existing last-job behavior for older peers and use the safeguards from item 203.
+
+  **Done when.** With two failed jobs in history, pressing retry on the older one continues only that job. After a transfer has withdrawn items, it continues with the same stock and withdraws nothing twice. Cover expired history, an outcome changed between render and click, and a job whose progress cannot safely be reconstructed. None may accidentally retry the latest job.
+
+- [ ] **305. Use world drops and normal pickup for companion handovers.**
+
+  **Existing behavior and gap.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:87` calls `HandoffTransfer.move` when a handoff is accepted. `src/main/java/dev/friendai/features/coordination/minecraft/tool/HandoffTransfer.java:15` checks the meeting point and both bags, then writes directly to both inventories in the same operation. That bypasses the standard in-world interaction requested by the maintainer. `src/main/java/dev/friendai/features/inventory/minecraft/task/GiveItemsTask.java:504` already tosses a real `ItemEntity` toward the owner. The same inventory feature provides `ThrowItemTask`, `DropItemsTask` and `PickupItemsTask`. Preserve the standard player-facing behavior there and extend the existing physical item path for companion-to-companion handovers.
+
+  **Mini-plan.**
+  1. Trace every current handover entry point, including `offer_handoff` and `accept_handoff` in `src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java` and the chat actions in `src/main/java/dev/friendai/command/CoordinationCommand.java`. Locate other direct person-to-person inventory shortcuts in this feature. Route any retained entry point through normal in-world actions and remove the direct inventory transfer path. Ordinary throwing and receiving must work through existing gameplay controls. Settle compatibility for shipped tool and command names in the design before any removal or rename.
+  2. Reuse the inventory tasks, existing movement and authorized callers to make the source companion walk within practical range, face the intended recipient and throw the requested items as ordinary world drops. Validate live recipient, dimension, reach and stock at the action boundary. Debit only the stacks successfully placed in the world. Use the standard pickup path for both player and companion recipients, with ordinary pickup delay, collision, capacity and world rules. The recipient's inventory must change only when it actually picks up the drops. Preserve ordinary drop behavior if another entity picks the items up or they remain on the ground.
+  3. Use existing task outcomes and recovery to distinguish throwing items from their confirmed receipt. Stop before the throw must leave inventory untouched. Once the items are in the world, cancellation, retry or reload must respect that committed action and must not recreate or automatically refund the drops. Keep physical pickup and any confirmation tied to actual world evidence. Coordinate with items 235 and 292 for receipt evidence and player feedback, and item 300 for steps that require the owner's presence.
+  4. Update `ARCHITECTURE.md`, the capability map and player-facing guidance for the resulting handover flow. Remove any description that promises direct transfer when an offer is accepted.
+
+  **Done when.** Replace the direct-inventory assertions in `src/gametest/java/dev/friendai/test/CompanionCoordinationTests.java` with an observed handover. After the source throws, the source bag has been debited exactly once, the items exist as world entities and the target bag is unchanged until normal pickup. Cover successful companion pickup, the existing player handover path, a full recipient bag, the wrong dimension or unreachable target, a failed spawn, and stop and retry around the throw. When a bystander picks up the drop or the drop disappears, the intended receipt is not reported as successful. Use `DropPickupTests` for the established pickup-delay and duplicate-pickup scenarios. No invitation, command or tool call may perform a direct inventory-to-inventory handover between actors.
+
+- [ ] **306. Keep deliveries from taking nearby ground drops automatically.**
+
+  **Existing behavior and gap.** `src/main/java/dev/friendai/features/inventory/minecraft/task/GiveItemsTask.java:139` and `:275` call `absorbNearby` when carried stock is short. At `:452` the helper takes matching world items from up to four blocks away by modifying the drop and the companion's inventory directly. It checks neither the thrower nor the pickup delay or physical reach. A delivery can use a bystander's drop or take one through a wall. The existing `src/main/java/dev/friendai/task/inventory/DropCollector.java` already approaches eligible drops and checks pickup readiness.
+
+  **Mini-plan.** Remove the automatic ground sweep from both paths in `GiveItemsTask`. Base delivery and retained-stock checks on actual carried inventory. If the owner explicitly asks to collect something first, use the existing pickup action and its normal movement, reach and pickup checks before starting the delivery. If equipment displaced by a full bag needs to be recovered, use the same physical pickup flow for the identified drop. Keep the existing toss toward the owner, strict quantity and retained-stock semantics, and the distinction between throwing and receipt from item 305.
+
+  **Done when.** In a GameTest, a short-stock delivery leaves matching drops untouched, including a bystander's drop within reach and a drop across a wall. An explicitly requested, eligible pickup can be followed by delivery of what entered the bag. Cover a drop still under pickup delay, exact delivery with a retained share, and a failed collection that cannot count toward delivery. Use `DropPickupTests` as the reference for movement and pickup delay.
+
+- [ ] **307. Pick up owner gifts by walking to the physical drop.**
+
+  **Existing behavior and gap.** `src/main/java/dev/friendai/entity/CompanionEntity.java:1442` calls `src/main/java/dev/friendai/server/companion/CompanionPickup.java:26` to collect the owner's thrown items from within three blocks. The gift path matches the thrower and moves the stack into the bag without requiring the companion to get within pickup reach or checking the pickup delay. `src/gametest/java/dev/friendai/test/HungerTests.java:304` already covers automatically accepting an owner gift. The neighboring tests cover stranger throws and a full inventory.
+
+  **Mini-plan.** Preserve the ability to give the companion an item simply by throwing it. Treat the owner's nearby throw as a candidate for the existing movement and pickup path. If it is safe and the current activity allows it, let the companion walk to pickup reach and wait for normal pickup eligibility. If the item is already at its feet, allow normal pickup there. Revalidate the live drop and ownership at collection. Keep the attempt bounded, preserve active owner work and explicit stop or hold, and leave unreachable or displaced drops in the world. Record the gift only after an actual transfer, with the correct count for a partial pickup.
+
+  **Done when.** Update the owner gift GameTest to show that an apple thrown a few blocks away remains in the world until the companion approaches and the pickup delay expires. Add a wall or closed barrier case with no valid route. Preserve stranger-drop and full-bag behavior, and verify that a partially full bag leaves the exact remainder on the ground. If the owner retrieves the gift first, the companion gains nothing and does not record a receipt.
 
 ## Audit coverage
 
