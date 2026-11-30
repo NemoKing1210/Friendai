@@ -242,7 +242,7 @@ Ask for a timetable in chat, for example “every morning feed the cows and mine
 
 - Due work enters the ordinary queue with your authority. It never goes ahead of an owner order, and a running free-time shift is stopped at its safe boundary — except a safety reflex (survival, shelter, hunger), which is left alone.
 - A window missed while the server was off is skipped, never replayed, so a long absence cannot build a backlog. A `/time` jump only moves the next due tick forward. Each occurrence advances the timetable exactly once, so a finished morning leaves tomorrow's morning due — it is never skipped.
-- The routine and its last outcome are saved under `<world>/friendai/routines/`. A crash between queueing the plan and saving the routine is reported as `interrupted` and is not repeated.
+- The routine and its last outcome are saved under `<world>/friendai/routines/`. A crash between queueing the plan and saving the routine is repaired on the next start: the plan it queued is found again, its result is recorded once, and the run counts toward the limit. Only a plan that is really gone is reported as `interrupted`, and it is never repeated.
 - Disabling autonomy stops new dispatches; work already queued is allowed to finish. `list_routines` and the menu's **Routine** row show the next due time and the last result.
 
 ## Portal travel

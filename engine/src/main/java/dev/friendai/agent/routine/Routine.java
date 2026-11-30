@@ -313,10 +313,26 @@ public record Routine(
      */
     public String occurrenceKey() {
         return switch (trigger) {
-            case PhaseTrigger phase ->
-                "routine:" + name + "#phase:" + nextDueDay + ":" + phase.phase().name();
+            case PhaseTrigger phase -> phaseOccurrenceKey(nextDueDay);
             case IntervalTrigger ignored -> "routine:" + name + "#" + nextDueTick;
         };
+    }
+
+    /**
+     * The key of the phase occurrence belonging to one day, whatever the record's own {@code nextDueDay} has become:
+     * a RUNNING record already moved on to the following day when it queued the plan.
+     */
+    public String phaseOccurrenceKey(long day) {
+        return "routine:" + name + "#phase:" + Math.max(0L, day) + ":"
+                + ((PhaseTrigger) trigger).phase().name();
+    }
+
+    /**
+     * The day the running occurrence was dispatched for: dispatch happens inside the due window, so a RUNNING record
+     * always stands on the day after the one its plan names.
+     */
+    public long dispatchedDay() {
+        return trigger instanceof PhaseTrigger ? Math.max(0L, nextDueDay - 1) : 0L;
     }
 
     public static String cut(String value, int max) {

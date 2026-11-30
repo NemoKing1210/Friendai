@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.236.6] - 2026-11-30
+
+### Fixed
+
+- A routine that was running when the game closed now picks up the plan it had queued instead of reporting it as interrupted, records its real result once, and keeps tomorrow's occurrence due.
+
 ## [0.236.5] - 2026-11-30
 
 ### Fixed

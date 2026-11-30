@@ -970,3 +970,11 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       it runs when morning arrives.
 - [ ] Let a morning routine finish and read `list_routines`: the next due day is tomorrow, not the day after; the
       following morning runs it once.
+
+## A routine survives a crash mid-occurrence (TODO 209)
+
+- [ ] Set a morning routine, let the morning arrive, and close the game while its plan is still running: start the
+      game again and wait; `list_routines` shows the occurrence's real result (done or failed), the run counts once,
+      and tomorrow's morning is still due rather than the day after.
+- [ ] Do the same for a routine that finished while the game was closing (its plan is in the history, not the queue):
+      the result is recorded once and the run cap is charged for that occurrence, not for an extra one.

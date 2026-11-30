@@ -147,6 +147,35 @@ class RoutineScheduleTest {
                 "a morning routine is due after sleeping through the night");
     }
 
+    /** A RUNNING record has already moved to tomorrow, so the plan it queued names the day before it. */
+    @Test
+    void aDispatchedPhaseNamesTheDayItWasQueuedFor() {
+        PhaseTrigger morning = new PhaseTrigger(Phase.MORNING);
+        Routine due = new Routine(
+                "walk",
+                morning,
+                List.of(step("mine_blocks")),
+                0,
+                0,
+                true,
+                1_000L,
+                0,
+                0,
+                Outcome.NONE,
+                "",
+                4,
+                false,
+                "");
+        Routine dispatched = due.started(1_000L, new RoutineSchedule.Next(25_000L, 5), 7);
+
+        assertEquals(4, dispatched.dispatchedDay());
+        assertEquals(due.occurrenceKey(), dispatched.phaseOccurrenceKey(dispatched.dispatchedDay()));
+        assertFalse(
+                due.occurrenceKey().equals(dispatched.occurrenceKey()),
+                "the advanced key must not be mistaken for the occurrence that was queued");
+        assertEquals("routine:walk#phase:4:MORNING", due.occurrenceKey());
+    }
+
     @Test
     void aRoutineStopsAtItsRunCap() {
         Routine routine =

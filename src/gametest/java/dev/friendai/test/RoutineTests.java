@@ -61,11 +61,10 @@ public final class RoutineTests {
         h.assertFalse(set.error(), set.content());
 
         Routine routine = driver.state(owner.id()).orElseThrow();
-        setClockTo(server, routine);
-        driver.tick();
+        withClockAt(server, routine, () -> driver.tick(owner.id()));
 
         h.runAfterDelay(900, () -> {
-            driver.tick();
+            driver.tick(owner.id());
             Routine now = driver.state(owner.id()).orElseThrow();
             h.assertValueEqual(now.lastOutcome(), Outcome.SUCCEEDED, "outcome: " + now.lastSummary());
             h.assertValueEqual(c.inventory().countItem(Items.WHEAT), 0, "both cows were fed");
@@ -74,7 +73,7 @@ public final class RoutineTests {
                     countReports(owner), 0L, "a success is quiet by default, got " + owner.drainSystemMessages());
 
             for (int i = 0; i < 5; i++) {
-                driver.tick();
+                driver.tick(owner.id());
             }
             h.assertValueEqual(countReports(owner), 0L, "no repeated outcome line");
             long markers = c.executionCoordinator().queue().plans().stream()
@@ -85,8 +84,7 @@ public final class RoutineTests {
             runtime.routines().flushAll();
 
             // The next occurrence must start a fresh plan, not read the archived plan from the previous one.
-            setClockTo(server, now);
-            driver.tick();
+            withNextOccurrence(server, now, () -> driver.tick(owner.id()));
             h.assertTrue(
                     c.executionCoordinator().queue().plans().stream()
                             .anyMatch(plan -> plan.goal().startsWith("routine:")),
@@ -135,17 +133,18 @@ public final class RoutineTests {
         long ownerPlanId = c.executionCoordinator().queue().plans().getFirst().id();
 
         Routine routine = driver.state(owner.id()).orElseThrow();
-        setClockTo(server, routine);
-        driver.tick();
-        h.assertTrue(
-                c.executionCoordinator().queue().plans().stream()
-                        .noneMatch(plan -> plan.goal().startsWith("routine:")),
-                "the routine must wait behind an owner order");
-        h.assertValueEqual(
-                driver.state(owner.id()).orElseThrow().lastOutcome(), Outcome.NONE, "no occurrence started yet");
+        withClockAt(server, routine, () -> {
+            driver.tick(owner.id());
+            h.assertTrue(
+                    c.executionCoordinator().queue().plans().stream()
+                            .noneMatch(plan -> plan.goal().startsWith("routine:")),
+                    "the routine must wait behind an owner order");
+            h.assertValueEqual(
+                    driver.state(owner.id()).orElseThrow().lastOutcome(), Outcome.NONE, "no occurrence started yet");
 
-        c.executionCoordinator().cancelPlan(ownerPlanId, "test released the order");
-        driver.tick();
+            c.executionCoordinator().cancelPlan(ownerPlanId, "test released the order");
+            driver.tick(owner.id());
+        });
         h.assertTrue(
                 c.executionCoordinator().queue().plans().stream()
                         .anyMatch(plan -> plan.goal().startsWith("routine:")),
@@ -186,8 +185,7 @@ public final class RoutineTests {
                 c, caller, routine("morning", "interval_min", mineAt(h.absolutePos(new BlockPos(11, 2, 11)))));
         h.assertFalse(set.error(), set.content());
         Routine routine = driver.state(owner.id()).orElseThrow();
-        setClockTo(server, routine);
-        driver.tick();
+        withClockAt(server, routine, () -> driver.tick(owner.id()));
 
         h.assertTrue(
                 c.executionCoordinator().queue().plans().stream()
@@ -216,19 +214,20 @@ public final class RoutineTests {
                 driver.set(c, caller, routine("morning", "interval_min", mineAt(h.absolutePos(new BlockPos(8, 2, 8)))));
         h.assertFalse(set.error(), set.content());
         Routine routine = driver.state(owner.id()).orElseThrow();
-        setClockTo(server, routine);
 
-        c.executionCoordinator().setManualPause(true);
-        try {
-            driver.tick();
-            h.assertTrue(
-                    c.executionCoordinator().queue().plans().stream()
-                            .noneMatch(plan -> plan.goal().startsWith("routine:")),
-                    "a paused companion must not accept new work");
-        } finally {
-            c.executionCoordinator().setManualPause(false);
-        }
-        driver.tick();
+        withClockAt(server, routine, () -> {
+            c.executionCoordinator().setManualPause(true);
+            try {
+                driver.tick(owner.id());
+                h.assertTrue(
+                        c.executionCoordinator().queue().plans().stream()
+                                .noneMatch(plan -> plan.goal().startsWith("routine:")),
+                        "a paused companion must not accept new work");
+            } finally {
+                c.executionCoordinator().setManualPause(false);
+            }
+            driver.tick(owner.id());
+        });
         h.assertTrue(
                 c.executionCoordinator().queue().plans().stream()
                         .anyMatch(plan -> plan.goal().startsWith("routine:")),
@@ -251,11 +250,9 @@ public final class RoutineTests {
         h.assertFalse(set.error(), set.content());
         Routine routine = driver.state(owner.id()).orElseThrow();
         h.assertTrue(routine.report(), "the choice is saved");
-        setClockTo(server, routine);
-        driver.tick();
 
         h.succeedWhen(() -> {
-            driver.tick();
+            withClockAt(server, routine, () -> driver.tick(owner.id()));
             Routine now = driver.state(owner.id()).orElseThrow();
             h.assertValueEqual(now.lastOutcome(), Outcome.SUCCEEDED, "still running: " + now.lastOutcome());
             h.assertValueEqual(countReports(owner), 1L, "an explicitly requested report is delivered once");
@@ -282,23 +279,19 @@ public final class RoutineTests {
                         "{\"tool\":\"craft_item\",\"args\":\"{\\\"item\\\":\\\"minecraft:bedrock\\\",\\\"count\\\":1}\"}"));
         h.assertFalse(set.error(), set.content());
         Routine routine = driver.state(owner.id()).orElseThrow();
-        setClockTo(server, routine);
-        driver.tick();
+        withClockAt(server, routine, () -> driver.tick(owner.id()));
 
         // GameTest succeeds as soon as the body returns without throwing, so the two occurrences are chained
         // through runAfterDelay instead of a state machine inside one succeedWhen.
         h.runAfterDelay(400, () -> {
-            driver.tick();
             Routine firstOccurrence = driver.state(owner.id()).orElseThrow();
             h.assertValueEqual(
                     firstOccurrence.lastOutcome(),
                     Outcome.FAILED,
                     "the first occurrence fails: " + firstOccurrence.lastSummary());
             h.assertValueEqual(countKeys(owner, "friendai.routine.failed"), 1L, "the owner hears the failure once");
-            setClockTo(server, firstOccurrence);
-            driver.tick();
+            withNextOccurrence(server, firstOccurrence, () -> driver.tick(owner.id()));
             h.runAfterDelay(400, () -> {
-                driver.tick();
                 Routine secondOccurrence = driver.state(owner.id()).orElseThrow();
                 h.assertValueEqual(
                         secondOccurrence.lastOutcome(),
@@ -332,8 +325,7 @@ public final class RoutineTests {
         ToolResult set = driver.set(c, caller, routine("morning", "interval_min", mineAt(log)));
         h.assertFalse(set.error(), set.content());
         Routine routine = driver.state(owner.id()).orElseThrow();
-        setClockTo(server, routine);
-        driver.tick();
+        withClockAt(server, routine, () -> driver.tick(owner.id()));
         long planId = driver.state(owner.id()).orElseThrow().lastPlanId();
         h.assertTrue(planId > 0, "the routine queued its plan");
 
@@ -344,7 +336,7 @@ public final class RoutineTests {
                 c.executionCoordinator().queue().plan(planId).isEmpty()
                         || c.executionCoordinator().queue().planStatus(planId) != PlanStatus.ACTIVE,
                 "the routine plan is no longer active");
-        driver.tick();
+        driver.tick(owner.id());
         h.assertTrue(
                 c.executionCoordinator().queue().plans().stream()
                         .noneMatch(plan -> plan.goal().startsWith("routine:")),
@@ -366,15 +358,16 @@ public final class RoutineTests {
                 driver.set(c, caller, routine("morning", "interval_min", mineAt(h.absolutePos(new BlockPos(8, 2, 8)))));
         h.assertFalse(set.error(), set.content());
         Routine routine = driver.state(owner.id()).orElseThrow();
-        setClockTo(server, routine);
 
         ServerConfig original = runtime.config();
         ServerConfig disabled = ServerConfig.defaults();
         disabled.autonomy.enabled = false;
         try {
             runtime.applyConfig(disabled);
-            driver.tick();
-            driver.tick();
+            withClockAt(server, routine, () -> {
+                driver.tick(owner.id());
+                driver.tick(owner.id());
+            });
             h.assertTrue(
                     c.executionCoordinator().queue().plans().stream()
                             .noneMatch(plan -> plan.goal().startsWith("routine:")),
@@ -383,10 +376,12 @@ public final class RoutineTests {
                     driver.state(owner.id()).orElseThrow().lastOutcome(), Outcome.NONE, "no occurrence started");
             h.assertValueEqual(countKeys(owner, "friendai.routine.paused"), 1L, "one paused line");
             h.assertValueEqual(countKeys(owner, "friendai.routine.paused"), 0L, "no repeat on another tick");
+            // Still disabled: the due window is now open, and only the policy keeps the routine from dispatching.
+            driver.tick(owner.id());
         } finally {
             runtime.applyConfig(original);
         }
-        driver.tick();
+        withClockAt(server, routine, () -> driver.tick(owner.id()));
         h.assertTrue(
                 c.executionCoordinator().queue().plans().stream()
                         .anyMatch(plan -> plan.goal().startsWith("routine:")),
@@ -412,7 +407,7 @@ public final class RoutineTests {
         Routine routine = driver.state(owner.id()).orElseThrow();
         long now = routine.nextDueTick() + 5 * Routine.TICKS_PER_MINUTE + 1;
         setClock(server, now);
-        driver.tick();
+        driver.tick(owner.id());
 
         Routine skipped = driver.state(owner.id()).orElseThrow();
         h.assertValueEqual(skipped.lastOutcome(), Outcome.SKIPPED, "a missed interval is skipped");
@@ -456,25 +451,132 @@ public final class RoutineTests {
         // Sleep: the day clock jumps to the morning while the game clock stays where it was.
         setGameTime(server, created.nextDueTick());
         setDayTime(server, dueDay * Routine.DAY_TICKS);
-        driver.tick();
+        driver.tick(owner.id());
         Routine after = driver.state(owner.id()).orElseThrow();
         h.assertValueEqual(after.nextDueDay(), dueDay + 1, "the next occurrence is the following day: " + after);
         h.assertTrue(after.lastOutcome() == Outcome.RUNNING, "the morning occurrence was not dispatched: " + after);
         int plans = c.executionCoordinator().queue().planCount();
 
         // The same morning is not dispatched twice.
-        driver.tick();
+        driver.tick(owner.id());
         h.assertValueEqual(
                 c.executionCoordinator().queue().planCount(), plans, "the same morning fired twice: " + plans);
 
         // Settling the occurrence keeps the schedule it already moved to at dispatch: tomorrow, not the day after.
         c.executionCoordinator().cancelPlan(after.lastPlanId(), "test settled the occurrence");
-        driver.tick();
+        driver.tick(owner.id());
         Routine settled = driver.state(owner.id()).orElseThrow();
         h.assertTrue(settled.lastOutcome() != Outcome.RUNNING, "the cancelled plan settles the occurrence: " + settled);
         h.assertValueEqual(
                 settled.nextDueDay(), dueDay + 1, "settling must not skip the following morning, got " + settled);
         h.succeed();
+    }
+
+    /**
+     * The crash window: a record that never learned the plan it dispatched, whose plan already finished, settles as
+     * that occurrence and counts one run, so a capped routine is never handed an extra one.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void aRecoveredArchivedOccurrenceCountsItsRun(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        MinecraftServer server = h.getLevel().getServer();
+        ServerRuntime runtime = GameTestSupport.runtime(server);
+        var owner = GameTestSupport.onlinePlayer(h, "routine-archived", 3, 2, 3, true);
+        CompanionEntity c = companion(h, owner.id());
+        var driver = runtime.sessions().routines();
+        Caller caller = caller(owner.id());
+        h.setBlock(8, 2, 8, Blocks.OAK_LOG);
+        ToolResult set =
+                driver.set(c, caller, routine("morning", "morning", mineAt(h.absolutePos(new BlockPos(8, 2, 8)))));
+        h.assertFalse(set.error(), set.content());
+        Routine routine = driver.state(owner.id()).orElseThrow();
+        long dispatchedDay = routine.nextDueDay();
+        // One game minute later the same window is still open; at its exact start the day clock reads as yesterday.
+        long windowTick = routine.nextDueTick() + Routine.TICKS_PER_MINUTE;
+        adjustClock(
+                server,
+                windowTick,
+                dispatchedDay * Routine.DAY_TICKS + Routine.Phase.MORNING.start(),
+                () -> driver.tick(owner.id()));
+        Routine running = driver.state(owner.id()).orElseThrow();
+        long planId = running.lastPlanId();
+        h.assertTrue(planId > 0, "the plan was queued");
+
+        h.succeedWhen(() -> {
+            // The queued occurrence runs in the world, not on the test's clock; the pass without a park only reads it.
+            driver.tick(owner.id());
+            Routine now = driver.state(owner.id()).orElseThrow();
+            h.assertTrue(now.lastOutcome() != Outcome.RUNNING, "the occurrence is still running: " + now);
+            h.assertTrue(
+                    c.executionCoordinator().queue().archives().stream().anyMatch(archive -> archive.id() == planId),
+                    "the occurrence finished and archived");
+            // The crash that lost both the plan id and the settled outcome: the record is back at the day it queued.
+            runtime.routines()
+                    .save(
+                            owner.id(),
+                            new Routine(
+                                    running.name(),
+                                    running.trigger(),
+                                    running.steps(),
+                                    running.maxRuns(),
+                                    0,
+                                    true,
+                                    running.nextDueTick(),
+                                    running.lastStartedTick(),
+                                    0,
+                                    Outcome.NONE,
+                                    "",
+                                    dispatchedDay));
+            // The recovered record still stands on the day its plan names, so the window is the same one again.
+            adjustClock(
+                    server,
+                    windowTick,
+                    dispatchedDay * Routine.DAY_TICKS + Routine.Phase.MORNING.start(),
+                    () -> driver.tick(owner.id()));
+            Routine recovered = driver.state(owner.id()).orElseThrow();
+            h.assertValueEqual(recovered.runs(), 1, "the archived occurrence counts one run: " + recovered);
+            h.assertValueEqual(
+                    recovered.lastOutcome(), Outcome.SUCCEEDED, "its archived result is recorded: " + recovered);
+            driver.cancel(c, caller, nameArgs("morning"));
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void aRunningOccurrenceIsAdoptedAfterThePlanIdIsLost(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        MinecraftServer server = h.getLevel().getServer();
+        ServerRuntime runtime = GameTestSupport.runtime(server);
+        var owner = GameTestSupport.onlinePlayer(h, "routine-adopt", 3, 2, 3, true);
+        CompanionEntity c = companion(h, owner.id());
+        var driver = runtime.sessions().routines();
+        Caller caller = caller(owner.id());
+        h.setBlock(8, 2, 8, Blocks.OAK_LOG);
+        ToolResult set =
+                driver.set(c, caller, routine("morning", "morning", mineAt(h.absolutePos(new BlockPos(8, 2, 8)))));
+        h.assertFalse(set.error(), set.content());
+        Routine routine = driver.state(owner.id()).orElseThrow();
+        long dispatchedDay = routine.nextDueDay();
+        withClockAt(server, routine, () -> driver.tick(owner.id()));
+        Routine running = driver.state(owner.id()).orElseThrow();
+        h.assertValueEqual(running.lastOutcome(), Outcome.RUNNING, "the occurrence started: " + running);
+        h.assertTrue(running.lastPlanId() > 0, "the plan was queued");
+
+        // The crash: the plan is queued, but the routine never recorded which one.
+        runtime.routines().save(owner.id(), running.withPlan(0));
+
+        h.succeedWhen(() -> {
+            // A RUNNING record stands on the day after the one it dispatched; its own due moment has already passed.
+            withClockAt(server, running, () -> driver.tick(owner.id()));
+            Routine now = driver.state(owner.id()).orElseThrow();
+            h.assertTrue(now.lastOutcome() != Outcome.RUNNING, "the occurrence is still running: " + now);
+            h.assertTrue(
+                    now.lastOutcome() != Outcome.INTERRUPTED,
+                    "the queued occurrence must be adopted, not left as an interruption: " + now);
+            h.assertValueEqual(now.runs(), 1, "the adopted occurrence counts one run: " + now);
+            h.assertValueEqual(
+                    now.nextDueDay(), dispatchedDay + 1, "the schedule stays the day after the occurrence: " + now);
+            driver.cancel(c, caller, nameArgs("morning"));
+        });
     }
 
     private static String mineAt(BlockPos pos) {
@@ -517,16 +619,53 @@ public final class RoutineTests {
         ((ServerLevelData) level.getLevelData()).setGameTime(ticks);
     }
 
-    /** Puts both clocks on the routine's next due moment: a phase needs its day and window, an interval its tick. */
-    private static void setClockTo(MinecraftServer server, Routine routine) {
-        setGameTime(server, routine.nextDueTick());
-        if (routine.trigger() instanceof Routine.PhaseTrigger phase) {
-            setDayTime(
-                    server,
-                    routine.nextDueDay() * Routine.DAY_TICKS + phase.phase().start());
-        } else {
-            setDayTime(server, routine.nextDueTick());
+    /**
+     * Runs {@code work} with both clocks on the routine's next due moment and puts them back afterwards.
+     *
+     * <p>The server clocks are shared by every test in the world, and the server's own once-a-second routine pass
+     * reads them for every owner: a clock left parked fires the other tests' routines too, and one parked inside
+     * another routine's window skips or replays its occurrence.
+     */
+    private static void withClockAt(MinecraftServer server, Routine routine, Runnable work) {
+        adjustClock(server, routine.nextDueTick(), dayTickOf(routine), work);
+    }
+
+    /** Runs {@code work} with both clocks at {@code tick}, and restores them afterwards. */
+    private static void withClockAt(MinecraftServer server, long tick, Runnable work) {
+        adjustClock(server, tick, tick, work);
+    }
+
+    private static void adjustClock(MinecraftServer server, long tick, long dayTick, Runnable work) {
+        ServerLevel level = server.overworld();
+        long gameTime = level.getGameTime();
+        long dayTime = level.getDefaultClockTime();
+        try {
+            setGameTime(server, tick);
+            setDayTime(server, dayTick);
+            work.run();
+        } finally {
+            setGameTime(server, gameTime);
+            setDayTime(server, dayTime);
         }
+    }
+
+    /**
+     * The same window, opened on a fresh tick: a previous occurrence already started at the due tick itself, and an
+     * interval routine is due again only once the clock has moved past it.
+     */
+    private static void withNextOccurrence(MinecraftServer server, Routine routine, Runnable work) {
+        long tick = routine.nextDueTick() + 1;
+        adjustClock(server, tick, dayTickOf(routine, tick), work);
+    }
+
+    private static long dayTickOf(Routine routine) {
+        return dayTickOf(routine, routine.nextDueTick());
+    }
+
+    private static long dayTickOf(Routine routine, long tick) {
+        return routine.trigger() instanceof Routine.PhaseTrigger phase
+                ? routine.nextDueDay() * Routine.DAY_TICKS + phase.phase().start()
+                : tick;
     }
 
     /** The day clock; it can jump while the game clock does not. */

@@ -759,7 +759,7 @@ const RU = {
   "Expires unanswered choices. A quiet agenda can rest.": "Закрывает запросы, оставшиеся без ответа. Если подходящих дел нет, компаньон отдыхает.",
   "Away summary": "Сводка об отсутствии",
   "Routines": "Расписания",
-  "One owner-set timetable with a phase or interval, saved across restarts.": "Одно расписание владельца с фазой дня или интервалом, сохраняется между перезапусками.",
+  "One owner-set timetable with a phase or interval, saved across restarts and reattached to a queued plan after a crash.": "Одно расписание владельца с фазой дня или интервалом, сохраняется между перезапусками и после сбоя снова привязывается к уже поставленному плану.",
   "Tells you what happened.": "Рассказывает, что произошло."
 };
 

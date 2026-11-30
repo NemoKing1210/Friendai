@@ -105,12 +105,26 @@ public final class RoutineDriver {
             if (owner == null) {
                 continue;
             }
+            tick(owner, now, dayTime);
+        }
+    }
+
+    /**
+     * The same pass for one owner. A routine's due moment is read from the server clocks, which are shared by every
+     * owner, so a check about one routine must not be accompanied by another owner's dispatch or skip.
+     */
+    public void tick(UUID owner) {
+        tick(owner, gameTime(), dayTime());
+    }
+
+    private void tick(UUID owner, long now, long dayTime) {
+        CompanionManager.get(server).find(owner).ifPresent(companion -> {
             try {
                 evaluate(owner, companion, now, dayTime);
             } catch (RuntimeException failure) {
                 FriendaiMod.LOGGER.warn("Routine failed for {}", owner, failure);
             }
-        }
+        });
     }
 
     private void evaluate(UUID owner, CompanionEntity companion, long now, long dayTime) {
@@ -193,12 +207,12 @@ public final class RoutineDriver {
                                 : routine.started(now, next(routine, now, dayTime()), plan.id()));
                 return true;
             }
-            // The occurrence already advanced the schedule when it started; only an occurrence found after a crash
-            // that never recorded itself advances now, and exactly once.
+            // A settled occurrence found for a record that never dispatched it was not counted at dispatch: it
+            // consumes the run and advances now, once, so a capped routine is never given an extra occurrence.
             finish(
                     owner,
                     companion,
-                    alreadyRunning ? routine : routine.withNextDue(next(routine, now, dayTime())),
+                    alreadyRunning ? routine : routine.started(now, next(routine, now, dayTime()), plan.id()),
                     status == PlanStatus.DONE,
                     "plan #" + plan.id() + " " + status);
             return true;
@@ -207,10 +221,11 @@ public final class RoutineDriver {
             if (!matchesOccurrence(archive.goal(), routine, alreadyRunning)) {
                 continue;
             }
+            // A recovered archived occurrence still consumes one run from the run cap, once.
             finish(
                     owner,
                     companion,
-                    alreadyRunning ? routine : routine.withNextDue(next(routine, now, dayTime())),
+                    alreadyRunning ? routine : routine.started(now, next(routine, now, dayTime()), archive.id()),
                     archive.success(),
                     archive.summary());
             return true;
@@ -228,7 +243,9 @@ public final class RoutineDriver {
             return false;
         }
         if (routine.trigger() instanceof Routine.PhaseTrigger) {
-            return goal.equals(routine.occurrenceKey());
+            // A running occurrence queued its plan for the day before the record's own next due day.
+            return goal.equals(
+                    routine.phaseOccurrenceKey(alreadyRunning ? routine.dispatchedDay() : routine.nextDueDay()));
         }
         String prefix = "routine:" + routine.name() + "#";
         if (!goal.startsWith(prefix)) {
