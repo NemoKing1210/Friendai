@@ -109,6 +109,140 @@ public class CookingTests {
                 h.getLevel().getBlockEntity(pos(h, x, y, z));
     }
 
+    /**
+     * A furnace another player repurposed while the batch cooked must not hand its result over as this batch's. The
+     * wait loop re-reads the station before every collection and stops without taking or adding a single item.
+     */
+    @GameTest(maxTicks = 400)
+    public void repurposedFurnaceStopsTheBatch(GameTestHelper h) {
+        deck(h, 16, WAIT_DECK);
+        int y = WAIT_DECK + 1;
+        h.setBlock(4, y, 2, Blocks.FURNACE);
+        BlockPos station = pos(h, 4, y, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, y, 2);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, station), "furnace should be visible");
+        c.inventory().addItem(new ItemStack(Items.RAW_COPPER, 2));
+        c.inventory().addItem(new ItemStack(Items.COAL, 1));
+        Result result = new Result();
+        ExecutionCoordinator runner = smelt(c, result, "minecraft:raw_copper", 2, Station.FURNACE, null, true, 60);
+        var furnace = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)
+                h.getLevel().getBlockEntity(station);
+        boolean[] repurposed = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (!repurposed[0] && furnace.getItem(0).is(Items.RAW_COPPER)) {
+                // Another player clears the station and loads gold of their own.
+                furnace.setItem(0, new ItemStack(Items.RAW_GOLD, 3));
+                repurposed[0] = true;
+            }
+            h.assertTrue(repurposed[0], "waiting for the batch to load");
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING, "still running: " + result.summary);
+            h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("no longer holds my batch"), "summary was " + result.summary);
+            h.assertTrue(furnace.getItem(0).is(Items.RAW_GOLD), "the other player's input stays untouched");
+            h.assertValueEqual(furnace.getItem(0).getCount(), 3, "the other player's input is untouched");
+            h.assertTrue(furnace.getItem(2).isEmpty(), "nothing was taken from the station: " + furnace.getItem(2));
+            h.assertValueEqual(c.inventory().countItem(Items.COPPER_INGOT), 0, "nothing was credited");
+        });
+    }
+
+    /** A station holding more results than the batch has shares left is not this batch's to collect. */
+    @GameTest(maxTicks = 400)
+    public void excessResultsAreNotClaimed(GameTestHelper h) {
+        deck(h, 16, WAIT_DECK);
+        int y = WAIT_DECK + 1;
+        h.setBlock(4, y, 2, Blocks.FURNACE);
+        BlockPos station = pos(h, 4, y, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, y, 2);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, station), "furnace should be visible");
+        c.inventory().addItem(new ItemStack(Items.RAW_COPPER, 1));
+        c.inventory().addItem(new ItemStack(Items.COAL, 1));
+        Result result = new Result();
+        ExecutionCoordinator runner = smelt(c, result, "minecraft:raw_copper", 1, Station.FURNACE, null, true, 60);
+        var furnace = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)
+                h.getLevel().getBlockEntity(station);
+        boolean[] foreign = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (!foreign[0] && furnace.getItem(0).is(Items.RAW_COPPER)) {
+                // Somebody else's two ingots sit in the result slot; this batch loaded a single raw copper.
+                furnace.setItem(2, new ItemStack(Items.COPPER_INGOT, 2));
+                foreign[0] = true;
+            }
+            h.assertTrue(foreign[0], "waiting for the batch to load");
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING, "still running: " + result.summary);
+            h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.COPPER_INGOT), 0, "nothing was credited");
+            h.assertTrue(furnace.getItem(2).is(Items.COPPER_INGOT), "the foreign ingots stay where they were");
+            h.assertTrue(furnace.getItem(2).getCount() >= 2, "the foreign stack was not taken from");
+        });
+    }
+
+    /** An empty furnace is not a lost batch: when the last share is already cooking there is nothing to seed. */
+    @GameTest(maxTicks = 400)
+    public void anEmptyInputSlotDoesNotStopTheLastShare(GameTestHelper h) {
+        deck(h, 16, WAIT_DECK);
+        int y = WAIT_DECK + 1;
+        h.setBlock(4, y, 2, Blocks.FURNACE);
+        BlockPos station = pos(h, 4, y, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, y, 2);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, station), "furnace should be visible");
+        c.inventory().addItem(new ItemStack(Items.RAW_COPPER, 1));
+        c.inventory().addItem(new ItemStack(Items.COAL, 1));
+        Result result = new Result();
+        ExecutionCoordinator runner =
+                smelt(c, result, "minecraft:raw_copper", 1, Station.FURNACE, null, false, 60 * 20);
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.COPPER_INGOT), 1, "the single ingot was collected");
+        });
+    }
+
+    /** A station whose access closed mid-batch stops the wait without touching it, and names the reason. */
+    @GameTest(maxTicks = 400)
+    public void lostAccessStopsTheWait(GameTestHelper h) {
+        deck(h, 16, WAIT_DECK);
+        int y = WAIT_DECK + 1;
+        h.setBlock(4, y, 2, Blocks.FURNACE);
+        BlockPos station = pos(h, 4, y, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, y, 2);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, station), "furnace should be visible");
+        c.inventory().addItem(new ItemStack(Items.RAW_COPPER, 2));
+        c.inventory().addItem(new ItemStack(Items.COAL, 1));
+        Result result = new Result();
+        // A short wait limit: without the access re-check the batch would run to this limit and fail differently.
+        ExecutionCoordinator runner = smelt(c, result, "minecraft:raw_copper", 2, Station.FURNACE, null, true, 60);
+        var furnace = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)
+                h.getLevel().getBlockEntity(station);
+        boolean[] closed = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (!closed[0] && furnace.getItem(0).is(Items.RAW_COPPER)) {
+                // The batch is committed to the station: from here on the companion may no longer use it.
+                c.hands().overrideProtection(station::equals);
+                closed[0] = true;
+            }
+            h.assertTrue(closed[0], "waiting for the batch to load");
+            h.assertTrue(result.status == TaskStatus.FAILED, "not finished: " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("no longer holds my batch"), "summary was " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.COPPER_INGOT), 0, "nothing may be taken");
+            // The station keeps cooking and holds its own result: the companion stopped before collecting anything,
+            // and the second share is either cooking or already queued behind the first.
+            h.assertTrue(
+                    furnace.getItem(2).is(Items.COPPER_INGOT),
+                    "the station keeps its own result: " + furnace.getItem(2));
+            h.assertTrue(
+                    furnace.getItem(0).is(Items.RAW_COPPER)
+                            || furnace.getItem(2).getCount() == 2,
+                    "the second share is cooking or queued: input=" + furnace.getItem(0) + " result="
+                            + furnace.getItem(2));
+            h.assertValueEqual(c.inventory().countItem(Items.COAL), 0, "the fuel stayed where it was put");
+        });
+    }
+
     /** An unloaded chunk is not an absent furnace: the job waits until the furnace can be seen again. */
     @GameTest(maxTicks = 40)
     public void anUnloadedFurnaceKeepsItsJob(GameTestHelper h) {

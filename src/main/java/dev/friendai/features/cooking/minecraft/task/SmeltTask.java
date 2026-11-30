@@ -23,9 +23,11 @@ import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BlockBreaker;
 import dev.friendai.world.movement.Approach;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
@@ -134,6 +136,14 @@ public final class SmeltTask implements Task {
     private boolean restored;
     /** The item ids this job's inputs cook into: what a campfire's ground drops must match to count. */
     private final Set<String> expectedOutputs = new LinkedHashSet<>();
+    /**
+     * How many items of each input this job loaded into a station and has not seen finish yet. A station repurposed by
+     * another player may hold a result this batch would also produce; only a result of one of these known shares is
+     * collected as this batch's. A restored batch re-derives its outstanding shares from the live input slots.
+     */
+    private final Map<String, Integer> pendingShares = new LinkedHashMap<>();
+    /** False until a restored batch has read the outstanding shares out of its stations, once. */
+    private boolean sharesSeeded;
 
     private final Set<String> fuelsUsed = new LinkedHashSet<>();
     private final List<ItemStack> waitingInputs = new ArrayList<>();
@@ -1030,6 +1040,7 @@ public final class SmeltTask implements Task {
         // Only stock that actually reached the slot is credited; anything the slot took but the bag no longer held
         // goes back so the inventory and the furnace agree on the same transfer.
         if (debited < loaded) putBack(c.companion(), first, loaded - debited);
+        holdShare(first, loaded);
         if (loaded < first.getCount()) {
             queue.add(0, first.copyWithCount(first.getCount() - loaded));
         }
@@ -1195,9 +1206,24 @@ public final class SmeltTask implements Task {
             return TaskStatus.RUNNING;
         }
 
+        if (restored && !sharesSeeded) {
+            // A restored batch does not know what it loaded: the live input slots are its outstanding shares.
+            for (Target target : targets) {
+                if (target.furnace() != null && kind != Station.CAMPFIRE) {
+                    seedShares(target.furnace());
+                }
+            }
+            sharesSeeded = true;
+        }
         boolean allDone = true;
         for (Target target : targets) {
             if (kind == Station.CAMPFIRE) {
+                if (!(c.level().getBlockEntity(target.pos()) instanceof CampfireBlockEntity campfire)
+                        || !campfireHoldsBatch(c, target, campfire)) {
+                    summary = "the campfire at " + coords(target.pos()) + " no longer holds my batch; " + collected
+                            + " " + outputName() + " collected so far";
+                    return TaskStatus.FAILED;
+                }
                 // A campfire throws its results out with the vanilla pickup delay; WAIT_INTERVAL is longer than it.
                 // Only this job's own cooked items count: an unrelated drop at our feet is not cooking progress.
                 collected += c.companion().collectNearbyItems(3.0, e -> !e.hasPickUpDelay() && isExpectedOutput(e));
@@ -1211,6 +1237,23 @@ public final class SmeltTask implements Task {
                         + outputName() + " collected so far";
                 return TaskStatus.FAILED;
             }
+            // The station is re-read before anything is taken or added: a furnace another player repurposed must not
+            // hand its result over as this batch's, and a furnace the companion may no longer use is left untouched.
+            if (!furnaceHoldsBatch(c, target, furnace)) {
+                summary = "the " + kind.noun() + " at " + coords(target.pos())
+                        + " no longer holds my batch of " + batchLabel() + "; " + collected + " " + outputName()
+                        + " collected so far";
+                return TaskStatus.FAILED;
+            }
+            if (target.furnace() != furnace) {
+                // A different block entity at the same coordinate: the station this batch committed to is gone.
+                summary = "the " + kind.noun() + " at " + coords(target.pos())
+                        + " was replaced while I was waiting; " + collected + " " + outputName()
+                        + " collected so far";
+                return TaskStatus.FAILED;
+            }
+            // A share whose output is already in the result slot has finished: the result is its proof.
+            retireShares(furnace);
             ItemStack result =
                     FurnaceSlots.takeResultInto(furnace, c.companion().inventory());
             if (!result.isEmpty()) {
@@ -1218,7 +1261,7 @@ public final class SmeltTask implements Task {
                 FurnaceSlots.popExperience(c.level(), furnace, center);
             }
             ItemStack unfitted = furnace.getItem(2);
-            if (!unfitted.isEmpty()) {
+            if (!unfitted.isEmpty() && isBatchOutput(unfitted)) {
                 // The bag took what it could hold; the rest stays in the station and this job does not claim it.
                 summary = collected > 0
                         ? "collected " + collected + " " + outputName() + " so far; my inventory is full; "
@@ -1231,7 +1274,8 @@ public final class SmeltTask implements Task {
             }
             ItemStack input = furnace.getItem(0);
             if (input.isEmpty()) {
-                if (!furnace.getItem(2).isEmpty()) {
+                ItemStack queuedResult = furnace.getItem(2);
+                if (!queuedResult.isEmpty() && isBatchOutput(queuedResult)) {
                     allDone = false;
                     continue;
                 }
@@ -1245,6 +1289,12 @@ public final class SmeltTask implements Task {
                     waitingInputs.addAll(0, queue);
                     loadedCount += loaded;
                     allDone = false;
+                } else if (sharesOutstanding()) {
+                    // Nothing in the input, nothing cooking, nothing queued: the share this batch loaded is gone.
+                    summary = "the " + kind.noun() + " at " + coords(target.pos())
+                            + " lost the " + batchLabel() + " I loaded into it; " + collected + " " + outputName()
+                            + " collected so far";
+                    return TaskStatus.FAILED;
                 }
                 continue;
             }
@@ -1274,6 +1324,10 @@ public final class SmeltTask implements Task {
             }
         }
         if (allDone && !waitingInputs.isEmpty()) {
+            allDone = false;
+        }
+        if (allDone && sharesOutstanding()) {
+            // Shares this batch loaded are unaccounted for: the station lost them, so this is not a clean finish.
             allDone = false;
         }
         if (allDone && unstartedCount > 0) {
@@ -1386,6 +1440,133 @@ public final class SmeltTask implements Task {
         return companion.getMainHandItem().isCorrectToolForDrops(state);
     }
 
+    /** One line naming the batch this task loaded, for a failure that explains what the station no longer has. */
+    private String batchLabel() {
+        String ids = String.join("/", distinctIds());
+        return ids.isEmpty() ? input.label() : ids;
+    }
+
+    /**
+     * Whether the furnace still holds the batch this task loaded, and the companion may still use it. The input slot
+     * must hold an item the batch accepts (empty is fine: the last share may already be cooking), the fuel slot only
+     * what this task put there or the batch itself, and a queued result must be one this batch produces. Anything
+     * else means another player repurposed the station, so the batch stops without taking or adding a single item.
+     */
+    private boolean furnaceHoldsBatch(TaskContext c, Target target, AbstractFurnaceBlockEntity furnace) {
+        if (!mayUse(c, target)) {
+            return false;
+        }
+        ItemStack in = furnace.getItem(0);
+        if (!in.isEmpty() && !input.test(in)) {
+            return false;
+        }
+        ItemStack fuelSlot = furnace.getItem(1);
+        if (!fuelSlot.isEmpty()
+                && !input.test(fuelSlot)
+                && !isBatchOutput(fuelSlot)
+                && !fuelSlot.is(Items.BUCKET)
+                && !FuelPolicy.isFuel(fuelSlot)) {
+            return false;
+        }
+        ItemStack result = furnace.getItem(2);
+        return result.isEmpty() || (resultMatchesShare(result) && sharesFor(result) >= result.getCount());
+    }
+
+    /** The same rule for a campfire: every food slot is either the batch's own input or one of its results. */
+    private boolean campfireHoldsBatch(TaskContext c, Target target, CampfireBlockEntity campfire) {
+        if (!mayUse(c, target)) {
+            return false;
+        }
+        for (ItemStack stack : campfire.getItems()) {
+            if (stack.isEmpty()) continue;
+            if (!input.test(stack) && !isBatchOutput(stack)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Whether a queued result is this batch's own output. The batch knows the exact stacks it loaded; a result is
+     * credited only when it is what one of those shares cooks into. A cook that finished since the last poll is not
+     * in the live input slot any more, so any pending share whose output is this item explains it. A restored batch
+     * has no record of its shares: the live input slot supplies them once, before the first collection.
+     */
+    private boolean resultMatchesShare(ItemStack result) {
+        if (!isBatchOutput(result)) {
+            return false;
+        }
+        if (sharesFor(result) > 0) {
+            return true;
+        }
+        // A restored batch whose last share was already cooking has nothing left in the input slot to seed from;
+        // its own checkpoint still names what the batch can produce, so that is the best identity available.
+        return restored && !sharesOutstanding();
+    }
+
+    /** How many of this batch's outstanding shares cook into the queued result; a foreign stack exceeds them. */
+    private int sharesFor(ItemStack result) {
+        String resultId = BuiltInRegistries.ITEM.getKey(result.getItem()).toString();
+        int total = 0;
+        for (Map.Entry<String, Integer> share : pendingShares.entrySet()) {
+            if (share.getValue() <= 0) continue;
+            Recipe cooked = recipeOn(kind, share.getKey());
+            if (cooked != null && cooked.output().equals(resultId)) {
+                total += share.getValue();
+            }
+        }
+        return total;
+    }
+
+    /** True while some item this batch loaded has neither come back as a result nor been seen cooking. */
+    private boolean sharesOutstanding() {
+        for (int left : pendingShares.values()) {
+            if (left > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Retires the shares the queued result accounts for, so a later unrelated result is not credited to them. */
+    private void retireShares(AbstractFurnaceBlockEntity furnace) {
+        ItemStack queued = furnace.getItem(2);
+        if (queued.isEmpty()) return;
+        String resultId = BuiltInRegistries.ITEM.getKey(queued.getItem()).toString();
+        int retiring = queued.getCount();
+        for (Map.Entry<String, Integer> share : pendingShares.entrySet()) {
+            if (retiring <= 0) return;
+            Recipe cooked = recipeOn(kind, share.getKey());
+            if (cooked == null || !cooked.output().equals(resultId)) continue;
+            int settled = Math.min(retiring, share.getValue());
+            share.setValue(share.getValue() - settled);
+            retiring -= settled;
+        }
+    }
+
+    /** Records what this batch just loaded, so only a result of one of these shares is ever collected as its own. */
+    private void holdShare(ItemStack share, int amount) {
+        if (amount <= 0) return;
+        pendingShares.merge(idOf(share), amount, Integer::sum);
+    }
+
+    /**
+     * A restored batch does not know what it loaded. The station still holds whatever has not finished, and everything
+     * cooked since the save went with the collected count, so the live input slot holds the outstanding shares.
+     */
+    private void seedShares(AbstractFurnaceBlockEntity furnace) {
+        ItemStack in = furnace.getItem(0);
+        if (!in.isEmpty() && input.test(in)) {
+            holdShare(in, in.getCount());
+        }
+    }
+
+    /**
+     * Access is re-read on every collection cycle, not just once on approach: a protection change or a locked
+     * container that closed the station mid-batch stops the job instead of touching it.
+     */
+    private static boolean mayUse(TaskContext c, Target target) {
+        return c.companion().hands().canInteract(target.pos());
+    }
+
     private static boolean campfireCooking(ServerLevel level, BlockPos pos) {
         if (!(level.getBlockEntity(pos) instanceof CampfireBlockEntity campfire)) {
             return false;
@@ -1403,7 +1584,13 @@ public final class SmeltTask implements Task {
             if (target.furnace() == null) {
                 continue;
             }
-            ItemStack slot = target.furnace().getItem(1);
+            // Only unburnt fuel this job put there, and only from the station it was put into and may still use.
+            if (!(c.level().getBlockEntity(target.pos()) instanceof AbstractFurnaceBlockEntity furnace)
+                    || furnace != target.furnace()
+                    || !mayUse(c, target)) {
+                continue;
+            }
+            ItemStack slot = furnace.getItem(1);
             if (slot.isEmpty()) {
                 continue;
             }
@@ -1411,7 +1598,7 @@ public final class SmeltTask implements Task {
             if (!fuelsUsed.contains(id) && !slot.is(Items.BUCKET)) {
                 continue;
             }
-            ItemStack taken = target.furnace().removeItem(1, slot.getCount());
+            ItemStack taken = furnace.removeItem(1, slot.getCount());
             InventoryOps.insertOrDrop(c.companion(), taken);
         }
     }
@@ -1427,6 +1614,15 @@ public final class SmeltTask implements Task {
 
     private String outputName() {
         return outputId == null ? input.label() : outputId;
+    }
+
+    /** True when a station slot holds one of the items this batch cooks into. */
+    private boolean isBatchOutput(ItemStack stack) {
+        if (expectedOutputs.isEmpty()) {
+            return false;
+        }
+        return expectedOutputs.contains(
+                BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
     }
 
     /** True when a ground drop is one of the items this job's inputs cook into, not an unrelated pickup. */
