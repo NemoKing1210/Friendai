@@ -27,6 +27,7 @@ import java.util.function.UnaryOperator;
  *     speaker, so a follow-up such as "the second one" can be resolved; never a tool call or a tool result
  * @param remembered the durable-memory block this requester may read, as the reply prompt builds it; empty when
  *     memory is off, nothing is relevant, or the caller may see nothing
+ * @param shape the plan shape this occasion can commit; a repair of a started plan is {@link PlanShape#ACTIONS} only
  */
 public record PlannerInput(
         Goal goal,
@@ -46,7 +47,8 @@ public record PlannerInput(
         String pendingNodePath,
         Map<String, UnaryOperator<JsonObject>> normalizers,
         List<String> dialogue,
-        String remembered) {
+        String remembered,
+        PlanShape shape) {
     /** The shape without dialogue or memory evidence, preserving callers added before them. */
     public PlannerInput(
             Goal goal,
@@ -83,7 +85,8 @@ public record PlannerInput(
                 pendingNodePath,
                 normalizers,
                 List.of(),
-                "");
+                "",
+                PlanShape.TREE);
     }
 
     /** The shape without per-tool argument aliases, preserving callers added before them. */
@@ -119,7 +122,10 @@ public record PlannerInput(
                 targetPlanId,
                 targetFingerprint,
                 pendingNodePath,
-                Map.of());
+                Map.of(),
+                List.of(),
+                "",
+                PlanShape.TREE);
     }
 
     /** The target-plan shape without a pending path, preserving callers added before it. */
@@ -153,7 +159,11 @@ public record PlannerInput(
                 promptBudget,
                 targetPlanId,
                 targetFingerprint,
-                "");
+                "",
+                Map.of(),
+                List.of(),
+                "",
+                PlanShape.TREE);
     }
 
     /** The pre-target-plan shape, with no arbitrary-plan identity. */
@@ -185,7 +195,11 @@ public record PlannerInput(
                 promptBudget,
                 0,
                 "",
-                "");
+                "",
+                Map.of(),
+                List.of(),
+                "",
+                PlanShape.TREE);
     }
 
     public PlannerInput(
@@ -212,7 +226,12 @@ public record PlannerInput(
                 List.of(),
                 0,
                 0,
-                "");
+                "",
+                "",
+                Map.of(),
+                List.of(),
+                "",
+                PlanShape.TREE);
     }
 
     public PlannerInput(
@@ -240,7 +259,12 @@ public record PlannerInput(
                 List.of(),
                 0,
                 0,
-                "");
+                "",
+                "",
+                Map.of(),
+                List.of(),
+                "",
+                PlanShape.TREE);
     }
 
     public PlannerInput withInstructions(List<dev.friendai.agent.prompt.PromptSection> sections, int budget) {
@@ -262,7 +286,8 @@ public record PlannerInput(
                 pendingNodePath,
                 normalizers,
                 dialogue,
-                remembered);
+                remembered,
+                shape);
     }
 
     public PlannerInput {
@@ -279,6 +304,7 @@ public record PlannerInput(
         normalizers = normalizers == null ? Map.of() : Map.copyOf(normalizers);
         dialogue = dialogue == null ? List.of() : List.copyOf(dialogue);
         remembered = remembered == null ? "" : remembered;
+        shape = shape == null ? PlanShape.TREE : shape;
     }
 
     /** The same input with the conversation and durable-memory blocks the planner may ground a reference in. */
@@ -301,7 +327,32 @@ public record PlannerInput(
                 pendingNodePath,
                 normalizers,
                 dialogue,
-                remembered);
+                remembered,
+                shape);
+    }
+
+    /** The same input committed in a different shape, as a repair of a started plan needs. */
+    public PlannerInput withShape(PlanShape committed) {
+        return new PlannerInput(
+                goal,
+                world,
+                toolDigest,
+                knowledge,
+                queueState,
+                lessons,
+                failure,
+                schemas,
+                allTools,
+                verified,
+                instructions,
+                promptBudget,
+                targetPlanId,
+                targetFingerprint,
+                pendingNodePath,
+                normalizers,
+                dialogue,
+                remembered,
+                committed);
     }
 
     /** A prompt-only input, for tests and callers that never parse a reply. */

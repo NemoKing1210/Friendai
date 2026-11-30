@@ -287,4 +287,21 @@ class PlannerParserTest {
                                 error.contains("step 1 → then #1") && error.contains("cannot be used in a plan")),
                 parsed.errors().toString());
     }
+
+    private static final String NESTED = "{\"steps\":[{\"when\":{\"type\":\"has_item\","
+            + "\"item\":\"minecraft:oak_log\",\"count\":2},\"then\":[{\"tool\":\"jump\"}]}]}";
+
+    @Test
+    void aNarrowShapeRejectsATreeBeforeTheCommitWould() {
+        PlannerParser.Parsed flatOnly =
+                PlannerParser.parse(NESTED, SCHEMAS, Map.of(), ALL, 12, 8192, 49152, PlanShape.ACTIONS);
+        assertFalse(flatOnly.ok());
+        assertTrue(
+                flatOnly.failure().detail().contains("flat actions only"),
+                flatOnly.failure().detail());
+        assertTrue(
+                PlannerParser.parse(NESTED, SCHEMAS, Map.of(), ALL, 12, 8192, 49152, PlanShape.TREE)
+                        .ok(),
+                "the same reply is a valid plan for a whole-tree occasion");
+    }
 }

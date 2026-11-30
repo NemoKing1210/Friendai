@@ -34,8 +34,12 @@ public final class PlannerPrompt {
     }
 
     public static String system(PlannerInput input) {
-        var protocol =
-                new dev.friendai.agent.prompt.SkillPromptSection("planner-protocol", system(), Integer.MAX_VALUE);
+        // A repair of a started plan commits through a flat replacement, so the model is told that shape before it
+        // answers instead of spending a round trip on a tree the commit is guaranteed to refuse.
+        String rules = input.shape() == PlanShape.TREE
+                ? system()
+                : system() + "\n- " + input.shape().promptLine();
+        var protocol = new dev.friendai.agent.prompt.SkillPromptSection("planner-protocol", rules, Integer.MAX_VALUE);
         var context = new dev.friendai.agent.prompt.TurnContext(
                 new dev.friendai.agent.turn.Persona("", "", "auto"),
                 "",

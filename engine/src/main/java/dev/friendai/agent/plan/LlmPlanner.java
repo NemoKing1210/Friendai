@@ -117,7 +117,8 @@ public final class LlmPlanner implements Planner {
                                 input.allTools(),
                                 maxSteps,
                                 maxArgs,
-                                maxTotal);
+                                maxTotal,
+                                input.shape());
                         failure = parsed.ok() ? null : parsed.failure().atAttempt(number);
                     }
                     String clean = redact.apply(response.text());

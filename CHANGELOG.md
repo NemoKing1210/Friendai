@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.236.9] - 2026-11-30
+
+### Fixed
+
+- A companion repairing a plan it had already started is now asked for the flat steps that repair accepts, so a repair no longer fails because the plan came back in a shape only a new plan can use.
+
 ## [0.236.8] - 2026-11-30
 
 ### Fixed

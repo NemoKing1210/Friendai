@@ -656,6 +656,13 @@ public class PlannerTests {
             h.assertTrue(
                     input.toolDigest().contains("station: string[keep|take]"),
                     "the digest carries a closed enum, not prose: " + input.toolDigest());
+            // A started flat plan is repaired through the flat replacement, so the model is asked for that shape.
+            h.assertTrue(
+                    input.shape() == dev.friendai.agent.plan.PlanShape.ACTIONS,
+                    "the repair is asked for a flat replacement: " + input.shape());
+            h.assertTrue(
+                    dev.friendai.agent.plan.PlannerPrompt.system(input).contains("flat steps array"),
+                    "the planner prompt states the shape it must answer in");
             var goal = state.goals().board(player.getUUID()).primary().orElseThrow();
             h.assertTrue(goal.replans() == 1, "the replan is spent once, got " + goal.replans());
             h.assertTrue(goal.status() == dev.friendai.agent.goal.GoalStatus.ACTIVE, "the goal is not blocked");

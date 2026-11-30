@@ -58,6 +58,22 @@ public final class PlannerParser {
             int maxSteps,
             int maxArgs,
             int maxTotal) {
+        return parse(modelText, schemas, normalizers, allTools, maxSteps, maxArgs, maxTotal, PlanShape.TREE);
+    }
+
+    /**
+     * @param shape what this occasion can commit; an action-only replacement rejects a tree here, where the reply is
+     *     parsed, instead of at the commit that is guaranteed to refuse it
+     */
+    public static Parsed parse(
+            String modelText,
+            Map<String, JsonObject> schemas,
+            Map<String, UnaryOperator<JsonObject>> normalizers,
+            Set<String> allTools,
+            int maxSteps,
+            int maxArgs,
+            int maxTotal,
+            PlanShape shape) {
         if (modelText != null && modelText.length() > MAX_REPLY_CHARS)
             return failed(PlanFailure.Code.TOO_LARGE, "reply exceeds " + MAX_REPLY_CHARS + " characters");
         if (modelText == null || modelText.isBlank())
@@ -101,6 +117,15 @@ public final class PlannerParser {
                             String.join("; ", parsed.errors()),
                             1,
                             facts));
+        }
+        if (!shape.admits(parsed.plan())) {
+            return new Parsed(
+                    Optional.empty(),
+                    List.of(shape.refusal(parsed.plan()).orElseThrow()),
+                    new PlanFailure(
+                            PlanFailure.Code.STEPS_INVALID,
+                            shape.refusal(parsed.plan()).orElseThrow(),
+                            1));
         }
         // The proposal carries the canonical tree the parser validated, so its wire steps have the documented aliases
         // already applied; a later consumer sees the same arguments as the plan and the queue.

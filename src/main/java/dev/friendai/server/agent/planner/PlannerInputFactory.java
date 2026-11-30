@@ -8,6 +8,7 @@ import dev.friendai.agent.autonomy.ShiftStopWhen;
 import dev.friendai.agent.goal.Goal;
 import dev.friendai.agent.goal.GoalBoard;
 import dev.friendai.agent.goal.GoalStatus;
+import dev.friendai.agent.plan.PlanShape;
 import dev.friendai.agent.plan.PlanSubject;
 import dev.friendai.agent.plan.PlannerInput;
 import dev.friendai.agent.plan.PlannerObjective;
@@ -279,11 +280,30 @@ public final class PlannerInputFactory {
                 pendingNodePath,
                 normalizers,
                 dialogue.dialogue(),
-                dialogue.remembered());
+                dialogue.remembered(),
+                shape(subject));
     }
 
     private JobQueue queue() {
         return companion.executionCoordinator().queue();
+    }
+
+    /**
+     * What the occasion can commit. A repair of a started plan commits through {@code queue_edit action=replace}, which
+     * takes flat actions only; a whole unstarted tree is replaced through {@code PlanPatch.apply}, which keeps the
+     * grammar. This is the same decision {@code PlanPatchPolicy.rejectPlan} applies at commit time, answered before the planner
+     * spends a round trip.
+     */
+    private PlanShape shape(PlanSubject subject) {
+        if (!(subject instanceof PlanSubject.TroubledPlan troubled)) return PlanShape.TREE;
+        PlanRecord plan = queue().plan(troubled.planId()).orElse(null);
+        // The same two paths PlanPatchPolicy answers at commit time: nothing started replaces the whole tree, which
+        // accepts the full grammar, while a started plan is repaired in place by a flat replacement.
+        return plan != null
+                        && plan.definition() != null
+                        && queue().jobsOfPlan(plan.id()).isEmpty()
+                ? PlanShape.TREE
+                : PlanShape.ACTIONS;
     }
 
     /**
