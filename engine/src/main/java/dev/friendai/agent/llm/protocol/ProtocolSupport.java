@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 
 /** Helpers shared by all protocol implementations. */
 public final class ProtocolSupport {
@@ -101,6 +103,31 @@ public final class ProtocolSupport {
     public static int intOr(JsonObject o, String key, int fallback) {
         JsonElement e = o == null ? null : o.get(key);
         return e == null || e.isJsonNull() ? fallback : e.getAsInt();
+    }
+
+    /**
+     * Decodes a reply on the exchange's own future, so cancelling the decoder cancels the HTTP exchange under it.
+     * {@code thenApply} would return a dependent stage instead: cancelling that detaches the answer and leaves the
+     * request, its retries and its backoff running, which is how a stopped turn kept spending money.
+     */
+    public static <T, R> CompletableFuture<R> decode(CompletableFuture<T> exchange, Function<T, R> decoder) {
+        CompletableFuture<R> decoded = new CompletableFuture<>();
+        exchange.whenComplete((value, error) -> {
+            if (decoded.isCancelled()) return;
+            if (error != null) {
+                decoded.completeExceptionally(error);
+                return;
+            }
+            try {
+                decoded.complete(decoder.apply(value));
+            } catch (RuntimeException broken) {
+                decoded.completeExceptionally(broken);
+            }
+        });
+        decoded.whenComplete((ignored, error) -> {
+            if (decoded.isCancelled()) exchange.cancel(true);
+        });
+        return decoded;
     }
 
     public static List<String> idsOf(JsonArray array, String field) {

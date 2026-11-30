@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.236.4] - 2026-11-30
+
+### Fixed
+
+- Stopping the companion now really stops its model request: the request no longer keeps running in the background, no retry or fallback request is sent after the stop, and one time limit covers the whole request instead of each attempt getting a fresh one.
+
 ## [0.236.3] - 2026-11-30
 
 ### Fixed

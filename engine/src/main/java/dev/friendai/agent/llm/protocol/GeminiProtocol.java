@@ -33,20 +33,19 @@ public final class GeminiProtocol implements LlmProtocol {
     @Override
     public CompletableFuture<LlmResponse> complete(Endpoint endpoint, LlmRequest request) {
         String path = "/models/" + request.model() + ":generateContent";
-        return transport
-                .postJson(
+        return ProtocolSupport.decode(
+                transport.postJson(
                         ProtocolSupport.uri(endpoint, path),
                         ProtocolSupport.headers(endpoint),
                         toWire(request),
-                        request.telemetry())
-                .thenApply(this::fromWire);
+                        request.telemetry()),
+                this::fromWire);
     }
 
     @Override
     public CompletableFuture<List<String>> listModels(Endpoint endpoint) {
-        return transport
-                .getJson(ProtocolSupport.uri(endpoint, "/models"), ProtocolSupport.headers(endpoint))
-                .thenApply(o -> {
+        return ProtocolSupport.decode(
+                transport.getJson(ProtocolSupport.uri(endpoint, "/models"), ProtocolSupport.headers(endpoint)), o -> {
                     List<String> names = new ArrayList<>();
                     for (String name : ProtocolSupport.idsOf(ProtocolSupport.arr(o, "models"), "name")) {
                         names.add(name.startsWith("models/") ? name.substring(7) : name);

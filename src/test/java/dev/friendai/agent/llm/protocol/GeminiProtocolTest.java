@@ -3,6 +3,7 @@ package dev.friendai.agent.llm.protocol;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -20,6 +21,9 @@ import dev.friendai.testutil.MockHttpServer;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 class GeminiProtocolTest {
@@ -215,5 +219,47 @@ class GeminiProtocolTest {
                     List.of("gemini-a", "gemini-b"),
                     protocol.listModels(endpoint).get());
         }
+    }
+
+    /**
+     * The turn cancels the future the protocol handed it. A dependent {@code thenApply} stage would only drop the
+     * decoded answer; the exchange itself must be cancelled, or a stopped turn keeps paying for a reply nobody reads.
+     */
+    @Test
+    void cancellingTheDecodedReplyCancelsTheExchangeUnderIt() throws Exception {
+        AtomicBoolean cancelled = new AtomicBoolean();
+        GeminiProtocol stalled = new GeminiProtocol(new dev.friendai.agent.llm.JsonHttpTransport() {
+            @Override
+            public CompletableFuture<JsonObject> postJson(
+                    java.net.URI uri, java.util.Map<String, String> headers, JsonObject body) {
+                CompletableFuture<JsonObject> held = new CompletableFuture<>();
+                held.whenComplete((value, error) -> {
+                    if (held.isCancelled()) cancelled.set(true);
+                });
+                return held;
+            }
+
+            @Override
+            public CompletableFuture<JsonObject> getJson(java.net.URI uri, java.util.Map<String, String> headers) {
+                return CompletableFuture.failedFuture(new UnsupportedOperationException("no models here"));
+            }
+        });
+        Endpoint endpoint = new Endpoint("https://example.invalid", "test-key", AuthStyle.BEARER);
+
+        CompletableFuture<LlmResponse> reply =
+                stalled.complete(endpoint, request(List.of(Message.user("hi")), List.of()));
+
+        assertTrue(reply.cancel(true));
+        assertTrue(
+                awaitCancelled(cancelled),
+                "the cancelled reply must reach the HTTP exchange, retries and backoff included");
+    }
+
+    private static boolean awaitCancelled(AtomicBoolean flag) throws InterruptedException {
+        long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (!flag.get() && System.nanoTime() < limit) {
+            Thread.sleep(5);
+        }
+        return flag.get();
     }
 }

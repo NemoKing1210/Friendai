@@ -35,14 +35,26 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
     /** Null when the caller did not build a streaming transport; the ordinary path is then used unchanged. */
     private final StreamingHttpTransport streaming;
 
+    /** The time one request may spend in total, stream and fallback together; null lets each call keep its own. */
+    private final java.time.Duration requestBudget;
+
     public LlmClient(ProviderRegistry registry, LlmProfile profile) {
         this(registry, profile, null);
     }
 
     public LlmClient(ProviderRegistry registry, LlmProfile profile, StreamingHttpTransport streaming) {
+        this(registry, profile, streaming, null);
+    }
+
+    public LlmClient(
+            ProviderRegistry registry,
+            LlmProfile profile,
+            StreamingHttpTransport streaming,
+            java.time.Duration requestBudget) {
         this.registry = registry;
         this.profile = profile;
         this.streaming = streaming;
+        this.requestBudget = requestBudget;
     }
 
     @Override
@@ -163,6 +175,7 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                         }
                     });
             long started = System.nanoTime();
+            long exchangeStarted = System.nanoTime();
             // The ordinary request a refused stream falls back to, so cancelling the caller cancels it too.
             java.util.concurrent.atomic.AtomicReference<CompletableFuture<LlmResponse>> fallback =
                     new java.util.concurrent.atomic.AtomicReference<>();
@@ -202,7 +215,13 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                         return;
                     }
                     if (!assembly.started()) {
-                        // Nothing usable streamed: one ordinary request, exactly as a non-streaming profile does.
+                        // Nothing usable streamed: one ordinary request, exactly as a non-streaming profile does,
+                        // but only while the request's own budget still has room for it.
+                        if (budgetSpent(exchangeStarted)) {
+                            result.completeExceptionally(new LlmException(
+                                    LlmErrorKind.TIMEOUT, "the request budget was spent before the fallback"));
+                            return;
+                        }
                         fallback(system, messages, tools, telemetry, result, fallback);
                         return;
                     }
@@ -225,6 +244,11 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);
         }
+    }
+
+    /** Whether one request's whole time budget is already gone, so no second paid request may start. */
+    private boolean budgetSpent(long exchangeStarted) {
+        return requestBudget != null && System.nanoTime() - exchangeStarted >= requestBudget.toNanos();
     }
 
     /** One ordinary request when the stream carried nothing usable; the caller's cancel reaches it. */

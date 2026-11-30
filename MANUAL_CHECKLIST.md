@@ -955,3 +955,11 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Let the companion build, then ask it to re-check its own goal with a criterion that points at an old wall a few
       blocks away: `finish_goal` refuses with "checks the build site", and the goal stays open until a criterion
       checks the block where the house actually stands.
+
+## Stopping a request really stops it (TODO 207)
+
+- [ ] With a slow or unreachable provider configured, ask the companion something and press stop while the request
+      is still running: the server log shows one attempt and no retry after the stop, and the next message gets an
+      ordinary answer.
+- [ ] Watch a request that the provider keeps failing with a retryable error: it ends within one request timeout in
+      total, not one timeout per retry, and the failure line names the provider's error.

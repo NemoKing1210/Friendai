@@ -34,12 +34,23 @@ public final class HttpTransport implements JsonHttpTransport {
     private final Duration timeout;
     private final int maxRetries;
     private final Duration backoffBase;
+    /** The whole exchange, retries and backoff included; a request never outlives it. */
+    private final Duration exchangeBudget;
 
     public HttpTransport(HttpClient client, Duration timeout, int maxRetries, Duration backoffBase) {
+        this(client, timeout, maxRetries, backoffBase, timeout);
+    }
+
+    public HttpTransport(
+            HttpClient client, Duration timeout, int maxRetries, Duration backoffBase, Duration exchangeBudget) {
+        if (exchangeBudget != null && (exchangeBudget.isZero() || exchangeBudget.isNegative())) {
+            throw new IllegalArgumentException("the exchange budget must be positive");
+        }
         this.client = client;
         this.timeout = timeout;
         this.maxRetries = maxRetries;
         this.backoffBase = backoffBase;
+        this.exchangeBudget = exchangeBudget == null ? timeout : exchangeBudget;
     }
 
     public CompletableFuture<JsonObject> postJson(URI uri, Map<String, String> headers, JsonObject body) {
@@ -55,7 +66,7 @@ public final class HttpTransport implements JsonHttpTransport {
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8));
         headers.forEach(b::header);
         long payloadBytes = body.toString().getBytes(StandardCharsets.UTF_8).length;
-        return execute(b.build(), secretsOf(headers), 0, telemetry, payloadBytes);
+        return execute(b, secretsOf(headers), 0, telemetry, payloadBytes, System.nanoTime() + windowNanos());
     }
 
     public CompletableFuture<JsonObject> getJson(URI uri, Map<String, String> headers) {
@@ -66,69 +77,124 @@ public final class HttpTransport implements JsonHttpTransport {
     public CompletableFuture<JsonObject> getJson(URI uri, Map<String, String> headers, RequestTelemetry telemetry) {
         HttpRequest.Builder b = HttpRequest.newBuilder(uri).timeout(timeout).GET();
         headers.forEach(b::header);
-        return execute(b.build(), secretsOf(headers), 0, telemetry, 0L);
+        return execute(b, secretsOf(headers), 0, telemetry, 0L, System.nanoTime() + windowNanos());
     }
 
+    /**
+     * One exchange: the first request, then a retry for a retryable failure while the budget allows it. The returned
+     * future is the caller's, so cancelling it cancels the attempt in flight, the backoff that follows it and every
+     * later attempt: a stopped turn never costs another paid request.
+     */
     private CompletableFuture<JsonObject> execute(
-            HttpRequest request, List<String> secrets, int attempt, RequestTelemetry telemetry, long payloadBytes) {
+            HttpRequest.Builder builder,
+            List<String> secrets,
+            int attempt,
+            RequestTelemetry telemetry,
+            long payloadBytes,
+            long deadline) {
         RequestTelemetry observation = telemetry == null ? RequestTelemetry.NONE : telemetry;
         long started = System.nanoTime();
         observation.accept(new RequestAttempt(attempt + 1, RequestAttempt.START, 0, "", -1L, 0L, payloadBytes));
-        return client.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-                .handle((response, error) -> {
-                    long elapsedMs = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
-                    LlmException failure;
-                    int status = 0;
-                    if (error != null) {
-                        failure = mapTransportError(unwrap(error));
-                    } else if (response.statusCode() / 100 != 2) {
-                        status = response.statusCode();
-                        failure = mapStatus(response.statusCode(), response.body(), secrets);
-                    } else {
-                        try {
-                            JsonElement parsed = JsonParser.parseString(response.body());
-                            if (!parsed.isJsonObject()) {
-                                throw new IllegalStateException("not an object");
-                            }
-                            observation.accept(new RequestAttempt(
-                                    attempt + 1,
-                                    RequestAttempt.FINISH,
-                                    response.statusCode(),
-                                    "",
-                                    elapsedMs,
-                                    0L,
-                                    payloadBytes));
-                            return CompletableFuture.completedFuture(parsed.getAsJsonObject());
-                        } catch (RuntimeException e) {
-                            failure = new LlmException(LlmErrorKind.PARSE, "Response is not valid JSON");
-                        }
-                    }
-                    if (failure.kind().retryable() && attempt < maxRetries) {
-                        long delayMs = backoffBase.toMillis() << attempt;
-                        observation.accept(new RequestAttempt(
-                                attempt + 1,
-                                RequestAttempt.RETRY,
-                                status,
-                                kindToken(failure),
-                                elapsedMs,
-                                delayMs,
-                                payloadBytes));
-                        return CompletableFuture.supplyAsync(
-                                        () -> null, CompletableFuture.delayedExecutor(delayMs, TimeUnit.MILLISECONDS))
-                                .thenCompose(
-                                        ignored -> execute(request, secrets, attempt + 1, observation, payloadBytes));
-                    }
+        CompletableFuture<JsonObject> outcome = new CompletableFuture<>();
+        // The provider does not stream here, so the reply arrives in one body; the timeout is what is left of the
+        // budget, never a fresh one per attempt.
+        long remainingMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadline - started));
+        HttpRequest request = builder.timeout(Duration.ofMillis(remainingMs)).build();
+        CompletableFuture<HttpResponse<String>> exchange =
+                client.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        // A cancel reaches the live exchange; a settled one is left alone, because its body is already in hand.
+        outcome.whenComplete((ignored, error) -> {
+            if (outcome.isCancelled()) exchange.cancel(true);
+        });
+        exchange.whenComplete((response, error) -> {
+            if (outcome.isDone()) return;
+            long elapsedMs = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
+            LlmException failure;
+            int status = 0;
+            if (error != null) {
+                failure = mapTransportError(unwrap(error));
+            } else if (response.statusCode() / 100 != 2) {
+                status = response.statusCode();
+                failure = mapStatus(response.statusCode(), response.body(), secrets);
+            } else {
+                try {
+                    JsonElement parsed = JsonParser.parseString(response.body());
+                    if (!parsed.isJsonObject()) throw new IllegalStateException("not an object");
                     observation.accept(new RequestAttempt(
                             attempt + 1,
                             RequestAttempt.FINISH,
-                            status,
-                            kindToken(failure),
+                            response.statusCode(),
+                            "",
                             elapsedMs,
                             0L,
                             payloadBytes));
-                    return CompletableFuture.<JsonObject>failedFuture(failure);
-                })
-                .thenCompose(f -> f);
+                    outcome.complete(parsed.getAsJsonObject());
+                } catch (RuntimeException e) {
+                    observation.accept(new RequestAttempt(
+                            attempt + 1,
+                            RequestAttempt.FINISH,
+                            response.statusCode(),
+                            "parse",
+                            elapsedMs,
+                            0L,
+                            payloadBytes));
+                    outcome.completeExceptionally(new LlmException(LlmErrorKind.PARSE, "Response is not valid JSON"));
+                }
+                return;
+            }
+            long delayMs = backoffBase.toMillis() << attempt;
+            boolean budgetLeft = attempt < maxRetries && hasRoom(deadline, delayMs);
+            if (failure.kind().retryable() && budgetLeft) {
+                observation.accept(new RequestAttempt(
+                        attempt + 1,
+                        RequestAttempt.RETRY,
+                        status,
+                        kindToken(failure),
+                        elapsedMs,
+                        delayMs,
+                        payloadBytes));
+                // The backoff belongs to this outcome: cancelling the caller cancels the timer, so a stopped turn
+                // never starts the next paid attempt.
+                CompletableFuture<Void> wait = new CompletableFuture<>();
+                CompletableFuture.delayedExecutor(delayMs, TimeUnit.MILLISECONDS)
+                        .execute(() -> wait.complete(null));
+                if (outcome.isCancelled()) wait.cancel(false);
+                outcome.whenComplete((ignored, cancelled) -> {
+                    if (outcome.isCancelled()) wait.cancel(false);
+                });
+                wait.thenCompose(ignored -> {
+                            if (outcome.isDone()) return CompletableFuture.<JsonObject>completedFuture(null);
+                            return execute(builder, secrets, attempt + 1, observation, payloadBytes, deadline);
+                        })
+                        .whenComplete((result, retryError) -> {
+                            if (outcome.isDone()) return;
+                            if (retryError != null) {
+                                outcome.completeExceptionally(unwrapFailure(retryError));
+                            } else if (result != null) {
+                                outcome.complete(result);
+                            }
+                        });
+                return;
+            }
+            observation.accept(new RequestAttempt(
+                    attempt + 1, RequestAttempt.FINISH, status, kindToken(failure), elapsedMs, 0L, payloadBytes));
+            outcome.completeExceptionally(failure);
+        });
+        return outcome;
+    }
+
+    private long windowNanos() {
+        return exchangeBudget.toNanos();
+    }
+
+    /** Whether one more backoff window and its request still fit in the budget of the whole exchange. */
+    private boolean hasRoom(long deadline, long delayMs) {
+        return deadline - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(delayMs);
+    }
+
+    private static Throwable unwrapFailure(Throwable error) {
+        Throwable cause = unwrap(error);
+        return cause == null ? error : cause;
     }
 
     private static String kindToken(LlmException failure) {

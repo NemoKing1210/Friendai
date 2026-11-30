@@ -31,20 +31,20 @@ public final class OllamaProtocol implements LlmProtocol {
 
     @Override
     public CompletableFuture<LlmResponse> complete(Endpoint endpoint, LlmRequest request) {
-        return transport
-                .postJson(
+        return ProtocolSupport.decode(
+                transport.postJson(
                         ProtocolSupport.uri(endpoint, "/api/chat"),
                         ProtocolSupport.headers(endpoint),
                         toWire(request),
-                        request.telemetry())
-                .thenApply(this::fromWire);
+                        request.telemetry()),
+                this::fromWire);
     }
 
     @Override
     public CompletableFuture<List<String>> listModels(Endpoint endpoint) {
-        return transport
-                .getJson(ProtocolSupport.uri(endpoint, "/api/tags"), ProtocolSupport.headers(endpoint))
-                .thenApply(o -> ProtocolSupport.idsOf(ProtocolSupport.arr(o, "models"), "name"));
+        return ProtocolSupport.decode(
+                transport.getJson(ProtocolSupport.uri(endpoint, "/api/tags"), ProtocolSupport.headers(endpoint)),
+                o -> ProtocolSupport.idsOf(ProtocolSupport.arr(o, "models"), "name"));
     }
 
     public JsonObject toWire(LlmRequest r) {

@@ -38,12 +38,14 @@ public final class AgentGatewayFactory {
         activeProvider = profile == null ? "?" : profile.provider;
         activeModel = profile == null ? "?" : profile.model;
         Duration timeout = Duration.ofSeconds(cfg.brain.requestTimeoutSec);
-        HttpTransport transport = new HttpTransport(httpClient, timeout, 2, Duration.ofMillis(500));
+        // One budget for the whole exchange: a retry and a streamed fallback spend it, they do not each get a fresh
+        // one.
+        HttpTransport transport = new HttpTransport(httpClient, timeout, 2, Duration.ofMillis(500), timeout);
         dev.friendai.agent.llm.StreamingHttpTransport streaming =
                 new dev.friendai.infrastructure.llm.HttpStreamingTransport(httpClient, timeout);
         try {
             current = new LlmClient(
-                    ProviderRegistry.withBuiltins(transport), cfg.toLlmProfile(System::getenv), streaming);
+                    ProviderRegistry.withBuiltins(transport), cfg.toLlmProfile(System::getenv), streaming, timeout);
             usable = true;
         } catch (ConfigException e) {
             current = (system, messages, toolSpecs) -> CompletableFuture.failedFuture(e);
@@ -58,7 +60,8 @@ public final class AgentGatewayFactory {
                     planner = new LlmClient(
                             ProviderRegistry.withBuiltins(transport),
                             cfg.toLlmProfile(selectedProfile, System::getenv),
-                            streaming);
+                            streaming,
+                            timeout);
                     plannerProfileName = selectedProfile;
                     plannerModel = cfg.profiles.get(selectedProfile).model;
                 } catch (ConfigException e) {

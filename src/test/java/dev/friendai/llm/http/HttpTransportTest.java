@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -173,6 +174,76 @@ class HttpTransportTest {
         server.enqueue(200, "{\"ok\":true}");
         transport.postJson(uri(), Map.of(), body("{\"t\":\"Привет\"}")).get();
         assertEquals("Привет", body(server.requests().get(0).body()).get("t").getAsString());
+    }
+
+    // A stopped turn cancels the request's future. Nothing the exchange already set in motion may run afterwards.
+
+    @Test
+    void cancellingTheRequestCancelsTheExchangeInFlight() {
+        // A retryable failure, so an exchange that outlives its cancellation would try again after it.
+        server.enqueueDelayed(503, "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8), 600);
+        server.enqueue(200, "{\"ok\":true}");
+        CompletableFuture<JsonObject> request = transport.postJson(uri(), Map.of(), body("{}"));
+
+        // The attempt is in flight when the owner stops: its failure must not start a second one.
+        awaitRequests(1);
+        assertTrue(request.cancel(true));
+        sleep(1200);
+
+        assertTrue(request.isCancelled());
+        assertEquals(1, server.requests().size(), "a cancelled exchange never retries");
+    }
+
+    @Test
+    void cancellingDuringTheBackoffSendsNoRetry() {
+        server.enqueue(503, "{}");
+        server.enqueue(200, "{\"ok\":true}");
+        HttpTransport slowRetry =
+                new HttpTransport(HttpClient.newHttpClient(), Duration.ofSeconds(5), 2, Duration.ofMillis(1500));
+        CompletableFuture<JsonObject> request = slowRetry.postJson(uri(), Map.of(), body("{}"));
+
+        // The first attempt fails at once and the transport is now waiting out its backoff.
+        awaitRequests(1);
+        request.cancel(true);
+        sleep(1800);
+
+        assertEquals(1, server.requests().size(), "a cancelled exchange starts no further attempt");
+    }
+
+    @Test
+    void oneBudgetBoundsEveryAttemptOfTheExchange() {
+        for (int i = 0; i < 4; i++) {
+            server.enqueueDelayed(503, "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8), 300);
+        }
+        HttpTransport budgeted = new HttpTransport(
+                HttpClient.newHttpClient(), Duration.ofSeconds(5), 8, Duration.ofMillis(60), Duration.ofMillis(500));
+        long started = System.nanoTime();
+
+        LlmException e = failure(budgeted.postJson(uri(), Map.of(), body("{}")));
+
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        // The attempt that overlaps the deadline fails as a timeout; the budget, not the retry count, ends it.
+        assertEquals(LlmErrorKind.TIMEOUT, e.kind());
+        assertTrue(
+                server.requests().size() < 5,
+                "the budget ends the exchange before every retry: "
+                        + server.requests().size());
+        assertTrue(elapsedMs < 3000, "the whole exchange keeps one budget, spent in " + elapsedMs + " ms");
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void awaitRequests(int count) {
+        long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (server.requests().size() < count && System.nanoTime() < limit) {
+            sleep(10);
+        }
     }
 
     @Test
