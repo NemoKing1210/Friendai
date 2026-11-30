@@ -105,6 +105,65 @@ class GoalCoverageTest {
     }
 
     @Test
+    void aPlainBuildStillNeedsABuildStep() {
+        // "build a house" names no parts, which used to skip the whole build check.
+        OrderIntent intent = OrderIntent.parse("build a house");
+        assertFalse(intent.builds().isEmpty(), "the order names a structure");
+
+        assertFalse(GoalCoverage.checkPlan(intent, plan(step("jump", "{}"))).covered(), "no build step, no build");
+        var withBuild = plan(new QueuedStep(
+                "build_structure",
+                com.google.gson.JsonParser.parseString("{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\"}")
+                        .getAsJsonObject(),
+                0,
+                List.of(),
+                null,
+                null,
+                1,
+                List.of()));
+        assertTrue(GoalCoverage.checkPlan(intent, withBuild).covered(), "the build step makes it");
+    }
+
+    /** A completion claim needs a block at the place the plan builds, not at any block that happens to hold. */
+    @Test
+    void aBuildIsProvedAtItsOwnSite() {
+        OrderIntent order = OrderIntent.parse("build a house")
+                .withBuildSites(List.of(new OrderIntent.BuildNeed("house", java.util.Set.of(), 10, 64, -3)));
+        Criterion elsewhere = criterion("an old wall", new Guard.BlockAt("minecraft:oak_planks", 1, 64, 1));
+        Criterion atSite =
+                criterion("a plank at the build's origin", new Guard.BlockAt("minecraft:oak_planks", 10, 64, -3));
+
+        var wrongPlace = GoalCoverage.checkProof(order, List.of(elsewhere));
+        var rightPlace = GoalCoverage.checkProof(order, List.of(atSite));
+
+        assertFalse(wrongPlace.covered(), "a pre-existing block elsewhere is not the structure");
+        assertTrue(wrongPlace.describeMissing().contains("checks the build site"), wrongPlace.describeMissing());
+        assertTrue(rightPlace.covered(), rightPlace.describeMissing());
+    }
+
+    /** A generator step names no structure, so the one build an order names takes the one site the plan has. */
+    @Test
+    void anUnnamedBuildStepPlacesTheOrdersOneStructure() {
+        OrderIntent placed = OrderIntent.parse("build a house")
+                .withBuildSites(List.of(new OrderIntent.BuildNeed("", java.util.Set.of(), 5, 6, 7)));
+
+        assertTrue(placed.builds().getFirst().hasSite(), placed.builds().toString());
+        assertEquals(5, placed.builds().getFirst().x());
+        assertEquals(6, placed.builds().getFirst().y());
+        assertEquals(7, placed.builds().getFirst().z());
+    }
+
+    /** An order with no site yet keeps the older rule: a block criterion is required, its place is not compared. */
+    @Test
+    void anOrderWithoutASiteStillNeedsABlockCriterion() {
+        OrderIntent intent = OrderIntent.parse("build a house");
+        Criterion block = criterion("a plank", new Guard.BlockAt("minecraft:oak_planks", 1, 64, 1));
+
+        assertTrue(GoalCoverage.checkProof(intent, List.of(block)).covered());
+        assertFalse(GoalCoverage.checkProof(intent, List.of()).covered(), "no block criterion proves nothing");
+    }
+
+    @Test
     void aPossessionQuestionNeedsOnlyTheOwnerInventoryCriterion() {
         OrderIntent intent = OrderIntent.parse("do I have 3 diamonds?");
         var result = GoalCoverage.checkProof(

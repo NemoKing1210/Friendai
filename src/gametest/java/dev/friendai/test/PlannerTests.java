@@ -85,6 +85,24 @@ public class PlannerTests {
         };
     }
 
+    /** A plan that answers a build order: the one structure step the order asks for. */
+    private static PlanProposal buildProposal() {
+        JsonArray steps = new JsonArray();
+        JsonObject build = new JsonObject();
+        build.addProperty("tool", "build_structure");
+        build.addProperty("args", "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\"}");
+        steps.add(build);
+        var plan = dev.friendai.execution.tool.QueueParser.parsePlan(
+                        steps,
+                        java.util.Map.of("build_structure", new JsonObject()),
+                        java.util.Set.of("build_structure"),
+                        16,
+                        8192,
+                        49152)
+                .plan();
+        return new PlanProposal(plan, steps, "build the house", "the house stands", 0, "", null);
+    }
+
     /** One jump step, the proposal every planner in this class answers with. */
     private static PlanProposal jumpProposal() {
         JsonArray steps = new JsonArray();
@@ -116,13 +134,19 @@ public class PlannerTests {
         ServerRuntime state = GameTestSupport.runtime(server);
         CompanionSessions brains = state.sessions();
         AtomicInteger asked = new AtomicInteger();
-        brains.setPlannerOverride(player.getUUID(), jumpPlanner(asked));
+        // "build a house" is the measurable part of this order: the proposal carries the build step, so it is
+        // admitted and queued, while the planner's plan stays off the goal record.
+        brains.setPlannerOverride(player.getUUID(), input -> {
+            asked.incrementAndGet();
+            return CompletableFuture.completedFuture(buildProposal());
+        });
         brains.setGatewayOverride(
                 player.getUUID(),
                 new CompanionControlTests.Script()
                         .call("set_goal", "{\"text\":\"a house and some iron\"}")
                         .text("[silent]"));
-        CompanionManager.get(server).summon(player);
+        CompanionEntity companion = CompanionManager.get(server).summon(player);
+        long queueBefore = companion.executionCoordinator().queue().jobs().size();
         brains.post(
                 player.getUUID(),
                 new BrainEvent.PlayerSaid(
@@ -131,14 +155,14 @@ public class PlannerTests {
             h.assertTrue(asked.get() == 1, "the planner is asked once, asked=" + asked.get());
             var goal = state.goals().board(player.getUUID()).primary();
             h.assertTrue(goal.isPresent(), "the goal was set");
-            CompanionEntity c =
-                    CompanionManager.get(server).find(player.getUUID()).orElseThrow();
             // This proposal serves the owner order, which had no persisted goal when the planner started.
             h.assertTrue(goal.get().planId() == 0, "the planner's plan stays off the goal");
+            var queue = companion.executionCoordinator().queue();
             h.assertTrue(
-                    c.executionCoordinator().queue().plan(goal.get().planId()).isPresent()
-                            || !c.executionCoordinator().queue().archives().isEmpty(),
-                    "the plan is in the queue or already done");
+                    queue.jobs().size() > queueBefore || !queue.archives().isEmpty(),
+                    "the plan is in the queue or already done: jobs="
+                            + queue.jobs().size() + " before=" + queueBefore + " archives="
+                            + queue.archives().size());
         });
     }
 

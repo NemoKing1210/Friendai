@@ -345,7 +345,7 @@ const RU = {
   "Outcome checker": "Проверка результата",
   "Compares before and after snapshots.": "Сравнивает снимки до и после.",
   "Order coverage": "Покрытие приказа",
-  "One admission rule for the planner and queue_add: both measure the goal's or the request's real order along the plan's executable branches, and a plan that omits a requested delivery or retained share is refused before a job starts.": "Одно правило допуска для планировщика и queue_add: оба сверяются с настоящим приказом цели или запроса по исполняемым ветвям плана, и план без запрошенной выдачи или оставленной доли отклоняется до запуска работы.",
+  "One admission rule for the planner and queue_add: both measure the goal's or the request's real order along the plan's executable branches, and a plan that omits a requested delivery or retained share is refused before a job starts; a build is admitted only with a build step and proved where that step places it.": "Одно правило допуска для планировщика и queue_add: оба сверяются с настоящим приказом цели или запроса по исполняемым ветвям плана, и план без запрошенной выдачи или оставленной доли отклоняется до запуска работы; постройка допускается только с шагом строительства и подтверждается там, куда этот шаг её ставит.",
   "Recovery advisor": "Советник по восстановлению",
   "Classifies a failure and suggests a new remedy.": "Классифицирует сбой и предлагает новое средство.",
   "Quiet outcomes": "Тихие итоги",

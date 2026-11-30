@@ -415,6 +415,59 @@ public class GoalTests {
         h.succeed();
     }
 
+    /** A build is proved at the place its plan builds, not at a block that stood there before the goal. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aBuildCriterionMustCheckThePlansOwnSite(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        CompanionEntity c = CompanionManager.get(h.getLevel().getServer()).summon(player);
+        Caller owner = owner(player);
+        // An old wall the goal's criterion is going to check, and a build the plan places somewhere else.
+        var oldWall = h.absolutePos(new net.minecraft.core.BlockPos(6, 2, 6));
+        var site = h.absolutePos(new net.minecraft.core.BlockPos(10, 2, 10));
+        h.getLevel().setBlock(oldWall, net.minecraft.world.level.block.Blocks.OAK_PLANKS.defaultBlockState(), 3);
+        String build = "{\"goal\":\"build a house\",\"steps\":[{\"tool\":\"build_structure\",\"args\":\""
+                + "{\\\"generator\\\":\\\"{\\\\\\\"type\\\\\\\":\\\\\\\"house\\\\\\\"}\\\",\\\"x\\\":" + site.getX()
+                + ",\\\"y\\\":" + site.getY() + ",\\\"z\\\":" + site.getZ() + "}\"}]}";
+        ToolResult queued = call(c, owner, "queue_add", build);
+        h.assertFalse(queued.error(), "the build plan is admitted: " + queued.content());
+        long plan = planIdIn(queued.content());
+        h.assertTrue(plan > 0, "the plan is queued: " + queued.content());
+        h.assertFalse(
+                call(
+                                c,
+                                owner,
+                                "set_goal",
+                                "{\"text\":\"build a house\",\"order\":\"build a house\",\"plan\":" + plan
+                                        + ",\"criteria\":[{\"text\":\"a plank at the old wall\",\"type\":\"block_at\","
+                                        + "\"block\":\"minecraft:oak_planks\",\"x\":" + oldWall.getX() + ",\"y\":"
+                                        + oldWall.getY() + ",\"z\":" + oldWall.getZ() + "}]}")
+                        .error(),
+                "the goal is set");
+        var goal = GameTestSupport.runtime(h.getLevel().getServer())
+                .goals()
+                .board(player.getUUID())
+                .primary()
+                .orElseThrow();
+        h.assertValueEqual(goal.planId(), plan, "the goal follows the build plan");
+        long id = goal.id();
+
+        var refused = call(c, owner, "finish_goal", "{\"id\":" + id + ",\"done\":true,\"reason\":\"built\"}");
+        h.assertTrue(
+                refused.error()
+                        && (refused.content().contains("build site")
+                                || refused.content().contains("the world does not confirm")),
+                "a block at another place cannot close this build: " + refused.content());
+        h.assertTrue(
+                GameTestSupport.runtime(h.getLevel().getServer())
+                        .goals()
+                        .board(player.getUUID())
+                        .primary()
+                        .isPresent(),
+                "the goal stays active");
+        h.succeed();
+    }
+
     /** A set is four tools; a goal that records one of them must not finish the order. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void finishRefusesAFourToolOrderCoveredByOneItem(GameTestHelper h) {

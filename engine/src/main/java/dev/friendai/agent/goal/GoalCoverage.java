@@ -107,8 +107,12 @@ public final class GoalCoverage {
             }
         }
         for (OrderIntent.BuildNeed build : intent.builds()) {
-            // A build is proven by the plan's own step; criteria alone cannot describe a structure's parts.
-            if (plan == null || build.parts().isEmpty()) continue;
+            // A build is proven by the plan's own step; criteria alone cannot describe a structure's parts. A plain
+            // "build a house" names no parts, and it still needs a build step: criteria cannot make one exist.
+            if (plan == null) {
+                missing.add(new Missing(build.structure(), 0, 0, "no build step plans it"));
+                continue;
+            }
             Set<String> planned = new LinkedHashSet<>();
             boolean hasBuild = false;
             for (QueuedStep step : steps) {
@@ -117,7 +121,7 @@ public final class GoalCoverage {
                 JsonObject args = step.args();
                 if (!args.has("parts") || !args.get("parts").isJsonArray()) {
                     planned.addAll(build.parts());
-                    break;
+                    continue;
                 }
                 for (JsonElement part : args.getAsJsonArray("parts")) {
                     planned.add(part.getAsString().toLowerCase(java.util.Locale.ROOT));
@@ -125,7 +129,7 @@ public final class GoalCoverage {
             }
             if (!hasBuild) {
                 missing.add(new Missing(build.structure(), 0, 0, "no build step plans it"));
-            } else if (!planned.containsAll(build.parts())) {
+            } else if (!build.parts().isEmpty() && !planned.containsAll(build.parts())) {
                 Set<String> absent = new LinkedHashSet<>(build.parts());
                 absent.removeAll(planned);
                 missing.add(new Missing(build.structure(), 0, 0, "the build omits " + String.join(", ", absent)));
@@ -176,13 +180,27 @@ public final class GoalCoverage {
         }
         for (OrderIntent.BuildNeed build : intent.builds()) {
             // A structure is admitted with its plan, but completion still needs a world fact: one of the goal's own
-            // criteria must check a block, or the order would close on the model's word alone.
-            boolean provedByBlock = safeCriteria.stream()
+            // criteria must check the built place. A block anywhere else — an old wall the companion did not raise —
+            // is not the structure, and an unplaced build has no place to check yet.
+            var blockChecks = safeCriteria.stream()
                     .map(Criterion::check)
                     .flatMap(Optional::stream)
-                    .anyMatch(guard -> guard instanceof Guard.BlockAt);
-            if (!provedByBlock) {
-                missing.add(new Missing(build.structure(), 0, 0, "no block criterion proves the structure"));
+                    .filter(guard -> guard instanceof Guard.BlockAt)
+                    .map(guard -> (Guard.BlockAt) guard)
+                    .toList();
+            String reason = null;
+            if (blockChecks.isEmpty()) {
+                reason = "no block criterion proves the structure";
+            } else if (!build.hasSite()) {
+                // A build the queue has no record of cannot name its place; admission with a build step is all the
+                // plan can promise, and the block criterion is required once the site is known.
+                continue;
+            } else if (blockChecks.stream()
+                    .noneMatch(block -> block.x() == build.x() && block.y() == build.y() && block.z() == build.z())) {
+                reason = "no block criterion checks the build site";
+            }
+            if (reason != null) {
+                missing.add(new Missing(build.structure(), 0, 0, reason));
             }
         }
         List<String> unresolved = new ArrayList<>();
@@ -191,6 +209,25 @@ public final class GoalCoverage {
         }
         unresolved.addAll(intent.unresolved());
         return new Result(missing, unresolved);
+    }
+
+    /**
+     * The site each build step of this plan will place at, keyed by the structure the step names. A plan that builds
+     * nothing at a known origin contributes nothing, and an order matched to it keeps no site.
+     */
+    public static List<OrderIntent.BuildNeed> sitesOf(PlanDefinition plan) {
+        if (plan == null) return List.of();
+        List<OrderIntent.BuildNeed> sites = new ArrayList<>();
+        for (QueuedStep step : actions(plan.nodes())) {
+            if (!step.tool().equals("build_structure")) continue;
+            JsonObject args = step.args();
+            if (!args.has("x") || !args.has("y") || !args.has("z")) continue;
+            String structure = args.has("blueprint") && args.get("blueprint").isJsonPrimitive()
+                    ? args.get("blueprint").getAsString()
+                    : "";
+            sites.add(OrderIntent.siteOf(structure, args));
+        }
+        return sites;
     }
 
     /** Whether a step of the given tool can make this item, as far as the tool name alone says. */

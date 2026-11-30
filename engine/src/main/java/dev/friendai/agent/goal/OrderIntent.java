@@ -108,11 +108,74 @@ public final class OrderIntent {
         }
     }
 
-    /** A structure the order names, with the parts it explicitly asked for. */
-    public record BuildNeed(String structure, Set<String> parts) {
+    /**
+     * A structure the order names, with the parts it explicitly asked for and, once a plan carries it, the site the
+     * build step will place it at. The site is the plan's own fact, not the owner's wording: the order says what to
+     * build, the plan decides where, and completion is proved at that place.
+     */
+    public record BuildNeed(String structure, Set<String> parts, int x, int y, int z) {
         public BuildNeed {
             parts = Set.copyOf(parts == null ? Set.of() : parts);
         }
+
+        /** A structure with no site yet, from the order text alone. */
+        public BuildNeed(String structure, Set<String> parts) {
+            this(structure, parts, 0, 0, 0);
+        }
+
+        /** Whether a plan step named the place this build is going to happen. */
+        public boolean hasSite() {
+            return x != 0 || y != 0 || z != 0;
+        }
+    }
+
+    /**
+     * This order with the site its plan will build at, learned from the plan's own build step. A structure the order
+     * names more than once takes the first matching site. Returns this order unchanged when the plan names none.
+     */
+    public OrderIntent withBuildSites(List<BuildNeed> sites) {
+        if (sites == null || sites.isEmpty() || builds.isEmpty()) return this;
+        List<BuildNeed> placed = new ArrayList<>(builds.size());
+        for (BuildNeed build : builds) {
+            BuildNeed site = null;
+            // A step that names the structure matches it; a generator or template step names none, so an order with
+            // one build takes the one site the plan has. Two unnamed builds are never paired, because nothing says
+            // which is which.
+            List<BuildNeed> unnamed = new ArrayList<>();
+            for (BuildNeed candidate : sites) {
+                if (sameStructure(candidate.structure(), build.structure())) {
+                    site = candidate;
+                    break;
+                }
+                if (candidate.structure().isEmpty() || candidate.structure().isBlank()) unnamed.add(candidate);
+            }
+            if (site == null && builds.size() == 1 && unnamed.size() == 1) site = unnamed.getFirst();
+            placed.add(
+                    site == null || !site.hasSite()
+                            ? build
+                            : new BuildNeed(build.structure(), build.parts(), site.x(), site.y(), site.z()));
+        }
+        return new OrderIntent(text, items, placed, unresolved, possession);
+    }
+
+    /** Whether two order words name the same structure: the parser keeps them in lower case, a plan may not. */
+    public static boolean sameStructure(String a, String b) {
+        return a != null && b != null && a.toLowerCase(Locale.ROOT).equals(b.toLowerCase(Locale.ROOT));
+    }
+
+    /** The site a build step's coordinates describe, read in the build tool's own argument shape. */
+    public static BuildNeed siteOf(String structure, com.google.gson.JsonObject args) {
+        // The build tool accepts either all of x, y, z or none, so a partly named site is not a fact.
+        int present = 0;
+        for (String name : List.of("x", "y", "z")) {
+            if (args.has(name) && !args.get(name).isJsonNull()) present++;
+        }
+        if (present != 3) return new BuildNeed(structure, Set.of());
+        return new BuildNeed(structure, Set.of(), coordinate(args, "x"), coordinate(args, "y"), coordinate(args, "z"));
+    }
+
+    private static int coordinate(com.google.gson.JsonObject args, String name) {
+        return args.get(name).getAsInt();
     }
 
     private final String text;

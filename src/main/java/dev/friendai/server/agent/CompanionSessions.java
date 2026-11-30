@@ -831,9 +831,15 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     @Override
     public java.util.Optional<OrderIntent> orderForNewPlan(
-            CompanionEntity companion, Caller caller, java.util.Optional<Goal> linked, String objective) {
+            CompanionEntity companion,
+            Caller caller,
+            java.util.Optional<Goal> linked,
+            String objective,
+            dev.friendai.execution.queue.PlanDefinition plan) {
         // A linked goal's own stored order is the contract; a goal that carried none measures nothing.
-        if (linked.isPresent()) return java.util.Optional.of(linked.get().intent());
+        if (linked.isPresent())
+            return java.util.Optional.of(
+                    linked.get().intent().withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(plan)));
         // Without a goal the order is the line the owner just spoke, or - when no player turn is live, as for a menu
         // request or a restored session - the plan's own objective. A trusted guest's plan answers somebody else's
         // order, so it is measured against nothing.
@@ -844,7 +850,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         if (text.isBlank()) text = objective;
         return text == null || text.isBlank()
                 ? java.util.Optional.empty()
-                : java.util.Optional.of(OrderIntent.parse(text));
+                : java.util.Optional.of(
+                        OrderIntent.parse(text).withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(plan)));
     }
 
     /**

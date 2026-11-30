@@ -187,6 +187,17 @@ public final class GoalTools implements FeatureToolContributor {
                         Optional<Goal> found = board.find(id);
                         if (found.isPresent()) {
                             OrderIntent intent = found.get().intent();
+                            if (found.get().planId() > 0) {
+                                // The place the goal's own plan builds at; a planless goal keeps its older reading.
+                                var definition = companion
+                                        .executionCoordinator()
+                                        .queue()
+                                        .plan(found.get().planId())
+                                        .map(dev.friendai.execution.queue.PlanRecord::definition)
+                                        .orElse(null);
+                                intent =
+                                        intent.withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(definition));
+                            }
                             if (intent.recognised()) {
                                 var coverage = GoalCoverage.checkProof(
                                         intent, found.get().criteria());

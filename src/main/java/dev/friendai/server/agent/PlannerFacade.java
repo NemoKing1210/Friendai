@@ -462,7 +462,8 @@ final class PlannerFacade {
             add.add("steps", proposal.stepsJson());
             // The order this proposal answers, resolved from the subject rather than from the goal text it carries:
             // a planner's own wording must not decide whether the plan is measured at all.
-            dev.friendai.agent.goal.OrderIntent order = orderOf(subject, board).orElse(null);
+            dev.friendai.agent.goal.OrderIntent order =
+                    orderOf(subject, board, proposal).orElse(null);
             ToolResult result = dev.friendai.server.execution.tools.QueueTools.addPlan(
                     queueAccess, companion, actor, add, planTools, activeGoal, java.util.Set.of(), null, order);
             debugLog(owner, result.error() ? "planner disposition=queued refused" : "planner disposition=queued");
@@ -474,12 +475,19 @@ final class PlannerFacade {
          * a repair is not a new order, so it is not measured as one.
          */
         private java.util.Optional<dev.friendai.agent.goal.OrderIntent> orderOf(
-                dev.friendai.agent.plan.PlanSubject subject, dev.friendai.agent.goal.GoalBoard board) {
+                dev.friendai.agent.plan.PlanSubject subject,
+                dev.friendai.agent.goal.GoalBoard board,
+                dev.friendai.agent.plan.PlanProposal proposal) {
             if (subject instanceof dev.friendai.agent.plan.PlanSubject.OwnerOrder order) {
-                return java.util.Optional.of(dev.friendai.agent.goal.OrderIntent.parse(order.text()));
+                // The proposal's own steps name the place it will build, so the order it answers is measured there.
+                return java.util.Optional.of(dev.friendai.agent.goal.OrderIntent.parse(order.text())
+                        .withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(proposal.plan())));
             }
             if (subject instanceof dev.friendai.agent.plan.PlanSubject.ActiveGoal goal) {
-                return board.find(goal.goalId()).map(dev.friendai.agent.goal.Goal::intent);
+                return board.find(goal.goalId())
+                        .map(dev.friendai.agent.goal.Goal::intent)
+                        .map(intent ->
+                                intent.withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(proposal.plan())));
             }
             return java.util.Optional.empty();
         }

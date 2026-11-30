@@ -27,7 +27,11 @@ public interface QueueToolAccess {
      * when this plan answers no owner order at all.
      */
     default java.util.Optional<dev.friendai.agent.goal.OrderIntent> orderForNewPlan(
-            CompanionEntity companion, Caller caller, java.util.Optional<Goal> linked, String objective) {
+            CompanionEntity companion,
+            Caller caller,
+            java.util.Optional<Goal> linked,
+            String objective,
+            dev.friendai.execution.queue.PlanDefinition plan) {
         return java.util.Optional.empty();
     }
 }

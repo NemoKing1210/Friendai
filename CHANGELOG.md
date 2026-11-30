@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.236.3] - 2026-11-30
+
+### Fixed
+
+- A house you asked the companion to build is now proved where it was actually built: a plan that places no structure is refused, and a wall that already stood somewhere else can no longer mark the build as done.
+
 ## [0.236.2] - 2026-11-30
 
 ### Fixed

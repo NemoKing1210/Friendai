@@ -947,3 +947,11 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       starts.
 - [ ] Ask for "give me 2 bread and keep 1" with two separate hand-overs that each say `retain: 1`: the plan is
       refused for the kept share, while one hand-over that keeps one is admitted.
+
+## A build is proved where it was built (TODO 206)
+
+- [ ] Ask for "build a house". When the planner proposes a plan that never calls `build_structure`, the proposal is
+      refused and names the build; the corrected proposal, which builds it, is queued.
+- [ ] Let the companion build, then ask it to re-check its own goal with a criterion that points at an old wall a few
+      blocks away: `finish_goal` refuses with "checks the build site", and the goal stays open until a criterion
+      checks the block where the house actually stands.

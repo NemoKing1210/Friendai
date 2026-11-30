@@ -395,7 +395,7 @@ public final class QueueTools implements FeatureToolContributor {
         } else if (!freshOrder || !linkGoal) {
             orderIntent = java.util.Optional.empty();
         } else {
-            orderIntent = access.orderForNewPlan(c, caller, selected, goal);
+            orderIntent = access.orderForNewPlan(c, caller, selected, goal, bound);
         }
         // Whatever order this plan was resolved against is the only one it is admitted against; a path that resolves
         // none queues work already accounted for, such as a repair or an existing goal's residual steps.
