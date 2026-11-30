@@ -499,6 +499,58 @@ public final class TerminalPrerequisiteTests {
         };
     }
 
+    @GameTest(maxTicks = 300)
+    public void aRemedyOnAFullQueueWaitsForRoomInsteadOfThrowing(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        // The smallest table an owner can configure: one job. The blocked step is that job, so no remedy fits yet.
+        dev.friendai.server.configuration.ServerSettings[] current = {
+            new dev.friendai.server.configuration.ServerSettings(
+                    new dev.friendai.execution.settings.TaskRuntimeSettings(
+                            300, 4, 1, 8, 30, 32, false, 32, 32, true, true, true, 12, 4, 120),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null)
+        };
+        ExecutionCoordinator runner =
+                new ExecutionCoordinator(companion, () -> 300, () -> false, () -> true, () -> current[0]);
+        runner.setRepairFactory((principal, args) -> java.util.Optional.of(
+                new ExecutionCoordinator.RepairPlan(context -> deliveringPlanks(context.companion()), false)));
+        long planId = runner.enqueuePlan(
+                "place planks", List.of(planksStep(null)), List.of(context -> slowTask(5)), PlanOptions.DEFAULT);
+        long blockedJob = runner.queue().jobsOfPlan(planId).getFirst().id();
+
+        for (int i = 0; i < 5; i++) runner.tick();
+
+        h.assertTrue(runner.idleRepairAttempts() > 0, "the idle repair check ran on the full queue");
+        h.assertValueEqual(runner.idleRepairInserted(), 0, "no remedy is inserted while the table is full");
+        h.assertValueEqual(runner.queue().jobCount(), 1, "the tick left the queue as it was");
+        h.assertValueEqual(
+                runner.queue().job(blockedJob).orElseThrow().state(),
+                JobState.PENDING,
+                "the blocked step stays visible");
+
+        // The owner raises the job limit: the same blocked step now gets its remedy on a later poll.
+        current[0] = new dev.friendai.server.configuration.ServerSettings(
+                new dev.friendai.execution.settings.TaskRuntimeSettings(
+                        300, 4, 2, 8, 30, 32, false, 32, 32, true, true, true, 12, 4, 120),
+                null,
+                null,
+                null,
+                null,
+                null);
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertValueEqual(runner.idleRepairInserted(), 1, "the remedy lands once the table has room");
+            h.assertTrue(
+                    runner.queue().jobs().stream()
+                            .anyMatch(job -> job.planId() == 0 && job.tool().equals("obtain_item")),
+                    "the prerequisite row exists");
+        });
+    }
+
     @GameTest(maxTicks = 200)
     public void aRemedyFollowsItsBlockedStepsHoldAndStopsWhenTheStepGoes(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

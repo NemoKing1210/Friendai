@@ -360,8 +360,11 @@ public final class JobQueue {
             return Result.error("#" + beforeId + " is " + target.state().name().toLowerCase() + ", not pending");
         }
         if (!step.afterSteps().isEmpty()) return Result.error("a prerequisite cannot have plan dependencies");
-        ensureJobCapacity(1);
-        validateBudget(List.of(step));
+        // A prerequisite is an optional row inserted while the owner's own work is already queued, so a full table or
+        // an exhausted argument budget is a normal refusal: the caller retries once the queue has room, and the blocked
+        // job keeps its place and identity untouched.
+        Result refusal = insertionRefusal(step);
+        if (!refusal.ok()) return refusal;
         long id = nextJob++;
         Job remedy = new Job(
                 id,
@@ -531,6 +534,15 @@ public final class JobQueue {
                 travelledDistance);
         nextOrder += 100;
         jobs.put(id, job);
+    }
+
+    private Result insertionRefusal(QueuedStep step) {
+        int used = jobs.values().stream()
+                .mapToInt(j -> j.args().toString().length())
+                .sum();
+        String refusal =
+                limits.extraRowRefusal(jobs.size(), used, step.args().toString().length());
+        return refusal == null ? Result.ok("fits") : Result.error(refusal);
     }
 
     private void ensureJobCapacity(int add) {

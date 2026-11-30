@@ -1887,7 +1887,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 plan.creativeSensitive());
         var result = queue.insertPrerequisite(blocked.id(), step);
         if (!result.ok()) {
+            // No room is not a failure of the blocked step: the remedy is forgotten and retried once a row or the
+            // argument budget frees up, and the blocked step stays visible to the blocked notice meanwhile.
             repairRequests.remove(key);
+            queueDriver.deferNextPoll(POLL_INTERVAL_TICKS);
             return false;
         }
         long id = queue.jobs().stream().mapToLong(Job::id).max().orElse(-1);

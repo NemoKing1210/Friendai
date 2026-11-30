@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.237.1] - 2026-11-30
+
+### Fixed
+
+- A companion whose queue is already full no longer stops the server tick when it tries to gather a missing item for a waiting step: it leaves the step waiting, and the gathering starts by itself once the queue has room.
+
 ## [0.237.0] - 2026-11-30
 
 ### Fixed
