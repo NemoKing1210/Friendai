@@ -15,6 +15,7 @@ import dev.friendai.agent.autonomy.IdleWatchdog;
 import dev.friendai.agent.autonomy.Need;
 import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.autonomy.NeedsAssessor;
+import dev.friendai.agent.autonomy.PlanAdmission;
 import dev.friendai.agent.autonomy.ProgressionLadder;
 import dev.friendai.agent.autonomy.ReflexPlans;
 import dev.friendai.agent.autonomy.ReflexStep;
@@ -212,6 +213,16 @@ public final class FreeTimeDriver {
                     public boolean isCurrent(UUID owner, CompanionEntity companion) {
                         return !companion.isRemoved()
                                 && CompanionManager.get(server).find(owner).orElse(null) == companion;
+                    }
+
+                    @Override
+                    public PlanAdmission.Admission admitsWork(UUID owner, CompanionEntity companion) {
+                        ServerConfig cfg = config.get();
+                        return PlanAdmission.admit(
+                                service().state(owner),
+                                cfg.autonomy.toSettings(),
+                                Autonomy.parse(cfg.agent.autonomy),
+                                companion.owner().isPresent());
                     }
                 },
                 this::budget,

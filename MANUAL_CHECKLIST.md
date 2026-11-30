@@ -978,3 +978,11 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       and tomorrow's morning is still due rather than the day after.
 - [ ] Do the same for a routine that finished while the game was closing (its plan is in the history, not the queue):
       the result is recorded once and the run cap is charged for that occurrence, not for an extra one.
+
+## Free time quiet after a settings change (TODO 210)
+
+- [ ] Start free time, switch autonomy off in the settings while the companion is choosing its activity, then save:
+      it says nothing, starts no work, and the activity list in the companion menu shows the shift ended with the
+      reason instead of staying open.
+- [ ] Turn offline work off, start free time, and logout while the companion is choosing: nothing is queued or run
+      while you are away, and the shift is closed when you look again.

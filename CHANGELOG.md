@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.236.7] - 2026-11-30
+
+### Fixed
+
+- A free-time activity whose plan arrives after autonomy was switched off, or after you left with offline work disabled, no longer starts: the companion drops the plan, ends the activity with the reason and stays where it is.
+
 ## [0.236.6] - 2026-11-30
 
 ### Fixed

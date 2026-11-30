@@ -2,6 +2,7 @@ package dev.friendai.test;
 
 import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.NeedKind;
+import dev.friendai.agent.autonomy.PlanAdmission;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
@@ -972,6 +973,109 @@ public class FreeTimeTests {
             }
             h.assertValueEqual(c.executionCoordinator().queue().planCount(), 0, "a late plan is not queued");
             h.assertTrue(!driver(h).state(owner).on(), "free time stays off");
+        });
+    }
+
+    /**
+     * Disabling autonomy while the planner thinks refuses the answer: no queued work, no fallback, and the shift ends
+     * once with the policy that refused it instead of an unexplained wait.
+     */
+    @GameTest(environment = "friendai-gametest:free_time_admission_off", maxTicks = 400)
+    public void aPlanArrivingAfterAutonomyIsDisabledIsRefused(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var held = heldPlan(runtime.sessions(), owner);
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] sent = {false};
+        int[] waited = {0};
+        h.succeedWhen(() -> {
+            if (!sent[0]) {
+                h.assertTrue(driver(h).state(owner).awaitingChoice(), "the director is asked to choose");
+                var chosen = driver(h).choose(c, "practise jumping", java.util.List.of(), "", 5, "EXPLORE");
+                h.assertTrue(!chosen.error(), "choose refused: " + chosen.content());
+                dev.friendai.infrastructure.config.ServerConfig off = runtime.config();
+                off.autonomy.enabled = false;
+                runtime.applyConfig(off);
+                held.answer().complete(jumpPlan());
+                sent[0] = true;
+                h.assertTrue(false, "let the answer arrive under the new settings");
+            }
+            h.assertTrue(++waited[0] >= 40, "waiting for the refused answer: " + waited[0]);
+            var state = driver(h).state(owner);
+            h.assertValueEqual(c.executionCoordinator().queue().planCount(), 0, "no plan is queued");
+            h.assertTrue(state.shift() == null, "the shift ends instead of waiting: " + state);
+            h.assertTrue(
+                    !state.history().isEmpty()
+                            && state.history().getFirst().summary().equals(PlanAdmission.DISABLED_SUMMARY),
+                    "the end records the policy that refused the answer: " + state.history());
+        });
+    }
+
+    /**
+     * Logging out with offline work disabled refuses the answer the same way: nothing runs while the owner is away
+     * without their permission.
+     */
+    @GameTest(environment = "friendai-gametest:free_time_admission_away", maxTicks = 400)
+    public void aPlanArrivingWhileTheOwnerIsAwayWithoutOfflineWorkIsRefused(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        dev.friendai.infrastructure.config.ServerConfig cfg = runtime.config();
+        cfg.autonomy.whileOffline = false;
+        runtime.applyConfig(cfg);
+        var held = heldPlan(runtime.sessions(), owner);
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] sent = {false};
+        int[] waited = {0};
+        h.succeedWhen(() -> {
+            if (!sent[0]) {
+                h.assertTrue(driver(h).state(owner).awaitingChoice(), "the director is asked to choose");
+                var chosen = driver(h).choose(c, "practise jumping", java.util.List.of(), "", 5, "EXPLORE");
+                h.assertTrue(!chosen.error(), "choose refused: " + chosen.content());
+                runtime.sessions().onOwnerLeft(owner);
+                h.getLevel().getServer().getPlayerList().remove(c.owner().orElseThrow());
+                held.answer().complete(jumpPlan());
+                sent[0] = true;
+                h.assertTrue(false, "let the answer arrive after the owner left");
+            }
+            h.assertTrue(++waited[0] >= 40, "waiting for the refused answer: " + waited[0]);
+            var state = driver(h).state(owner);
+            h.assertValueEqual(c.executionCoordinator().queue().planCount(), 0, "no plan is queued while away");
+            h.assertTrue(state.shift() == null, "the shift ends instead of waiting: " + state);
+            h.assertTrue(
+                    !state.history().isEmpty()
+                            && state.history().getFirst().summary().equals(PlanAdmission.OWNER_ABSENT_SUMMARY),
+                    "the end records the absent owner: " + state.history());
+        });
+    }
+
+    /** An unchanged eligible shift still applies its answer: the admission must not refuse what the tick allows. */
+    @GameTest(environment = "friendai-gametest:free_time_admission", maxTicks = 300)
+    public void anEligibleShiftStillAppliesTheAnswer(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        var held = heldPlan(brains, owner);
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] answered = {false};
+        h.succeedWhen(() -> {
+            if (!answered[0]) {
+                h.assertTrue(driver(h).state(owner).awaitingChoice(), "the director is asked to choose");
+                var chosen = driver(h).choose(c, "practise jumping", java.util.List.of(), "", 5, "EXPLORE");
+                h.assertTrue(!chosen.error(), "choose refused: " + chosen.content());
+                held.answer().complete(jumpPlan());
+                answered[0] = true;
+                h.assertTrue(false, "wait for the plan");
+            }
+            var state = driver(h).state(owner);
+            h.assertTrue(
+                    state.shift() != null && state.shift().planId() != 0, "an eligible answer is queued: " + state);
+            h.assertTrue(c.executionCoordinator().queue().planCount() > 0, "the work is in the queue");
+            driver(h).stop(owner, "test over");
         });
     }
 

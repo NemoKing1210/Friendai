@@ -8,6 +8,7 @@ import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeLogEvents;
 import dev.friendai.agent.autonomy.FreeTimeService;
+import dev.friendai.agent.autonomy.PlanAdmission;
 import dev.friendai.agent.autonomy.ReflexPlans;
 import dev.friendai.agent.autonomy.ReflexStep;
 import dev.friendai.agent.autonomy.Shift;
@@ -107,6 +108,12 @@ final class ShiftPlanRequester {
         boolean acceptingWork();
 
         boolean isCurrent(UUID owner, CompanionEntity companion);
+
+        /**
+         * Whether the settings and the owner's presence, read now, still allow this shift's work to start. The planner
+         * thinks for seconds, and the owner may switch free time off or log out with offline work disabled meanwhile.
+         */
+        PlanAdmission.Admission admitsWork(UUID owner, CompanionEntity companion);
     }
 
     private final CompanionSessions brains;
@@ -196,6 +203,28 @@ final class ShiftPlanRequester {
                     if (!state.on() || state.shift() == null || state.shift().id() != shiftId) {
                         logPlanner(owner, subject, "fallback", "stale", durationMs, 0L);
                         return; // stopped or replaced while the planner was thinking
+                    }
+                    if (liveness.admitsWork(owner, companion) instanceof PlanAdmission.Refused refusedNow) {
+                        // The settings or the owner's presence changed under the answer: nothing may start, and the
+                        // shift ends with the reason instead of waiting for a reply that will never be applied.
+                        brains.plannerDebug(
+                                owner,
+                                "planner disposition=refused: "
+                                        + refusedNow.reason().code());
+                        logPlanner(
+                                owner, subject, "fallback", refusedNow.reason().code(), durationMs, 0L);
+                        // The owner is not told: switching free time off, or leaving without offline work, is the
+                        // answer, and a failure line would only contradict the setting they just chose.
+                        end.finish(
+                                owner,
+                                companion,
+                                state.shift(),
+                                false,
+                                refusedNow.reason().summary(),
+                                ShiftStopWhen.WORK_CONFLICTS,
+                                FreeTimeDriver.now(),
+                                false);
+                        return;
                     }
                     Optional<String> refused = error == null && proposal != null
                             ? refusal.check(companion, false, stepsOf(proposal.stepsJson()))
@@ -307,6 +336,19 @@ final class ShiftPlanRequester {
         FreeTime state = service.state(owner);
         if (!state.on() || state.shift() == null || state.shift().id() != shiftId) {
             logPlanner(owner, subject, "fallback", "stale", 0L, 0L);
+            return;
+        }
+        if (liveness.admitsWork(owner, companion) instanceof PlanAdmission.Refused refusedNow) {
+            logPlanner(owner, subject, "fallback", refusedNow.reason().code(), 0L, 0L);
+            end.finish(
+                    owner,
+                    companion,
+                    state.shift(),
+                    false,
+                    refusedNow.reason().summary(),
+                    ShiftStopWhen.WORK_CONFLICTS,
+                    FreeTimeDriver.now(),
+                    false);
             return;
         }
         long now = FreeTimeDriver.now();

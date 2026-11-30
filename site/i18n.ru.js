@@ -752,7 +752,7 @@ const RU = {
   "Reflex shifts": "Рефлекторные смены",
   "Hunger, sleep, shelter, unload, farm.": "Голод, сон, укрытие, разгрузка, ферма.",
   "Director shifts": "Смены директора",
-  "LLM chooses, budgeted per hour.": "Выбирает LLM, бюджет по часам.",
+  "LLM chooses, budgeted per hour; an answer that arrives after free time was switched off, or after you left with offline work disabled, starts nothing.": "Выбирает LLM, бюджет по часам; ответ, пришедший после выключения свободного времени или после вашего выхода с запрещённой работой без вас, ничего не запускает.",
   "Fallback ladder": "Запасная лестница",
   "Wood, stone, iron, diamond.": "Дерево, камень, железо, алмаз.",
   "Idle watchdog": "Сторожевой таймер простоя",
