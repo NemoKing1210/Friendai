@@ -88,6 +88,27 @@ class ConversationMemoryTest {
     }
 
     @Test
+    void amendingKeepsTheCallEnvelopeAndThePosition() {
+        ConversationMemory memory = new ConversationMemory(10);
+        memory.add(Message.user("mine"));
+        Message assistant = Message.assistant("I am on it.", List.of(call("c1")));
+        memory.add(assistant);
+        memory.add(Message.toolResult("c1", "tool", "no pickaxe here"));
+
+        memory.amendText(assistant, ReplyGuard.SILENT);
+
+        List<Message> snap = memory.snapshot();
+        assertEquals(3, snap.size());
+        assertEquals(ReplyGuard.SILENT, snap.get(1).text(), "the withheld prose is replaced in place");
+        assertEquals(
+                List.of("c1"),
+                snap.get(1).toolCalls().stream().map(ToolCall::id).toList());
+        assertEquals("c1", snap.get(2).toolCallId(), "the result keeps following its call");
+        assertEquals("I am on it.", assistant.text(), "the caller's copy is not mutated");
+        assertEquals("no pickaxe here", snap.get(2).text());
+    }
+
+    @Test
     void clearEmptiesMemory() {
         ConversationMemory memory = new ConversationMemory(10);
         memory.add(Message.user("hi"));

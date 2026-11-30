@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.237.4] - 2026-11-30
+
+### Fixed
+
+- After a tool the companion asked for fails, the answer it had prepared but not yet spoken no longer comes back later as something it already told you.
+
 ## [0.237.3] - 2026-11-30
 
 ### Fixed

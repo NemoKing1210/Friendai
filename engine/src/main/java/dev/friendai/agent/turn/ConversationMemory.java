@@ -34,6 +34,24 @@ public final class ConversationMemory {
         }
     }
 
+    /**
+     * Rewrites the text of one stored message in place, keeping its role, its call ids and its position. Used when a
+     * later fact — a tool call that failed — turns out to contradict prose that was held back from the owner: the
+     * provider still needs the assistant envelope that introduced those calls, but the withheld sentence must not
+     * come back as something the companion has already said.
+     */
+    public void amendText(Message message, String text) {
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            if (messages.get(i) == message) {
+                messages.set(
+                        i,
+                        new Message(
+                                message.role(), text, message.toolCalls(), message.toolCallId(), message.toolName()));
+                return;
+            }
+        }
+    }
+
     private int nextUserIndexAfterHead() {
         for (int i = 1; i < messages.size(); i++) {
             if (messages.get(i).role() == Role.USER) {

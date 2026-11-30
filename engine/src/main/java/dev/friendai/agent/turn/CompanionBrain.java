@@ -1720,9 +1720,11 @@ public final class CompanionBrain {
                         .filter(java.util.Objects::nonNull)
                         .map(ToolCall::normalized)
                         .toList();
+        Message heldAssistant = null;
         if (!raw.isBlank() || !calls.isEmpty()) {
             String remembered = spoken != null ? spoken : (raw.isBlank() ? raw : ReplyGuard.SILENT);
-            memory.add(Message.assistant(remembered, calls));
+            heldAssistant = Message.assistant(remembered, calls);
+            memory.add(heldAssistant);
         }
         if (calls.isEmpty()) {
             if (spoken != null) {
@@ -1787,6 +1789,12 @@ public final class CompanionBrain {
         // by the response that produced it, because the next step has the real result and can answer truthfully.
         if (spoken != null && !anyCallFailed) {
             deliverTurnReply(spoken, raw);
+        }
+        if (spoken != null && anyCallFailed && heldAssistant != null) {
+            // The held sentence was just withheld from the owner, so it must not survive as something the companion
+            // has already said: the next request keeps the call envelope and its ordered results, but replaces the
+            // prose with the same silent sentinel a deliberately wordless turn uses.
+            memory.amendText(heldAssistant, ReplyGuard.SILENT);
         }
         if (activityChosen) {
             // Free time's choice is the whole answer; the planner does the rest, so the turn costs one request.

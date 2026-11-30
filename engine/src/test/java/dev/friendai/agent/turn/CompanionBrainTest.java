@@ -17,6 +17,7 @@ import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.conversation.Audience;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.testutil.FakeGateway;
@@ -1576,6 +1577,51 @@ class CompanionBrainTest {
                 .findFirst()
                 .orElseThrow();
         assertEquals(ReplyGuard.SILENT, assistant.text());
+    }
+
+    @Test
+    void proseWithheldAfterAFailedCallIsNeverRememberedAsSpoken() {
+        routedToolbox(true);
+        gateway.enqueue(calls("On my way to gather the stone.", call("m1", "mine_blocks")));
+        gateway.enqueue(text("I could not gather the stone: no pickaxe here."));
+        tools.results.put("mine_blocks", new java.util.ArrayDeque<>(List.of(ToolResult.error("no pickaxe here"))));
+
+        brain.post(said("gather some stone"));
+        assertFalse(
+                speaker.said.contains("On my way to gather the stone."),
+                "a claim made before a refusal is not delivered: " + speaker.said);
+
+        FakeGateway.Request next = gateway.requests.get(1);
+        Message assistant = next.messages().stream()
+                .filter(m -> m.role() == Role.ASSISTANT && !m.toolCalls().isEmpty())
+                .findFirst()
+                .orElseThrow();
+        assertEquals(ReplyGuard.SILENT, assistant.text(), "the withheld claim does not come back as delivered prose");
+        assertEquals(
+                List.of("m1"), assistant.toolCalls().stream().map(c -> c.id()).toList(), "the envelope stays");
+        assertEquals(
+                List.of("m1"),
+                toolResults(next).stream().map(Message::toolCallId).toList(),
+                "one ordered result per call");
+        assertTrue(
+                toolResults(next).getFirst().text().contains("no pickaxe here"),
+                toolResults(next).getFirst().text());
+    }
+
+    @Test
+    void proseDeliveredWithASuccessfulCallStaysInTheHistory() {
+        routedToolbox(true);
+        gateway.enqueue(calls("Heading out now.", call("m1", "mine_blocks")));
+        gateway.enqueue(text("Done."));
+
+        brain.post(said("gather some stone"));
+
+        assertTrue(speaker.said.contains("Heading out now."), speaker.said.toString());
+        Message assistant = gateway.requests.get(1).messages().stream()
+                .filter(m -> m.role() == Role.ASSISTANT && !m.toolCalls().isEmpty())
+                .findFirst()
+                .orElseThrow();
+        assertEquals("Heading out now.", assistant.text(), "a line the owner heard stays in the conversation");
     }
 
     private static BrainEvent social(String... happenings) {
