@@ -8,6 +8,7 @@ import dev.friendai.agent.goal.Goal;
 import dev.friendai.agent.goal.GoalBoard;
 import dev.friendai.agent.goal.GoalService;
 import dev.friendai.agent.goal.GoalStatus;
+import dev.friendai.agent.goal.OrderIntent;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.ToolCall;
@@ -826,6 +827,24 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         }
         board.linkPlan(snapshot.id(), planId);
         goals.save(owner);
+    }
+
+    @Override
+    public java.util.Optional<OrderIntent> orderForNewPlan(
+            CompanionEntity companion, Caller caller, java.util.Optional<Goal> linked, String objective) {
+        // A linked goal's own stored order is the contract; a goal that carried none measures nothing.
+        if (linked.isPresent()) return java.util.Optional.of(linked.get().intent());
+        // Without a goal the order is the line the owner just spoke, or - when no player turn is live, as for a menu
+        // request or a restored session - the plan's own objective. A trusted guest's plan answers somebody else's
+        // order, so it is measured against nothing.
+        if (companion == null || caller == null || caller.access() != AccessLevel.OWNER) {
+            return java.util.Optional.empty();
+        }
+        String text = currentOrderText(companion);
+        if (text.isBlank()) text = objective;
+        return text == null || text.isBlank()
+                ? java.util.Optional.empty()
+                : java.util.Optional.of(OrderIntent.parse(text));
     }
 
     /**

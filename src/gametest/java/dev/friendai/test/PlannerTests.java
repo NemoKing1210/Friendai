@@ -263,6 +263,46 @@ public class PlannerTests {
         });
     }
 
+    /**
+     * The planner is the same admission path as queue_add: a proposal for an owner order that does not deliver what
+     * the order asks for is refused before a job exists, and the model is told what is missing.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void a_planner_proposal_is_measured_against_the_owner_order(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        AtomicInteger asked = new AtomicInteger();
+        state.sessions().setPlannerOverride(player.getUUID(), jumpPlanner(asked, input -> {}));
+        java.util.List<String> prompts = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        state.sessions().setGatewayOverride(player.getUUID(), (system, messages, tools) -> {
+            prompts.add(system);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        CompanionEntity c = CompanionManager.get(server).summon(player);
+        state.sessions()
+                .post(
+                        player.getUUID(),
+                        new BrainEvent.PlayerSaid(
+                                player.getUUID(),
+                                "Steve",
+                                "go and bring me 4 cobblestone and then chop a tree",
+                                BrainEvent.Source.CHAT));
+        h.succeedWhen(() -> {
+            h.assertTrue(asked.get() == 1, "the planner is asked once, asked=" + asked.get());
+            h.assertTrue(
+                    prompts.stream().anyMatch(system -> system.contains("does not cover the order")),
+                    "the refusal reaches the model: " + prompts);
+            var queue = c.executionCoordinator().queue();
+            h.assertTrue(
+                    queue.plans().isEmpty() && queue.archives().isEmpty(),
+                    "a partial proposal never starts: plans=" + queue.plans());
+            h.assertTrue(prompts.size() > 0, "the turn reached the model");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void active_goal_planner_links_the_exact_goal(GameTestHelper h) {
         activeGoalPlan(h, false);
@@ -388,6 +428,10 @@ public class PlannerTests {
         });
         var companion = CompanionManager.get(server).summon(player);
         state.sessions().post(owner, new BrainEvent.GoalTick(original.text(), List.of("jump once")));
+        // The plan this proposal queues is a single jump, which ends at once; the plan-terminal boundary then frees
+        // the goal again (a goal accepts the next plan once its own has ended). The linkage is therefore read while
+        // the plan is still known to the queue, and the archive is what proves it ran under that goal.
+        long[] linked = {0};
         h.succeedWhen(() -> {
             h.assertTrue(observed.get() == 1 && replied.get() > 0, "the submitted proposal reached disposition");
             var current = board.primary().orElseThrow();
@@ -396,10 +440,12 @@ public class PlannerTests {
                 h.assertTrue(current.id() != original.id() && current.planId() == 0, "replacement goal stays unlinked");
                 h.assertTrue(queue.archives().isEmpty() && queue.jobs().isEmpty(), "stale work never starts");
             } else {
-                h.assertTrue(current.id() == original.id() && current.planId() > 0, "planner links the exact goal");
+                if (current.planId() > 0) linked[0] = current.planId();
+                h.assertTrue(current.id() == original.id(), "the planner answered the exact goal");
                 h.assertTrue(
-                        queue.archives().stream().anyMatch(a -> a.id() == current.planId() && a.success()),
-                        "the linked plan actually succeeds");
+                        linked[0] > 0 && queue.archives().stream().anyMatch(a -> a.id() == linked[0] && a.success()),
+                        "the plan the goal accepted was queued under it and succeeded: linked=" + linked[0]
+                                + " archives=" + queue.archives());
             }
         });
     }

@@ -117,7 +117,7 @@ public final class GoalTools implements FeatureToolContributor {
                         }
                         board.linkPlan(goal.id(), planId);
                     }
-                    OrderIntent intent = OrderIntent.parse(goal.order());
+                    OrderIntent intent = goal.intent();
                     GoalCoverage.Result coverage = GoalCoverage.checkProof(intent, goal.criteria());
                     if (intent.recognised() && !coverage.covered()) {
                         // The goal is recorded and its plan is linked; the warning only says completion will be
@@ -186,7 +186,7 @@ public final class GoalTools implements FeatureToolContributor {
                         long id = args.get("id").getAsLong();
                         Optional<Goal> found = board.find(id);
                         if (found.isPresent()) {
-                            OrderIntent intent = OrderIntent.parse(found.get().order());
+                            OrderIntent intent = found.get().intent();
                             if (intent.recognised()) {
                                 var coverage = GoalCoverage.checkProof(
                                         intent, found.get().criteria());

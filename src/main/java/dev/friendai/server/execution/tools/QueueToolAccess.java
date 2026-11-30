@@ -20,4 +20,14 @@ public interface QueueToolAccess {
     default void linkPlan(CompanionEntity companion, long planId, Goal goal) {
         throw new IllegalArgumentException("goal linking is unavailable");
     }
+
+    /**
+     * The measurable owner order a fresh plan is admitted against: the goal's own order when the plan links one, the
+     * line the owner just spoke otherwise, and the plan's objective when no player turn is live to carry one. Empty
+     * when this plan answers no owner order at all.
+     */
+    default java.util.Optional<dev.friendai.agent.goal.OrderIntent> orderForNewPlan(
+            CompanionEntity companion, Caller caller, java.util.Optional<Goal> linked, String objective) {
+        return java.util.Optional.empty();
+    }
 }

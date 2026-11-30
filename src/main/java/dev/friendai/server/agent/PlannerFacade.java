@@ -460,10 +460,28 @@ final class PlannerFacade {
             if (activeGoal) add.addProperty("goal_id", proposal.targetGoal().id());
             // Preserve the normalized tree; queue_add and plan_validate share the same parser and tool allowlist.
             add.add("steps", proposal.stepsJson());
+            // The order this proposal answers, resolved from the subject rather than from the goal text it carries:
+            // a planner's own wording must not decide whether the plan is measured at all.
+            dev.friendai.agent.goal.OrderIntent order = orderOf(subject, board).orElse(null);
             ToolResult result = dev.friendai.server.execution.tools.QueueTools.addPlan(
-                    queueAccess, companion, actor, add, planTools, activeGoal, java.util.Set.of());
+                    queueAccess, companion, actor, add, planTools, activeGoal, java.util.Set.of(), null, order);
             debugLog(owner, result.error() ? "planner disposition=queued refused" : "planner disposition=queued");
             return result;
+        }
+
+        /**
+         * The measurable order a proposal answers: an owner's spoken order or an active goal's own order. A shift or
+         * a repair is not a new order, so it is not measured as one.
+         */
+        private java.util.Optional<dev.friendai.agent.goal.OrderIntent> orderOf(
+                dev.friendai.agent.plan.PlanSubject subject, dev.friendai.agent.goal.GoalBoard board) {
+            if (subject instanceof dev.friendai.agent.plan.PlanSubject.OwnerOrder order) {
+                return java.util.Optional.of(dev.friendai.agent.goal.OrderIntent.parse(order.text()));
+            }
+            if (subject instanceof dev.friendai.agent.plan.PlanSubject.ActiveGoal goal) {
+                return board.find(goal.goalId()).map(dev.friendai.agent.goal.Goal::intent);
+            }
+            return java.util.Optional.empty();
         }
 
         /** The bounded goal text of a new plan, or null for a subject only a shift may queue. */

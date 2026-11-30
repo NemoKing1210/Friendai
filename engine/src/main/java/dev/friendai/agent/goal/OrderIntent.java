@@ -130,6 +130,10 @@ public final class OrderIntent {
         this.possession = possession;
     }
 
+    /** Verbs that ask for an item to be obtained or handed over; a noun without one is not an order for it. */
+    private static final Set<String> ORDER_VERBS = Set.of(
+            "give", "bring", "hand", "deliver", "get", "fetch", "gather", "collect", "mine", "craft", "make", "obtain");
+
     public static OrderIntent parse(String order) {
         String normalized = order == null ? "" : order.strip();
         if (normalized.length() > MAX_TEXT) normalized = normalized.substring(0, MAX_TEXT);
@@ -172,6 +176,10 @@ public final class OrderIntent {
             String token = tokens.get(i);
             String item = itemId(tokens, i);
             if (item == null) continue;
+            // A bare noun names a thing, not an order for it: only a line that asks for the item (an order verb
+            // near it, a retained share, or a possession question) raises a requirement.
+            boolean asks = possession || keep >= 0 || orderVerbBefore(tokens, i);
+            if (!asks) continue;
             int count = countBefore(tokens, i);
             addNeed(items, seen, item, count, eachOfUs, toOwner, keep, possession);
             consumed[i] = true;
@@ -192,7 +200,7 @@ public final class OrderIntent {
             }
             builds.add(new BuildNeed(tokens.get(structureAt), parts));
         }
-        if (items.isEmpty() && builds.isEmpty() && hasOrderVerb(joined)) {
+        if (items.isEmpty() && builds.isEmpty() && hasOrderVerb(tokens)) {
             unresolved.add(
                     "the order has no measurable item, quantity or structure; state the criteria the world can check");
         }
@@ -229,6 +237,14 @@ public final class OrderIntent {
         }
         if (owner == 0 && companion == 0) return;
         items.add(new ItemNeed(item, owner, companion));
+    }
+
+    /** Whether a verb that asks for an item appears before this token, in the same line. */
+    private static boolean orderVerbBefore(List<String> tokens, int index) {
+        for (int i = 0; i < index; i++) {
+            if (ORDER_VERBS.contains(tokens.get(i))) return true;
+        }
+        return false;
     }
 
     private static boolean setWordNearby(List<String> tokens, int index) {
@@ -304,9 +320,9 @@ public final class OrderIntent {
         };
     }
 
-    private static boolean hasOrderVerb(String joined) {
-        for (String verb : List.of("give", "bring", "make", "craft", "gather", "get", "build", "collect", "mine")) {
-            if (joined.contains(verb)) return true;
+    private static boolean hasOrderVerb(List<String> tokens) {
+        for (String token : tokens) {
+            if (ORDER_VERBS.contains(token) || token.equals("build")) return true;
         }
         return false;
     }

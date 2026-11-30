@@ -311,6 +311,24 @@ public final class QueueTools implements FeatureToolContributor {
             boolean linkGoal,
             java.util.Set<String> denied,
             Runnable recordStart) {
+        return addPlan(access, c, caller, args, all, linkGoal, denied, recordStart, null);
+    }
+
+    /**
+     * The same enqueue under an order the caller already resolved. A non-empty {@code order} is the one measurable
+     * order this plan is admitted against, so a path that does not resolve it from a goal (the planner answering a
+     * spoken order) applies exactly the rule {@code queue_add} applies.
+     */
+    public static ToolResult addPlan(
+            QueueToolAccess access,
+            CompanionEntity c,
+            Caller caller,
+            JsonObject args,
+            Map<String, TaskToolDefinition> all,
+            boolean linkGoal,
+            java.util.Set<String> denied,
+            Runnable recordStart,
+            dev.friendai.agent.goal.OrderIntent order) {
         JsonArray input = args.getAsJsonArray("steps");
         String forbidden = findDeniedTool(input, denied);
         if (forbidden != null)
@@ -367,17 +385,26 @@ public final class QueueTools implements FeatureToolContributor {
                 return ToolResult.error("Invalid plan: use the exact objective of the selected goal");
         }
         var goalToAttach = selected.filter(chosen -> chosen.text().strip().equalsIgnoreCase(goal.strip()));
-        // A fresh owner order is measured against the plan before anything is queued; a repair or an existing goal
-        // is an update to work already accounted for, so its residual steps are not re-judged as a whole order.
-        if (freshOrder && linkGoal) {
-            var intent = dev.friendai.agent.goal.OrderIntent.parse(goal);
-            if (intent.recognised()) {
-                var coverage = dev.friendai.agent.goal.GoalCoverage.checkPlan(intent, bound);
-                if (!coverage.covered()) {
-                    return ToolResult.error("Invalid plan: it does not cover the order — "
-                            + coverage.describeMissing()
-                            + ". Add the step that delivers each requested item and keeps the requested share.");
-                }
+        // One admission rule for every path that queues an owner's order: the order is the goal's own stored order
+        // when the plan links one, and the line the order answers otherwise. A repair, a shift or a repeat plan is not
+        // a new order and is never re-judged as one; a path that is not the owner's tool (free time, a routine) says
+        // so by not linking.
+        java.util.Optional<dev.friendai.agent.goal.OrderIntent> orderIntent;
+        if (order != null) {
+            orderIntent = java.util.Optional.of(order);
+        } else if (!freshOrder || !linkGoal) {
+            orderIntent = java.util.Optional.empty();
+        } else {
+            orderIntent = access.orderForNewPlan(c, caller, selected, goal);
+        }
+        // Whatever order this plan was resolved against is the only one it is admitted against; a path that resolves
+        // none queues work already accounted for, such as a repair or an existing goal's residual steps.
+        if (orderIntent.isPresent() && orderIntent.get().recognised()) {
+            var coverage = dev.friendai.agent.goal.GoalCoverage.checkPlan(orderIntent.get(), bound);
+            if (!coverage.covered()) {
+                return ToolResult.error("Invalid plan: it does not cover the order — "
+                        + coverage.describeMissing()
+                        + ". Add the step that delivers each requested item and keeps the requested share.");
             }
         }
         java.util.function.LongConsumer attach =

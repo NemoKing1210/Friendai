@@ -368,6 +368,34 @@ public final class QueueTests {
         h.succeed();
     }
 
+    /**
+     * The same order admitted by the planner is refused by the tool: a plan that does not deliver what the owner asked
+     * for never starts, and the refusal names the missing delivery.
+     */
+    @GameTest
+    public void queueAddRefusesAPartialOwnerDelivery(GameTestHelper h) {
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        Caller caller = new Caller(owner, "queue-test", AccessLevel.OWNER);
+        ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        String partial = "{\"goal\":\"give me 4 cobblestone\",\"steps\":["
+                + "{\"tool\":\"give_items\",\"args\":\"{\\\"item\\\":\\\"minecraft:cobblestone\\\",\\\"count\\\":2}\"}]}";
+        ToolResult refused = run(tools, "queue_add", partial, caller);
+        h.assertTrue(
+                refused.error() && refused.content().contains("does not cover the order"),
+                "a partial delivery must not start: " + refused.content());
+        h.assertTrue(
+                refused.content().contains("owner 4"), "the refusal names the missing quantity: " + refused.content());
+        h.assertValueEqual(companion.executionCoordinator().queue().planCount(), 0, "nothing was queued");
+
+        String whole = "{\"goal\":\"give me 4 cobblestone\",\"steps\":["
+                + "{\"tool\":\"give_items\",\"args\":\"{\\\"item\\\":\\\"minecraft:cobblestone\\\",\\\"count\\\":4}\"}]}";
+        ToolResult queued = run(tools, "queue_add", whole, caller);
+        h.assertTrue(!queued.error(), "the full delivery is admitted: " + queued.content());
+        h.succeed();
+    }
+
     @GameTest
     public void queueShowIncludesPlanAndJobs(GameTestHelper h) {
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

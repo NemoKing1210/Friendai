@@ -151,4 +151,49 @@ class GoalCoverageTest {
         assertTrue(withoutBlocks.describeMissing().contains("no block criterion"), withoutBlocks.describeMissing());
         assertTrue(withBlocks.covered(), withBlocks.describeMissing());
     }
+
+    /** Any step that makes the item exist counts, not only {@code obtain_*}: mining is how stone arrives. */
+    @Test
+    void aMiningStepCoversAnOrderForItsDrop() {
+        OrderIntent intent = OrderIntent.parse("give me 4 cobblestone");
+        var plan = plan(
+                step("mine_blocks", "{\"block\":\"minecraft:cobblestone\",\"count\":4}"),
+                step("give_items", "{\"item\":\"minecraft:cobblestone\",\"count\":4}"));
+
+        assertTrue(GoalCoverage.checkPlan(intent, plan).covered(), "mining four covers four given");
+    }
+
+    @Test
+    void aCraftingStepCoversAnOrderForItsResult() {
+        OrderIntent intent = OrderIntent.parse("give me 1 minecraft:crafting_table");
+        var plan = plan(step("craft_item", "{\"item\":\"minecraft:crafting_table\",\"count\":1}"));
+
+        assertFalse(GoalCoverage.checkPlan(intent, plan).covered(), "crafting the item is not handing it over");
+
+        var withDelivery = plan(
+                step("craft_item", "{\"item\":\"minecraft:crafting_table\",\"count\":1}"),
+                step("give_items", "{\"item\":\"minecraft:crafting_table\",\"count\":1}"));
+        assertTrue(GoalCoverage.checkPlan(intent, withDelivery).covered(), "craft then give covers the order");
+    }
+
+    @Test
+    void aPlanThatProducesNothingStillFailsTheDelivery() {
+        OrderIntent intent = OrderIntent.parse("give me 4 cobblestone");
+        var plan = plan(step("jump", "{}"));
+
+        assertFalse(GoalCoverage.checkPlan(intent, plan).covered());
+    }
+
+    /**
+     * A companion-only share ("get stone") is what the companion should end up holding, proved by the goal's own
+     * criterion; a plan that does not mine it is not refused, because the work asked for may start elsewhere.
+     */
+    @Test
+    void aCompanionOnlyShareIsNotAnAdmissionRequirement() {
+        OrderIntent intent = OrderIntent.parse("mine 4 stone");
+        var plan = plan(step("jump", "{}"));
+
+        assertTrue(GoalCoverage.checkPlan(intent, plan).covered());
+        assertFalse(GoalCoverage.checkProof(intent, List.of()).covered(), "the stock is still owed at completion");
+    }
 }

@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.236.0] - 2026-11-30
+
+### Added
+
+- Automatic planning and `queue_add` now apply one rule: a plan that leaves out an item or quantity you asked for is refused before the companion starts it, instead of a job starting that could never deliver the whole order.
+
 ## [0.235.13] - 2026-11-30
 
 ### Fixed

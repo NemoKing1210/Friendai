@@ -65,6 +65,39 @@ class OrderIntentTest {
         assertFalse(intent.unresolved().isEmpty());
     }
 
+    /** A bare noun names a thing; without a verb that asks for it, the line is not an order to get it. */
+    @Test
+    void aLabelWithABareItemIsNotAnOrderForIt() {
+        assertFalse(OrderIntent.parse("drop dirt").recognised(), "a plan's own label is not an order");
+        assertFalse(OrderIntent.parse("dirt").recognised(), "a lone noun is not an order");
+        assertFalse(OrderIntent.parse("tidy up the stone").recognised(), "a word that merely names a block is not one");
+    }
+
+    /** A verb is a whole word: "forget" is not "get", so its line raises no unmet-order note. */
+    @Test
+    void aVerbInsideAnotherWordIsNotAnOrderVerb() {
+        OrderIntent intent = OrderIntent.parse("forget the diamond ore");
+
+        assertFalse(intent.recognised());
+        assertTrue(intent.unresolved().isEmpty(), intent.unresolved().toString());
+    }
+
+    @Test
+    void anItemAfterAnOrderVerbIsACompanionShare() {
+        OrderIntent mine = OrderIntent.parse("mine 3 stone");
+        assertTrue(mine.recognised());
+        assertEquals(3, need(mine, "minecraft:stone").companionCount());
+        assertEquals(0, need(mine, "minecraft:stone").ownerCount());
+
+        OrderIntent gathered = OrderIntent.parse("gather 2 oak logs");
+        assertTrue(gathered.recognised());
+        assertEquals(2, need(gathered, "minecraft:oak_log").companionCount());
+
+        OrderIntent get = OrderIntent.parse("get stone");
+        assertTrue(get.recognised());
+        assertEquals(1, need(get, "minecraft:stone").companionCount());
+    }
+
     private java.util.List<String> toolIds() {
         return java.util.List.of(
                 "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:stone_sword");

@@ -27,6 +27,14 @@ public record Goal(
         order = order == null ? "" : order.strip();
     }
 
+    /**
+     * The measurable order this goal answers: the owner's stored line, never the model's own goal text. A goal that
+     * carried no order when it was set measures nothing, which is the same answer a plan label gets.
+     */
+    public OrderIntent intent() {
+        return OrderIntent.parse(order);
+    }
+
     /** A goal without a deadline; zero is the built-in "no deadline", never a fixed date. */
     public Goal(
             long id,

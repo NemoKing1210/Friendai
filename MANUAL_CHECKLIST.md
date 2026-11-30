@@ -931,3 +931,11 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       not `unknown`.
 - [ ] Open and close the menu twice in a row: the second gap is still attributed to the pause rather than to a
       slow tick, and a companion that was not paused logs `slow-tick` or `unknown` exactly as before.
+
+## A planner proposal is measured against the owner's real order (TODO 204)
+
+- [ ] Ask for "bring me 4 cobblestone and then chop a tree", wait for the automatic planner, and watch the log: a
+      proposal that would only chop the tree is refused with "does not cover the order" and nothing is queued;
+      the next proposal, which digs the stone and hands over four, starts.
+- [ ] Queue the same order by hand with `queue_add` and only a `give_items` for two: the call is refused and names
+      the four the owner asked for, while the full delivery is accepted.

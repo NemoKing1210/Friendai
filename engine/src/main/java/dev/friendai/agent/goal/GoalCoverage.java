@@ -51,20 +51,53 @@ public final class GoalCoverage {
     private GoalCoverage() {}
 
     /**
+     * Tools whose step makes the named item exist in the companion's hands. What a step produces is read from its
+     * own item argument, never from the tool's name alone: a delivery, a drop or a store moves an item that must come
+     * from somewhere else, so none of them is a producer.
+     */
+    private static final Set<String> PRODUCERS = Set.of(
+            "obtain_item",
+            "obtain_items",
+            "craft_item",
+            "smelt_items",
+            "cook_food",
+            "brew_potion",
+            "mine_blocks",
+            "mine_block_at",
+            "fell_tree",
+            "pickup_items",
+            "take_items",
+            "collect_smelted",
+            "fish",
+            "shear",
+            "harvest_honey",
+            "milk",
+            "farm",
+            "tend_farm",
+            "trade_item",
+            "barter");
+
+    /**
      * Whether a plan is about to do every measurable part of the order. This is an admission check: a planned step
      * is intent, not evidence, so it never answers {@link #checkProof}.
+     *
+     * <p>Only a share the owner must receive is admitted or refused here. A companion-only share ("get stone") says
+     * what stock the goal ends with, which the goal's own criterion proves at completion; refusing a plan because it
+     * does not itself mine the item would also refuse the plan that was asked to do something else first.
      */
     public static Result checkPlan(OrderIntent intent, PlanDefinition plan) {
         List<Missing> missing = new ArrayList<>();
         List<QueuedStep> steps = plan == null ? List.of() : actions(plan.nodes());
         for (OrderIntent.ItemNeed need : intent.items()) {
+            // A possession question is answered from the owner's inventory, so no plan step is required.
+            if (intent.possession() || need.ownerCount() == 0) continue;
             int provenOwner = 0;
             int obtained = 0;
             for (QueuedStep step : steps) {
                 JsonObject args = step.args();
                 if (step.tool().equals("give_items") && inBatch(args, need.item())) {
                     provenOwner += ownerCountIn(args, need.item());
-                } else if (isObtain(step.tool())) {
+                } else if (PRODUCERS.contains(step.tool())) {
                     obtained += plannedCount(args, need.item());
                 }
             }
@@ -76,10 +109,6 @@ public final class GoalCoverage {
             }
             // A plan that obtains more than it hands over leaves the rest with the companion.
             int provenCompanion = Math.max(plannedCompanion, obtained - provenOwner);
-            if (intent.possession()) {
-                // A possession question is answered from the owner's inventory, so no plan step is required.
-                continue;
-            }
             if (provenOwner < need.ownerCount()) {
                 missing.add(new Missing(
                         need.item(),
@@ -178,6 +207,11 @@ public final class GoalCoverage {
         return new Result(missing, unresolved);
     }
 
+    /** Whether a step of the given tool can make this item, as far as the tool name alone says. */
+    public static boolean produces(String tool) {
+        return PRODUCERS.contains(tool);
+    }
+
     /** The action steps of a plan tree, in plan order. */
     public static List<QueuedStep> actions(List<PlanNode> nodes) {
         List<QueuedStep> steps = new ArrayList<>();
@@ -256,19 +290,9 @@ public final class GoalCoverage {
         return false;
     }
 
-    private static boolean isObtain(String tool) {
-        return tool.equals("obtain_item") || tool.equals("obtain_items");
-    }
-
     private static int intArg(JsonObject args, String name, int fallback) {
         return args.has(name) && args.get(name).isJsonPrimitive()
                 ? args.get(name).getAsInt()
-                : fallback;
-    }
-
-    private static boolean booleanArg(JsonObject args, String name, boolean fallback) {
-        return args.has(name) && args.get(name).isJsonPrimitive()
-                ? args.get(name).getAsBoolean()
                 : fallback;
     }
 }
