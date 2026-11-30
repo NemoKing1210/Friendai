@@ -26,6 +26,8 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.acquisition.CandidateWindow;
+import dev.friendai.features.acquisition.NeedAllocation;
 import dev.friendai.features.acquisition.ObtainPlan;
 import dev.friendai.features.acquisition.ObtainPlanner;
 import dev.friendai.features.acquisition.Source;
@@ -38,6 +40,7 @@ import dev.friendai.features.acquisition.minecraft.task.BatchObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.StackSpace;
 import dev.friendai.features.crafting.CraftPlanner;
+import dev.friendai.features.crafting.RecipeBook;
 import dev.friendai.features.crafting.minecraft.RecipeIndex;
 import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.exploration.minecraft.task.ExploreTask;
@@ -48,9 +51,11 @@ import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory;
 import dev.friendai.task.Task;
+import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BlockMatcher;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -1024,6 +1029,74 @@ public class ObtainTests {
                     pickaxes(companion) <= 2,
                     "the spare is enough: no third pickaxe may be made, have " + pickaxes(companion));
         });
+    }
+
+    /**
+     * The done-when of the candidate-window work: a datapack recipe takes any of four interchangeable logs, and the
+     * arena grows only the fourth. A batch that planned the recipe's first three members would have to explore, because
+     * none of them is here, while the local member was never asked about. It must plan the fourth and mine what it sees.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void theFourthInterchangeableLogIsMinedRatherThanExploredFor(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos[] quarries = {
+            new BlockPos(4, 2, 4), new BlockPos(6, 2, 4), new BlockPos(8, 2, 4), new BlockPos(10, 2, 4)
+        };
+        for (BlockPos quarry : quarries) h.setBlock(quarry, Blocks.JUNGLE_LOG);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(java.util.UUID.randomUUID());
+        for (BlockPos quarry : quarries) {
+            h.assertTrue(
+                    GameTestSupport.observeVisible(h, companion, h.absolutePos(quarry)),
+                    "the fourth tag member should be visible at " + quarry);
+        }
+        RecipeBook book = RecipeIndex.of(h.getLevel());
+        CraftPlanner.RawNeed need = CraftPlanner.materialsFor(
+                        List.of(new CraftPlanner.Target("minecraft:debug_stick", 1)),
+                        Map.of(),
+                        book,
+                        Stations.available(h.getLevel(), companion))
+                .stream()
+                .filter(raw -> raw.candidates().contains("minecraft:jungle_log"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("the fixture recipe does not accept a jungle log"));
+        List<String> candidates = new ArrayList<>(need.candidates());
+        h.assertValueEqual(candidates.size(), 4, "the fixture tag lists four interchangeable logs: " + candidates);
+        h.assertTrue(
+                candidates.indexOf("minecraft:jungle_log") >= CandidateWindow.PREFERENCE,
+                "the local log is listed past the planned slice: " + candidates);
+        WorldFacts facts = WorldScan.scan(h.getLevel(), companion, WorldScan.BLOCK_RADIUS, false, true);
+        DropIndex drops = DropIndex.of(h.getLevel());
+        for (int preference = 0; preference < CandidateWindow.PREFERENCE; preference++) {
+            String preferred = candidates.get(preference);
+            ObtainPlan plan = ObtainPlanner.plan(preferred, 1, Map.of(), book, drops, facts, null);
+            h.assertFalse(
+                    NeedAllocation.anyLocal(List.of(new NeedAllocation.Candidate(preferred, plan, preference))),
+                    "none of the other logs is here, so " + preferred + " must not look local: " + plan.steps());
+        }
+        ObtainPlan local = ObtainPlanner.plan("minecraft:jungle_log", 1, Map.of(), book, drops, facts, null);
+        h.assertTrue(
+                NeedAllocation.anyLocal(List.of(
+                        new NeedAllocation.Candidate("minecraft:jungle_log", local, CandidateWindow.PREFERENCE))),
+                "the fourth log is here and must look local: " + local.steps());
+
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 2400, () -> false);
+        runner.setEventSink(result);
+        BatchObtainTask batch = new BatchObtainTask(
+                List.of(new CraftPlanner.Target("minecraft:debug_stick", 1)),
+                false,
+                true,
+                new MinecraftObtainSubtaskFactory());
+        runner.start(batch, "obtain_items");
+        // One planning tick is enough: the pass that plans the need either picks the local log or does not. The order
+        // is stopped straight afterwards, so a route it might have chosen never has to finish for the assertion.
+        runner.tick();
+        h.assertTrue(
+                batch.materialNeeds(new TaskContext(companion, h.getLevel())).containsKey("minecraft:jungle_log"),
+                "the local log is what the order reserves: " + batch.debugStatus());
+        runner.stopAll("test done");
+        h.succeed();
     }
 
     /**

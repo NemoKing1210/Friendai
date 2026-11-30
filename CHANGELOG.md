@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A companion no longer walks off to a remembered spot or goes exploring for the first ingredient a recipe names when another ingredient it accepts is growing right where the companion stands; it now weighs up to six interchangeable ingredients before deciding where to go.
 - Two companions sharing a base no longer block each other's work because both call their own home "home", and two companions that give one worksite different names no longer work it twice.
 - Asking your companion to do something of its own ("go chop some wood") while the planner is off no longer sends it off on unrelated work such as cooking because it happened to be hungry; it either does exactly what you asked, or says in one line that it could not plan it.
 - A companion's free time no longer places, builds or clears anything while "Allow building" is off in the settings, including a plan it already queued or one restored after a reload; the same steps asked for by you still run.

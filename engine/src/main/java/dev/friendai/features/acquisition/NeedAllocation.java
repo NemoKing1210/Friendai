@@ -54,6 +54,21 @@ public final class NeedAllocation {
     }
 
     /**
+     * True when one of the plans can be carried out without leaving the companion's surroundings: it is executable
+     * here, with no remembered site and no exploration. A recipe whose interchangeable ingredients are listed in an
+     * arbitrary order gives no evidence by itself; this is what a wider candidate window looks for before it stops
+     * planning more.
+     */
+    public static boolean anyLocal(List<Candidate> candidates) {
+        for (Candidate candidate : candidates) {
+            if (candidate.plan().actionable() && evidence(candidate.plan()) == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * The legs that cover {@code needed}, in ranked order; a candidate contributes at most what it can supply and a
      * work-limited candidate contributes nothing. The result may cover less than {@code needed}; it is empty when no
      * candidate can supply anything here.

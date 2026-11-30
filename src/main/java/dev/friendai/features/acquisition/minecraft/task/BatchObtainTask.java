@@ -9,6 +9,7 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.acquisition.AcquisitionAttempts;
+import dev.friendai.features.acquisition.CandidateWindow;
 import dev.friendai.features.acquisition.NeedAllocation;
 import dev.friendai.features.acquisition.ObtainPlan;
 import dev.friendai.features.acquisition.ObtainPlanner;
@@ -63,7 +64,7 @@ public final class BatchObtainTask implements Task {
     public static final int DEFAULT_EXPLORE_TICKS = 6_000;
 
     /** How many raw-item candidates one need is tried against before the batch gives up on it. */
-    private static final int MAX_CANDIDATES = 3;
+    private static final int MAX_CANDIDATES = CandidateWindow.LOCAL;
 
     private enum ChildKind {
         NONE,
@@ -809,17 +810,28 @@ public final class BatchObtainTask implements Task {
      */
     private List<NeedAllocation.Leg> allocate(Search search, CraftPlanner.RawNeed need, WorkAllowance share) {
         limitedPlan = null;
-        List<NeedAllocation.Candidate> plans = new ArrayList<>();
-        List<String> candidates = candidates(need);
-        for (int preference = 0; preference < candidates.size(); preference++) {
-            String candidate = candidates.get(preference);
+        List<NeedAllocation.Candidate> plans = planCandidates(search, need, share);
+        return NeedAllocation.allocate(need.count(), plans);
+    }
+
+    /**
+     * The plans of this need's candidates: the preference slice, widened only while none of it can be supplied where
+     * the companion stands. The recipe's order is a hint, so a fourth plank species growing next to the companion beats
+     * a walk to a remembered oak site the three listed before it would have required. A candidate this tick's allowance
+     * cannot pay for is skipped, never read as proof that the material is absent.
+     */
+    private List<NeedAllocation.Candidate> planCandidates(
+            Search search, CraftPlanner.RawNeed need, WorkAllowance share) {
+        return CandidateWindow.plan(candidates(need), candidate -> {
+            if (search.exhausted()) {
+                return null;
+            }
             ObtainPlan plan = search.plan(candidate, need.count(), share);
             if (plan.limited()) {
                 limitedPlan = plan;
             }
-            plans.add(new NeedAllocation.Candidate(candidate, plan, preference));
-        }
-        return NeedAllocation.allocate(need.count(), plans);
+            return plan;
+        });
     }
 
     /**
@@ -828,16 +840,7 @@ public final class BatchObtainTask implements Task {
      * does not.
      */
     private String executable(Search search, CraftPlanner.RawNeed need, WorkAllowance share) {
-        List<NeedAllocation.Candidate> plans = new ArrayList<>();
-        List<String> candidates = candidates(need);
-        for (int preference = 0; preference < candidates.size(); preference++) {
-            String candidate = candidates.get(preference);
-            ObtainPlan plan = search.plan(candidate, need.count(), share);
-            if (plan.limited()) {
-                limitedPlan = plan;
-            }
-            plans.add(new NeedAllocation.Candidate(candidate, plan, preference));
-        }
+        List<NeedAllocation.Candidate> plans = planCandidates(search, need, share);
         for (NeedAllocation.Candidate candidate : NeedAllocation.rank(plans)) {
             if (candidate.plan().actionable()) {
                 return candidate.item();

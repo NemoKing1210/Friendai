@@ -267,6 +267,7 @@ const RU = {
   "Find a village, fortress or stronghold by markers.": "Найти деревню, крепость или твердыню по маркерам.",
   "Travel to a verified structure instance.": "Дойти до проверенного экземпляра структуры.",
   "Obtain planner": "Планировщик добычи",
+  "Local ingredient first": "Сначала то, что рядом",
   "Depth up to 8, nine step kinds.": "Глубина до 8, девять видов шагов.",
   "Frontier search": "Поиск по границе",
   "Biome edges, water, hazards and trails.": "Границы биомов, вода, опасности и следы.",
