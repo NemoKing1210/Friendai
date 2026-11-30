@@ -86,9 +86,18 @@ public final class DropIndex implements SourceBook {
             "minecraft:pitcher_crop", "minecraft:pitcher_plant",
             "minecraft:nether_wart", "minecraft:nether_wart");
     private final Map<String, List<Source>> byOutput;
+    /** What each block can drop by being mined, keyed by block id: the products a mining step is credited for. */
+    private final Map<String, List<String>> blockDrops;
+    /** What each mob can drop by being killed, keyed by entity type id: the products a hunt step is credited for. */
+    private final Map<String, List<String>> mobDrops;
 
-    private DropIndex(Map<String, List<Source>> byOutput) {
+    private DropIndex(
+            Map<String, List<Source>> byOutput,
+            Map<String, List<String>> blockDrops,
+            Map<String, List<String>> mobDrops) {
         this.byOutput = byOutput;
+        this.blockDrops = blockDrops;
+        this.mobDrops = mobDrops;
     }
     /** The index for the level's current recipe manager, built once per manager on the server thread. */
     public static synchronized DropIndex of(ServerLevel level) {
@@ -105,6 +114,25 @@ public final class DropIndex implements SourceBook {
     @Override
     public List<Source> sourcesOf(String item) {
         return byOutput.getOrDefault(item, List.of());
+    }
+
+    /** Every item one mined block can add to the bag, in probe order; a block the probe skipped has none. */
+    public List<String> blockDrops(String block) {
+        return blockDrops.getOrDefault(block, List.of());
+    }
+
+    /** Every item one killed mob can add to the bag, in probe order; a mob the probe skipped has none. */
+    public List<String> mobDrops(String mob) {
+        return mobDrops.getOrDefault(mob, List.of());
+    }
+
+    /** Every block whose mining drops {@code item}, so a step for an item can name the blocks it may mine for it. */
+    public List<String> blocksYielding(String item) {
+        List<String> blocks = new ArrayList<>();
+        blockDrops.forEach((block, items) -> {
+            if (items.contains(item)) blocks.add(block);
+        });
+        return blocks;
     }
 
     @Override
@@ -149,6 +177,9 @@ public final class DropIndex implements SourceBook {
     private static DropIndex build(ServerLevel level) {
         long started = System.nanoTime();
         Map<String, List<Source>> sources = new LinkedHashMap<>();
+        // The same probes kept in the other direction, so a step's own products are named without a second pass.
+        Map<String, List<String>> blockDrops = new LinkedHashMap<>();
+        Map<String, List<String>> mobDrops = new LinkedHashMap<>();
         BlockPos probe = new BlockPos(PROBE_X, level.getMinY(), PROBE_Z);
         int blocks = 0;
         for (Block block : BuiltInRegistries.BLOCK) {
@@ -161,6 +192,7 @@ public final class DropIndex implements SourceBook {
             if (drops.isEmpty()) {
                 continue;
             }
+            List<String> items = new ArrayList<>(drops.size());
             boolean surface = isSurface(state);
             for (Map.Entry<String, Drop> entry : drops.entrySet()) {
                 Drop drop = entry.getValue();
@@ -169,7 +201,9 @@ public final class DropIndex implements SourceBook {
                         : 0;
                 sources.computeIfAbsent(entry.getKey(), key -> new ArrayList<>())
                         .add(new Source.Mine(blockId, drop.tool, drop.perBlock, surface, depthY));
+                items.add(entry.getKey());
             }
+            blockDrops.put(blockId, List.copyOf(items));
             blocks++;
         }
 
@@ -185,10 +219,13 @@ public final class DropIndex implements SourceBook {
             if (loot.isEmpty()) {
                 continue;
             }
+            List<String> items = new ArrayList<>(loot.size());
             for (Map.Entry<String, Double> entry : loot.entrySet()) {
                 sources.computeIfAbsent(entry.getKey(), key -> new ArrayList<>())
                         .add(new Source.Hunt(typeId, entry.getValue()));
+                items.add(entry.getKey());
             }
+            mobDrops.put(typeId, List.copyOf(items));
             mobs++;
         }
 
@@ -210,7 +247,7 @@ public final class DropIndex implements SourceBook {
         sources.forEach((item, list) -> frozen.put(item, List.copyOf(list)));
         long millis = (System.nanoTime() - started) / 1_000_000L;
         LOGGER.info("Indexed drops for {} blocks and {} mobs in {} ms", blocks, mobs, millis);
-        return new DropIndex(Map.copyOf(frozen));
+        return new DropIndex(Map.copyOf(frozen), Map.copyOf(blockDrops), Map.copyOf(mobDrops));
     }
 
     private static Map<String, Drop> probeBlock(ServerLevel level, BlockPos pos, BlockState state) {

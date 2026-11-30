@@ -10,6 +10,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 - Several companions planning how to fetch an item on the same server tick now share one planning allowance instead of each spending a full one, so a crowded server stays responsive while they work things out; a companion on its own plans exactly as before.
 
+### Fixed
+
+- A companion no longer counts a meal it ate, a gift it received or any other unrelated item in its bag as proof that a gathering step worked, so it stops repeating a route that is actually blocked; a genuinely new source of the same block still counts even when it replaces one.
+
 ## [0.237.7] - 2026-11-30
 
 ### Fixed

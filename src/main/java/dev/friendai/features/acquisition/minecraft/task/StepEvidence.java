@@ -1,0 +1,133 @@
+package dev.friendai.features.acquisition.minecraft.task;
+
+import dev.friendai.features.acquisition.ObtainStep;
+import dev.friendai.features.acquisition.ResourceCandidate;
+import dev.friendai.features.acquisition.minecraft.search.DropIndex;
+import dev.friendai.world.block.BlockMatcher;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+
+/**
+ * What one acquisition step can change, named from the plan and the world's drop tables: the items it may add to the
+ * bag, and the one block it mines or searches for. A settlement compares these across the step's own run, so a stack
+ * that arrived by eating, a gift or an unrelated pickup — and a site of a block the step never looked for — is not
+ * evidence the step worked.
+ *
+ * <p>A mining step is credited for what its block really drops, not for the order's target: mining stone for a stone
+ * pickaxe adds cobblestone. A hunt is credited for what its mob drops. A craft, smelt, take, harvest, shear, milk or
+ * trade is credited for exactly the item the plan named. A target may be a {@code #tag} family, so a search counts every
+ * member in sight and never a block outside it.
+ */
+final class StepEvidence {
+    private StepEvidence() {}
+
+    /**
+     * The item ids the step may add to the bag. A mine names its block's drops plus the order's target (a datapack
+     * block the probe could not read is never "no product"); a hunt names its mob's drops plus the target; every other
+     * step names exactly its declared product.
+     */
+    static List<String> products(ObtainStep step, String target, ServerLevel level) {
+        String declared = switch (step) {
+            case ObtainStep.Take take -> take.item();
+            case ObtainStep.Craft craft -> craft.item();
+            case ObtainStep.Smelt smelt -> smelt.output();
+            case ObtainStep.Milk ignored -> "minecraft:milk_bucket";
+            case ObtainStep.InspectTrader ignored -> "";
+            default -> target;
+        };
+        DropIndex drops = level == null ? null : DropIndex.of(level);
+        Set<String> products = new LinkedHashSet<>();
+        if (declared != null && !declared.isBlank()) {
+            products.add(declared);
+        }
+        if (drops != null) {
+            switch (step) {
+                case ObtainStep.Mine mine -> products.addAll(drops.blockDrops(mine.block()));
+                case ObtainStep.Hunt hunt -> products.addAll(drops.mobDrops(hunt.mob()));
+                default -> {}
+            }
+        }
+        return List.copyOf(products);
+    }
+
+    /** The one block or family the step looks at; empty when it does not look for a block. */
+    static Set<String> blocks(ObtainStep step) {
+        Set<String> blocks = new LinkedHashSet<>();
+        switch (step) {
+            case ObtainStep.Mine mine -> blocks.add(mine.block());
+            case ObtainStep.VisitResource visit -> blocks.add(visit.block());
+            case ObtainStep.Explore explore -> blocks.add(explore.block());
+            default -> {}
+        }
+        return blocks;
+    }
+
+    /**
+     * The candidate sites of the step's own block or family. A candidate names its exact block, matched through the
+     * step's own matcher, so a family target counts its members and a single block counts only itself.
+     */
+    static Set<Long> sites(Set<String> blocks, List<ResourceCandidate> candidates) {
+        if (blocks.isEmpty() || candidates == null || candidates.isEmpty()) {
+            return Set.of();
+        }
+        List<BlockMatcher> matchers = matchers(blocks);
+        Set<Long> sites = new LinkedHashSet<>();
+        for (ResourceCandidate candidate : candidates) {
+            if (matchesAny(matchers, candidate.blockId())) {
+                sites.add(candidate.siteId());
+            }
+        }
+        return sites;
+    }
+
+    /** How many of the step's block or family are in sight, from the scan's per-block counts. */
+    static int blocksInSight(Set<String> blocks, Map<String, Integer> nearby) {
+        if (blocks.isEmpty() || nearby == null || nearby.isEmpty()) {
+            return 0;
+        }
+        List<BlockMatcher> matchers = matchers(blocks);
+        int counted = 0;
+        for (Map.Entry<String, Integer> entry : nearby.entrySet()) {
+            if (matchesAny(matchers, entry.getKey())) {
+                counted += entry.getValue();
+            }
+        }
+        return counted;
+    }
+
+    private static List<BlockMatcher> matchers(Set<String> blocks) {
+        List<BlockMatcher> matchers = new ArrayList<>(blocks.size());
+        for (String block : blocks) {
+            Optional<BlockMatcher> parsed = BlockMatcher.parse(block);
+            parsed.ifPresent(matchers::add);
+        }
+        return matchers;
+    }
+
+    private static boolean matchesAny(List<BlockMatcher> matchers, String blockId) {
+        if (blockId == null) {
+            return false;
+        }
+        for (BlockMatcher matcher : matchers) {
+            if (matcher.label().equals(blockId) || accepts(matcher, blockId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean accepts(BlockMatcher matcher, String blockId) {
+        Identifier id = Identifier.tryParse(blockId);
+        if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) {
+            return false;
+        }
+        return matcher.test(BuiltInRegistries.BLOCK.getValue(id).defaultBlockState());
+    }
+}

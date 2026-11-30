@@ -1632,6 +1632,10 @@ public class ActiveTaskLifecycleTests {
      * A step is credited by what it changed, not by the status its child reported. A child that claims success while
      * nothing arrives must not enter the history or keep the same unchanged route eligible: the claim is charged once,
      * and the second identical one ends the acquisition instead of replaying it until the step limit.
+     *
+     * <p>The second log is taken out of the bag after the first claim, so the step's own product count did not grow.
+     * That is what separates "the mine worked" from "something moved": an unrelated stack arriving or leaving is not
+     * this step's product, and must not clear its charge.
      */
     @GameTest(maxTicks = 1200)
     public void aNominalSuccessThatYieldsNothingIsNotProgress(GameTestHelper h) {
@@ -1657,6 +1661,94 @@ public class ActiveTaskLifecycleTests {
                     factory.children.size(),
                     2,
                     "one unchanged claim is charged once, then the unchanged repeat stops the obtain");
+        });
+    }
+
+    /**
+     * A step in the bag is not the step's success: a meal eaten or an unrelated stack arriving during a mining step
+     * keeps the mining step's own product count where it was, so the claim is still charged and the order still stops
+     * at the repeated unchanged attempt. The bag as a whole moves; the step's evidence does not.
+     */
+    @GameTest(maxTicks = 1200)
+    public void anUnrelatedBagChangeCannotCreditAFailedYield(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        h.setBlock(4, 2, 2, Blocks.OAK_LOG);
+        h.setBlock(2, 2, 4, Blocks.OAK_LOG);
+        h.assertTrue(seenByCompanion(h, companion, 4, 2), "the first log must be directly visible");
+        h.assertTrue(seenByCompanion(h, companion, 2, 4), "the second log must be directly visible");
+        companion.inventory().setItem(0, new ItemStack(Items.BREAD, 2));
+        // A child that reports a successful mine without producing its item: the block drop never reached the bag.
+        StubSubtaskFactory factory = new StubSubtaskFactory(TaskStatus.SUCCESS);
+        Events events = new Events();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 1000, () -> false);
+        runner.setEventSink(events);
+        runner.start(obtainLogs(factory), "obtain_unrelated_change");
+        boolean[] ate = {false};
+        int[] ticksOnFirstClaim = {0};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (!factory.children.isEmpty() && !ate[0]) {
+                // The bag changes while the mining step is running; none of it is the step's product.
+                if (++ticksOnFirstClaim[0] >= 2) {
+                    companion.inventory().setItem(0, new ItemStack(Items.BREAD, 1));
+                    ate[0] = true;
+                }
+            }
+            h.assertTrue(!events.finishedDispositions.isEmpty(), "waiting for the obtain to settle");
+            h.assertValueEqual(
+                    events.finishedDispositions.getFirst(),
+                    TaskDisposition.FAILED,
+                    "an unrelated bag change must not finish an order that never gained its item");
+            h.assertValueEqual(
+                    factory.children.size(),
+                    2,
+                    "the unrelated change must not clear the charge: the unchanged repeat still stops the obtain");
+        });
+    }
+
+    /**
+     * A new source of the step's own block is progress even when it merely replaces another at the same count. The
+     * fixture mines a log through a child that reports success, removes that log from the world so the old site is
+     * gone, and plants a fresh one in sight: the candidate count is unchanged, but the site identity is new. The
+     * first claim is therefore credited, so the order does not stop as "changed nothing" — it replans and keeps
+     * working, which is exactly what a real replacement source deserves.
+     */
+    @GameTest(maxTicks = 1200)
+    public void aReplacementSourceOfEqualCountIsStillProgress(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        h.setBlock(4, 2, 2, Blocks.OAK_LOG);
+        h.assertTrue(seenByCompanion(h, companion, 4, 2), "the first log must be directly visible");
+        StubSubtaskFactory factory = new StubSubtaskFactory(TaskStatus.SUCCESS);
+        Events events = new Events();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 1000, () -> false);
+        runner.setEventSink(events);
+        runner.start(obtainLogs(factory), "obtain_replacement_source");
+        boolean[] swapped = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (!factory.children.isEmpty() && !swapped[0]) {
+                h.setBlock(4, 2, 2, Blocks.AIR);
+                h.setBlock(2, 2, 4, Blocks.OAK_LOG);
+                h.assertTrue(seenByCompanion(h, companion, 2, 4), "the replacement log must be directly visible");
+                swapped[0] = true;
+            }
+            h.assertTrue(!events.finishedDispositions.isEmpty(), "waiting for the obtain to settle");
+            // The fixture never delivers a log, so the order still ends by failing on an unchanged repeat. What this
+            // pins is that the replacement site kept it working past the first claim instead of stopping immediately:
+            // more than one step ran, so the first claim was credited and a second plan was made.
+            h.assertValueEqual(
+                    events.finishedDispositions.getFirst(),
+                    TaskDisposition.FAILED,
+                    "the fixture still never delivers the log, so the order fails on the repeat");
+            h.assertTrue(
+                    factory.children.size() > 2,
+                    "an equal-count replacement source credited the first claim and the order kept planning: "
+                            + factory.children.size());
+            h.assertTrue(
+                    companion.inventory().countItem(Items.OAK_LOG) == 0,
+                    "the fixture deliberately never delivers the log");
         });
     }
 

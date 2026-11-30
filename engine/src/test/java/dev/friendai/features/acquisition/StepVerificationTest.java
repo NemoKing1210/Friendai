@@ -3,51 +3,151 @@ package dev.friendai.features.acquisition;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.features.acquisition.StepVerification.Evidence;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class StepVerificationTest {
     private static final ObtainStep MINE = new ObtainStep.Mine("minecraft:oak_log", 3, ToolNeed.HAND);
+    private static final String LOG = "minecraft:oak_log";
+
+    private static Evidence evidence(int logs, int blocks, Set<Long> sites) {
+        Map<String, Integer> products = new LinkedHashMap<>();
+        products.put(LOG, logs);
+        return new Evidence(products, blocks, sites);
+    }
+
+    private static Evidence evidence(int logs, int blocks) {
+        return evidence(logs, blocks, Set.of());
+    }
 
     @Test
     void aMineThatChangedNothingIsNotProgress() {
-        assertFalse(StepVerification.progressed(MINE, false, false, 2, 2));
+        Evidence before = evidence(0, 2);
+        assertFalse(StepVerification.progressed(MINE, StepVerification.between(before, before, false)));
     }
 
     @Test
-    void aMineThatAddedToTheBagIsProgress() {
-        assertTrue(StepVerification.progressed(MINE, false, true, 2, 2));
+    void aMineThatAddedItsOwnProductIsProgress() {
+        Evidence before = evidence(0, 2);
+        Evidence after = evidence(1, 2);
+        assertTrue(StepVerification.progressed(MINE, StepVerification.between(before, after, false)));
     }
 
     @Test
-    void aMineThatRevealedASourceIsProgress() {
-        assertTrue(StepVerification.progressed(MINE, false, false, 2, 3));
+    void aMineWhoseBagChangedOnlyOutsideItsProductsIsNotProgress() {
+        // The block dropped a sapling or the companion ate something: the oak log count is unchanged.
+        Evidence before = evidence(0, 2);
+        Evidence after = evidence(0, 2);
+        assertFalse(StepVerification.progressed(MINE, StepVerification.between(before, after, false)));
     }
 
     @Test
-    void aMineThatLostASourceIsNotProgress() {
-        assertFalse(StepVerification.progressed(MINE, false, false, 3, 2));
+    void aMineThatRevealedMoreOfItsOwnBlockIsProgress() {
+        Evidence before = evidence(0, 2);
+        Evidence after = evidence(0, 3);
+        assertTrue(StepVerification.progressed(MINE, StepVerification.between(before, after, false)));
+    }
+
+    @Test
+    void aMineThatGivenUpASourceIsNotProgress() {
+        Evidence before = evidence(0, 3);
+        Evidence after = evidence(0, 2);
+        assertFalse(StepVerification.progressed(MINE, StepVerification.between(before, after, false)));
+    }
+
+    @Test
+    void aMineThatFoundASiteAtEqualCountIsProgress() {
+        // A replacement site of the same block is a new source even when the number of sites did not rise.
+        Evidence before = evidence(0, 0, Set.of(1L));
+        Evidence after = evidence(0, 0, Set.of(2L));
+        assertTrue(StepVerification.progressed(MINE, StepVerification.between(before, after, false)));
+    }
+
+    @Test
+    void aMineThatLostItsOnlySiteForAnotherGainsNothing() {
+        Evidence before = evidence(0, 0, Set.of(1L));
+        Evidence after = evidence(0, 0, Set.of(1L));
+        assertFalse(StepVerification.progressed(MINE, StepVerification.between(before, after, false)));
     }
 
     @Test
     void aVisitIsProgressOnlyWhenItVerifiedTheSite() {
         ObtainStep visit = new ObtainStep.VisitResource(7L, "minecraft:overworld", "minecraft:oak_log");
+        Evidence before = evidence(0, 0);
 
-        assertTrue(StepVerification.progressed(visit, true, false, 0, 0));
-        assertFalse(StepVerification.progressed(visit, false, true, 0, 9));
+        assertTrue(StepVerification.progressed(visit, StepVerification.between(before, before, true)));
+        assertFalse(StepVerification.progressed(visit, StepVerification.between(before, evidence(9, 9), false)));
     }
 
     @Test
     void aTraderInspectionIsNotJudgedByCarriedEffects() {
         ObtainStep inspect = new ObtainStep.InspectTrader(java.util.UUID.randomUUID());
+        Evidence before = evidence(0, 0);
 
-        assertTrue(StepVerification.progressed(inspect, false, false, 0, 0));
+        assertTrue(StepVerification.progressed(inspect, StepVerification.between(before, before, false)));
     }
 
     @Test
     void aCraftIsJudgedByWhatItProduced() {
         ObtainStep craft = new ObtainStep.Craft("minecraft:oak_planks", 4);
+        Map<String, Integer> empty = new LinkedHashMap<>();
+        Map<String, Integer> planks = new LinkedHashMap<>();
+        planks.put("minecraft:oak_planks", 4);
 
-        assertTrue(StepVerification.progressed(craft, false, true, 0, 0));
-        assertFalse(StepVerification.progressed(craft, false, false, 0, 0));
+        assertTrue(StepVerification.progressed(
+                craft,
+                StepVerification.between(new Evidence(empty, 0, Set.of()), new Evidence(planks, 0, Set.of()), false)));
+        assertFalse(StepVerification.progressed(
+                craft,
+                StepVerification.between(new Evidence(empty, 0, Set.of()), new Evidence(empty, 0, Set.of()), false)));
+    }
+
+    @Test
+    void anExploreIsCreditedOnlyWhenItRevealedItsBlock() {
+        ObtainStep explore = new ObtainStep.Explore("minecraft:iron_ore", true, 16);
+        Map<String, Integer> products = new LinkedHashMap<>();
+        products.put("minecraft:raw_iron", 0);
+        Evidence before = new Evidence(products, 0, Set.of());
+        Evidence sighted = new Evidence(products, 2, Set.of());
+
+        assertTrue(StepVerification.progressed(explore, StepVerification.between(before, sighted, false)));
+        assertFalse(StepVerification.progressed(explore, StepVerification.between(before, before, false)));
+    }
+
+    @Test
+    void aBagDifferenceOutsideTheStepProductsIsIgnored() {
+        // A stack the step never touches moves the bag, but the step's own product map is what is compared.
+        Map<String, Integer> before = new LinkedHashMap<>();
+        before.put(LOG, 0);
+        before.put("minecraft:bread", 1);
+        Map<String, Integer> after = new LinkedHashMap<>();
+        after.put(LOG, 0);
+        after.put("minecraft:bread", 0);
+
+        assertFalse(StepVerification.produced(before, after));
+    }
+
+    @Test
+    void evidenceSnapshotsOnlyTheNamedProducts() {
+        Map<String, Integer> bag = new LinkedHashMap<>();
+        bag.put(LOG, 2);
+        bag.put("minecraft:stick", 7);
+
+        Evidence evidence = Evidence.of(bag, Set.of(LOG), 0, Set.of());
+
+        assertTrue(evidence.products().containsKey(LOG));
+        assertFalse(evidence.products().containsKey("minecraft:stick"));
+    }
+
+    @Test
+    void anEvidenceSnapshotWithNothingCountsAsNoEffect() {
+        Evidence before = Evidence.NONE;
+        Evidence after = new Evidence(Map.of(), 0, new LinkedHashSet<>());
+
+        assertFalse(after.betterThan(before));
     }
 }

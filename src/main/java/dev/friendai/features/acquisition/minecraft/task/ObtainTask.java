@@ -100,21 +100,17 @@ public final class ObtainTask implements Task {
      * this task after the stop (a plan deadline does stop then release), so the chain is not cut at this level.
      */
     private Task stoppedChild;
-    /** The carried bag and source count when the current step began, so its settlement is judged by measured effects. */
-    private Map<String, Integer> stepStartBag = Map.of();
-
-    private int stepStartCandidates;
+    /** The carried bag and sources when the current step began, so its settlement is judged by what the step changed. */
+    private StepVerification.Evidence stepStart = StepVerification.Evidence.NONE;
     /** The step whose reported success waits for the replan's scan to confirm it changed something. */
     private ObtainStep settledStep;
 
     private boolean settledVisitPresent;
-    private Map<String, Integer> settledBag = Map.of();
-    private int settledCandidates;
+    private StepVerification.Evidence settledEvidence = StepVerification.Evidence.NONE;
     /** The last attempt that yielded nothing, so the same unchanged attempt cannot repeat until a limit. */
     private String noYieldKey;
 
-    private Map<String, Integer> noYieldBag = Map.of();
-    private int noYieldCandidates;
+    private StepVerification.Evidence noYieldEvidence = StepVerification.Evidence.NONE;
     /** A look through nearby storage, run once before making or gathering the item. */
     private Task tour;
     /** Frees room through the normal container interaction; ticks between steps like the tour. */
@@ -355,6 +351,9 @@ public final class ObtainTask implements Task {
         stoppedChild = null;
         settledStep = null;
         noYieldKey = null;
+        stepStart = StepVerification.Evidence.NONE;
+        settledEvidence = StepVerification.Evidence.NONE;
+        noYieldEvidence = StepVerification.Evidence.NONE;
         currentVisitVerification = null;
         currentStep = null;
         creativeCreationStep = false;
@@ -466,8 +465,7 @@ public final class ObtainTask implements Task {
                 settledStep = step;
                 settledVisitPresent =
                         visitVerification == dev.friendai.perception.resource.ResourceCandidates.Verification.PRESENT;
-                settledBag = stepStartBag;
-                settledCandidates = stepStartCandidates;
+                settledEvidence = stepStart;
             } else {
                 if (step instanceof ObtainStep.VisitResource visit
                         && visitVerification
@@ -526,12 +524,12 @@ public final class ObtainTask implements Task {
                 .withAttemptedSources(attempts.sourceFailures());
         lastScanNanos = System.nanoTime() - scanStart;
         Map<String, Integer> bag = Map.copyOf(AcquiredItems.inventoryMap(companion));
-        int candidates = facts.resourceCandidates().size();
         if (settledStep != null) {
             ObtainStep step = settledStep;
             settledStep = null;
+            StepVerification.Evidence now = evidenceOf(level, step, bag, facts);
             if (StepVerification.progressed(
-                    step, settledVisitPresent, !bag.equals(settledBag), settledCandidates, candidates)) {
+                    step, StepVerification.between(settledEvidence, now, settledVisitPresent))) {
                 stepsRun++;
                 verifiedProgress++;
                 history.add(pastText(step));
@@ -547,13 +545,10 @@ public final class ObtainTask implements Task {
                     excludedSiteIds.add(visit.siteId());
                 }
                 recordFailedSource(step, "the step reported success but nothing changed");
-                boolean repeated = key.equals(noYieldKey);
-                int repeatCandidates = noYieldCandidates;
-                Map<String, Integer> repeatBag = noYieldBag;
+                boolean repeated = key.equals(noYieldKey) && !now.betterThan(noYieldEvidence);
                 noYieldKey = key;
-                noYieldBag = bag;
-                noYieldCandidates = candidates;
-                if (repeated && bag.equals(repeatBag) && candidates <= repeatCandidates) {
+                noYieldEvidence = now;
+                if (repeated) {
                     return fail("repeat of " + ObtainText.stepText(step) + " changed nothing; have " + have(companion)
                             + " of " + count + " " + item);
                 }
@@ -618,8 +613,8 @@ public final class ObtainTask implements Task {
             }
         }
         currentStep = plan.steps().get(0);
-        stepStartBag = bag;
-        stepStartCandidates = candidates;
+        // The step's own evidence at its start: only its products and its own block's sources can credit it later.
+        stepStart = evidenceOf(level, currentStep, bag, facts);
         c.decision(
                 dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION,
                 "step_selected",
@@ -633,6 +628,19 @@ public final class ObtainTask implements Task {
         lastChildStamp = current.progressStamp();
         childTicks = 0;
         return TaskStatus.RUNNING;
+    }
+
+    /**
+     * One step's own evidence against the current bag and scan. Its products are the item it was planned for, plus the
+     * exact output a recipe step names; its sources are the visible count and remembered sites of the one block it
+     * targets. Nothing else in the world or the bag is read, so a meal eaten or an unrelated site cannot move this.
+     */
+    private StepVerification.Evidence evidenceOf(
+            ServerLevel level, ObtainStep step, Map<String, Integer> bag, WorldFacts facts) {
+        Set<String> blocks = StepEvidence.blocks(step);
+        Set<Long> sites = StepEvidence.sites(blocks, facts.resourceCandidates());
+        int visible = StepEvidence.blocksInSight(blocks, facts.blocksNearby());
+        return StepVerification.Evidence.of(bag, StepEvidence.products(step, item, level), visible, sites);
     }
 
     /** Already-computed evidence: no second scan, no candidate graph, bounded text. */
