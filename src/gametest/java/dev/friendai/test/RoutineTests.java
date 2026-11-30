@@ -466,6 +466,14 @@ public final class RoutineTests {
         driver.tick();
         h.assertValueEqual(
                 c.executionCoordinator().queue().planCount(), plans, "the same morning fired twice: " + plans);
+
+        // Settling the occurrence keeps the schedule it already moved to at dispatch: tomorrow, not the day after.
+        c.executionCoordinator().cancelPlan(after.lastPlanId(), "test settled the occurrence");
+        driver.tick();
+        Routine settled = driver.state(owner.id()).orElseThrow();
+        h.assertTrue(settled.lastOutcome() != Outcome.RUNNING, "the cancelled plan settles the occurrence: " + settled);
+        h.assertValueEqual(
+                settled.nextDueDay(), dueDay + 1, "settling must not skip the following morning, got " + settled);
         h.succeed();
     }
 

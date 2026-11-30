@@ -91,6 +91,43 @@ class RoutineScheduleTest {
         assertEquals(48_500L, after.tick());
     }
 
+    /** A routine created during the world's first day runs that day: day zero is a day, not "unset". */
+    @Test
+    void theWorldsFirstDayIsScheduledAndNotStuck() {
+        PhaseTrigger day = new PhaseTrigger(Phase.DAY);
+        Routine routine = Routine.create("first", day, List.of(step("mine_blocks")), 0, 1_200L, 1_200L);
+        assertEquals(0, routine.nextDueDay(), "a day routine created in the first morning is due that day");
+        assertEquals(6_000L, routine.nextDueTick(), "due when the day phase starts");
+
+        assertTrue(
+                RoutineSchedule.phaseDue(day, 6_000L, routine.nextDueDay()),
+                "the window of the first day is due when its start arrives");
+        assertFalse(RoutineSchedule.phaseMissed(day, 5_999L, routine.nextDueDay()), "the tick before it is not missed");
+        // Once the day clock moves past the window, the record is missed and reschedules instead of waiting for ever.
+        assertTrue(
+                RoutineSchedule.phaseMissed(day, 6_000L + Routine.PHASE_TICKS, routine.nextDueDay()),
+                "past the first day's window the occurrence is missed");
+        RoutineSchedule.Next after = RoutineSchedule.afterPhase(day, 13_000L, 13_000L, routine.nextDueDay());
+        assertEquals(1, after.day(), "the next occurrence is the following day");
+        assertEquals(30_000L, after.tick());
+    }
+
+    /** Settling an occurrence that already advanced at dispatch keeps that schedule instead of moving it again. */
+    @Test
+    void settlingKeepsTheDaysTheOccurrenceAlreadyMovedTo() {
+        PhaseTrigger morning = new PhaseTrigger(Phase.MORNING);
+        // Dispatching day 1's morning moved the record to day 2 before the plan ran.
+        RoutineSchedule.Next kept = RoutineSchedule.forwardPhase(morning, 6_000L, 24_100L, 2);
+
+        assertEquals(2, kept.day(), "the following morning is not skipped");
+        assertEquals(29_900L, kept.tick(), "it is due at the start of day 2's morning");
+
+        // A run that overran its whole next window still skips to the day after that, never replaying.
+        RoutineSchedule.Next skipped = RoutineSchedule.forwardPhase(morning, 73_000L, 73_000L, 2);
+        assertEquals(3, skipped.day(), "a window the run overran is skipped");
+        assertEquals(73_000L, skipped.tick(), "the day it is now in becomes the occurrence");
+    }
+
     @Test
     void aWindowTheDayClockMovedPastIsMissedNotReplayed() {
         PhaseTrigger morning = new PhaseTrigger(Phase.MORNING);

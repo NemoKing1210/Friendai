@@ -963,3 +963,10 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       ordinary answer.
 - [ ] Watch a request that the provider keeps failing with a retryable error: it ends within one request timeout in
       total, not one timeout per retry, and the failure line names the provider's error.
+
+## A daily routine runs every day, once (TODO 208)
+
+- [ ] Set a morning routine in the first in-game day: `list_routines` shows it due that same day, not the next, and
+      it runs when morning arrives.
+- [ ] Let a morning routine finish and read `list_routines`: the next due day is tomorrow, not the day after; the
+      following morning runs it once.

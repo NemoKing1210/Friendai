@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.236.5] - 2026-11-30
+
+### Fixed
+
+- A daily routine no longer skips a day after it finishes, and a routine created during the world's first day now runs that day instead of waiting for the next one.
+
 ## [0.236.4] - 2026-11-30
 
 ### Fixed

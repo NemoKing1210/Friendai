@@ -54,16 +54,23 @@ public final class RoutineSchedule {
         return phaseAt(trigger, nowGameTick, dayTime, Math.max(nextDueDay, dayOf(dayTime)) + 1);
     }
 
-    private static Next phaseAt(PhaseTrigger trigger, long nowGameTick, long dayTime, long day) {
-        long start = day * Routine.DAY_TICKS + trigger.phase().start();
-        return new Next(nowGameTick + Math.max(0L, start - dayTime), day);
+    /**
+     * The stored occurrence while its day is still ahead, otherwise the following one: settling an occurrence that
+     * already advanced the schedule at dispatch must not move it a second time, while a window the occurrence
+     * overran (a long task, a pause) is skipped instead of replayed.
+     */
+    public static Next forwardPhase(PhaseTrigger trigger, long nowGameTick, long dayTime, long nextDueDay) {
+        return phaseAt(trigger, nowGameTick, dayTime, Math.max(nextDueDay, dayOf(dayTime)));
     }
 
-    /** Whether the phase window belonging to {@code nextDueDay} is open now. */
+    private static Next phaseAt(PhaseTrigger trigger, long nowGameTick, long dayTime, long day) {
+        long settled = Math.max(0L, day);
+        long start = settled * Routine.DAY_TICKS + trigger.phase().start();
+        return new Next(nowGameTick + Math.max(0L, start - dayTime), settled);
+    }
+
+    /** Whether the phase window belonging to {@code nextDueDay} is open now; the world's first day is day zero. */
     public static boolean phaseDue(PhaseTrigger trigger, long dayTime, long nextDueDay) {
-        if (nextDueDay <= 0) {
-            return false;
-        }
         long timeOfDay = Math.floorMod(dayTime, Routine.DAY_TICKS);
         return dayOf(dayTime) == nextDueDay
                 && timeOfDay >= trigger.phase().start()
@@ -72,9 +79,6 @@ public final class RoutineSchedule {
 
     /** Whether the day clock moved past the whole window, so running it now would run the wrong phase. */
     public static boolean phaseMissed(PhaseTrigger trigger, long dayTime, long nextDueDay) {
-        if (nextDueDay <= 0) {
-            return false;
-        }
         long day = dayOf(dayTime);
         if (day != nextDueDay) {
             return day > nextDueDay;

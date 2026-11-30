@@ -193,10 +193,12 @@ public final class RoutineDriver {
                                 : routine.started(now, next(routine, now, dayTime()), plan.id()));
                 return true;
             }
+            // The occurrence already advanced the schedule when it started; only an occurrence found after a crash
+            // that never recorded itself advances now, and exactly once.
             finish(
                     owner,
                     companion,
-                    routine.withNextDue(next(routine, now, dayTime())),
+                    alreadyRunning ? routine : routine.withNextDue(next(routine, now, dayTime())),
                     status == PlanStatus.DONE,
                     "plan #" + plan.id() + " " + status);
             return true;
@@ -208,7 +210,7 @@ public final class RoutineDriver {
             finish(
                     owner,
                     companion,
-                    routine.withNextDue(next(routine, now, dayTime())),
+                    alreadyRunning ? routine : routine.withNextDue(next(routine, now, dayTime())),
                     archive.success(),
                     archive.summary());
             return true;
@@ -306,11 +308,24 @@ public final class RoutineDriver {
         };
     }
 
+    /**
+     * The schedule a settled occurrence keeps: it already moved at dispatch, so settling never moves it again, and a
+     * window the run overran is skipped rather than replayed.
+     */
+    private static RoutineSchedule.Next forward(Routine routine, long now, long dayTime) {
+        return switch (routine.trigger()) {
+            case Routine.PhaseTrigger phase -> RoutineSchedule.forwardPhase(phase, now, dayTime, routine.nextDueDay());
+            case Routine.IntervalTrigger ignored ->
+                new RoutineSchedule.Next(
+                        RoutineSchedule.advance(routine.trigger(), now, Math.max(1, routine.nextDueTick())), 0);
+        };
+    }
+
     private void finish(UUID owner, CompanionEntity companion, Routine routine, boolean success, String summary) {
         boolean capped = routine.exhausted();
         Outcome outcome = capped && success ? Outcome.EXHAUSTED : success ? Outcome.SUCCEEDED : Outcome.FAILED;
         Routine finished = routine.finished(
-                        outcome, Routine.cut(summary, Routine.MAX_SUMMARY), next(routine, gameTime(), dayTime()))
+                        outcome, Routine.cut(summary, Routine.MAX_SUMMARY), forward(routine, gameTime(), dayTime()))
                 .withEnabled(!capped);
         if (success) {
             // A success resolves whatever the last failure was, so the next failure is news again.
@@ -348,7 +363,7 @@ public final class RoutineDriver {
      */
     private void interrupt(UUID owner, CompanionEntity companion, Routine routine, String reason) {
         Routine finished = routine.finished(
-                Outcome.INTERRUPTED, Routine.cut(reason, Routine.MAX_SUMMARY), next(routine, gameTime(), dayTime()));
+                Outcome.INTERRUPTED, Routine.cut(reason, Routine.MAX_SUMMARY), forward(routine, gameTime(), dayTime()));
         boolean news = isNewBlocker(routine, reason);
         routines.save(owner, news ? finished.withBlocker(Routine.blockerKey(reason)) : finished);
         if (news) {
