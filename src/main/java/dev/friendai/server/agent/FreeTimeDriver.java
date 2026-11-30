@@ -161,7 +161,9 @@ public final class FreeTimeDriver {
                             int minutes,
                             Map<String, TaskToolDefinition> tools,
                             Runnable recordStart) {
-                        return queue(owner, companion, goal, steps, minutes, tools, recordStart);
+                        // The driver's own queue, not this host method again: an unqualified call here binds to the
+                        // override and recurses until the stack ends.
+                        return FreeTimeDriver.this.queue(owner, companion, goal, steps, minutes, tools, recordStart);
                     }
 
                     @Override

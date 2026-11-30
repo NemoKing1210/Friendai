@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.236.1] - 2026-11-30
+
+### Fixed
+
+- A companion whose free-time shift starts a reflex no longer crashes the server: the shift's own plan queue recursed into itself until the stack ran out.
+
 ## [0.236.0] - 2026-11-30
 
 ### Added
