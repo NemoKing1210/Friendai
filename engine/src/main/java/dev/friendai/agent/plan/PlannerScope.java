@@ -57,18 +57,39 @@ public final class PlannerScope {
         return buildingTools(groups, Set.of());
     }
 
+    /** The same selection for a plan whose steps are known only through the jobs that emitted them. */
+    public static Set<String> toolNames(PlanSubject subject, Map<String, ToolGroup> tools, Set<String> planStepTools) {
+        return toolNames(subject, tools, planStepTools, Set.of());
+    }
+
     /**
      * The tool names this subject may plan with: every plannable tool, except that a repair keeps only the groups its
      * steps belong to and their recovery prerequisites.
      *
+     * <p>A plan replaced before its first job was emitted has no jobs to name its steps, but it still declares them in
+     * its own tree. Its declared tools are kept as well, so a build held before it started can be repaired with the
+     * build tool that queued it: the planner sees the same capability the plan already used, and nothing beyond the
+     * repair's groups.
+     *
      * @param planStepTools the tools the plan's jobs name; never null
+     * @param declaredStepTools the tools the plan's own tree declares, for a plan whose jobs do not exist yet
      */
-    public static Set<String> toolNames(PlanSubject subject, Map<String, ToolGroup> tools, Set<String> planStepTools) {
+    public static Set<String> toolNames(
+            PlanSubject subject,
+            Map<String, ToolGroup> tools,
+            Set<String> planStepTools,
+            Set<String> declaredStepTools) {
         if (!(subject instanceof PlanSubject.TroubledPlan)) {
             return new LinkedHashSet<>(tools.keySet());
         }
         Set<ToolGroup> repairGroups = ToolCatalog.recoveryGroups();
         for (String step : planStepTools) {
+            ToolGroup group = tools.get(step);
+            if (group != null) {
+                repairGroups.add(group);
+            }
+        }
+        for (String step : declaredStepTools) {
             ToolGroup group = tools.get(step);
             if (group != null) {
                 repairGroups.add(group);

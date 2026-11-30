@@ -11,9 +11,13 @@ import dev.friendai.agent.plan.PlanProposal;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.execution.queue.HoldKey;
+import dev.friendai.execution.queue.PlanOptions;
+import dev.friendai.execution.queue.QueueHold;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.interaction.minecraft.task.WaitTask;
 import dev.friendai.server.agent.CompanionSessions;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;
@@ -43,6 +47,11 @@ public class PlannerTests {
             + "{\"tool\":\"craft_item\",\"args\":\"{\\\"item\\\":\\\"minecraft:diamond_pickaxe\\\",\\\"count\\\":1}\","
             + "\"on_failure\":\"ask\"},"
             + "{\"tool\":\"jump\"}]}";
+
+    /** A plan whose single step waits for owner-held stock, so the plan is queued but emits no job of its own. */
+    private static final String FLAT_HOLDING_PLAN = "{\"goal\":\"build a house\",\"steps\":["
+            + "{\"tool\":\"build_structure\",\"args\":\"{\\\"generator\\\":\\\"house\\\"}\","
+            + "\"when\":{\"item\":{\"id\":\"minecraft:oak_planks\",\"count\":64}}}]}";
 
     private static final String IN_PLACE = "I could not work out a plan; I will stay here.";
 
@@ -681,6 +690,73 @@ public class PlannerTests {
                     "the blocked plan must reach the model: " + seen);
             h.succeed();
         });
+    }
+
+    /**
+     * A plan held before it starts has no job to name its steps. Its declared tree still decides the repair scope, so
+     * the build tool that queued it reaches the planner instead of the plan being repaired with unrelated tools only.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void anUnstartedPlanIsRepairedWithTheToolItsTreeDeclares(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        CompanionEntity c = CompanionManager.get(server).summon(player);
+        Caller owner = new Caller(player.getUUID(), "Steve", AccessLevel.OWNER);
+        // A hold nobody releases keeps the plan queued with no job emitted, the shape a repair sees before it starts.
+        long planId = c.executionCoordinator()
+                .enqueuePlan(
+                        "build a house",
+                        dev.friendai.execution.tool.QueueParser.parsePlan(
+                                        com.google.gson.JsonParser.parseString(
+                                                        "{\"steps\":[{\"tool\":\"build_structure\","
+                                                                + "\"args\":\"{\\\"generator\\\":\\\"house\\\"}\"}]}")
+                                                .getAsJsonObject()
+                                                .getAsJsonArray("steps"),
+                                        java.util.Map.of("build_structure", new JsonObject()),
+                                        java.util.Set.of("build_structure"),
+                                        16,
+                                        8192,
+                                        49152)
+                                .plan(),
+                        PlanOptions.DEFAULT,
+                        java.util.Map.of("build_structure", (context, step) -> new WaitTask(20)),
+                        id -> c.executionCoordinator()
+                                .queue()
+                                .setHold(HoldKey.plan(id), QueueHold.pause("held for the test")));
+        h.assertTrue(
+                c.executionCoordinator().queue().jobsOfPlan(planId).isEmpty(),
+                "nothing of the held plan was emitted: "
+                        + c.executionCoordinator().queue().jobsOfPlan(planId));
+
+        var builtins = dev.friendai.server.agent.tools.FriendaiTools.build(
+                () -> 16, dev.friendai.features.memory.minecraft.tool.MemoryAccess.DISABLED);
+        var factory = new dev.friendai.server.agent.planner.PlannerInputFactory(
+                c,
+                () -> new dev.friendai.server.agent.perception.PerceptionContext(
+                        state.resourceCandidates(), state.settings(), state.freeTime()),
+                builtins.plannable(),
+                List::of,
+                () -> state.goals().board(player.getUUID()),
+                () -> state.config(),
+                (requestedGoal, requestedPlan, at) -> List.of(),
+                () -> state.freeTime(),
+                null);
+        var input = factory.build(
+                        new dev.friendai.agent.plan.PlanSubject.TroubledPlan(planId, "the build never started"),
+                        owner,
+                        "")
+                .orElseThrow();
+        h.assertTrue(
+                input.schemas().containsKey("build_structure"),
+                "the repair may use the tool the plan declares: "
+                        + input.schemas().keySet());
+        h.assertFalse(
+                input.schemas().containsKey("breed_animals"),
+                "an unrelated group is not opened by the repair: "
+                        + input.schemas().keySet());
+        h.succeed();
     }
 
     /**

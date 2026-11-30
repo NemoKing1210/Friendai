@@ -41,6 +41,26 @@ class PlannerScopeTest {
         assertFalse(names.contains("breed_animals"));
     }
 
+    /**
+     * A plan replaced before its first job has no job to name its steps, so its declared tree supplies them: a build
+     * held before it started keeps the build tool it was queued with, and still gains nothing outside the repair set.
+     */
+    @Test
+    void aPlanReplacedBeforeItStartedKeepsTheToolsItsTreeDeclares() {
+        Map<String, ToolGroup> tools = Map.of(
+                "build_structure", ToolGroup.STRUCTURE,
+                "mine_blocks", ToolGroup.GATHERING,
+                "stay", ToolGroup.BODY,
+                "breed_animals", ToolGroup.ANIMALS);
+
+        Set<String> names = PlannerScope.toolNames(
+                new PlanSubject.TroubledPlan(7, "boom"), tools, Set.of(), Set.of("build_structure"));
+
+        assertTrue(names.contains("build_structure"), "the declared build step keeps its tool: " + names);
+        assertTrue(names.contains("mine_blocks"), "the repair's recovery groups stay available");
+        assertFalse(names.contains("breed_animals"), "an unrelated group is not unlocked: " + names);
+    }
+
     @Test
     void an_owner_order_keeps_every_plannable_tool() {
         assertEquals(ALL_TOOLS, PlannerScope.toolNames(new PlanSubject.OwnerOrder("chop"), TOOLS, Set.of()));

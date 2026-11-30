@@ -194,7 +194,21 @@ public final class PlannerInputFactory {
                 reason,
                 plan.id(),
                 pending,
-                referent));
+                referent,
+                declaredStepTools(plan)));
+    }
+
+    /**
+     * The tools a plan's own tree declares. A plan replaced before its first job exists has no jobs to name its steps,
+     * so the repair scope reads the tree itself; a plan whose jobs exist keeps only what they name.
+     */
+    private Set<String> declaredStepTools(PlanRecord plan) {
+        if (plan.definition() == null || !queue().jobsOfPlan(plan.id()).isEmpty()) {
+            return Set.of();
+        }
+        Set<String> tools = new LinkedHashSet<>();
+        plan.definition().executableActions().forEach(step -> tools.add(step.tool()));
+        return tools;
     }
 
     private Optional<PlannerInput> shift(
@@ -229,6 +243,19 @@ public final class PlannerInputFactory {
             long targetPlanId,
             String pendingNodePath,
             UtteranceReferent referent) {
+        return base(subject, objective, caller, failure, targetPlanId, pendingNodePath, referent, Set.of());
+    }
+
+    /** As above, with the tools a plan declares in its own tree when no job has been emitted from it yet. */
+    private PlannerInput base(
+            PlanSubject subject,
+            Goal objective,
+            Caller caller,
+            String failure,
+            long targetPlanId,
+            String pendingNodePath,
+            UtteranceReferent referent,
+            Set<String> declaredStepTools) {
         ServerConfig settings = config.get();
         boolean shift = subject instanceof PlanSubject.FreeTimeShift;
         Set<String> denied = denied(subject);
@@ -243,7 +270,7 @@ public final class PlannerInputFactory {
                 planStepTools.add(job.tool());
             }
         }
-        Set<String> scoped = PlannerScope.toolNames(subject, groups, planStepTools);
+        Set<String> scoped = PlannerScope.toolNames(subject, groups, planStepTools, declaredStepTools);
         Map<String, TaskToolDefinition> visible = new LinkedHashMap<>();
         source.forEach((name, definition) -> {
             if (!denied.contains(name) && caller.access().allows(definition.minAccess())) {
