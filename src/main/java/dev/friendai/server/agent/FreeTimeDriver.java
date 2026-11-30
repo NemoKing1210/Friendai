@@ -47,6 +47,7 @@ import dev.friendai.infrastructure.persistence.places.PlaceStore;
 import dev.friendai.server.configuration.ServerSettings;
 import dev.friendai.server.execution.tools.QueueTools;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -809,13 +810,17 @@ public final class FreeTimeDriver {
         } else if (ownerGoalActive || runner.busyWithOther() || runner.ownerWorkQueued()) {
             reason = "the owner's work comes first";
         } else {
-            java.util.List<java.util.List<dev.friendai.execution.queue.Job>> otherQueues = new java.util.ArrayList<>();
+            // Every name is read through its own owner's book: one owner's "home" and another's are compared by
+            // block, never by the word.
+            PlaceSiteLookup ownSites = new PlaceSiteLookup(placeService, companion);
+            List<WorkConflict.OtherQueue> others = new ArrayList<>();
             for (CompanionEntity other : CompanionManager.get(server).all()) {
                 if (!other.ownerUuid().equals(owner)) {
-                    otherQueues.add(other.executionCoordinator().queue().jobs());
+                    others.add(new WorkConflict.OtherQueue(
+                            other.executionCoordinator().queue().jobs(), new PlaceSiteLookup(placeService, other)));
                 }
             }
-            Optional<String> held = WorkConflict.duplicateAcross(runner.queue().jobs(), otherQueues, steps);
+            Optional<String> held = WorkConflict.duplicateAcross(runner.queue().jobs(), others, ownSites, steps);
             if (held.isPresent()) {
                 runner.loopMetrics().duplicateWorkRefused();
                 reason = "the queue already holds " + held.get();

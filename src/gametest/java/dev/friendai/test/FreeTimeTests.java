@@ -30,6 +30,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
@@ -760,6 +761,47 @@ public class FreeTimeTests {
         var args = new com.google.gson.JsonObject();
         args.addProperty(key, value);
         return args;
+    }
+
+    /**
+     * Two owners, both naming their own place "home" at different blocks: the names are not what the duplicate guard
+     * compares. Once the second owner's place points at the first owner's block, the same step is held, though the
+     * job in the first queue never changed.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, environment = "friendai-gametest:free_time_daylight", maxTicks = 200)
+    public void homesAreComparedByBlockNotByOwnersName(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity first = onlineCompanion(h);
+        CompanionEntity second = registered(h, mockOwner(h).player().getUUID());
+        housePlace(h, first, "home", 2, 2, 2, 2);
+        housePlace(h, second, "home", 9, 2, 9, 2);
+        var caller = new dev.friendai.execution.tool.Caller(
+                first.ownerUuid(), "", dev.friendai.execution.tool.AccessLevel.OWNER);
+        var walked = GameTestToolRegistry.addPlan(
+                first,
+                caller,
+                com.google.gson.JsonParser.parseString("{\"goal\":\"walk home\",\"on_failure\":\"stop_plan\","
+                                + "\"steps\":[{\"tool\":\"go_to_place\",\"args\":"
+                                + "\"{\\\"name\\\":\\\"home\\\"}\","
+                                + "\"when\":[{\"type\":\"has_item\",\"item\":\"minecraft:bedrock\","
+                                + "\"count\":1}]}]}")
+                        .getAsJsonObject(),
+                dev.friendai.server.agent.tools.FriendaiTools.build(
+                                () -> 16, dev.friendai.features.memory.minecraft.tool.MemoryAccess.DISABLED)
+                        .taskTools(),
+                false,
+                Set.of());
+        h.assertTrue(!walked.error(), "the first owner's walk is queued: " + walked.content());
+        var step = List.of(new dev.friendai.agent.autonomy.ReflexStep("go_to_place", argsOf("name", "home")));
+        h.assertTrue(
+                driver(h).refusalToStart(second, false, step).isEmpty(),
+                "two different blocks called home are two different jobs");
+        // The second owner remembers the same word for the first owner's block.
+        housePlace(h, second, "home", 2, 2, 2, 2);
+        Optional<String> held = driver(h).refusalToStart(second, false, step);
+        h.assertTrue(held.isPresent(), "the same block under one's own name is held: " + held);
+        h.assertTrue(held.orElse("").contains("go_to_place home"), held.orElse(""));
+        h.succeed();
     }
 
     /**
