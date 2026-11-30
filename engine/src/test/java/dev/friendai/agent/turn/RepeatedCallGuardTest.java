@@ -116,4 +116,19 @@ class RepeatedCallGuardTest {
         assertTrue(guard.blocked(new ToolCall("c", "mine_blocks", null, "{\"type\":\"stone\"}", null))
                 .isEmpty());
     }
+
+    @Test
+    void aChangeLateInALongPlanIsADifferentCall() {
+        RepeatedCallGuard guard = new RepeatedCallGuard();
+        String prefix =
+                "{\"goal\":\"build a shelter\",\"steps\":[" + "{\"tool\":\"place_block\",\"args\":{}},".repeat(30);
+        ToolCall failed = call("queue_add", prefix + "{\"tool\":\"go_to\",\"args\":{\"x\":1}}]}");
+        guard.record(failed, fail("unknown tool 'teleport'"));
+        guard.record(failed, fail("unknown tool 'teleport'"));
+        assertTrue(guard.blocked(failed).isPresent(), "the exact long plan is still suppressed");
+
+        ToolCall corrected = call("queue_add", prefix + "{\"tool\":\"go_to\",\"args\":{\"x\":2}}]}");
+
+        assertTrue(guard.blocked(corrected).isEmpty(), "a correction past the old prefix must reach tool validation");
+    }
 }

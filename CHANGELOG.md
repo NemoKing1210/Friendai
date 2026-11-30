@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.237.7] - 2026-11-30
+
+### Fixed
+
+- A long plan the companion corrected after it failed is now sent again instead of being refused as a repeat of the failed one.
+
 ## [0.237.6] - 2026-11-30
 
 ### Changed

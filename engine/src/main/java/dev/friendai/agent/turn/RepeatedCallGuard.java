@@ -80,7 +80,12 @@ public final class RepeatedCallGuard {
         return failures.size();
     }
 
-    /** The canonical identity of a call: its name plus sorted-key JSON, bounded to a stable length. */
+    /**
+     * The canonical identity of a call: its name plus sorted-key JSON. A short call keeps its literal text so a log or
+     * a test can read it; a long one is reduced to a digest of the whole text rather than a prefix, because two long
+     * plans that differ only past the prefix are different calls. Truncating there made a corrected {@code queue_add}
+     * or {@code plan_patch} look identical to the failed one and swallowed the correction.
+     */
     public static String key(ToolCall call) {
         StringBuilder out = new StringBuilder(64);
         out.append(call.name()).append('\u0000');
@@ -90,7 +95,27 @@ public final class RepeatedCallGuard {
         } else {
             out.append(call.rawArguments() == null ? "" : call.rawArguments());
         }
-        return out.length() <= MAX_KEY_CHARS ? out.toString() : out.substring(0, MAX_KEY_CHARS);
+        if (out.length() <= MAX_KEY_CHARS) {
+            return out.toString();
+        }
+        return call.name() + '\u0000' + digest(out);
+    }
+
+    /** SHA-256 over the canonical text as hex, with its length, so a digest can never equal literal call text. */
+    private static String digest(CharSequence text) {
+        try {
+            byte[] bytes = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(72);
+            for (byte value : bytes) {
+                hex.append(Character.forDigit((value >> 4) & 0xf, 16));
+                hex.append(Character.forDigit(value & 0xf, 16));
+            }
+            return "sha256:" + hex + ":" + text.length();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            // Every JVM ships SHA-256; one without it still has to tell two long calls apart.
+            return "text:" + text;
+        }
     }
 
     private static void canonical(JsonElement element, StringBuilder out) {
