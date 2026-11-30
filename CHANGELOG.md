@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.237.5] - 2026-11-30
+
+### Fixed
+
+- A spoken reply the companion had to reword for you — because it held a raw identifier or a coordinate — is now still read aloud, instead of being shown in chat and left silent.
+
 ## [0.237.4] - 2026-11-30
 
 ### Fixed

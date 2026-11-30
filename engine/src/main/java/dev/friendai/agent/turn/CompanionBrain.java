@@ -1624,7 +1624,10 @@ public final class CompanionBrain {
         speakSafely("reply", () -> speaker.sayChat(spoken, turnAudience, turnCaller.uuid()));
         if (speechPolicy != null) {
             if (!earlyIncomplete) {
-                offerEarly(speechPolicy.finish(earlyText.isBlank() ? raw : "", guardParity(raw)));
+                // The final answer is the guarded text the owner just read, so nothing it withheld can be spoken
+                // here; only a reply streamed while the owner's own line was already answered keeps its early speech.
+                String finalText = earlySequence > 0 ? null : spoken;
+                offerEarly(speechPolicy.finish(earlyText.isBlank() ? raw : "", guardParity(raw), finalText));
             }
             return;
         }

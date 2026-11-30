@@ -334,6 +334,51 @@ class CompanionBrainStreamTest {
     }
 
     @Test
+    void aGuardedFinalAnswerSpeaksWhenTheRawReplyNoLongerMatchesIt() {
+        StreamingGateway gateway = new StreamingGateway();
+        gateway.steps.add(new Step(
+                List.of(
+                        new StreamDelta.Text("The "),
+                        new StreamDelta.Text("minecraft:vault"),
+                        new StreamDelta.Text(" holds your gold."),
+                        new StreamDelta.Done()),
+                reply("The minecraft:vault holds your gold.")));
+        FakeToolExecutor tools = new FakeToolExecutor();
+        RecordingSpeaker speaker = new RecordingSpeaker();
+
+        brain(gateway, tools, speaker).post(said("where is my gold?"));
+
+        String spoken =
+                speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat);
+        assertTrue(spoken.contains("vault holds your gold"), "the owner hears the answer: " + speaker.streamed);
+        assertFalse(spoken.contains("minecraft:"), "the guard's redaction is never spoken");
+        assertEquals(
+                1,
+                speaker.streamed.stream()
+                        .filter(RecordingSpeaker.Streamed::last)
+                        .count());
+        assertTrue(
+                speaker.said.stream().anyMatch(line -> line.contains("vault holds your gold")),
+                speaker.said.toString());
+    }
+
+    @Test
+    void aGuardedFinalAnswerSpeaksOnceWhenNothingWasStreamedEarly() {
+        StreamingGateway gateway = new StreamingGateway();
+        gateway.steps.add(new Step(
+                List.of(new StreamDelta.Text("The minecraft:vault holds it."), new StreamDelta.Done()),
+                reply("The minecraft:vault holds it.")));
+        FakeToolExecutor tools = new FakeToolExecutor();
+        RecordingSpeaker speaker = new RecordingSpeaker();
+
+        brain(gateway, tools, speaker).post(said("where is my gold?"));
+
+        assertEquals(1, speaker.streamed.size(), speaker.streamed.toString());
+        assertEquals("The vault holds it.", speaker.streamed.getFirst().text());
+        assertTrue(speaker.streamed.getFirst().last());
+    }
+
+    @Test
     void everyStreamedRequestCarriesAFreshValidIdentity() {
         StreamingGateway gateway = new StreamingGateway();
         gateway.steps.add(new Step(
@@ -414,8 +459,15 @@ class CompanionBrainStreamTest {
         brain(gateway, new FakeToolExecutor(), speaker)
                 .post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
 
-        assertTrue(speaker.streamed.isEmpty(), speaker.streamed.toString());
+        assertTrue(
+                speaker.streamed.stream().noneMatch(frame -> frame.text().contains("10 20 30")),
+                "the raw coordinate never reaches speech: " + speaker.streamed);
         assertTrue(speaker.said.stream().noneMatch(line -> line.contains("10 20 30")), speaker.said.toString());
+        assertEquals(
+                "The hive is.",
+                speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat),
+                "the guarded answer is still spoken once");
+        assertTrue(speaker.streamed.getLast().last());
     }
 
     @Test

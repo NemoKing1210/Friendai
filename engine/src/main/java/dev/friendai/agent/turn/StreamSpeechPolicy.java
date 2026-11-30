@@ -94,14 +94,32 @@ public final class StreamSpeechPolicy {
      * Offers the text left when the stream ends, which may be empty. The released text is marked last exactly once;
      * afterwards the policy holds everything, so a repeated call cannot release the same text again.
      *
+     * <p>The offered text only says how much was delivered while the reply was still arriving. A final answer stood
+     * aside from early speech knows exactly what it may say — the guarded reply text the owner is about to read — so
+     * the policy speaks what is still owed against it, and a reply the guard had to rewrite cannot silence an answer
+     * nobody heard yet.
+     *
      * @param fragment the remaining text, in reply order
      * @param parity   true when the guard's whole-text decision for this fragment equals the fragment itself
+     * @param finalText the text the final answer delivers, or null to decide from the offered fragment
      */
-    public Decision finish(String fragment, boolean parity) {
+    public Decision finish(String fragment, boolean parity, String finalText) {
         if (closed) {
             return new Hold();
         }
         merge(fragment, parity);
+        if (finalText != null) {
+            return finishFinal(finalText.strip());
+        }
+        return finishOffered(parity);
+    }
+
+    /** Offers the remaining text and decides from what was offered, the rule a caller with no separate answer keeps. */
+    public Decision finish(String fragment, boolean parity) {
+        return finish(fragment, parity, null);
+    }
+
+    private Decision finishOffered(boolean parity) {
         if (!parity || pendingUnverified) {
             return stop();
         }
@@ -114,6 +132,18 @@ public final class StreamSpeechPolicy {
             return stop();
         }
         String text = fresh(raw);
+        if (text.isBlank()) {
+            closed = true;
+            return new Speak("", true);
+        }
+        return speak(text, true);
+    }
+
+    private Decision finishFinal(String finalText) {
+        if (finalText.isEmpty() || !safeFinal(finalText)) {
+            return stop();
+        }
+        String text = fresh(finalText);
         if (text.isBlank()) {
             closed = true;
             return new Speak("", true);

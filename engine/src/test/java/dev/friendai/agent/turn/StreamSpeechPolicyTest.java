@@ -152,4 +152,40 @@ class StreamSpeechPolicyTest {
         assertEquals("Hello world.", spoken(policy.offer("Hello world.", true)).text());
         assertEquals("", spoken(policy.finish("", true)).text());
     }
+
+    @Test
+    void aFinalAnswerSpeaksTheGuardedTextTheRawReplyNoLongerMatches() {
+        StreamSpeechPolicy policy = policy();
+        // The guard removed an internal name, so the offered raw text is not what the owner will read.
+        assertInstanceOf(StreamSpeechPolicy.Hold.class, policy.offer("The minecraft:vault holds it.", false));
+
+        StreamSpeechPolicy.Speak end =
+                spoken(policy.finish("The minecraft:vault holds it.", false, "The vault holds it."));
+
+        assertEquals("The vault holds it.", end.text(), "the guarded answer is spoken, not the raw one");
+        assertTrue(end.last());
+    }
+
+    @Test
+    void aFinalAnswerAfterEarlySpeechSpeaksOnlyWhatIsStillOwed() {
+        StreamSpeechPolicy policy = policy();
+        assertInstanceOf(StreamSpeechPolicy.Hold.class, policy.offer("Hel", true));
+        assertEquals("Hello there.", spoken(policy.offer("Hello there.", true)).text());
+
+        StreamSpeechPolicy.Speak end = spoken(policy.finish("Hello there. Bye.", true, "Hello there. Bye."));
+
+        assertEquals("Bye.", end.text(), "the sentence already spoken is not repeated");
+        assertTrue(end.last());
+    }
+
+    @Test
+    void aFinalAnswerWhollySpokenEarlyEndsTheStreamWithoutRepeating() {
+        StreamSpeechPolicy policy = policy();
+        assertEquals("On my way.", spoken(policy.offer("On my way.", true)).text());
+
+        StreamSpeechPolicy.Speak end = spoken(policy.finish("On my way.", true, "On my way."));
+
+        assertEquals("", end.text());
+        assertTrue(end.last(), "the stream still closes exactly once");
+    }
 }
