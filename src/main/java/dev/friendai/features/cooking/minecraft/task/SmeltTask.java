@@ -1001,7 +1001,9 @@ public final class SmeltTask implements Task {
         BlockState fuelState = c.level().getBlockState(target.pos());
         boolean lit = fuelState.hasProperty(AbstractFurnaceBlock.LIT) && fuelState.getValue(AbstractFurnaceBlock.LIT);
         if (target.furnace().getItem(1).isEmpty() && !lit) {
-            FuelPolicy.FuelPick pick = FuelPolicy.pick(c.companion(), c.level(), target.pos(), needed, fuel);
+            // The whole share is about to be loaded as input; fuel must come from stock the job did not claim.
+            FuelPolicy.FuelPick pick =
+                    FuelPolicy.pick(c.companion(), c.level(), target.pos(), needed, fuel, reservedFor(queue, first));
             if (pick.stacks().isEmpty()) {
                 summary = fuel == null ? "I have no fuel I'm allowed to burn" : "I don't have " + fuel.label();
                 return -1;
@@ -1009,8 +1011,12 @@ public final class SmeltTask implements Task {
             int covered = 0;
             int perItem = ticksFor(idOf(first));
             for (ItemStack fuelStack : pick.stacks()) {
+                // The pick was made against this inventory; transferring only what actually fitted keeps the debit
+                // and the insertion the same transfer. Stock a slot took but the bag could not give is put back, never
+                // dropped.
                 int placed = FurnaceSlots.loadFuel(target.furnace(), fuelStack);
-                takeFromInventory(c.companion(), fuelStack, placed);
+                int debited = takeFromInventory(c.companion(), fuelStack, placed);
+                if (debited < placed) putBack(c.companion(), fuelStack, placed - debited);
                 fuelsUsed.add(idOf(fuelStack));
                 covered += placed * burnTicksOf(c, target, fuelStack);
             }
@@ -1020,7 +1026,10 @@ public final class SmeltTask implements Task {
             }
         }
         int loaded = FurnaceSlots.load(target.furnace(), first, ItemStack.EMPTY);
-        takeFromInventory(c.companion(), first, loaded);
+        int debited = takeFromInventory(c.companion(), first, loaded);
+        // Only stock that actually reached the slot is credited; anything the slot took but the bag no longer held
+        // goes back so the inventory and the furnace agree on the same transfer.
+        if (debited < loaded) putBack(c.companion(), first, loaded - debited);
         if (loaded < first.getCount()) {
             queue.add(0, first.copyWithCount(first.getCount() - loaded));
         }
@@ -1034,10 +1043,15 @@ public final class SmeltTask implements Task {
         int loaded = 0;
         for (ItemStack stack : share) {
             for (int i = 0; i < stack.getCount(); i++) {
-                if (!campfire.placeFood(c.level(), c.companion(), new ItemStack(stack.getItem()))) {
+                ItemStack one = new ItemStack(stack.getItem());
+                // The campfire is a container: the item is taken from the bag first, exactly as a player does, and
+                // returned if the campfire refuses it, so a refused or lost place never costs the companion anything.
+                int debited = takeFromInventory(c.companion(), one, 1);
+                if (debited < 1) break;
+                if (!campfire.placeFood(c.level(), c.companion(), one)) {
+                    putBack(c.companion(), one, 1);
                     break;
                 }
-                takeFromInventory(c.companion(), stack, 1);
                 loaded++;
             }
         }
@@ -1058,6 +1072,17 @@ public final class SmeltTask implements Task {
                         output,
                         loaded,
                         target.placedByMe()));
+    }
+
+    /**
+     * Everything this station's turn will load as input: the item being loaded now and the rest of the share still
+     * waiting in the queue. Logs are cheap fuel and also inputs for charcoal, so the fuel pick must not spend it.
+     */
+    private static List<ItemStack> reservedFor(List<ItemStack> queue, ItemStack first) {
+        List<ItemStack> reserved = new ArrayList<>(queue.size() + 1);
+        reserved.add(first);
+        reserved.addAll(queue);
+        return reserved;
     }
 
     private TaskStatus finishLoadAndLeave(int loadedTotal, int stations) {
@@ -1228,7 +1253,12 @@ public final class SmeltTask implements Task {
             boolean lit = state.hasProperty(AbstractFurnaceBlock.LIT) && state.getValue(AbstractFurnaceBlock.LIT);
             if (!lit && furnace.getItem(1).isEmpty()) {
                 int needed = input.getCount() * ticksFor(idOf(input));
-                FuelPolicy.FuelPick pick = FuelPolicy.pick(c.companion(), c.level(), target.pos(), needed, fuel);
+                // The input already in the furnace and anything still waiting for a station are claimed by this job
+                // too; a log cooking into charcoal must not also be burned to cook itself.
+                List<ItemStack> reserved = new ArrayList<>(waitingInputs);
+                reserved.add(input);
+                FuelPolicy.FuelPick pick =
+                        FuelPolicy.pick(c.companion(), c.level(), target.pos(), needed, fuel, reserved);
                 if (pick.stacks().isEmpty()) {
                     summary = "ran out of fuel; " + collected + " " + outputName() + " collected, "
                             + input.getCount() + " " + idOf(input) + " still in the " + kind.noun() + " at "
@@ -1237,7 +1267,8 @@ public final class SmeltTask implements Task {
                 }
                 for (ItemStack fuelStack : pick.stacks()) {
                     int placed = FurnaceSlots.loadFuel(furnace, fuelStack);
-                    takeFromInventory(c.companion(), fuelStack, placed);
+                    int debited = takeFromInventory(c.companion(), fuelStack, placed);
+                    if (debited < placed) putBack(c.companion(), fuelStack, placed - debited);
                     fuelsUsed.add(idOf(fuelStack));
                 }
             }
@@ -1439,6 +1470,25 @@ public final class SmeltTask implements Task {
             }
         }
         return share;
+    }
+
+    /**
+     * Returns stock that reached a station but could not be taken from the bag, so a partial or stale inventory leaves
+     * the world and the carrier in the same state instead of creating or losing items.
+     */
+    private static void putBack(CompanionEntity companion, ItemStack wanted, int count) {
+        if (count <= 0) return;
+        SimpleContainer inventory = companion.inventory();
+        ItemStack remainder = wanted.copyWithCount(count);
+        for (int slot = 0; slot < inventory.getContainerSize() && !remainder.isEmpty(); slot++) {
+            if (inventory.getItem(slot).isEmpty()) {
+                inventory.setItem(slot, remainder);
+                remainder = ItemStack.EMPTY;
+            }
+        }
+        if (!remainder.isEmpty() && companion.level() instanceof ServerLevel level)
+            companion.spawnAtLocation(level, remainder);
+        inventory.setChanged();
     }
 
     private static int takeFromInventory(CompanionEntity companion, ItemStack wanted, int max) {

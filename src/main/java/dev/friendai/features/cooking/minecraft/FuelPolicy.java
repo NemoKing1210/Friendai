@@ -110,15 +110,30 @@ public final class FuelPolicy {
             BlockPos furnacePos,
             int ticksNeeded,
             @Nullable ItemMatcher explicit) {
+        return pick(companion, level, furnacePos, ticksNeeded, explicit, List.of());
+    }
+
+    /**
+     * The same pick, never using stock the caller has already committed to something else. {@code reserved} holds the
+     * exact stacks the job intends to load as input; a log or a plank can be both food to cook with and a cheap fuel,
+     * so letting fuel spend them would debit one batch and load it into both the input and the fuel slot.
+     */
+    public static FuelPick pick(
+            CompanionEntity companion,
+            ServerLevel level,
+            BlockPos furnacePos,
+            int ticksNeeded,
+            @Nullable ItemMatcher explicit,
+            List<ItemStack> reserved) {
         if (explicit != null) {
-            return take(companion, level, furnacePos, explicit, Math.max(0, ticksNeeded));
+            return take(companion, level, furnacePos, explicit, Math.max(0, ticksNeeded), reserved);
         }
         for (Supplier<Optional<ItemMatcher>> candidate : CHEAP) {
             Optional<ItemMatcher> matcher = candidate.get();
             if (matcher.isEmpty()) {
                 continue;
             }
-            FuelPick pick = take(companion, level, furnacePos, matcher.get(), Math.max(0, ticksNeeded));
+            FuelPick pick = take(companion, level, furnacePos, matcher.get(), Math.max(0, ticksNeeded), reserved);
             if (!pick.stacks().isEmpty()) {
                 return pick;
             }
@@ -127,8 +142,26 @@ public final class FuelPolicy {
     }
 
     private static FuelPick take(
-            CompanionEntity companion, ServerLevel level, BlockPos furnacePos, ItemMatcher matcher, int ticksNeeded) {
+            CompanionEntity companion,
+            ServerLevel level,
+            BlockPos furnacePos,
+            ItemMatcher matcher,
+            int ticksNeeded,
+            List<ItemStack> reserved) {
         SimpleContainer inventory = companion.inventory();
+        // Count per inventory slot how much of it the input already claims, so a mixed slot only spends its surplus.
+        int[] claimed = new int[inventory.getContainerSize()];
+        for (ItemStack stack : reserved) {
+            if (stack == null || stack.isEmpty()) continue;
+            int left = stack.getCount();
+            for (int slot = 0; slot < inventory.getContainerSize() && left > 0; slot++) {
+                ItemStack held = inventory.getItem(slot);
+                if (held.isEmpty() || !ItemStack.isSameItemSameComponents(held, stack)) continue;
+                int take = Math.min(left, held.getCount() - claimed[slot]);
+                claimed[slot] += take;
+                left -= take;
+            }
+        }
         ItemStack prototype = null;
         List<ItemStack> picked = new ArrayList<>();
         int covered = 0;
@@ -147,8 +180,12 @@ public final class FuelPolicy {
             if (perItem <= 0) {
                 continue;
             }
+            int available = stack.getCount() - claimed[slot];
+            if (available <= 0) {
+                continue;
+            }
             int missing = ticksNeeded - covered;
-            int count = Math.min(stack.getCount(), (missing + perItem - 1) / perItem);
+            int count = Math.min(available, (missing + perItem - 1) / perItem);
             if (count <= 0) {
                 continue;
             }

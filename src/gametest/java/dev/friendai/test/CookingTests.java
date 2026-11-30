@@ -1335,6 +1335,42 @@ public class CookingTests {
     }
 
     /**
+     * Charcoal is made from logs, and a log is also cheap fallback fuel: the fuel pick must not spend the very batch it
+     * is loading, or the furnace would debit one log and show it in both the input and the fuel slot.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void charcoalFuelNeverSpendsTheBatchItLoads(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 5);
+        h.setBlock(4, 2, 5, Blocks.FURNACE);
+        BlockPos furnacePos = pos(h, 4, 2, 5);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, furnacePos), "the furnace should be visible");
+        // Three logs: two are the batch and one is genuine surplus fuel. The pick may only spend the third.
+        c.inventory().addItem(new ItemStack(Items.OAK_LOG, 3));
+        var picked =
+                FuelPolicy.pick(c, h.getLevel(), furnacePos, 2 * 200, null, List.of(new ItemStack(Items.OAK_LOG, 2)));
+        h.assertValueEqual(picked.stacks().size(), 1, "a surplus log is still usable: " + picked.stacks());
+        h.assertValueEqual(picked.stacks().get(0).getCount(), 1, "but only the one the input did not claim");
+        Result result = new Result();
+        ExecutionCoordinator runner = smelt(c, result, "minecraft:oak_log", 2, Station.FURNACE, null, false, 60 * 20);
+        var furnace = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)
+                h.getLevel().getBlockEntity(furnacePos);
+        h.succeedWhen(() -> {
+            runner.tick();
+
+            if (result.status == null || result.status == TaskStatus.RUNNING) return;
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertValueEqual(furnace.getItem(0).getCount(), 2, "the batch went into the input slot whole");
+            h.assertTrue(furnace.getItem(1).is(Items.OAK_LOG), "a log fuelled it: " + furnace.getItem(1));
+            h.assertValueEqual(furnace.getItem(1).getCount(), 1, "only the surplus log was spent as fuel");
+            h.assertValueEqual(
+                    c.inventory().countItem(Items.OAK_LOG) + furnace.getItem(1).getCount(),
+                    1,
+                    "the two batch logs are in the input slot, not the fuel slot");
+        });
+    }
+
+    /**
      * A station whose live recipe would turn the input into another item never receives it: the plan asked for
      * {@code iron_ingot}, and cooking the gold would spend the input on the wrong result.
      */

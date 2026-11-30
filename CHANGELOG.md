@@ -9,6 +9,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 
 - Work your companion had already accepted no longer disappears when you reload after lowering the queue limit in the settings, and a plan that is waiting on several finished plans keeps those results across a reload instead of the whole queue being dropped.
+- Making charcoal no longer loses the logs it is about to cook: the companion used to take one log from the bag as fuel for the same batch, so the furnace could show a log in the input slot and its fuel at once. Firewood the batch does not need can still be burned, and an item the furnace or campfire accepts afterwards is never counted twice.
 
 ## [0.237.20] - 2026-11-30
 
