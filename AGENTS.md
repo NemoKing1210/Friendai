@@ -29,6 +29,15 @@ The mod is **not client-only**: the server owns the companion entity, the brain,
 
 `TODO.md` is the one list of work: open items and, until the list is cleared, finished ones ticked `[x]`. Clearing is an explicit request handled by the [`clearing-todo-list`](.agents/skills/clearing-todo-list/SKILL.md) skill; ordinary work never removes an item. The full order of operations — gates for a stale premise, regression watch, when to ask, plan, verify, close-out — is in the [`executing-todo-items`](.agents/skills/executing-todo-items/SKILL.md) skill; the contract below is what any session must honour.
 
+**Write each new item so a fresh session can pick it up from `TODO.md`.** Keep the context in the item itself. A straightforward edit can be a short paragraph. For work across several files or stages, include these details:
+
+- **Problem and result.** Say what happens now, how to reproduce or observe it, and what the player or maintainer should get. Keep the relevant constraints, decisions already made, and questions that still need confirmation.
+- **Where to work.** Name the key repository-relative files and the classes or methods that own the behavior. Say what to inspect, change or update in each, including tests, docs, localization or the capability map when applicable. Use `path:line` for evidence when useful and keep the symbol name so the next session can find it after lines move. Mark suspected causes or affected files as provisional.
+- **Mini-plan.** Put the smallest coherent steps in order, from confirming the premise and reproducing the issue through extending the existing mechanism and updating its callers or supporting files. Note dependencies or sequencing that matter. Keep it short enough to revise when the code changes.
+- **Done when.** Give observable acceptance criteria and name the focused test, GameTest fixture or manual scenario that will prove them. For a performance task, say what to measure before and after under the same conditions.
+
+Recheck the named files and the premise when picking up the item. Use the mini-plan as the starting point for the specification and implementation plan required below.
+
 1. **Write a specification and then a plan before writing code**, unless the item is trivial. The spec goes to `docs/superpowers/specs/`, the plan to `docs/superpowers/plans/` (both git-ignored); name the `TODO.md` item they belong to. Skip the paperwork only when the whole change fits two sentences and the direction is settled.
 2. **Check the premise before claiming.** Read the code the item names: the cited `path:line` may have moved, another session may already have delivered the behavior, and the item's assumption may be wrong. Ask what the change does to the product, not only whether it is implementable.
 3. **Pick a whole item, never a slice.** When asked to choose work, offer two or three candidates (number, what the owner gets, size, risk, recommendation) and start when the maintainer answers; take the item directly when it was named, when "anything" was said, or when only one unclaimed item is left. A sub-item is taken alone only when the maintainer names it.
