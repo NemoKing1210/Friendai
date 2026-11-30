@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A free-time shift that ends while the companion is still drafting its plan — because its time ran out, you came back, or you paused it — now drops that draft instead of keeping the planner busy with it, so the next stretch of free time starts without waiting for a reply that can no longer be used.
 - A companion no longer walks off to a remembered spot or goes exploring for the first ingredient a recipe names when another ingredient it accepts is growing right where the companion stands; it now weighs up to six interchangeable ingredients before deciding where to go.
 - Making room in its own bag no longer spends the ingredients a companion still has to gather for an order it is working on; while none of a recipe's ingredients can be fetched yet, the order keeps reserving the one it would ask for.
 - Two companions sharing a base no longer block each other's work because both call their own home "home", and two companions that give one worksite different names no longer work it twice.

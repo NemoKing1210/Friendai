@@ -3,6 +3,7 @@ package dev.friendai.server.agent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.ToolResult;
 import java.util.List;
+import java.util.UUID;
 
 /** Drives the existing server decision tick with a deterministic clock in GameTests. */
 public final class FreeTimeTickTestAccess {
@@ -14,5 +15,10 @@ public final class FreeTimeTickTestAccess {
 
     public static ToolResult choose(FreeTimeDriver driver, CompanionEntity companion, long now) {
         return driver.chooseAt(companion, "test late choice", List.of(), "", 5, "EXPLORE", now);
+    }
+
+    /** Whether a planner request for this owner's shift is still waiting for its provider. */
+    public static boolean planningInFlight(FreeTimeDriver driver, UUID owner) {
+        return driver.planningInFlight(owner);
     }
 }

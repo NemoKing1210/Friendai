@@ -762,6 +762,8 @@ const RU = {
   "LLM chooses, budgeted per hour; an answer that arrives after free time was switched off, or after you left with offline work disabled, starts nothing.": "Выбирает LLM, бюджет по часам; ответ, пришедший после выключения свободного времени или после вашего выхода с запрещённой работой без вас, ничего не запускает.",
   "Fallback ladder": "Запасная лестница",
   "Wood, stone, iron, diamond.": "Дерево, камень, железо, алмаз.",
+  "Draft released": "Черновик отменён",
+  "A shift that ends while its plan is still being drafted — time ran out, you came back, you paused it — drops that draft, so the next shift is not held up by a reply that can no longer be used.": "Смена, закончившаяся, пока её план ещё составлялся — вышло время, вы вернулись, вы поставили компаньона на паузу, — отменяет этот черновик, чтобы следующей смене не пришлось ждать ответа, который уже нельзя применить.",
   "Idle watchdog": "Сторожевой таймер простоя",
   "Expires unanswered choices. A quiet agenda can rest.": "Закрывает запросы, оставшиеся без ответа. Если подходящих дел нет, компаньон отдыхает.",
   "Away summary": "Сводка об отсутствии",

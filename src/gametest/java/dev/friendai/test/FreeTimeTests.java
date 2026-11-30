@@ -449,6 +449,71 @@ public class FreeTimeTests {
         });
     }
 
+    /**
+     * A shift that runs out on its deadline while its plan is still being drafted releases that request: the provider
+     * is told to stop retrying and the next eligible shift asks for work again instead of waiting on a slot nothing
+     * can fill.
+     */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", maxTicks = 400)
+    public void aTimedOutShiftReleasesItsPlannerRequest(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        var held = heldPlan(brains, owner);
+        var driver = driver(h);
+        long start = System.currentTimeMillis() + 60_000;
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        FreeTimeTickTestAccess.tick(driver, c, start);
+        h.assertTrue(driver.state(owner).awaitingChoice(), "the director is asked to choose");
+        // The shift's need is hunger although the companion is fed, so its end leaves the agenda free for a director.
+        var chosen = driver.choose(c, "practise jumping", List.of(), "", 5, "HUNGER");
+        h.assertTrue(!chosen.error(), chosen.content());
+        h.assertTrue(FreeTimeTickTestAccess.planningInFlight(driver, owner), "the shift waits for its plan");
+
+        FreeTimeTickTestAccess.tick(driver, c, start + 400_000); // well past the five-minute shift the choice began
+        var expired = driver.state(owner);
+        h.assertTrue(expired.shift() == null, "the shift ends on its deadline: " + expired);
+        h.assertTrue(lastStopped(held), "the draft in flight is told to stop");
+        h.assertFalse(FreeTimeTickTestAccess.planningInFlight(driver, owner), "the planning slot is free");
+
+        FreeTimeTickTestAccess.tick(driver, c, start + 401_000);
+        h.assertTrue(driver.state(owner).awaitingChoice(), "the next eligible shift is asked for at once");
+        driver.stop(owner, "test over");
+        h.succeed();
+    }
+
+    /** The owner's pause ends a shift whose plan is still being drafted, and releases that request with it. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", maxTicks = 400)
+    public void aPausedShiftReleasesItsPlannerRequest(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        var held = heldPlan(brains, owner);
+        var driver = driver(h);
+        long start = System.currentTimeMillis() + 60_000;
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        FreeTimeTickTestAccess.tick(driver, c, start);
+        h.assertTrue(driver.state(owner).awaitingChoice(), "the director is asked to choose");
+        var chosen = driver.choose(c, "practise jumping", List.of(), "", 5, "HUNGER");
+        h.assertTrue(!chosen.error(), chosen.content());
+        h.assertTrue(FreeTimeTickTestAccess.planningInFlight(driver, owner), "the shift waits for its plan");
+
+        c.executionCoordinator().setManualPause(true);
+        FreeTimeTickTestAccess.tick(driver, c, start + 1_000);
+        var paused = driver.state(owner);
+        h.assertTrue(paused.shift() == null, "the pause ends the shift: " + paused);
+        h.assertValueEqual(
+                paused.history().getFirst().stopWhen(),
+                dev.friendai.agent.autonomy.ShiftStopWhen.OWNER_PAUSED,
+                "the audit records why it stopped");
+        h.assertTrue(lastStopped(held), "the draft in flight is told to stop");
+        h.assertFalse(FreeTimeTickTestAccess.planningInFlight(driver, owner), "the planning slot is free");
+        driver.stop(owner, "test over");
+        h.succeed();
+    }
+
     /** Work the queue already holds is not started again: the guard refuses it and records the reason. */
     @GameTest(maxTicks = 200)
     public void queuedWorkIsNotStartedTwice(GameTestHelper h) {

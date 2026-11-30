@@ -444,6 +444,10 @@ public final class FreeTimeDriver {
             ShiftStopWhen stopWhen,
             long nowMillis,
             boolean report) {
+        // A shift that ends — on its deadline, because the owner came back or paused, or through an interruption —
+        // ends what it was planning for: the request still with the provider stops retrying, and the one planning slot
+        // is free for the next shift instead of waiting for an answer that can no longer be applied.
+        invalidatePlanning(owner);
         reporter.finish(owner, companion, shift, success, summary, stopWhen, nowMillis, report);
     }
 
