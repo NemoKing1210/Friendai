@@ -6,7 +6,6 @@ import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeLogEvents;
 import dev.friendai.agent.autonomy.FreeTimeService;
 import dev.friendai.agent.autonomy.PlanAdmission;
-import dev.friendai.agent.autonomy.ReflexPlans;
 import dev.friendai.agent.autonomy.ReflexStep;
 import dev.friendai.agent.autonomy.Shift;
 import dev.friendai.agent.autonomy.ShiftBudget;
@@ -26,6 +25,7 @@ import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.places.minecraft.PlaceService;
+import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
 import java.util.List;
 import java.util.Map;
@@ -115,6 +115,21 @@ final class ShiftPlanRequester {
         PlanAdmission.Admission admitsWork(UUID owner, CompanionEntity companion);
     }
 
+    /**
+     * The deterministic plan for a shift the planner never answered. A shift the director chose is answered by its
+     * own need's template. A shift that is the owner's own words is answered only by a plan for those words: its need
+     * is what the general agenda found most urgent, so the need's template would be a different job. Empty means no
+     * honest plan exists for this shift.
+     */
+    interface Fallbacks {
+        Optional<List<ReflexStep>> forNeed(Shift shift, AutonomyFacts facts);
+
+        Optional<List<ReflexStep>> forWish(Shift shift, AutonomyFacts facts);
+
+        /** The translated line the owner hears when their own wish has no plan at all. */
+        UserMessage wishRefusal(Shift shift);
+    }
+
     private final CompanionSessions brains;
     private final FreeTimeService service;
     private final ShiftReporter reporter;
@@ -130,6 +145,7 @@ final class ShiftPlanRequester {
     private final Queuer queuer;
     private final PlanningPolicy planningPolicy;
     private final Supplier<PlannerMode> plannerMode;
+    private final Fallbacks fallbacks;
     private final ShiftEnd end;
 
     ShiftPlanRequester(
@@ -148,6 +164,7 @@ final class ShiftPlanRequester {
             Queuer queuer,
             PlanningPolicy planningPolicy,
             Supplier<PlannerMode> plannerMode,
+            Fallbacks fallbacks,
             ShiftEnd end) {
         this.brains = brains;
         this.service = service;
@@ -164,17 +181,24 @@ final class ShiftPlanRequester {
         this.queuer = queuer;
         this.planningPolicy = planningPolicy;
         this.plannerMode = plannerMode;
+        this.fallbacks = fallbacks;
         this.end = end;
     }
 
-    void request(UUID owner, CompanionEntity companion, long shiftId, int minutes, boolean speakFailure) {
+    /**
+     * Asks for one shift's plan.
+     *
+     * @param ownerWish the shift's goal is the owner's own words, so nothing but a plan for them may be queued and the
+     *     owner hears the result either way
+     */
+    void request(UUID owner, CompanionEntity companion, long shiftId, int minutes, boolean ownerWish) {
         int epoch = planEpoch.getOrDefault(owner, 0);
         Caller caller = new Caller(owner, "", AccessLevel.OWNER);
         PlanSubject subject = new PlanSubject.FreeTimeShift(shiftId);
         PlanningDecision decision = planningPolicy.beforeTurn(PlanSignals.freeTimeShift(shiftId), plannerMode.get());
         if (!decision.required()) {
             brains.plannerDebug(owner, "planner disposition=given up: " + decision.reason());
-            fallBackWithoutPlanner(owner, companion, shiftId, minutes, subject, decision.reason());
+            fallBackWithoutPlanner(owner, companion, shiftId, minutes, subject, decision.reason(), ownerWish);
             return;
         }
         Optional<PlannerInput> input = brains.plannerInputs(owner, companion).build(subject, caller, "");
@@ -273,12 +297,12 @@ final class ShiftPlanRequester {
                                 ? failure.failure().code().name()
                                 : (proposal != null ? "STEPS_INVALID" : "REQUEST_FAILED");
                         logPlanner(owner, subject, "failed", code, durationMs, 0L);
-                        // The director may keep its hour moving with a deterministic template. An owner-requested
-                        // draft must report the planner failure and end without guessing at a different plan.
                         AutonomyFacts f = facts.build(companion, owner, now, placeService);
-                        Optional<List<ReflexStep>> template = speakFailure
-                                ? Optional.empty()
-                                : ReflexPlans.fallback(state.shift().need(), f);
+                        // The director may keep its hour moving with a deterministic template. The owner's own wish
+                        // is answered only by a plan for that wish; when none exists the failure is reported and the
+                        // shift ends without guessing at a different plan.
+                        Optional<List<ReflexStep>> template =
+                                ownerWish ? fallbacks.forWish(state.shift(), f) : fallbacks.forNeed(state.shift(), f);
                         if (template.isPresent()
                                 && refusal.check(companion, false, template.get())
                                         .isEmpty()) {
@@ -311,8 +335,8 @@ final class ShiftPlanRequester {
                                 "no plan: " + reason,
                                 ShiftStopWhen.WORK_CONFLICTS,
                                 now,
-                                !speakFailure);
-                        if (speakFailure) {
+                                !ownerWish);
+                        if (ownerWish) {
                             reporter.tell(owner, companion, PlanFailure.ownerMessage(ownerError));
                         }
                         budgets.apply(owner).failed();
@@ -327,11 +351,18 @@ final class ShiftPlanRequester {
     }
 
     /**
-     * The shift the mode left unplanned: the same deterministic template the failure path uses, or an honest end with
-     * the reason. Free time is never left waiting for a reply that was never requested.
+     * The shift the mode left unplanned: the deterministic plan the failure path would queue, or an honest end with the
+     * reason. Free time is never left waiting for a reply that was never requested, and the owner's own wish is never
+     * answered with a template for a different need.
      */
     private void fallBackWithoutPlanner(
-            UUID owner, CompanionEntity companion, long shiftId, int minutes, PlanSubject subject, String reason) {
+            UUID owner,
+            CompanionEntity companion,
+            long shiftId,
+            int minutes,
+            PlanSubject subject,
+            String reason,
+            boolean ownerWish) {
         FreeTime state = service.state(owner);
         if (!state.on() || state.shift() == null || state.shift().id() != shiftId) {
             logPlanner(owner, subject, "fallback", "stale", 0L, 0L);
@@ -352,7 +383,8 @@ final class ShiftPlanRequester {
         }
         long now = FreeTimeDriver.now();
         AutonomyFacts f = facts.build(companion, owner, now, placeService);
-        Optional<List<ReflexStep>> template = ReflexPlans.fallback(state.shift().need(), f);
+        Optional<List<ReflexStep>> template =
+                ownerWish ? fallbacks.forWish(state.shift(), f) : fallbacks.forNeed(state.shift(), f);
         if (template.isPresent()
                 && refusal.check(companion, false, template.get()).isEmpty()) {
             Optional<Long> fallback = queuer.queueSteps(
@@ -372,8 +404,20 @@ final class ShiftPlanRequester {
                 return;
             }
         }
+        // The owner asked for this work and cannot be given it: one line says so, and the end report stays quiet
+        // so the same thing is not said twice. A need the director chose is the director's disappointment alone.
         end.finish(
-                owner, companion, state.shift(), false, "no plan: " + reason, ShiftStopWhen.WORK_CONFLICTS, now, true);
+                owner,
+                companion,
+                state.shift(),
+                false,
+                "no plan: " + reason,
+                ShiftStopWhen.WORK_CONFLICTS,
+                now,
+                !ownerWish);
+        if (ownerWish) {
+            reporter.tell(owner, companion, fallbacks.wishRefusal(state.shift()));
+        }
         budgets.apply(owner).failed();
         logPlanner(owner, subject, "fallback", reason, 0L, 0L);
     }

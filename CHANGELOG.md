@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Asking your companion to do something of its own ("go chop some wood") while the planner is off no longer sends it off on unrelated work such as cooking because it happened to be hungry; it either does exactly what you asked, or says in one line that it could not plan it.
 - A companion's free time no longer places, builds or clears anything while "Allow building" is off in the settings, including a plan it already queued or one restored after a reload; the same steps asked for by you still run.
 - Free time a companion started on its own no longer stops on its first step with an unexplained failure when that step is an ordinary wait, rest or other move the companion chose from a template rather than from a drafted plan, and a plan like that now survives a reload.
 - A companion no longer counts a meal it ate, a gift it received or any other unrelated item in its bag as proof that a gathering step worked, so it stops repeating a route that is actually blocked; a genuinely new source of the same block still counts even when it replaces one.

@@ -9,7 +9,7 @@ import java.util.Optional;
 /** Fixed step lists for routine needs, so the companion handles them without asking the model. */
 public final class ReflexPlans {
     // A 5x5 floor and roof, plus two layers of perimeter walls with a two-block doorway.
-    private static final int SHELTER_BLOCKS = 80;
+    static final int SHELTER_BLOCKS = 80;
 
     private ReflexPlans() {}
 
@@ -82,7 +82,7 @@ public final class ReflexPlans {
         return steps;
     }
 
-    private static ReflexStep farmStep() {
+    static ReflexStep farmStep() {
         JsonObject args = new JsonObject();
         args.addProperty("radius", 4);
         args.addProperty("till", true);
@@ -108,7 +108,7 @@ public final class ReflexPlans {
     }
 
     /** A simple house built from one material; BuildTask remembers it as a home. */
-    private static ReflexStep buildShelterStep(String material) {
+    static ReflexStep buildShelterStep(String material) {
         JsonObject args = new JsonObject();
         args.addProperty("blueprint", """
                 {"name":"shelter","palette":{"B":"%s","A":"minecraft:air"},"ops":[

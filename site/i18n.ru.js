@@ -755,6 +755,8 @@ const RU = {
   "Reflex shifts": "Рефлекторные смены",
   "Hunger, sleep, shelter, unload, farm.": "Голод, сон, укрытие, разгрузка, ферма.",
   "Director shifts": "Смены директора",
+  "Wish shifts": "Смены по просьбе",
+  "A shift you asked for does what your words name, or says in one line that it could not plan it; it never takes up unrelated work because another need was pressing.": "Смена, которую вы попросили, делает то, что названо в ваших словах, либо одной строкой говорит, что не смогла это спланировать; она никогда не берётся за постороннюю работу из-за того, что другая нужда была важнее.",
   "Building switch": "Переключатель строительства",
   "LLM chooses, budgeted per hour; an answer that arrives after free time was switched off, or after you left with offline work disabled, starts nothing.": "Выбирает LLM, бюджет по часам; ответ, пришедший после выключения свободного времени или после вашего выхода с запрещённой работой без вас, ничего не запускает.",
   "Fallback ladder": "Запасная лестница",

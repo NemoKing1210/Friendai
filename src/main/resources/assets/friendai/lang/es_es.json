@@ -842,6 +842,7 @@
   "friendai.freetime.no_plan.too_large": "El plan supera los límites de mi cola. Pide un objetivo más pequeño.",
   "friendai.freetime.no_plan.timeout": "El planificador no respondió a tiempo. Inténtalo de nuevo, elige un modelo de planificador más rápido o aumenta el tiempo de espera del planificador en los ajustes.",
   "friendai.freetime.no_plan.unavailable": "No se pudo contactar con el planificador. Comprueba su perfil, la conexión y la clave de API en los ajustes.",
+  "friendai.freetime.no_plan.wish": "No pude planificar el trabajo que pediste: %s",
   "friendai.config.agent.planner": "Perfil del planificador",
   "friendai.config.agent.planner.tooltip": "Perfil que se usa para redactar planes. Si no eliges ninguno, se usa el perfil activo. Elige un modelo capaz de devolver JSON.",
   "friendai.config.agent.planner_retries": "Reintentos del planificador",

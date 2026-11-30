@@ -26,6 +26,7 @@ import dev.friendai.agent.autonomy.ShiftInputs;
 import dev.friendai.agent.autonomy.ShiftOutcome;
 import dev.friendai.agent.autonomy.ShiftPolicy;
 import dev.friendai.agent.autonomy.ShiftStopWhen;
+import dev.friendai.agent.autonomy.WishPlans;
 import dev.friendai.agent.autonomy.WorkConflict;
 import dev.friendai.agent.plan.PlannerScope;
 import dev.friendai.agent.route.PlannerMode;
@@ -47,6 +48,7 @@ import dev.friendai.server.configuration.ServerSettings;
 import dev.friendai.server.execution.tools.QueueTools;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -259,6 +261,22 @@ public final class FreeTimeDriver {
                 },
                 new PlanningPolicy(),
                 () -> PlannerMode.parse(config.get().agent.plannerMode),
+                new ShiftPlanRequester.Fallbacks() {
+                    @Override
+                    public Optional<List<ReflexStep>> forNeed(Shift shift, AutonomyFacts facts) {
+                        return ReflexPlans.fallback(shift.need(), facts);
+                    }
+
+                    @Override
+                    public Optional<List<ReflexStep>> forWish(Shift shift, AutonomyFacts facts) {
+                        return wishPlan(shift, facts);
+                    }
+
+                    @Override
+                    public UserMessage wishRefusal(Shift shift) {
+                        return FreeTimeDriver.this.wishRefusal(shift);
+                    }
+                },
                 this::finishShift);
     }
 
@@ -880,8 +898,32 @@ public final class FreeTimeDriver {
         return ToolResult.ok("activity chosen; planning a plan for \"" + goal + "\"");
     }
 
-    private void requestPlan(UUID owner, CompanionEntity companion, long shiftId, int minutes, boolean speakFailure) {
-        planRequester.request(owner, companion, shiftId, minutes, speakFailure);
+    /** Asks for the shift's plan; {@code ownerWish} marks a shift that is the owner's own words rather than a need. */
+    private void requestPlan(UUID owner, CompanionEntity companion, long shiftId, int minutes, boolean ownerWish) {
+        planRequester.request(owner, companion, shiftId, minutes, ownerWish);
+    }
+
+    /**
+     * The deterministic plan for a shift that is the owner's own wish, or empty when the wish names no work of its own
+     * or nothing fixed can carry it out. The shift's need is the general agenda's, so its template would answer a
+     * different request; the owner hears why instead of watching unrelated work.
+     */
+    private Optional<List<ReflexStep>> wishPlan(Shift shift, AutonomyFacts f) {
+        if (shift == null || shift.goal() == null || shift.goal().isBlank()) return Optional.empty();
+        Map<String, ToolGroup> groups = new LinkedHashMap<>();
+        taskTools.forEach(
+                (name, definition) -> groups.put(name, definition.catalogMeta().group()));
+        return WishPlans.plan(
+                WishPlans.groupsWanted(shift.goal()),
+                f,
+                config.get().autonomy.toSettings(),
+                ProgressionLadder.evaluate(f),
+                groups);
+    }
+
+    /** The line the owner hears when their own wish could not be turned into a plan at all. */
+    private UserMessage wishRefusal(Shift shift) {
+        return UserMessage.of("friendai.freetime.no_plan.wish", WishPlans.refusal(shift == null ? "" : shift.goal()));
     }
 
     private void interrupt(UUID owner, CompanionEntity companion, Shift shift, Need need, long nowMillis) {
@@ -988,7 +1030,7 @@ public final class FreeTimeDriver {
      * before the setting changed is refused here rather than run.
      */
     private java.util.Set<String> deniedForFreeTime(Map<String, TaskToolDefinition> tools) {
-        Map<String, ToolGroup> groups = new java.util.LinkedHashMap<>();
+        Map<String, ToolGroup> groups = new LinkedHashMap<>();
         java.util.Set<String> building = new java.util.HashSet<>();
         tools.forEach((name, definition) -> {
             groups.put(name, definition.catalogMeta().group());

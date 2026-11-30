@@ -845,6 +845,7 @@
   "friendai.freetime.no_plan.too_large": "Der Plan überschreitet meine Warteschlangenlimits. Bitte um ein kleineres Ziel.",
   "friendai.freetime.no_plan.timeout": "Der Planer hat nicht rechtzeitig geantwortet. Versuche es erneut, wähle ein schnelleres Planer-Modell oder erhöhe das Planer-Zeitlimit in den Einstellungen.",
   "friendai.freetime.no_plan.unavailable": "Der Planer war nicht erreichbar. Prüfe sein Profil, die Verbindung und den API-Schlüssel in den Einstellungen.",
+  "friendai.freetime.no_plan.wish": "Ich konnte die von dir gewünschte Arbeit nicht planen: %s",
   "friendai.config.agent.planner": "Planer-Profil",
   "friendai.config.agent.planner.tooltip": "Profil, das Pläne entwirft. Eine leere Auswahl nutzt das aktive Profil. Wähle ein Modell, das JSON zurückgeben kann.",
   "friendai.config.agent.planner_retries": "Planer-Wiederholungen",

@@ -2042,4 +2042,85 @@ public class FreeTimeTests {
             h.assertValueEqual(bag(c, "minecraft:raw_gold"), 10, "nothing moved");
         });
     }
+
+    /**
+     * The owner's own wish is the shift's goal while its need is whatever the general agenda found most urgent. With the
+     * planner off, a template for that urgent need would answer a different request: the owner asked to build, and the
+     * companion went off to cook. The wish instead ends with one translated line and no unrelated plan.
+     */
+    @GameTest(environment = "friendai-gametest:free_time_planner_off", maxTicks = 400)
+    public void aWishWithThePlannerOffYieldsNoUnrelatedPlan(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        MockOwner owner = mockOwner(h);
+        drainSystemMessages(owner.channel());
+        CompanionEntity companion = registered(h, owner.player().getUUID());
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        // The environment hands this batch a private config, so the planner mode cannot leak into another test.
+        dev.friendai.infrastructure.config.ServerConfig off = runtime.config();
+        off.agent.plannerMode = "off";
+        runtime.applyConfig(off);
+        runtime.sessions()
+                .setGatewayOverride(
+                        owner.player().getUUID(),
+                        (system, messages, tools) ->
+                                CompletableFuture.failedFuture(new IllegalStateException("no model in tests")));
+        h.assertTrue(
+                dev.friendai.agent.autonomy.ReflexPlans.fallback(NeedKind.FOOD, null)
+                        .isPresent(),
+                "FOOD has a deterministic template the defect used to queue for an unrelated wish");
+        // The planner-off path is synchronous, so the wish may already be settled by the time start returns.
+        driver(h).start(companion, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "design a fancy tower");
+        h.succeedWhen(() -> {
+            List<Component> messages = drainSystemMessages(owner.channel());
+            h.assertValueEqual(messages.size(), 1, "one line is sent: " + messages);
+            h.assertTrue(
+                    containsTranslation(messages.getFirst(), "friendai.freetime.no_plan.wish"),
+                    "the line says the wish could not be planned: " + messages.getFirst());
+            var state = driver(h).state(owner.player().getUUID());
+            h.assertTrue(state.shift() == null, "the wish shift ends: " + state.shift());
+            h.assertTrue(
+                    state.history().stream().anyMatch(record -> record.goal().contains("design a fancy tower")),
+                    "the wish itself is what ended: " + state.history());
+            h.assertValueEqual(companion.executionCoordinator().queue().planCount(), 0, "no unrelated plan is queued");
+            driver(h).stop(owner.player().getUUID(), "test over");
+        });
+    }
+
+    /**
+     * The same wish with the planner off and a fixed template for its own words: the companion gathers wood, which
+     * answers what the owner said, instead of the general agenda's meal plan.
+     */
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            environment = "friendai-gametest:free_time_planner_off",
+            maxTicks = 600)
+    public void aWishTheCompanionCanCarryOutIsQueuedWithoutAPlanner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        MockOwner owner = mockOwner(h);
+        drainSystemMessages(owner.channel());
+        CompanionEntity companion = registered(h, owner.player().getUUID());
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        dev.friendai.infrastructure.config.ServerConfig off = runtime.config();
+        off.agent.plannerMode = "off";
+        runtime.applyConfig(off);
+        companion.inventory().addItem(new ItemStack(Items.IRON_AXE, 1));
+        // The planner-off path is synchronous: the wish's own template is queued before start returns.
+        var started = driver(h).start(companion, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "chop some wood");
+        long[] planId = {started.shift() == null ? 0 : started.shift().planId()};
+        h.assertTrue(planId[0] != 0, "the wish has a plan of its own: " + started);
+        var plan = companion
+                .executionCoordinator()
+                .queue()
+                .plan(planId[0])
+                .orElseThrow(() -> new IllegalStateException("the wish plan is in the queue: "
+                        + companion.executionCoordinator().queue().plans()));
+        h.assertTrue(plan.goal().contains("chop some wood"), "the plan carries the wish as its goal: " + plan.goal());
+        h.assertTrue(
+                plan.definition() != null
+                        && plan.definition().executableActions().stream()
+                                .anyMatch(step -> step.tool().equals("fell_tree")),
+                "the plan gathers wood, as the wish asked: " + plan.definition());
+        driver(h).stop(owner.player().getUUID(), "test over");
+        h.succeed();
+    }
 }
