@@ -40,7 +40,7 @@ const CATS = [
       "clear_area|Clear vegetation, snow and stray blocks, up to 256 cells per call.", "preview_structure|Show a ghost preview of exactly the build and options you will authorize.", "build_structure|Build from a generated or saved layout, build exactly the last preview with use_preview, or resume a started build with revised options.",
       "save_blueprint|Store a layout as JSON.", "list_blueprints|List saved blueprints.", "blueprint_help|Explain the blueprint format.",
       "build_special|Build an iron golem, snow golem or nether portal.", "plan_special|Dry-run a special structure.",
-      "~Blueprint parser|Palette, ops and ASCII layers; reports every error at once.", "~Resumable builds|Progress survives restarts.", "~Fake-player hands|Respects world protection." ] },
+      "~Blueprint parser|Palette, ops and ASCII layers; reports every error at once.", "~Resumable builds|Progress survives restarts.", "~Final check|A finished build is read back from the world before it counts, and a block the world changed is put back.", "~Fake-player hands|Respects world protection." ] },
   { id: "crafting", domain: "hands", name: "Crafting & Cooking", icon: "🔨", color: COLORS.copper,
     desc: "Recursive crafting plans (depth up to 5), furnace jobs and enchanting-station work through real menus.",
     items: [

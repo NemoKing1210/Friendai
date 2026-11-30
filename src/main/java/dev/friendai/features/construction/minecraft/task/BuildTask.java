@@ -85,6 +85,13 @@ public final class BuildTask implements Task {
     private static final int PREFLIGHT_CELLS_PER_TICK = 512;
     /** Ticks between two checkpoint offers; the writer coalesces them anyway, so this only bounds the submit rate. */
     private static final int CHECKPOINT_INTERVAL_TICKS = 20;
+    /**
+     * Cells a finished build re-reads per tick. The last pass asks every cell the build owns, so a large footprint is
+     * verified in slices like the site preflight instead of stalling one server tick.
+     */
+    private static final int VERIFY_CELLS_PER_TICK = 256;
+    /** How many times one planned cell may be rebuilt before the build reports it as still wrong. */
+    private static final int MAX_VERIFY_REPAIRS = 2;
     /** How far a block may be horizontally from the companion for a pillar to bring it into reach. */
     private static final double SCAFFOLD_RANGE = 3.8;
     /** How many stance attempts one cell may cost before the build names it as the cause. */
@@ -122,7 +129,9 @@ public final class BuildTask implements Task {
         CLEAR,
         FOUNDATION,
         PLACE,
-        CLEANUP
+        CLEANUP,
+        /** The scaffold is gone; the cells this run placed are read once more before the result is released. */
+        VERIFY
     }
 
     private final Blueprint blueprint;
@@ -227,6 +236,24 @@ public final class BuildTask implements Task {
     private Site.SiteReport site;
     /** Blueprint cells that hold a block when the build is done; the scaffold never fills one of them. */
     private Set<BlockPos> plannedCells = Set.of();
+    /** The cells this run filled and the states it put there, in completion order, for the last verification pass. */
+    private final java.util.LinkedHashMap<BlockPos, BlockState> builtCells = new java.util.LinkedHashMap<>();
+    /** The stable snapshot the VERIFY pass walks; taken when the pass starts so a repair cannot shift its cursor. */
+    private List<BlockPos> verifyOrder = List.of();
+    /** The next cell to read in the VERIFY phase; the pass is a cursor over {@link #verifyOrder}. */
+    private int verifyCursor;
+    /** Planned cells found wrong by the last completed verification, each still holding the state the pass expects. */
+    private final Map<BlockPos, BlockState> invalidated = new java.util.LinkedHashMap<>();
+    /** How many repair passes one cell was given; the first cell past the bound ends the build with its name. */
+    private final Map<BlockPos, Integer> verifyRepairs = new HashMap<>();
+    /** How many cells the last pass rebuilt, for the result line and the debug view. */
+    private int verifyRepairCount;
+    /** How many cells the current pass has read, so the debug line can show the slice's progress. */
+    private int verifyScanned;
+    /** Whether a repair is being placed, so a pass that ends without progress can name the cell it could not fix. */
+    private boolean verifyingRepair;
+    /** The single foundation cell a repair pass rebuilds; null outside one. */
+    private Placement.PlacedSpec foundationRepair;
 
     private List<BlockSpec> order = List.of();
     private int total;
@@ -455,6 +482,7 @@ public final class BuildTask implements Task {
                 case FOUNDATION -> buildFoundation(c);
                 case PLACE -> place(c);
                 case CLEANUP -> cleanup(c);
+                case VERIFY -> verify(c);
             };
         }
         if (status == TaskStatus.RUNNING) {
@@ -704,7 +732,10 @@ public final class BuildTask implements Task {
                     return fail(c, repaired.refused().reason(), false);
                 }
                 ownPlaced.add(spec.pos());
-                foundationCount++;
+                built(spec.pos(), spec.wanted());
+                if (!verifyingRepair) {
+                    foundationCount++;
+                }
                 foundationIndex++;
                 approach = null;
                 return TaskStatus.RUNNING;
@@ -714,6 +745,11 @@ public final class BuildTask implements Task {
                     new PlacementRefusal.Rejected(
                             toPos(spec.pos()), describeState(spec.wanted()), blockId(after), attempt(spec.pos())),
                     false);
+        }
+        if (verifyingRepair && foundationRepair != null) {
+            // The one cell the last pass found missing is back: the pass re-reads the whole footprint against it.
+            foundationIndex = foundation.size();
+            return repaired(c);
         }
         phase = Phase.PLACE;
         return TaskStatus.RUNNING;
@@ -760,7 +796,7 @@ public final class BuildTask implements Task {
                     if (!deferred.isEmpty()) {
                         return supportStuck(c);
                     }
-                    return finish(c);
+                    return verifyingRepair ? repaired(c) : finish(c);
                 }
                 current = next;
                 currentPlaced = specOf(current);
@@ -782,6 +818,7 @@ public final class BuildTask implements Task {
                         return fail(c, repaired.refused().reason(), false);
                     }
                     ownPlaced.add(currentPos);
+                    built(currentPos, wanted.wanted());
                 }
                 clearCurrent(c);
                 advance(c);
@@ -795,6 +832,7 @@ public final class BuildTask implements Task {
                     return fail(c, repaired.refused().reason(), false);
                 }
                 ownPlaced.add(currentPos);
+                built(currentPos, wanted.wanted());
                 placedCount++;
                 clearCurrent(c);
                 advance(c);
@@ -953,6 +991,7 @@ public final class BuildTask implements Task {
                     return fail(c, repaired.refused().reason(), false);
                 }
                 ownPlaced.add(currentPos);
+                built(currentPos, wanted.wanted());
                 placedCount++;
                 passProgress = true;
                 clearCurrent(c);
@@ -1434,7 +1473,15 @@ public final class BuildTask implements Task {
                 clearing.cleared(),
                 foundationCount,
                 selfRecoveries);
+        // The result waits for the last pass: between the preflight and now a cell can have been broken by a player,
+        // a fluid or a falling block, and a success that deletes the resume record must mean the build still stands.
+        builtCells.keySet().removeIf(cell -> !plannedCells.contains(cell));
         return complete(c, TaskStatus.SUCCESS);
+    }
+
+    /** Remembers one cell this run filled, for the verification pass that releases the result. */
+    private void built(BlockPos pos, BlockState wanted) {
+        builtCells.put(pos, wanted);
     }
 
     /**
@@ -1464,14 +1511,30 @@ public final class BuildTask implements Task {
 
     /**
      * Ends the task, first removing any scaffold blocks it placed. The result is held back until they are gone, so
-     * the summary can say whether the world is clean.
+     * the summary can say whether the world is clean. A success is not released here either: the scaffold coming down
+     * is itself a world change, so the result waits for the verification pass that re-reads what this run built.
      */
     private TaskStatus complete(TaskContext c, TaskStatus status) {
-        if (scaffold == null || scaffold.placed().isEmpty()) {
-            return status;
-        }
         pendingStatus = status;
+        if (scaffold == null || scaffold.placed().isEmpty()) {
+            return status == TaskStatus.SUCCESS ? startVerify() : status;
+        }
         phase = Phase.CLEANUP;
+        return TaskStatus.RUNNING;
+    }
+
+    /** From a finished placement to the last pass, or straight to the held result when a failure is being ended. */
+    private TaskStatus startVerify() {
+        if (pendingStatus != TaskStatus.SUCCESS) {
+            return pendingStatus;
+        }
+        verifyOrder = List.copyOf(builtCells.keySet());
+        verifyCursor = 0;
+        verifyScanned = 0;
+        verifyingRepair = false;
+        foundationRepair = null;
+        invalidated.clear();
+        phase = Phase.VERIFY;
         return TaskStatus.RUNNING;
     }
 
@@ -1483,6 +1546,7 @@ public final class BuildTask implements Task {
             case READY -> {
                 if (pendingStatus == TaskStatus.SUCCESS) {
                     summary += "; used " + scaffold.used() + " scaffold blocks (removed)";
+                    return startVerify();
                 }
                 return pendingStatus;
             }
@@ -1495,6 +1559,114 @@ public final class BuildTask implements Task {
             }
         }
         return TaskStatus.RUNNING;
+    }
+
+    /**
+     * Reads the cells this run filled, in bounded slices, and only then reports what the build did. A cell that no
+     * longer holds its block is not a finished build: it is remaining work, so the task goes back to the ordinary
+     * placement path for that cell, keeping the resume record and the repair logic it already has. The pass runs again
+     * afterwards, and a cell that keeps coming back is reported by name instead of being called a success.
+     */
+    private TaskStatus verify(TaskContext c) {
+        ServerLevel level = c.level();
+        int end = Math.min(verifyOrder.size(), verifyCursor + VERIFY_CELLS_PER_TICK);
+        for (; verifyCursor < end; verifyCursor++) {
+            BlockPos pos = verifyOrder.get(verifyCursor);
+            verifyScanned++;
+            BlockState wanted = builtCells.get(pos);
+            if (wanted != null && !intact(level, pos, wanted)) {
+                invalidated.put(pos, wanted);
+            }
+        }
+        if (verifyCursor < verifyOrder.size()) {
+            return TaskStatus.RUNNING;
+        }
+        if (invalidated.isEmpty()) {
+            if (verifyRepairCount > 0 && !summary.contains("changed by the world")) {
+                summary += repairSuffix();
+            }
+            return pendingStatus;
+        }
+        return repairInvalidated(c);
+    }
+
+    /** The result line's tail when the last pass had to put cells back: the owner sees that the build was mended. */
+    private String repairSuffix() {
+        return verifyRepairCount == 1
+                ? "; 1 repaired cell was changed by the world"
+                : "; " + verifyRepairCount + " repaired cells were changed by the world";
+    }
+
+    /** A repaired cell is placed; the pass starts over so every other cell is read again against the new state. */
+    private TaskStatus repaired(TaskContext c) {
+        verifyingRepair = false;
+        foundationRepair = null;
+        verifyCursor = 0;
+        verifyScanned = 0;
+        invalidated.clear();
+        passProgress = false;
+        phase = Phase.VERIFY;
+        return TaskStatus.RUNNING;
+    }
+
+    /** Sends the first invalidated cell back through placement, or names it once its repair budget is spent. */
+    private TaskStatus repairInvalidated(TaskContext c) {
+        BlockPos pos = invalidated.keySet().iterator().next();
+        BlockState wanted = invalidated.get(pos);
+        int repairs = verifyRepairs.merge(pos, 1, Integer::sum);
+        invalidated.clear();
+        if (repairs > MAX_VERIFY_REPAIRS) {
+            return fail(
+                    c,
+                    new PlacementRefusal.Rejected(
+                            toPos(pos),
+                            describeState(wanted),
+                            describeState(c.level().getBlockState(pos)),
+                            repairs),
+                    false);
+        }
+        verifyRepairCount++;
+        verifyingRepair = true;
+        deferred = new ArrayList<>();
+        current = null;
+        currentPlaced = null;
+        currentPos = null;
+        approach = null;
+        passProgress = false;
+        if (plannedCells.contains(pos)) {
+            queue = List.of(blueprintSpecAt(pos));
+            cursor = 0;
+            phase = Phase.PLACE;
+            return TaskStatus.RUNNING;
+        }
+        // A foundation block the world took away: no blueprint cell describes it, so the foundation pass rebuilds it
+        // from the state this build put there, then walks the rest of its (already fine) short list.
+        foundationRepair = new Placement.PlacedSpec(pos, wanted);
+        foundation = List.of(foundationRepair);
+        foundationIndex = 0;
+        phase = Phase.FOUNDATION;
+        return TaskStatus.RUNNING;
+    }
+
+    /** The blueprint spec of a planned cell, matched by world position to the plan this build placed. */
+    private BlockSpec blueprintSpecAt(BlockPos pos) {
+        for (int i = 0; i < placed.specs().size(); i++) {
+            if (placed.specs().get(i).pos().equals(pos)) {
+                return buildPlan.blocks().get(i);
+            }
+        }
+        throw new IllegalStateException("no blueprint cell at " + coords(pos));
+    }
+
+    /**
+     * Whether the cell still holds what this build put there. A single block keeps the build's own contract — the
+     * wanted block, whatever connections vanilla recomputed — and a pair adds its partner through
+     * {@link Parts#isComplete}. A stricter state match would send a correctly connected fence back to placement on
+     * every pass and end in a failure over a cell that never needed work.
+     */
+    private static boolean intact(ServerLevel level, BlockPos pos, BlockState wanted) {
+        return level.getBlockState(pos).getBlock() == wanted.getBlock()
+                && (!Parts.isPair(wanted) || Parts.isComplete(level, pos, wanted));
     }
 
     private CreativeItemLease takeOne(TaskContext c, BlockState wanted) {
@@ -1758,6 +1930,9 @@ public final class BuildTask implements Task {
             detail = "Build foundation";
         } else if (phase == Phase.PLACE) {
             pos = currentPos;
+        } else if (phase == Phase.VERIFY && verifyCursor < verifyOrder.size()) {
+            pos = verifyOrder.get(verifyCursor);
+            detail = "Verify build";
         } else if (phase == Phase.TAKE && supply.target() != null) {
             pos = supply.target();
             detail = "Take materials from storage";
@@ -1859,7 +2034,8 @@ public final class BuildTask implements Task {
         return "build " + stage() + ": " + why + " at " + cell + ", stance "
                 + (stance == null ? "-" : coords(stance)) + ", attempts " + tries + ", recoveries "
                 + selfRecoveries + ", deferred " + deferred.size() + ", progress " + passProgress
-                + ", checkpoints " + checkpointOffers + (checkpointFailureReported ? " (write failed)" : "");
+                + ", repairs " + verifyRepairCount + ", checkpoints " + checkpointOffers
+                + (checkpointFailureReported ? " (write failed)" : "");
     }
 
     /** The phase in the words of the work it does, with the site scan's progress while it runs. */
@@ -1875,6 +2051,7 @@ public final class BuildTask implements Task {
             case FOUNDATION -> "building the foundation";
             case PLACE -> "placing blocks";
             case CLEANUP -> "cleaning up";
+            case VERIFY -> "verifying the build " + verifyScanned + "/" + verifyOrder.size();
         };
     }
 

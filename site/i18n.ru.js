@@ -138,6 +138,8 @@ const RU = {
   "Palette, ops and ASCII layers; reports every error at once.": "Палитра, операции и ASCII-слои; сообщает обо всех ошибках сразу.",
   "Resumable builds": "Возобновляемые стройки",
   "Progress survives restarts.": "Прогресс переживает перезапуск.",
+  "Final check": "Финальная проверка",
+  "A finished build is read back from the world before it counts, and a block the world changed is put back.": "Готовая постройка перечитывается из мира, прежде чем считаться готовой, а изменённый миром блок ставится обратно.",
   "Fake-player hands": "Руки фейкового игрока",
   "Respects world protection.": "Уважает защиту мира.",
 

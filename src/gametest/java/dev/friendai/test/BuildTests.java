@@ -543,7 +543,77 @@ public class BuildTests {
         Files.deleteIfExists(path);
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2000)
+    public void aCellBrokenDuringTheBuildIsPutBackBeforeSuccess(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        Blueprint platform =
+                generator("{\"type\":\"platform\",\"width\":4,\"depth\":4,\"block\":\"minecraft:cobblestone\"}");
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        // The first cell the build fills, then broken while the rest of the platform is still going up: the pass
+        // that releases the result must read it again instead of trusting the cell it saw earlier.
+        BlockPos first = new BlockPos(5, 2, 5);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        runner.start(new BuildTask(platform, origin, Rotation.NONE, true, false), "build_structure");
+        boolean[] broken = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (!broken[0] && h.getBlockState(new BlockPos(6, 2, 5)).is(Blocks.COBBLESTONE)) {
+                h.setBlock(first, Blocks.AIR);
+                broken[0] = true;
+            }
+            h.assertTrue(result.status != null, "still running");
+            h.assertTrue(broken[0], "the build never reached the second cell");
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + ": " + result.summary);
+            h.assertTrue(
+                    h.getBlockState(first).is(Blocks.COBBLESTONE),
+                    "the broken cell was not restored: " + h.getBlockState(first));
+            h.assertTrue(result.summary.contains("1 repaired cell"), "summary was " + result.summary);
+            for (int x = 5; x <= 8; x++) {
+                for (int z = 5; z <= 8; z++) {
+                    h.assertTrue(
+                            h.getBlockState(new BlockPos(x, 2, z)).is(Blocks.COBBLESTONE),
+                            "missing block at " + x + ",2," + z);
+                }
+            }
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 3000)
+    public void aCellThatKeepsBreakingIsReportedNotCalledSuccess(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        Blueprint platform =
+                generator("{\"type\":\"platform\",\"width\":3,\"depth\":3,\"block\":\"minecraft:cobblestone\"}");
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BlockPos first = new BlockPos(5, 2, 5);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        runner.start(new BuildTask(platform, origin, Rotation.NONE, true, false), "build_structure");
+        boolean[] watched = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (h.getBlockState(new BlockPos(6, 2, 5)).is(Blocks.COBBLESTONE)) {
+                watched[0] = true;
+            }
+            if (watched[0] && !h.getBlockState(first).isAir() && result.status == null) {
+                // Everything the build puts in this cell is taken away again before the next pass reads it.
+                h.setBlock(first, Blocks.AIR);
+            }
+            h.assertTrue(result.status != null, "still running");
+            h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status + ": " + result.summary);
+            String watchedCoords = coords(h.absolutePos(first));
+            h.assertTrue(
+                    result.summary.contains(watchedCoords) && result.summary.contains("refused minecraft:cobblestone"),
+                    "the failing cell must be named: " + result.summary);
+            h.assertTrue(h.getBlockState(first).isAir(), "the watched cell was left filled");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 4000)
     public void ownerLeftKeepsTheBuildForReload(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
