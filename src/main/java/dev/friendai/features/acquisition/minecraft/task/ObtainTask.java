@@ -575,9 +575,18 @@ public final class ObtainTask implements Task {
             planReuses++;
             lastPlanNanos = 0L;
         } else {
+            // Own step: a pass that another companion's planning already cut would report a planning limit for an
+            // order that is plannable, so a renewed share is claimed from the tick's allowance.
             long planStart = System.nanoTime();
             plan = ObtainPlanner.plan(
-                    item, count, currentBag, RecipeIndex.of(level), DropIndex.of(level), facts, tradingContext);
+                    item,
+                    count,
+                    currentBag,
+                    RecipeIndex.of(level),
+                    DropIndex.of(level),
+                    facts,
+                    tradingContext,
+                    c.planningAllowance());
             lastPlanNanos = System.nanoTime() - planStart;
         }
         lastPlanWork = plan.work();

@@ -1,0 +1,155 @@
+package dev.friendai.test;
+
+import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.acquisition.minecraft.task.BatchObtainTask;
+import dev.friendai.features.crafting.CraftPlanner;
+import dev.friendai.server.execution.ExecutionCoordinator;
+import dev.friendai.server.execution.TaskEventSink;
+import dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory;
+import dev.friendai.task.TaskContext;
+import dev.friendai.task.TaskStatus;
+import java.util.List;
+import java.util.Map;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+
+/**
+ * The material-reserve refresh asks the same questions the planning pass just asked. These pin that a batch answers
+ * them from the one scan and one set of plans it already has, so a tick costs one planning allowance instead of one
+ * per question.
+ */
+public class AcquisitionPlanningBudgetTests {
+
+    /** What the runner reported, so a phase can check the order actually finished. */
+    private static final class Result implements TaskEventSink {
+        TaskStatus status;
+        String summary;
+
+        @Override
+        public void onFinished(int id, String toolName, TaskStatus status, String summary) {
+            this.status = status;
+            this.summary = summary;
+        }
+
+        @Override
+        public void onCancelled(int id, String toolName, String reason) {}
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aReserveRefreshAnswersFromTheBatchesOwnPlan(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos table = new BlockPos(4, 2, 2);
+        h.setBlock(table, Blocks.CRAFTING_TABLE);
+        BlockPos chestPos = new BlockPos(5, 2, 3);
+        h.setBlock(chestPos, Blocks.CHEST);
+        var chest = (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(chestPos));
+        h.assertTrue(chest != null, "the chest has no block entity");
+        chest.setItem(0, new ItemStack(Items.COBBLESTONE, 9));
+        chest.setChanged();
+        // A stone floor gives the reserve a nearby source to rank once the carried count runs short.
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                if ((x + z) % 5 == 0) h.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(java.util.UUID.randomUUID());
+        companion.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        companion.inventory().setItem(1, new ItemStack(Items.STICK, 16));
+        companion.inventory().setItem(2, new ItemStack(Items.COBBLESTONE, 3));
+        h.assertTrue(GameTestSupport.observeVisible(h, companion, h.absolutePos(table)), "the table should be visible");
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, companion, h.absolutePos(chestPos)), "the chest should be visible");
+
+        // Iron needs cobblestone, a furnace and fuel the arena does not have, so the order keeps a live raw need.
+        BatchObtainTask batch = new BatchObtainTask(
+                List.of(new CraftPlanner.Target("minecraft:iron_pickaxe", 8)),
+                true,
+                false,
+                new MinecraftObtainSubtaskFactory());
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 9600, () -> false);
+        runner.setEventSink(result);
+        runner.start(batch, "obtain_items");
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        // The planning pass plans inside the tick; a reserve refresh straight afterwards reads the same evidence.
+        Map<String, Integer>[] seen = new Map[2];
+        h.succeedWhen(() -> {
+            if (result.status == null) {
+                runner.tick();
+            }
+            seen[0] = batch.materialNeeds(context);
+            int scans = scans(batch.debugStatus());
+            h.assertTrue(scans > 0, "the order took one scan for its plans: " + batch.debugStatus());
+            seen[1] = batch.materialNeeds(context);
+            h.assertValueEqual(
+                    scans(batch.debugStatus()), scans, "a reserve refresh over unchanged evidence rescanned the world");
+            h.assertValueEqual(seen[1], seen[0], "the same evidence answers the same reserved material");
+        });
+    }
+
+    /**
+     * The shared view is only reused while the evidence behind it holds: once the world changes, the reserve refresh
+     * has to rebuild it. Otherwise an order would reserve material against a station, drop or bag that is gone.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aReserveRefreshRebuildsItsViewWhenTheWorldChanges(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos table = new BlockPos(4, 2, 2);
+        h.setBlock(table, Blocks.CRAFTING_TABLE);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                if ((x + z) % 5 == 0) h.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(java.util.UUID.randomUUID());
+        companion.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        companion.inventory().setItem(1, new ItemStack(Items.STICK, 16));
+        companion.inventory().setItem(2, new ItemStack(Items.COBBLESTONE, 3));
+        h.assertTrue(GameTestSupport.observeVisible(h, companion, h.absolutePos(table)), "the table should be visible");
+        BatchObtainTask batch = new BatchObtainTask(
+                List.of(new CraftPlanner.Target("minecraft:iron_pickaxe", 8)),
+                true,
+                false,
+                new MinecraftObtainSubtaskFactory());
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 9600, () -> false);
+        runner.setEventSink(result);
+        runner.start(batch, "obtain_items");
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        int[] before = new int[2];
+        h.succeedWhen(() -> {
+            if (result.status == null) {
+                runner.tick();
+            }
+            batch.materialNeeds(context);
+            before[0] = scans(batch.debugStatus());
+            h.assertTrue(before[0] > 0, "the order took a scan for its plans: " + batch.debugStatus());
+            before[1] = before[0];
+            h.setBlock(table, Blocks.AIR);
+            batch.materialNeeds(context);
+            h.assertTrue(
+                    scans(batch.debugStatus()) > before[1],
+                    "a reserve refresh after the station was taken answered from the stale view: "
+                            + batch.debugStatus());
+        });
+    }
+
+    /** The world scans taken after {@code scanned=}; -1 when the status does not name it. */
+    private static int scans(String status) {
+        int at = status.indexOf("scanned=");
+        if (at < 0) return -1;
+        int start = at + "scanned=".length();
+        int end = start;
+        while (end < status.length() && Character.isDigit(status.charAt(end))) end++;
+        if (end == start) return -1;
+        return Integer.parseInt(status.substring(start, end));
+    }
+}

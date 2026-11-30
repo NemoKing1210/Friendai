@@ -1,0 +1,58 @@
+package dev.friendai.foundation.spatial;
+
+/**
+ * One server tick's shared allowance for acquisition planning, in planner work units, so several planning paths in the
+ * same tick cost the server one allowance instead of one each.
+ *
+ * <p>The unit is what {@code ObtainPlanner} already counts — a provider evaluation — not time: the planning path
+ * performs no clock reads, which keeps it cheap on every tick (rule 12) and makes the bound deterministic in a test.
+ * A caller receives whatever this tick has left, and reports the work it really spent, so an allowance is only used up
+ * by work that happened. The planner still caps a single pass at its own default; this budget only bounds the sum, so
+ * a batch that asks several questions in one tick — a station check, an allocation, a reserve refresh — cannot spend
+ * a full allowance for each. A caller that arrives after the budget is spent still receives {@link #MINIMUM_UNITS},
+ * which lets one repeated question be answered from a bounded search without the cost growing with the request.
+ */
+public final class TickWorkBudget {
+    /** The whole allowance one server tick may spend on acquisition planning. */
+    public static final int DEFAULT_UNITS = 60_000;
+
+    /** The smallest allowance any caller receives, so a late question is still answered from a bounded search. */
+    public static final int MINIMUM_UNITS = 400;
+
+    private long tick = Long.MIN_VALUE;
+    private int remaining;
+
+    /**
+     * Opens one tick: the first call of a tick starts a fresh allowance, and a repeated call in the same tick, by the
+     * same or another task, returns what that allowance still has.
+     *
+     * @param tickId     the game tick this call belongs to
+     * @param tickBudget the whole allowance one tick may spend on planning
+     * @return units the caller may spend now, never below {@link #MINIMUM_UNITS}
+     */
+    public int open(long tickId, int tickBudget) {
+        if (tickId != tick) {
+            tick = tickId;
+            remaining = Math.max(0, tickBudget);
+        }
+        return Math.max(MINIMUM_UNITS, remaining);
+    }
+
+    /** Debits the work one caller really spent, so the next caller sees what this tick has left. */
+    public void spent(int units) {
+        if (units > 0) {
+            remaining = Math.max(0, remaining - units);
+        }
+    }
+
+    /** The share still unclaimed on this tick; for diagnostics and tests. */
+    public int remaining() {
+        return remaining;
+    }
+
+    /** Forgets the current allowance, so the next call starts fresh whatever its tick id. */
+    public void reset() {
+        tick = Long.MIN_VALUE;
+        remaining = 0;
+    }
+}

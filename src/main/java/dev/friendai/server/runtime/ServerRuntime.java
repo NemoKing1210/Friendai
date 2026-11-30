@@ -73,6 +73,9 @@ public final class ServerRuntime implements AutoCloseable {
     /** One search allowance shared by every companion route in the same server tick. */
     private final dev.friendai.foundation.spatial.TickSearchBudget searchBudget =
             new dev.friendai.foundation.spatial.TickSearchBudget();
+    /** One planning allowance shared by every acquisition evaluating candidates in the same server tick. */
+    private final dev.friendai.foundation.spatial.TickWorkBudget planningBudget =
+            new dev.friendai.foundation.spatial.TickWorkBudget();
 
     private boolean acceptingWork = true;
     private boolean closed;
@@ -257,6 +260,11 @@ public final class ServerRuntime implements AutoCloseable {
     /** The search slice every companion route in one tick shares; see {@code TaskContext.searchBudgetNanos}. */
     public dev.friendai.foundation.spatial.TickSearchBudget searchBudget() {
         return searchBudget;
+    }
+
+    /** The planning allowance every acquisition in one tick shares; see {@code TaskContext.planningAllowance}. */
+    public dev.friendai.foundation.spatial.TickWorkBudget planningBudget() {
+        return planningBudget;
     }
 
     public ServerConfig config() {

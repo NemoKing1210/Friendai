@@ -15,6 +15,7 @@ import dev.friendai.features.acquisition.ObtainPlanner;
 import dev.friendai.features.acquisition.ObtainStep;
 import dev.friendai.features.acquisition.ObtainText;
 import dev.friendai.features.acquisition.TradingContext;
+import dev.friendai.features.acquisition.WorkAllowance;
 import dev.friendai.features.acquisition.WorldFacts;
 import dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory;
 import dev.friendai.features.acquisition.minecraft.search.DropIndex;
@@ -89,10 +90,25 @@ public final class BatchObtainTask implements Task {
     private final AcquisitionAttempts attempts = new AcquisitionAttempts();
     /** The last plan that stopped at the planner's work limit, so a failure names the limit, not a missing item. */
     private ObtainPlan limitedPlan;
-    /** Planning passes and the plans a later question of the same pass could reuse instead of searching again. */
+    /** Plans this order really computed, and the questions a plan it already had answered instead. */
     private int planPasses;
 
     private int planReuses;
+
+    /** The view of the world that answers this batch's planning and reserve questions while its evidence holds. */
+    private Search shared;
+
+    /** Every candidate search this order has actually run, however many views it built; a cache hit adds nothing. */
+    private int searchesRun;
+
+    /** Every world scan this order has taken; a shared view reuses its own scan instead of taking another. */
+    private int scansRun;
+
+    /** The empty-bag demand of each target window, so a reserve refresh does not re-plan a recipe chain. */
+    private final Map<String, List<CraftPlanner.RawNeed>> emptyBagDemand = new LinkedHashMap<>();
+
+    /** The server tick the current question belongs to; an allowance is per tick, so exhaustion is too. */
+    private long taskTick;
 
     private Task current;
     /** A child cancellation already stopped, whose terminal effects are still owed if the runner settles us after. */
@@ -348,6 +364,7 @@ public final class BatchObtainTask implements Task {
     /** Protects outstanding targets and every recipe ingredient the batch still needs from disposable support. */
     @Override
     public Map<String, Integer> materialNeeds(TaskContext context) {
+        taskTick = context.level().getGameTime();
         Map<String, Integer> needs = new LinkedHashMap<>();
         for (CraftPlanner.Target target : targets) {
             int missing = target.count() - AcquiredItems.have(context.companion(), target.item());
@@ -367,13 +384,14 @@ public final class BatchObtainTask implements Task {
             RecipeIndex book = RecipeIndex.of(level);
             Set<Station> stations = Stations.available(level, companion);
             Search search = null;
+            WorkAllowance reserveShare = context.reserveAllowance();
             for (int start = 0; start < remaining.size(); start += CraftPlanner.MAX_TARGETS) {
                 int end = Math.min(remaining.size(), start + CraftPlanner.MAX_TARGETS);
                 List<CraftPlanner.Target> window = remaining.subList(start, end);
                 List<CraftPlanner.RawNeed> liveDemand = CraftPlanner.materialsFor(window, inventory, book, stations);
-                List<CraftPlanner.RawNeed> fullDemand = CraftPlanner.materialsFor(window, Map.of(), book, stations);
+                List<CraftPlanner.RawNeed> emptyBagDemand = emptyBagDemand(window, stations, book);
                 for (CraftPlanner.RawNeed liveNeed : liveDemand) {
-                    CraftPlanner.RawNeed fullNeed = fullDemand.stream()
+                    CraftPlanner.RawNeed fullNeed = emptyBagDemand.stream()
                             .filter(need -> need.label().equals(liveNeed.label())
                                     && need.candidates().stream().anyMatch(liveNeed.candidates()::contains))
                             .findFirst()
@@ -408,16 +426,16 @@ public final class BatchObtainTask implements Task {
                         // finishes. Otherwise follow the same candidate order and source check as the live batch
                         // plan. Full demand is used only when it describes this same live recipe branch.
                         String candidate = start == 0 ? inFlightGatherCandidate(liveNeed.label()) : null;
+                        if (candidate == null && search != null && search.exhausted()) {
+                            // This tick's allowance already cut this family's search. Ranking it again would answer
+                            // from a truncated plan, so it is deferred to the next refresh, which gets a fresh slice.
+                            continue;
+                        }
                         if (candidate == null) {
                             if (search == null) {
-                                search = new Search(
-                                        inventory,
-                                        WorldScan.scan(level, companion, WorldScan.BLOCK_RADIUS, useContainers, explore)
-                                                .withAttemptedSources(attempts.sourceFailures()),
-                                        book,
-                                        DropIndex.of(level));
+                                search = sharedSearch(context, companion, inventory, book, stations);
                             }
-                            List<NeedAllocation.Leg> legs = allocate(search, liveNeed);
+                            List<NeedAllocation.Leg> legs = allocate(search, liveNeed, reserveShare);
                             candidate = legs.isEmpty() ? null : legs.get(0).item();
                         }
                         if (candidate != null) {
@@ -434,10 +452,6 @@ public final class BatchObtainTask implements Task {
                     }
                 }
             }
-            if (search != null) {
-                planPasses += search.passes();
-                planReuses += search.reuses();
-            }
         }
         return needs.isEmpty() ? Map.of() : Map.copyOf(needs);
     }
@@ -447,6 +461,23 @@ public final class BatchObtainTask implements Task {
         return childKind == ChildKind.GATHER && childKey.startsWith(prefix)
                 ? childKey.substring(prefix.length())
                 : null;
+    }
+
+    /**
+     * The raw demand of one target window as if the bag were empty: the branch's whole cost, which is what a reserve
+     * protects. Planned once per task rather than on every refresh, because the recipe chain it walks does not change
+     * while the targets, station set and book do not.
+     */
+    private List<CraftPlanner.RawNeed> emptyBagDemand(
+            List<CraftPlanner.Target> window, Set<Station> stations, RecipeIndex book) {
+        String key = window + "|" + stations;
+        List<CraftPlanner.RawNeed> cached = emptyBagDemand.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        List<CraftPlanner.RawNeed> demand = CraftPlanner.materialsFor(window, Map.of(), book, stations);
+        emptyBagDemand.put(key, demand);
+        return demand;
     }
 
     private String inFlightGatherLabel() {
@@ -496,10 +527,16 @@ public final class BatchObtainTask implements Task {
         System.arraycopy(workVerified, 0, lastVerified, 0, workVerified.length);
         verifiedProgress = 0L;
         lastChildStamp = ProgressWatch.UNKNOWN;
+        shared = null;
+        planPasses = 0;
+        planReuses = 0;
+        searchesRun = 0;
+        scansRun = 0;
     }
 
     @Override
     public TaskStatus tick(TaskContext c) {
+        taskTick = c.level().getGameTime();
         TaskStatus status = tickWork(c);
         captureWorkCounts(c.companion());
         observeVerifiedProgress();
@@ -565,18 +602,16 @@ public final class BatchObtainTask implements Task {
         List<CraftPlanner.Target> window = planningWindow(remaining);
         List<CraftPlanner.RawNeed> demand = CraftPlanner.materialsFor(window, inventory, book, stations);
         if (!demand.isEmpty()) {
-            // One scan answers every station this pass rejects; a later pass scans again, so a station tried and
-            // skipped here is not excluded for the rest of the task.
-            Search search = new Search(
-                    inventory,
-                    WorldScan.scan(level, companion, WorldScan.BLOCK_RADIUS, useContainers, explore)
-                            .withAttemptedSources(attempts.sourceFailures()),
-                    book,
-                    DropIndex.of(level));
-            StationFallback.Decision decision =
-                    StationFallback.decide(window, demand, inventory, book, stations, need -> executable(search, need));
-            planPasses += search.passes();
-            planReuses += search.reuses();
+            // One scan answers every station this pass rejects and every reserve question the same evidence answers;
+            // a later pass rebuilds it once the evidence or the bag changed, so a station tried and skipped here is
+            // not excluded for the rest of the task.
+            Search search = sharedSearch(c, companion, inventory, book, stations);
+            // This batch is deciding its whole next step, so it is not cut by what another companion already spent:
+            // a spurious planning limit would fail an order that is in fact plannable.
+            search.renew();
+            WorkAllowance share = c.planningAllowance();
+            StationFallback.Decision decision = StationFallback.decide(
+                    window, demand, inventory, book, stations, need -> executable(search, need, share));
             if (decision instanceof StationFallback.Blocked blocked) {
                 String text = "station " + blocked.stationId() + " is required and cannot be made here; "
                         + progress(companion);
@@ -593,7 +628,7 @@ public final class BatchObtainTask implements Task {
                 } else {
                     // The family is ranked as for any need; the first leg is gathered now and the next pass
                     // decides the rest from what is then still missing.
-                    legs = allocate(search, next.need());
+                    legs = allocate(search, next.need(), share);
                     if (legs.isEmpty()) {
                         NeedAllocation.Leg fallback = fallback(next.need());
                         legs = fallback == null ? List.of() : List.of(fallback);
@@ -623,7 +658,7 @@ public final class BatchObtainTask implements Task {
                         next.need(),
                         first,
                         remaining.get(0).item(),
-                        search.plan(first.item(), first.count()),
+                        search.plan(first.item(), first.count(), share),
                         search.facts);
             }
         }
@@ -659,6 +694,12 @@ public final class BatchObtainTask implements Task {
      * The world view one planning pass asks about, scanned once however many stations the pass rejects, plus the plans
      * it has already computed. The station check and the allocation that follows it ask about the same candidate,
      * count and evidence, so the second question is answered from the first plan instead of a second search.
+     *
+     * <p>The same object serves the planning pass and the material-reserve question when the bag, the evidence and
+     * the attempted sources they would scan have not changed: {@link #sharedSearch} rebuilds it otherwise. Between
+     * them the reserve path used to rank candidates on its own scan, which is a second planning allowance in one tick;
+     * now it answers from these plans, and a family this tick's allowance cut is deferred to the next refresh instead
+     * of being decided from a truncated plan.
      */
     private final class Search {
         private final Map<String, Integer> inventory;
@@ -666,34 +707,98 @@ public final class BatchObtainTask implements Task {
         private final RecipeIndex book;
         private final DropIndex drops;
         private final Map<String, ObtainPlan> plans = new LinkedHashMap<>();
-        private int reuses;
+        private final AcquisitionAttempts attempted;
+        /** True once a pass of this batch hit the shared allowance, so the rest of this batch's tick stops asking. */
+        private boolean exhausted;
 
-        Search(Map<String, Integer> inventory, WorldFacts facts, RecipeIndex book, DropIndex drops) {
+        private long exhaustedTick = Long.MIN_VALUE;
+
+        Search(
+                Map<String, Integer> inventory,
+                WorldFacts facts,
+                RecipeIndex book,
+                DropIndex drops,
+                AcquisitionAttempts attempted) {
             this.inventory = inventory;
             this.facts = facts;
             this.book = book;
             this.drops = drops;
+            this.attempted = attempted;
         }
 
-        ObtainPlan plan(String item, int count) {
+        /**
+         * One plan, spent against the given allowance. A repeated question is answered from the cache and costs
+         * nothing.
+         *
+         * <p>A pass stopped at the minimum allowance was cut by the shared tick, not by the evidence: the caller is
+         * told so through {@link #exhausted} and never reads it as "the material is absent".
+         */
+        ObtainPlan plan(String item, int count, WorkAllowance share) {
             String key = item + "|" + count;
             ObtainPlan cached = plans.get(key);
             if (cached != null) {
-                reuses++;
+                planReuses++;
                 return cached;
             }
-            ObtainPlan plan = ObtainPlanner.plan(item, count, inventory, book, drops, facts, tradingContext);
+            ObtainPlan plan = ObtainPlanner.plan(item, count, inventory, book, drops, facts, tradingContext, share);
+            searchesRun++;
+            if (plan.limited() && plan.work().evaluations() <= WorkAllowance.MINIMUM_EVALUATIONS) {
+                exhausted = true;
+                exhaustedTick = taskTick;
+            }
             plans.put(key, plan);
+            planPasses++;
             return plan;
+        }
+
+        void renew() {
+            exhausted = false;
+            exhaustedTick = Long.MIN_VALUE;
+        }
+
+        /** A cut allowance only suppresses questions of the tick that ran out; the next tick has a fresh share. */
+        boolean exhausted() {
+            return exhausted && exhaustedTick == taskTick;
         }
 
         int passes() {
             return plans.size();
         }
 
-        int reuses() {
-            return reuses;
+        /** True while this view still answers the same bag, evidence, ledger and books it was built from. */
+        boolean sameEvidence(
+                Map<String, Integer> bag,
+                WorldFacts evidence,
+                AcquisitionAttempts sameAttempts,
+                RecipeIndex sameBook,
+                DropIndex sameDrops) {
+            return attempted == sameAttempts
+                    && book == sameBook
+                    && drops == sameDrops
+                    && inventory.equals(bag)
+                    && facts.samePlanEvidence(evidence);
         }
+    }
+
+    /**
+     * The shared view of this batch for the planning pass, rebuilt when the evidence around it changed. The reserve
+     * refresh and the next planning pass then ask about one scan and one set of plans rather than two.
+     */
+    private Search sharedSearch(
+            TaskContext c,
+            CompanionEntity companion,
+            Map<String, Integer> inventory,
+            RecipeIndex book,
+            Set<Station> stations) {
+        WorldFacts evidence = WorldScan.scan(c.level(), companion, WorldScan.BLOCK_RADIUS, useContainers, explore)
+                .withAttemptedSources(attempts.sourceFailures());
+        DropIndex drops = DropIndex.of(c.level());
+        if (shared != null && shared.sameEvidence(inventory, evidence, attempts, book, drops)) {
+            return shared;
+        }
+        shared = new Search(inventory, evidence, book, drops, attempts);
+        scansRun++;
+        return shared;
     }
 
     /**
@@ -702,13 +807,13 @@ public final class BatchObtainTask implements Task {
      * over supply already at hand. A candidate whose plan stopped at the planner's work limit is unsettled rather
      * than unobtainable: it is remembered in {@link #limitedPlan} and never contributes.
      */
-    private List<NeedAllocation.Leg> allocate(Search search, CraftPlanner.RawNeed need) {
+    private List<NeedAllocation.Leg> allocate(Search search, CraftPlanner.RawNeed need, WorkAllowance share) {
         limitedPlan = null;
         List<NeedAllocation.Candidate> plans = new ArrayList<>();
         List<String> candidates = candidates(need);
         for (int preference = 0; preference < candidates.size(); preference++) {
             String candidate = candidates.get(preference);
-            ObtainPlan plan = search.plan(candidate, need.count());
+            ObtainPlan plan = search.plan(candidate, need.count(), share);
             if (plan.limited()) {
                 limitedPlan = plan;
             }
@@ -722,12 +827,12 @@ public final class BatchObtainTask implements Task {
      * one instead of starting a child bound to fail. A partial plan is not enough here: a station either works or it
      * does not.
      */
-    private String executable(Search search, CraftPlanner.RawNeed need) {
+    private String executable(Search search, CraftPlanner.RawNeed need, WorkAllowance share) {
         List<NeedAllocation.Candidate> plans = new ArrayList<>();
         List<String> candidates = candidates(need);
         for (int preference = 0; preference < candidates.size(); preference++) {
             String candidate = candidates.get(preference);
-            ObtainPlan plan = search.plan(candidate, need.count());
+            ObtainPlan plan = search.plan(candidate, need.count(), share);
             if (plan.limited()) {
                 limitedPlan = plan;
             }
@@ -931,9 +1036,12 @@ public final class BatchObtainTask implements Task {
     @Override
     public String debugStatus() {
         String inner = current == null ? "" : current.debugStatus();
+        int sharedPasses = shared == null ? 0 : shared.passes();
         return "t=" + ticks + "/" + maxTicks + " children=" + children + "/" + maxChildren
                 + " failedSources=" + attempts.entries().size() + " have=" + verifiedText()
                 + " plans=" + planPasses + "/" + planReuses
+                + " view=" + sharedPasses + " windows=" + emptyBagDemand.size()
+                + " searched=" + searchesRun + " scanned=" + scansRun
                 + (inner.isEmpty() ? "" : " | " + inner);
     }
 

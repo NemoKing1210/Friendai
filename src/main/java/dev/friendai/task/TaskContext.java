@@ -9,6 +9,7 @@ import dev.friendai.entity.ExpeditionChunkHorizon;
 import dev.friendai.execution.settings.ResourceSearchSettings;
 import dev.friendai.execution.settings.TaskRuntimeSettings;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.features.acquisition.WorkAllowance;
 import dev.friendai.features.creative.CreativeAction;
 import dev.friendai.features.creative.CreativeActionContext;
 import dev.friendai.features.knowledge.ResourceKnowledge;
@@ -24,6 +25,7 @@ import dev.friendai.features.trading.minecraft.trading.*;
 import dev.friendai.foundation.diagnostics.LogContext;
 import dev.friendai.foundation.spatial.BlockList;
 import dev.friendai.foundation.spatial.PathingConfig;
+import dev.friendai.foundation.spatial.TickWorkBudget;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.infrastructure.persistence.knowledge.KnowledgeStore;
 import dev.friendai.infrastructure.persistence.memory.MemoryStore;
@@ -161,6 +163,32 @@ public record TaskContext(
         long tick = Math.max(0, pathingConfig().searchBudgetPerTickMs()) * 1_000_000L;
         long share = runtime().searchBudget().open(level.getGameTime(), tick, System::nanoTime);
         return Math.min(each, share);
+    }
+
+    /**
+     * The planner work one acquisition step may spend in this tick. A step is a decision, so it always receives at
+     * least one full pass's bound — another companion spending the tick must never turn a plannable order into a
+     * reported planning limit. Every candidate the decision asks about shares this one allowance, so a station check
+     * and the allocation that follows it together cost one pass rather than one each, and what was really spent is
+     * debited to the server-wide ledger.
+     */
+    public WorkAllowance planningAllowance() {
+        TickWorkBudget ledger = runtime().planningBudget();
+        int remaining = ledger.open(level.getGameTime(), TickWorkBudget.DEFAULT_UNITS);
+        int share = Math.max(WorkAllowance.DEFAULT_EVALUATIONS, remaining);
+        return WorkAllowance.sharing(share, share * 2, ledger::spent);
+    }
+
+    /**
+     * The planner work optional questions — a material-reserve refresh — may spend. Unlike a decision this is
+     * deferrable, so it only receives what this tick still has, and a spent ledger makes it report its plans as
+     * work-limited so the caller waits for the next refresh instead of deciding from a truncated search.
+     */
+    public WorkAllowance reserveAllowance() {
+        TickWorkBudget ledger = runtime().planningBudget();
+        int remaining = ledger.open(level.getGameTime(), TickWorkBudget.DEFAULT_UNITS);
+        int evaluations = Math.max(WorkAllowance.MINIMUM_EVALUATIONS, remaining);
+        return WorkAllowance.sharing(evaluations, evaluations * 2, ledger::spent);
     }
 
     public BlockList placeList() {

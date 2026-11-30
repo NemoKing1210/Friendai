@@ -32,13 +32,13 @@ public final class ObtainPlanner {
     /** How many nested obtain steps the search may chain. */
     public static final int MAX_DEPTH = 8;
     /** Upper bound on recursive provider evaluations in one plan, so many ingredient alternatives cannot stall. */
-    public static final int MAX_PROVIDER_EVALUATIONS = 20_000;
+    public static final int MAX_PROVIDER_EVALUATIONS = WorkAllowance.DEFAULT_EVALUATIONS;
     /**
      * Upper bound on simulated-inventory copies in one plan. An evaluation copies once per candidate provider, so a
      * book full of mutually substituting ingredients multiplies the work without multiplying evaluations; both
      * counters bound the same recursion.
      */
-    public static final int MAX_SIMULATION_COPIES = 40_000;
+    public static final int MAX_SIMULATION_COPIES = WorkAllowance.DEFAULT_COPIES;
 
     /** Items the planner will burn; the first obtainable one is used. */
     private static final List<String> FUELS = List.of(
@@ -87,6 +87,28 @@ public final class ObtainPlanner {
                 trading,
                 MAX_PROVIDER_EVALUATIONS,
                 MAX_SIMULATION_COPIES);
+    }
+
+    /**
+     * The same plan under a caller-owned allowance: the pass takes its share from {@code allowance}, and the work it
+     * really spent is returned to it, so several planning paths in one server tick share a single budget instead of
+     * each spending a full one. The allowance is left untouched on an invalid request, so a refusal costs nothing.
+     */
+    public static ObtainPlan plan(
+            String target,
+            int count,
+            Map<String, Integer> inventory,
+            RecipeBook recipes,
+            SourceBook sources,
+            WorldFacts world,
+            TradingContext trading,
+            WorkAllowance allowance) {
+        Objects.requireNonNull(allowance, "allowance");
+        WorkAllowance.Claim claim = allowance.claim();
+        ObtainPlan plan =
+                plan(target, count, inventory, recipes, sources, world, trading, claim.evaluations(), claim.copies());
+        allowance.spend(plan);
+        return plan;
     }
 
     /** The same plan under explicit work caps, so a test can reach a limit without building a huge book. */

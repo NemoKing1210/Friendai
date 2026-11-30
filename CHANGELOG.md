@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Changed
+
+- Several companions planning how to fetch an item on the same server tick now share one planning allowance instead of each spending a full one, so a crowded server stays responsive while they work things out; a companion on its own plans exactly as before.
+
 ## [0.237.7] - 2026-11-30
 
 ### Fixed
