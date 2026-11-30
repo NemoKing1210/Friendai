@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A plan that waits for an earlier goal to be met no longer stays stuck forever after the companion has finished a few other goals: the settled goal a waiting plan still names is kept until that plan no longer needs it, instead of being forgotten as old history.
 - A plan you or your companion queued but that has not started yet can now be repaired by the planner with the same kind of step that queued it, instead of only with unrelated general steps; a build held before its first block is placed is still repaired as a build.
 - A free-time shift that ends while the companion is still drafting its plan — because its time ran out, you came back, or you paused it — now drops that draft instead of keeping the planner busy with it, so the next stretch of free time starts without waiting for a reply that can no longer be used.
 - A companion no longer walks off to a remembered spot or goes exploring for the first ingredient a recipe names when another ingredient it accepts is growing right where the companion stands; it now weighs up to six interchangeable ingredients before deciding where to go.

@@ -750,6 +750,8 @@ const RU = {
   "Primary goal": "Главная цель",
   "With criteria and a replan budget.": "С критериями и бюджетом перепланирования.",
   "Background goals": "Фоновые цели",
+  "Goal evidence kept": "Доказательство цели сохраняется",
+  "A finished goal a waiting plan still names stays answered until that plan no longer needs it, so a held step never stalls on a forgotten goal.": "Завершённая цель, на которую всё ещё ссылается ожидающий план, остаётся доступной, пока этот план её не отпустит, поэтому удерживаемый шаг не застревает из-за забытой цели.",
   "Up to three more.": "Ещё до трёх.",
   "Lessons": "Уроки",
   "Up to five short notes.": "До пяти коротких заметок.",

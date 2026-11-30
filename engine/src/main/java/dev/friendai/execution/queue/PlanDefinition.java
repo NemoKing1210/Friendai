@@ -18,6 +18,13 @@ public record PlanDefinition(List<PlanNode> nodes) {
         return Set.copyOf(ids);
     }
 
+    /** Goal ids any condition in this tree asks about, so the goal record answers them for as long as it is queued. */
+    public Set<Long> referencedGoalIds() {
+        Set<Long> ids = new HashSet<>();
+        nodes.forEach(node -> ids.addAll(node.referencedGoalIds()));
+        return Set.copyOf(ids);
+    }
+
     /**
      * Every action the plan can execute, in order: both arms of a conditional, since either may run, and the body of
      * a repeat. A caller that judges the plan's work as a whole — the duplicate guard, an owner-facing digest — reads

@@ -819,6 +819,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
 
     @Override
+    public void onPlanQueued(CompanionEntity companion) {
+        retainReferencedGoals(companion);
+    }
+
+    @Override
     public void linkPlan(CompanionEntity companion, long planId, Goal snapshot) {
         UUID owner = companion.ownerUuid();
         var board = goals.board(owner);
@@ -852,6 +857,22 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 ? java.util.Optional.empty()
                 : java.util.Optional.of(
                         OrderIntent.parse(text).withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(plan)));
+    }
+
+    /**
+     * Keeps the finished goal records that queued work still names, and drops the history beyond the board's own
+     * bound once nothing refers to it. Called wherever a plan enters or leaves the queue: a held dependent step's
+     * {@code goal_met} guard must keep answering after the goal settled, and must stop holding a record once its own
+     * plan is gone.
+     */
+    public void retainReferencedGoals(CompanionEntity companion) {
+        UUID owner = companion.ownerUuid();
+        if (owner == null) return;
+        var board = goals.board(owner);
+        var referenced = companion.executionCoordinator().queue().referencedGoalIds();
+        if (board.finished().isEmpty() && referenced.isEmpty()) return;
+        board.releaseFinished(referenced);
+        goals.save(owner);
     }
 
     /**
@@ -1482,6 +1503,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 // the goal before the model's recovery turn can ask to link the next one.
                 String extra = agent.extra(disposition, 0, planId, goal, summary, workResult);
                 releaseEndedPlan(owner, planId);
+                retainReferencedGoals(companion);
                 postFromSession(
                         session,
                         companion,
@@ -1512,6 +1534,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     boolean remainingExact,
                     Optional<TaskWorkResult> workResult) {
                 if (!isCurrent(session, companion)) return;
+                // The blocked plan may have stopped holding a finished goal; keep only what the queue still names.
+                retainReferencedGoals(companion);
                 emitTask(dev.friendai.execution.log.TaskLogEvents.queueBlock(
                         owner, companion.getUUID(), logSession, planId, jobId, toolName, reason, remaining));
                 if (session.replacedPlans().contains(planId)
@@ -1603,6 +1627,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             }
         });
         session.attach(companion, brain);
+        // A queue restored from disk may hold a guard naming a goal that settled before the last save; the record is
+        // kept before anything runs, so a reload never turns a settled goal into an unknown one.
+        retainReferencedGoals(companion);
         FriendaiMod.LOGGER.debug("Created brain for {}", owner);
         return session;
     }

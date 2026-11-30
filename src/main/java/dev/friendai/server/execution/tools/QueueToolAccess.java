@@ -22,6 +22,12 @@ public interface QueueToolAccess {
     }
 
     /**
+     * A plan just entered the queue. A caller that keeps goal records for queued work (the runtime's finished-goal
+     * evidence) re-reads its live references here, after the plan exists but before its first job can start.
+     */
+    default void onPlanQueued(CompanionEntity companion) {}
+
+    /**
      * The measurable owner order a fresh plan is admitted against: the goal's own order when the plan links one, the
      * line the owner just spoke otherwise, and the plan's objective when no player turn is live to carry one. Empty
      * when this plan answers no owner order at all.

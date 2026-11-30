@@ -317,4 +317,48 @@ class GoalBoardTest {
         assertEquals(
                 "g" + (GoalBoard.MAX_FINISHED + 1), board.finished().getLast().text());
     }
+
+    /**
+     * A held step asking {@code goal_met} must keep its answer beyond the history bound: the referenced record stays
+     * while the old unreferenced ones go, and the count limits only the history.
+     */
+    @Test
+    void aReferencedFinishedGoalOutlivesTheHistoryBound() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long watched = board.set("deliver logs", List.of(), false, 1).value().id();
+        board.finish(watched, true, "delivered");
+        // A dependent plan queued while the goal settled names it, then the companion finishes many later goals.
+        board.releaseFinished(java.util.List.of(watched));
+        for (int i = 0; i < GoalBoard.MAX_FINISHED + 3; i++) {
+            long id = board.set("g" + i, List.of(), false, 10 + i).value().id();
+            board.finish(id, true, "done");
+        }
+
+        assertEquals(
+                GoalStatus.DONE,
+                board.finishedById(watched).orElseThrow().status(),
+                "the goal a held step names is still answered");
+        assertEquals(GoalBoard.MAX_FINISHED, board.historySize(), "only unreferenced history is bounded");
+        assertEquals(
+                List.of(watched),
+                board.retainedFinished().stream().map(Goal::id).toList());
+    }
+
+    @Test
+    void aFinishedGoalIsReleasedOnceNoLiveWorkNamesIt() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long watched = board.set("deliver logs", List.of(), false, 1).value().id();
+        board.finish(watched, true, "delivered");
+        board.releaseFinished(java.util.List.of(watched));
+        for (int i = 0; i < GoalBoard.MAX_FINISHED; i++) {
+            long id = board.set("g" + i, List.of(), false, 10 + i).value().id();
+            board.finish(id, true, "done");
+        }
+        assertTrue(board.finishedById(watched).isPresent(), "still referenced");
+
+        board.releaseFinished(java.util.List.of());
+
+        assertTrue(board.finishedById(watched).isEmpty(), "the last reference went, so the record is dropped");
+        assertEquals(GoalBoard.MAX_FINISHED, board.finished().size(), "the recent history stays readable");
+    }
 }

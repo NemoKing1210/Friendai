@@ -2,6 +2,7 @@ package dev.friendai.test;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.goal.GoalBoard;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -266,6 +267,70 @@ public final class TerminalPrerequisiteTests {
 
         h.assertValueEqual(started, List.of("follow_up"), "the finished goal still answers the guard");
         h.assertTrue(runner.queue().plan(dependent).isEmpty(), "and the dependent completed");
+        h.succeed();
+    }
+
+    /**
+     * A held step's {@code goal_met} guard keeps its answer past the history bound: many later goals finish and the
+     * companion reloads, yet the settled goal the step names is still answered, and only then does the step run.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aHeldStepKeepsItsSettledGoalPastTheHistoryBound(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        var runtime = GameTestSupport.runtime(server);
+        CompanionEntity c = CompanionManager.get(server).summon(player);
+        ExecutionCoordinator runner = c.executionCoordinator();
+        var goals = runtime.goals();
+        var board = goals.board(player.getUUID());
+        Caller owner = owner(player);
+
+        h.assertFalse(call(c, owner, "set_goal", "{\"text\":\"bring logs\"}").error(), "the goal is set");
+        long watched = board.primary().orElseThrow().id();
+        List<String> started = new ArrayList<>();
+        long dependent = runner.enqueuePlan(
+                "after the goal",
+                new PlanDefinition(List.of(new PlanNode.Action(guarded("follow_up", new Guard.GoalMet(watched))))),
+                PlanOptions.DEFAULT,
+                Map.of("follow_up", (context, step) -> {
+                    started.add("follow_up");
+                    return quickTask();
+                }));
+        runtime.sessions().onPlanQueued(c);
+
+        // The watched goal settles, then many later goals come and go: far more than the record history keeps.
+        h.assertFalse(
+                call(c, owner, "finish_goal", "{\"id\":" + watched + ",\"done\":true,\"reason\":\"ok\"}")
+                        .error(),
+                "the goal is finished");
+        for (int i = 0; i < GoalBoard.MAX_FINISHED + 4; i++) {
+            String text = "later " + i;
+            h.assertFalse(
+                    call(c, owner, "set_goal", "{\"text\":\"" + text + "\",\"background\":true}")
+                            .error(),
+                    "a later goal is set");
+            long later = board.all().stream()
+                    .filter(goal -> goal.text().equals(text))
+                    .findFirst()
+                    .orElseThrow()
+                    .id();
+            call(c, owner, "finish_goal", "{\"id\":" + later + ",\"done\":true,\"reason\":\"ok\"}");
+        }
+        // The board is reloaded, the way a restart re-reads it, and the held step is still waiting.
+        goals.save(player.getUUID());
+        h.assertTrue(
+                runtime.goals().board(player.getUUID()).finishedById(watched).isPresent(),
+                "the goal a held step names survives the history bound");
+
+        for (int i = 0; i < 20; i++) runner.tick();
+
+        h.assertValueEqual(started, List.of("follow_up"), "the settled goal still answers the held step");
+        h.assertTrue(runner.queue().plan(dependent).isEmpty(), "and the dependent completed");
+        runtime.sessions().retainReferencedGoals(c);
+        h.assertTrue(
+                goals.board(player.getUUID()).finishedById(watched).isEmpty(),
+                "once nothing names it, the record is released");
         h.succeed();
     }
 

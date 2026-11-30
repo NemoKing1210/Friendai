@@ -11,6 +11,11 @@ public sealed interface PlanNode permits PlanNode.Action, PlanNode.Conditional, 
         return Set.of();
     }
 
+    /** Goal ids this node's conditions ask about, so the goal record outlives the work depending on it. */
+    default Set<Long> referencedGoalIds() {
+        return Set.of();
+    }
+
     record Action(QueuedStep step) implements PlanNode {
         public Action {
             if (step == null) throw new IllegalArgumentException("step");
@@ -31,6 +36,14 @@ public sealed interface PlanNode permits PlanNode.Action, PlanNode.Conditional, 
             elseNodes.forEach(node -> ids.addAll(node.referencedPlanIds()));
             return Set.copyOf(ids);
         }
+
+        @Override
+        public Set<Long> referencedGoalIds() {
+            Set<Long> ids = new HashSet<>(condition.referencedGoalIds());
+            thenNodes.forEach(node -> ids.addAll(node.referencedGoalIds()));
+            elseNodes.forEach(node -> ids.addAll(node.referencedGoalIds()));
+            return Set.copyOf(ids);
+        }
     }
 
     record Repeat(List<PlanNode> body, Guard until, int maxIterations) implements PlanNode {
@@ -45,6 +58,13 @@ public sealed interface PlanNode permits PlanNode.Action, PlanNode.Conditional, 
         public Set<Long> referencedPlanIds() {
             Set<Long> ids = new HashSet<>(until.referencedPlanIds());
             body.forEach(node -> ids.addAll(node.referencedPlanIds()));
+            return Set.copyOf(ids);
+        }
+
+        @Override
+        public Set<Long> referencedGoalIds() {
+            Set<Long> ids = new HashSet<>(until.referencedGoalIds());
+            body.forEach(node -> ids.addAll(node.referencedGoalIds()));
             return Set.copyOf(ids);
         }
     }

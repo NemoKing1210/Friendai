@@ -430,6 +430,8 @@ public final class QueueTools implements FeatureToolContributor {
         java.util.function.LongConsumer attach = planId -> {
             goalToAttach.ifPresent(chosen -> access.linkPlan(c, planId, chosen));
             if (onQueued != null) onQueued.accept(planId);
+            // The plan's guards may name a finished goal as evidence; the record must be kept before they can run.
+            access.onPlanQueued(c);
         };
         if (recordStart != null) {
             recordStart.run();

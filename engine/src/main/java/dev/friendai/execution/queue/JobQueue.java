@@ -1174,6 +1174,21 @@ public final class JobQueue {
         return ids;
     }
 
+    /**
+     * Goal ids queued work still asks about, so the record that answers {@code goal_met} outlives the plan depending
+     * on it. Read by the goal board when it trims its finished history.
+     */
+    public Set<Long> referencedGoalIds() {
+        Set<Long> ids = new HashSet<>();
+        for (Job job : jobs.values()) {
+            for (Guard guard : job.guards()) ids.addAll(guard.referencedGoalIds());
+        }
+        for (PlanRecord plan : plans.values()) {
+            if (plan.definition() != null) ids.addAll(plan.definition().referencedGoalIds());
+        }
+        return ids;
+    }
+
     private static void requireNoSelfReference(long planId, List<QueuedStep> steps) {
         for (QueuedStep step : steps) requireNoGuardReference(planId, step.guards());
     }

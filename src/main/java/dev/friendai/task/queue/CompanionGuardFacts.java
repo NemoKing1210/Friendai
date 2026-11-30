@@ -415,10 +415,10 @@ public final class CompanionGuardFacts implements GuardFacts {
         if (live.isPresent()) {
             return live.get().status() == GoalStatus.DONE;
         }
-        // A finished goal leaves the active list; the kept record still answers the question either way.
-        return board.finished().stream()
-                .filter(goal -> goal.id() == goalId)
-                .findFirst()
+        // A finished goal leaves the active list; the kept record — one a live guard still names, or recent history —
+        // answers the question. No record at all means the goal is unknown, never "not met": the queue then keeps
+        // waiting for proof instead of treating a trimmed history as a failure.
+        return board.finishedById(goalId)
                 .map(goal -> goal.status() == GoalStatus.DONE)
                 .orElse(null);
     }

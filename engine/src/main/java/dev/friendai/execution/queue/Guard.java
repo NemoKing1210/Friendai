@@ -109,6 +109,11 @@ public sealed interface Guard
         return Set.of();
     }
 
+    /** Goal ids this guard asks about, so the goal record that answers them outlives the work depending on it. */
+    default Set<Long> referencedGoalIds() {
+        return Set.of();
+    }
+
     String describe();
 
     JsonObject toJson();
@@ -528,6 +533,13 @@ public sealed interface Guard
         }
 
         @Override
+        public Set<Long> referencedGoalIds() {
+            Set<Long> ids = new HashSet<>();
+            conditions.forEach(g -> ids.addAll(g.referencedGoalIds()));
+            return Set.copyOf(ids);
+        }
+
+        @Override
         public String describe() {
             return "all of " + conditions.stream().map(Guard::describe).toList();
         }
@@ -568,6 +580,13 @@ public sealed interface Guard
         }
 
         @Override
+        public Set<Long> referencedGoalIds() {
+            Set<Long> ids = new HashSet<>();
+            conditions.forEach(g -> ids.addAll(g.referencedGoalIds()));
+            return Set.copyOf(ids);
+        }
+
+        @Override
         public String describe() {
             return "any of " + conditions.stream().map(Guard::describe).toList();
         }
@@ -602,6 +621,11 @@ public sealed interface Guard
         @Override
         public Set<Long> referencedPlanIds() {
             return condition.referencedPlanIds();
+        }
+
+        @Override
+        public Set<Long> referencedGoalIds() {
+            return condition.referencedGoalIds();
         }
 
         @Override
@@ -1177,6 +1201,11 @@ public sealed interface Guard
     record GoalMet(long goalId) implements Guard {
         public GoalMet {
             if (goalId < 1) throw new IllegalArgumentException("goal");
+        }
+
+        @Override
+        public Set<Long> referencedGoalIds() {
+            return Set.of(goalId);
         }
 
         @Override

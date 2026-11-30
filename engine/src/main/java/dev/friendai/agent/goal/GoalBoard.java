@@ -27,6 +27,9 @@ public final class GoalBoard {
     private final int maxReplans;
     private final List<Goal> goals = new ArrayList<>();
     private final List<Goal> finished = new ArrayList<>();
+    /** Finished goals a live queue guard names right now; see {@link #remember}. */
+    private final java.util.Set<Long> retainedGoalIds = new java.util.HashSet<>();
+
     private long nextId = 1;
 
     public GoalBoard(int maxBackground, int maxReplans) {
@@ -178,11 +181,65 @@ public final class GoalBoard {
         return GoalResult.ok(new Finished(ended, reason));
     }
 
-    /** Keeps a finished goal as evidence for dependents, dropping the oldest beyond {@link #MAX_FINISHED}. */
+    /**
+     * Keeps a finished goal as evidence for dependents, dropping the oldest beyond {@link #MAX_FINISHED}.
+     *
+     * <p>Queued work may still ask whether a goal was met — a held step's {@code goal_met} guard names its id — and
+     * an evicted record turns that answer into "unknown", leaving the step blocked behind a goal that already
+     * settled. The count is therefore a bound on the unreferenced history, not on the record itself: a finished goal
+     * named by a live guard stays while it is referenced and is released again by {@link #releaseFinished} once
+     * nothing names it.
+     */
     private void remember(Goal ended) {
         finished.removeIf(g -> g.id() == ended.id());
         finished.add(ended);
-        while (finished.size() > MAX_FINISHED) finished.removeFirst();
+        trimFinished();
+    }
+
+    /**
+     * Drops the oldest finished goals beyond {@link #MAX_FINISHED}, keeping every goal a live queue guard still
+     * names. Called with the goal ids live work references whenever the queue changes, so an unreferenced record
+     * leaves the moment the last guard referring to it goes with its plan.
+     */
+    public void releaseFinished(Collection<Long> referencedGoalIds) {
+        retainedGoalIds.clear();
+        if (referencedGoalIds != null) {
+            for (Long id : referencedGoalIds) {
+                if (id != null) retainedGoalIds.add(id);
+            }
+        }
+        trimFinished();
+    }
+
+    /** The finished goals a live guard still names; only bounded by how much queued work exists. */
+    public List<Goal> retainedFinished() {
+        return finished.stream()
+                .filter(goal -> retainedGoalIds.contains(goal.id()))
+                .toList();
+    }
+
+    /** How many finished goals are kept only as recent history rather than for a live reference. */
+    public int historySize() {
+        return (int) finished.stream()
+                .filter(goal -> !retainedGoalIds.contains(goal.id()))
+                .count();
+    }
+
+    private void trimFinished() {
+        int history = historySize();
+        for (int i = 0; i < finished.size() && history > MAX_FINISHED; i++) {
+            Goal goal = finished.get(i);
+            if (retainedGoalIds.contains(goal.id())) {
+                continue;
+            }
+            finished.remove(i--);
+            history--;
+        }
+    }
+
+    /** The finished record of one goal, whether or not it is still on the board's history. */
+    public Optional<Goal> finishedById(long id) {
+        return finished.stream().filter(goal -> goal.id() == id).findFirst();
     }
 
     public void linkPlan(long goalId, long planId) {
