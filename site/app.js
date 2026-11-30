@@ -494,7 +494,9 @@ const MEM_CARDS = [
     hub: { label: "Autonomy", icon: "🎯", color: COLORS.nether, desc: "Owner work, an active owner goal and the quiet period after you speak always come first." },
     color: COLORS.nether, items: [
       "~Primary goal|With criteria and a replan budget.", "~Background goals|Up to three more.", "~Lessons|Up to five short notes.", "~Reflex shifts|Hunger, sleep, shelter, unload, farm.",
-      "~Director shifts|LLM chooses, budgeted per hour; an answer that arrives after free time was switched off, or after you left with offline work disabled, starts nothing.", "~Fallback ladder|Wood, stone, iron, diamond.", "~Idle watchdog|Expires unanswered choices. A quiet agenda can rest.", "~Away summary|Tells you what happened.",
+      
+      "~Director shifts|LLM chooses, budgeted per hour; an answer that arrives after free time was switched off, or after you left with offline work disabled, starts nothing.",
+      "~Building switch|With allow-building off, a shift cannot place, build or clear — not while planning, queuing, re-emitting or restoring a plan — while your own orders still build.", "~Fallback ladder|Wood, stone, iron, diamond.", "~Idle watchdog|Expires unanswered choices. A quiet agenda can rest.", "~Away summary|Tells you what happened.",
       "~Routines|One owner-set timetable with a phase or interval, saved across restarts and reattached to a queued plan after a crash." ] }
 ];
 

@@ -55,6 +55,7 @@ import dev.friendai.task.plan.StepFactory;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 import java.util.function.Predicate;
@@ -106,6 +107,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     private Predicate<String> commitsWorldEffects = tool -> false;
     /** Progress left by failed attempts, keyed by job and checked against its arguments at the next activation. */
     private final RetryCheckpoints retryCheckpoints = new RetryCheckpoints();
+    /** The catalog group of every task tool, so the building switch knows which steps it withholds. */
+    private Map<String, dev.friendai.agent.tools.ToolGroup> buildToolGroups = Map.of();
+    /** Every tool that declared itself as building when it registered, whatever its catalog group. */
+    private java.util.Set<String> markedBuildingTools = java.util.Set.of();
 
     private dev.friendai.task.structure.StructureBuilder structureBuilder =
             new dev.friendai.features.construction.minecraft.build.ConstructionStructureBuilder();
@@ -251,6 +256,39 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     public void setRepairFactory(RepairSteps factory) {
         this.repairFactory = factory;
+    }
+
+    /**
+     * Supplies what the building switch needs from the tool registry: the catalog group of every task tool and the
+     * names that declared themselves as building. The activation boundary can then recognise a building step without
+     * asking a factory. A runner without one treats no tool as building, which is correct for every test that drives a
+     * task directly.
+     */
+    public void setBuildTools(
+            Map<String, dev.friendai.agent.tools.ToolGroup> groups, java.util.Set<String> markedBuilding) {
+        this.buildToolGroups = groups == null ? Map.of() : Map.copyOf(groups);
+        this.markedBuildingTools = markedBuilding == null ? Set.of() : Set.copyOf(markedBuilding);
+    }
+
+    /** The same declaration from a definition map, for a caller that has the definitions rather than a catalog. */
+    public void setBuildTools(Map<String, dev.friendai.server.execution.tools.TaskToolDefinition> definitions) {
+        Map<String, dev.friendai.agent.tools.ToolGroup> groups = new java.util.HashMap<>();
+        java.util.Set<String> marked = new java.util.HashSet<>();
+        definitions.forEach((name, definition) -> {
+            groups.put(name, definition.catalogMeta().group());
+            if (definition.queueTraits().builds()) marked.add(name);
+        });
+        setBuildTools(groups, marked);
+    }
+
+    /** The catalog group of every task tool; empty for a runner that registered none. */
+    Map<String, dev.friendai.agent.tools.ToolGroup> buildToolGroups() {
+        return buildToolGroups;
+    }
+
+    /** Every tool that declared itself as building when it registered. */
+    Set<String> markedBuildingTools() {
+        return markedBuildingTools;
     }
 
     /**
@@ -1556,6 +1594,17 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
         TaskContext authorizationContext = new TaskContext(
                 companion, (ServerLevel) companion.level(), this, actionContext, settingsSupplier.get());
+        // Free time never builds while the owner has that switched off. The step is dropped rather than deferred,
+        // because a plan the owner did not write cannot be repaired behind their back; the refusal is recorded so the
+        // shift and the history say why it stopped. Owner work passes through untouched.
+        if (!queueDriver.autonomyAllows(job.planId(), job.tool(), builds(job.tool()))) {
+            String refusal = dev.friendai.agent.autonomy.AutonomousWork.refusal(job.tool());
+            queueDriver.cancelJob(job.id(), refusal);
+            refuseActivation(job, refusal, TaskDisposition.CANCELLED);
+            if (isStructuredPlan(job.planId())) queueDriver.cancelPlan(job.planId());
+            if (job.planId() > 0) queueDriver.finishPlan(job.planId(), refusal, false);
+            return startNextQueued(settled + 1);
+        }
         String revoked = "access to " + job.tool() + " was revoked before the action started";
         if (isStructuredPlan(job.planId())) {
             PlanStepFactory planFactory = queueDriver.planFactory(job.planId(), job.tool());
@@ -1640,6 +1689,16 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             }
             return startNextQueued(settled + 1);
         }
+    }
+
+    /**
+     * Whether a tool raises, places or clears construction. Read from the catalog group the tool registered with, so a
+     * building tool the runtime has not seen yet is still recognised once it is.
+     */
+    private boolean builds(String tool) {
+        if (markedBuildingTools.contains(tool)) return true;
+        dev.friendai.agent.tools.ToolGroup group = buildToolGroups.get(tool);
+        return dev.friendai.agent.plan.PlannerScope.builds(tool, group);
     }
 
     /** Activation refusals one scheduler step may settle before the rest wait for the next poll. */

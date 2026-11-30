@@ -1,6 +1,7 @@
 package dev.friendai.server.execution.tools;
 
 import com.google.gson.JsonObject;
+import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.AccessLevel;
@@ -70,6 +71,9 @@ public record TaskToolDefinition(
         Objects.requireNonNull(minAccess, "task tool minimum access");
         Objects.requireNonNull(queueTraits, "task tool queue traits");
         Objects.requireNonNull(catalogMeta, "task tool catalog metadata");
+        // Placement is a property of the group, so a new placing tool is covered the day the catalog gains it rather
+        // than the day someone remembers to mark it.
+        queueTraits = queueTraits.withGroup(catalogMeta.group());
         if (!name.equals(catalogMeta.name()))
             throw new IllegalArgumentException("task tool and catalog names must match: " + name);
         if (checkpointRestorer == null) {
@@ -186,22 +190,52 @@ public record TaskToolDefinition(
     /**
      * How one task behaves in the queue. {@code mergeableCountArg} names the argument the optimizer may combine;
      * {@code mergeLimit} is the largest combined value the tool's own admission accepts, so a merge never produces
-     * arguments the task would refuse.
+     * arguments the task would refuse; {@code builds} marks a tool that raises, places or clears construction, which
+     * {@code autonomy.allowBuilding} withholds from free time.
      */
     public record QueueTraits(
-            boolean interrupts, String mergeableCountArg, int mergeLimit, boolean requiresTradingScope) {
-        public static final QueueTraits DEFAULT = new QueueTraits(false, null, 64, false);
+            boolean interrupts,
+            String mergeableCountArg,
+            int mergeLimit,
+            boolean requiresTradingScope,
+            boolean builds) {
+        public static final QueueTraits DEFAULT = new QueueTraits(false, null, 64, false, false);
+
+        public QueueTraits(boolean interrupts, String mergeableCountArg, int mergeLimit, boolean requiresTradingScope) {
+            this(interrupts, mergeableCountArg, mergeLimit, requiresTradingScope, false);
+        }
 
         public QueueTraits(boolean interrupts, String mergeableCountArg, boolean requiresTradingScope) {
-            this(interrupts, mergeableCountArg, 64, requiresTradingScope);
+            this(interrupts, mergeableCountArg, 64, requiresTradingScope, false);
         }
 
         public QueueTraits(boolean interrupts, String mergeableCountArg) {
-            this(interrupts, mergeableCountArg, 64, false);
+            this(interrupts, mergeableCountArg, 64, false, false);
         }
 
         public QueueTraits(boolean interrupts, String mergeableCountArg, int mergeLimit) {
-            this(interrupts, mergeableCountArg, mergeLimit, false);
+            this(interrupts, mergeableCountArg, mergeLimit, false, false);
+        }
+
+        /** The same traits marked as building, for a task the catalog cannot classify from its group. */
+        public QueueTraits building() {
+            return builds
+                    ? this
+                    : new QueueTraits(interrupts, mergeableCountArg, mergeLimit, requiresTradingScope, true);
+        }
+
+        /**
+         * The traits with the building flag the definition's own registration implies. A tool in the building, blueprint
+         * or structure family builds, and a tool registered as building elsewhere keeps that flag, so the result is the
+         * union of the two and a new placing tool is covered the day its family exists.
+         */
+        QueueTraits withGroup(ToolGroup group) {
+            boolean places =
+                    group == ToolGroup.BUILDING || group == ToolGroup.BLUEPRINT || group == ToolGroup.STRUCTURE;
+            boolean marked = builds || places;
+            return marked == builds
+                    ? this
+                    : new QueueTraits(interrupts, mergeableCountArg, mergeLimit, requiresTradingScope, marked);
         }
     }
 }

@@ -1315,6 +1315,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 : dev.friendai.foundation.teaching.TeachingContext.OutcomeKind.GOAL_FAILURE,
                         text));
         companion.executionCoordinator().setStructureBuilder(new ConstructionStructureBuilder());
+        // The building switch is enforced where a step starts, from the registry's own classification of the tool.
+        companion.executionCoordinator().setBuildTools(taskTools);
         // A retry continues what its failed attempt committed, through the same decoders a reload uses.
         TaskRestoreRegistry retryRegistry = taskRestoreRegistry();
         companion.executionCoordinator().setRetryRestore(retryRegistry.retryRestorer());

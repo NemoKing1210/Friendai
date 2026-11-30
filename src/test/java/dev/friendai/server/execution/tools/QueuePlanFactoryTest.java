@@ -26,19 +26,25 @@ class QueuePlanFactoryTest {
     private static final UUID FRIEND = UUID.fromString("00000000-0000-0000-0000-0000000000bb");
 
     @Test
-    void everyPlannableToolHasAFactoryWhateverItsRequesterMayRun() {
+    void everyRegisteredToolHasAFactoryWhateverItsRequesterMayRunOrTheModelMayDraft() {
         TaskToolDefinition wait = task("wait", true, AccessLevel.TRUSTED);
         TaskToolDefinition attackPlayer = task("attack_player", true, AccessLevel.OWNER);
-        TaskToolDefinition hidden = task("hidden", false, AccessLevel.TRUSTED);
+        // A template and a reflex queue stay, which the model may not draft into a plan. Its factory still belongs in
+        // the map, because the tree already carries the step and the emitted action is what gets authorized.
+        TaskToolDefinition stay = task("stay", false, AccessLevel.TRUSTED);
 
         Map<String, PlanStepFactory> factories = QueueTools.planFactories(
                 QueuePlanFactoryTest::caller,
-                Map.of(wait.name(), wait, attackPlayer.name(), attackPlayer, hidden.name(), hidden));
+                Map.of(
+                        wait.name(), wait,
+                        attackPlayer.name(), attackPlayer,
+                        stay.name(), stay));
 
         assertEquals(
-                Set.of(wait.name(), attackPlayer.name()),
+                Set.of(wait.name(), attackPlayer.name(), stay.name()),
                 factories.keySet(),
-                "a plan carries a factory for every tool an editor could add, not only for its requester's subset");
+                "a plan carries a factory for every registered task tool, not only the ones its requester or the model"
+                        + " may start");
     }
 
     @Test

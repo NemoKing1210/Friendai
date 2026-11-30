@@ -55,4 +55,23 @@ class PlannerScopeTest {
     void a_free_time_shift_keeps_every_plannable_tool() {
         assertEquals(ALL_TOOLS, PlannerScope.toolNames(new PlanSubject.FreeTimeShift(3), TOOLS, Set.of()));
     }
+
+    @Test
+    void theBuildingFamiliesAreTheOnesTheSwitchWithholds() {
+        Map<String, ToolGroup> tools = Map.of(
+                "place_block", ToolGroup.BUILDING,
+                "build_structure", ToolGroup.BLUEPRINT,
+                "build_special", ToolGroup.STRUCTURE,
+                "use_block", ToolGroup.BUILDING,
+                "farm", ToolGroup.FARMING,
+                "mine_blocks", ToolGroup.GATHERING);
+        assertEquals(
+                Set.of("place_block", "build_structure", "build_special", "farm"),
+                PlannerScope.buildingTools(tools, Set.of("farm")),
+                "a registration that builds joins its family, and a family that only uses a block does not");
+        assertTrue(PlannerScope.builds("build_structure", ToolGroup.BLUEPRINT));
+        assertFalse(PlannerScope.builds("use_block", ToolGroup.BUILDING), "opening a door is not building");
+        assertFalse(PlannerScope.builds("mine_blocks", ToolGroup.GATHERING));
+        assertFalse(PlannerScope.builds("unknown", null));
+    }
 }

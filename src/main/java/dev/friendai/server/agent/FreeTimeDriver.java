@@ -3,6 +3,7 @@ package dev.friendai.server.agent;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.friendai.FriendaiMod;
+import dev.friendai.agent.autonomy.AutonomousWork;
 import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.AwaySummary;
@@ -26,8 +27,10 @@ import dev.friendai.agent.autonomy.ShiftOutcome;
 import dev.friendai.agent.autonomy.ShiftPolicy;
 import dev.friendai.agent.autonomy.ShiftStopWhen;
 import dev.friendai.agent.autonomy.WorkConflict;
+import dev.friendai.agent.plan.PlannerScope;
 import dev.friendai.agent.route.PlannerMode;
 import dev.friendai.agent.route.PlanningPolicy;
+import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.turn.AgentSettings.Autonomy;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -85,7 +88,7 @@ public final class FreeTimeDriver {
 
     private static final Pattern PLAN_ID = Pattern.compile("plan #(\\d+)");
     /** Every free-time plan's goal starts with this, so a reused plan id is never mistaken for one. */
-    public static final String PLAN_PREFIX = "free time: ";
+    public static final String PLAN_PREFIX = AutonomousWork.PLAN_PREFIX;
 
     /** How long a director turn may take to start thinking before the request counts as unanswered. */
     static final long CHOICE_GRACE_MILLIS = 3_000;
@@ -950,7 +953,16 @@ public final class FreeTimeDriver {
         // step whose factory refuses synchronously then settles this shift instead of reaching the owner as a plan
         // nobody owns, which would trigger a recovery turn and leave the shift reporting a vanished plan.
         ToolResult result = QueueTools.addPlan(
-                brains, companion, ownerCaller(owner), args, tools, false, DENIED, recordStart, null, planId -> {
+                brains,
+                companion,
+                ownerCaller(owner),
+                args,
+                tools,
+                false,
+                deniedForFreeTime(tools),
+                recordStart,
+                null,
+                planId -> {
                     // The plan exists but its first job has not started, so only a shift that is still waiting for
                     // one may adopt it: a late answer must not re-link a shift that already settled or moved on.
                     FreeTime state = freeTimeService.state(owner);
@@ -968,6 +980,22 @@ public final class FreeTimeDriver {
 
     static Caller ownerCaller(UUID owner) {
         return new Caller(owner, "", AccessLevel.OWNER);
+    }
+
+    /**
+     * The tools this free-time enqueue must refuse. The permanent rails always apply; while
+     * {@code autonomy.allowBuilding} is off every building tool joins them, read at enqueue time so a proposal drafted
+     * before the setting changed is refused here rather than run.
+     */
+    private java.util.Set<String> deniedForFreeTime(Map<String, TaskToolDefinition> tools) {
+        Map<String, ToolGroup> groups = new java.util.LinkedHashMap<>();
+        java.util.Set<String> building = new java.util.HashSet<>();
+        tools.forEach((name, definition) -> {
+            groups.put(name, definition.catalogMeta().group());
+            if (definition.queueTraits().builds()) building.add(name);
+        });
+        return AutonomousWork.denied(
+                DENIED, PlannerScope.buildingTools(groups, building), config.get().autonomy.allowBuilding);
     }
 
     /** The owner joined or came back online: end the shift it found running, then say what happened while away. */

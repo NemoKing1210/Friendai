@@ -1,5 +1,7 @@
 package dev.friendai.server.execution;
 
+import dev.friendai.agent.autonomy.AutonomousWork;
+import dev.friendai.agent.plan.PlannerScope;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
@@ -127,6 +129,40 @@ public final class QueueDriver {
 
     boolean isAutonomous(long planId) {
         return autonomousPlans.contains(planId);
+    }
+
+    /**
+     * True for a plan free time queued itself. The mark is in memory and is dropped by a restart, while the plan's goal
+     * prefix is saved with the queue, so the saved marker is honoured whenever the mark is missing.
+     */
+    boolean autonomousPlan(long planId) {
+        if (autonomousPlans.contains(planId)) return true;
+        return planId > 0
+                && queue.plan(planId)
+                        .map(plan -> plan.goal().startsWith(AutonomousWork.PLAN_PREFIX))
+                        .orElse(false);
+    }
+
+    /**
+     * Whether one job's tool may start now. A job of an autonomous plan must not build while
+     * {@code autonomy.allowBuilding} is off, and the answer is read at the step, so a setting switched while the plan
+     * waited is honoured. A job the owner queued keeps every tool.
+     *
+     * @param placesBlocks whether the tool raises, places or clears construction
+     */
+    boolean autonomyAllows(long planId, String tool, boolean placesBlocks) {
+        if (!placesBlocks) return true;
+        return AutonomousWork.mayStart(
+                autonomousPlan(planId), coordinator.settings().autonomy().allowBuilding(), true);
+    }
+
+    /**
+     * Whether a tool raises, places or clears construction. The activation boundary asks this rather than the markup a
+     * factory could ignore, so a tool the runtime never registered is still refused when its name is a building one.
+     */
+    private boolean builds(String tool) {
+        if (coordinator.markedBuildingTools().contains(tool)) return true;
+        return PlannerScope.builds(tool, coordinator.buildToolGroups().get(tool));
     }
 
     long totalTravelledDistance() {
@@ -392,6 +428,14 @@ public final class QueueDriver {
             if (factory == null) {
                 queue.cancelPlan(planId);
                 finishPlan(planId, "task factory is unavailable for " + action.tool() + " at " + emit.path(), false);
+                return;
+            }
+            // A step re-emitted from a tree free time drafted may be a building step the switch has since withheld. The
+            // interpreter only runs the action once it is emitted, so the plan ends with the refusal instead of
+            // running.
+            if (!autonomyAllows(planId, action.tool(), builds(action.tool()))) {
+                String refusal = AutonomousWork.refusal(action.tool());
+                finishPlan(planId, refusal, false);
                 return;
             }
             CreativeActionContext actionContext =

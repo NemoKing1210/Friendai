@@ -682,12 +682,16 @@ public final class QueueTools implements FeatureToolContributor {
      * The executable half of a structured plan, keyed by tool. It is built from the registered task tools rather than
      * from the requester's current subset: a step is admitted when it is emitted, against its own principal and access,
      * so an edit that adds an action the editor may run never leaves the plan without a factory for it.
+     *
+     * <p>{@code plannable} is not the criterion here. It says whether the model may write the tool into a plan it
+     * drafts, while a template, a reflex or a routine may queue a non-plannable one — {@code stay} is the usual case —
+     * and every structured plan needs a factory for a step the tree already carries. The plan's own parser already
+     * refused a tool it does not know, so a factory for each registered task tool is exactly the set its steps can name.
      */
     static Map<String, PlanStepFactory> planFactories(
             QueueToolAccess access, Map<String, TaskToolDefinition> registered) {
         Map<String, PlanStepFactory> result = new LinkedHashMap<>();
         registered.forEach((name, def) -> {
-            if (!def.plannable()) return;
             result.put(name, new PlanStepFactory() {
                 @Override
                 public dev.friendai.task.Task create(dev.friendai.task.TaskContext context, QueuedStep step) {

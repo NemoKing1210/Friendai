@@ -324,6 +324,8 @@ public class FreeTimeTests {
                         .max()
                         .orElseThrow());
         c.executionCoordinator().markAutonomousPlan(plan);
+        // The same classification the runtime registers, so a plan that builds is judged as one.
+        c.executionCoordinator().setBuildTools(builtins.taskTools());
         var service = GameTestSupport.runtime(h.getLevel().getServer()).freeTime();
         service.beginShift(c.ownerUuid(), "free time", java.util.List.of(), "", need, true, 0, deadline);
         service.linkPlan(c.ownerUuid(), plan);
@@ -1477,6 +1479,78 @@ public class FreeTimeTests {
                                 c.ownerUuid(),
                                 ""),
                         c.level().getGameTime());
+    }
+
+    /**
+     * The owner switched building off for free time. An autonomous plan whose next step places a block is refused at the
+     * activation boundary and ends with the reason, while the same step queued by the owner runs.
+     */
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            environment = "friendai-gametest:free_time_building_off",
+            maxTicks = 400)
+    public void autonomousBuildingIsRefusedWithTheSwitchOff(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionEntity c = companion(h);
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 8));
+        var builtins = dev.friendai.server.agent.tools.FriendaiTools.build(
+                () -> 16, dev.friendai.features.memory.minecraft.tool.MemoryAccess.DISABLED);
+        ExecutionCoordinator runner = c.executionCoordinator();
+        Result result = new Result();
+        runner.setEventSink(result);
+        runner.setBuildTools(builtins.taskTools());
+        BlockPos autonomousTarget = h.absolutePos(new BlockPos(4, 2, 4));
+        BlockPos ownerTarget = h.absolutePos(new BlockPos(7, 2, 7));
+        // The environment hands this batch a private config, so switching building off cannot leak into another test.
+        dev.friendai.infrastructure.config.ServerConfig off = runtime.config();
+        off.autonomy.allowBuilding = false;
+        runtime.applyConfig(off);
+
+        long autonomous = placeCobblestone(runner, c, autonomousTarget, true);
+        long[] owned = {0};
+        h.succeedWhen(() -> {
+            // One tick per attempt: the companion's movement is starved by a tight task loop that outruns the server.
+            runner.tick();
+            h.assertBlockPresent(Blocks.AIR, 4, 2, 4);
+            h.assertTrue(
+                    runner.queue().archives().stream()
+                            .anyMatch(archive -> archive.id() == autonomous
+                                    && !archive.success()
+                                    && archive.summary().contains("autonomous building is switched off")),
+                    "the refused plan says why: " + runner.queue().archives());
+            // The owner still builds: the switch speaks for free time, not for the owner's own order.
+            if (owned[0] == 0) owned[0] = placeCobblestone(runner, c, ownerTarget, false);
+            h.assertBlockPresent(Blocks.COBBLESTONE, 7, 2, 7);
+        });
+    }
+
+    /**
+     * Queues one cobblestone placement through the real admission, marked as free time's own when {@code autonomous}.
+     * The task factories come from the same registry a live companion uses, so the step is executed, not stubbed.
+     */
+    private static long placeCobblestone(
+            ExecutionCoordinator runner, CompanionEntity c, BlockPos target, boolean autonomous) {
+        var builtins = dev.friendai.server.agent.tools.FriendaiTools.build(
+                () -> 16, dev.friendai.features.memory.minecraft.tool.MemoryAccess.DISABLED);
+        var args = com.google.gson.JsonParser.parseString("{\"goal\":\"place a block\",\"on_failure\":\"stop_plan\","
+                        + "\"steps\":[{\"tool\":\"place_block\",\"args\":\"{\\\"block\\\":\\\"minecraft:cobblestone\\\","
+                        + "\\\"x\\\":" + target.getX() + ",\\\"y\\\":" + target.getY() + ",\\\"z\\\":" + target.getZ()
+                        + "}\"}]}")
+                .getAsJsonObject();
+        if (autonomous) {
+            args.addProperty(
+                    "goal",
+                    dev.friendai.server.agent.FreeTimeDriver.PLAN_PREFIX
+                            + args.get("goal").getAsString());
+        }
+        var caller = new dev.friendai.execution.tool.Caller(
+                c.ownerUuid(), "", dev.friendai.execution.tool.AccessLevel.OWNER);
+        var queued = GameTestToolRegistry.addPlan(c, caller, args, builtins.taskTools(), false, java.util.Set.of());
+        String content = queued.content();
+        long plan = queuePlanId(content).orElseThrow(() -> new IllegalStateException(content));
+        if (autonomous) c.executionCoordinator().markAutonomousPlan(plan);
+        return plan;
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)

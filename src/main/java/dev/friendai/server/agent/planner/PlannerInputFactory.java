@@ -1,6 +1,7 @@
 package dev.friendai.server.agent.planner;
 
 import com.google.gson.JsonObject;
+import dev.friendai.agent.autonomy.AutonomousWork;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeService;
 import dev.friendai.agent.autonomy.Shift;
@@ -118,9 +119,22 @@ public final class PlannerInputFactory {
         this.evidence = evidence == null ? CompanionSession.DialogueEvidence.NONE : evidence;
     }
 
-    /** Tools a subject must never plan with; only a free-time shift has any. */
-    public static Set<String> denied(PlanSubject subject) {
-        return subject instanceof PlanSubject.FreeTimeShift ? FreeTimeDriver.DENIED : Set.of();
+    /**
+     * Tools a subject must never plan with. Only a free-time shift has any: its rails, plus every building tool while
+     * {@code autonomy.allowBuilding} is off. The choice is made here, when the request is built, so a setting switched
+     * while a proposal waits for an answer is read again on the next shift.
+     */
+    public Set<String> denied(PlanSubject subject) {
+        if (!(subject instanceof PlanSubject.FreeTimeShift)) return Set.of();
+        Map<String, ToolGroup> groups = new LinkedHashMap<>();
+        planTools.forEach(
+                (name, definition) -> groups.put(name, definition.catalogMeta().group()));
+        Set<String> marked = new java.util.HashSet<>();
+        planTools.forEach((name, definition) -> {
+            if (definition.queueTraits().builds()) marked.add(name);
+        });
+        return AutonomousWork.denied(
+                FreeTimeDriver.DENIED, PlannerScope.buildingTools(groups, marked), config.get().autonomy.allowBuilding);
     }
 
     /** The input for one subject, or empty when its prerequisite is gone. */

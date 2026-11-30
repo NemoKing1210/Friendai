@@ -82,8 +82,41 @@ class TaskRestoreRegistryTest {
         assertFalse(registry.hasPlanTools(plan));
     }
 
+    /** A template or a reflex queues {@code stay}, which the model may not draft; the restored plan must still load. */
     @Test
-    void aRestoredPlanCanEmitAnyPlannableToolAnEditAddsLater() {
+    void aRestoredPlanMayCarryARestorableToolTheModelCouldNotDraft() {
+        TaskToolDefinition stay = task("stay", false, true);
+        TaskRestoreRegistry registry = new TaskRestoreRegistry(
+                Map.of(stay.name(), stay),
+                Map.of(stay.name(), stay),
+                Set.of(stay.name()),
+                () -> null,
+                (owner, principal) -> null);
+        PlanRecord plan = new PlanRecord(
+                1,
+                "free time: rest",
+                0,
+                0,
+                100,
+                FailurePolicy.ASK,
+                new PlanDefinition(List.of(new PlanNode.Action(new QueuedStep(
+                        stay.name(),
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of())))),
+                null);
+
+        assertTrue(
+                registry.hasPlanTools(plan),
+                "a plan a template queued keeps running after the reload although its step is not model-plannable");
+    }
+
+    @Test
+    void aRestoredPlanCanEmitAnyRestorableToolWhateverTheModelMayDraft() {
         TaskToolDefinition wait = task("wait", true, true);
         TaskToolDefinition stay = task("stay", true, true);
         TaskRestoreRegistry registry = new TaskRestoreRegistry(
@@ -102,6 +135,50 @@ class TaskRestoreRegistryTest {
         assertTrue(
                 factories.keySet().containsAll(Set.of(wait.name(), stay.name())),
                 "a plan restored with only one tool in its tree still carries a factory for a tool an edit adds: "
+                        + factories.keySet());
+    }
+
+    /**
+     * A free-time template and a reflex both queue {@code stay}, which the model may not draft into a plan. The restored
+     * plan still has to run it, so {@code plannable} must not decide which factories a plan carries.
+     */
+    @Test
+    void aRestoredPlanCarriesTheFactoryOfAToolOnlyATemplateQueues() {
+        TaskToolDefinition obtained = task("obtain_item", true, true);
+        TaskToolDefinition stay = task("stay", false, true);
+        TaskRestoreRegistry registry = new TaskRestoreRegistry(
+                Map.of(obtained.name(), obtained, stay.name(), stay),
+                Map.of(obtained.name(), obtained, stay.name(), stay),
+                Set.of(obtained.name(), stay.name()),
+                () -> null,
+                (owner, principal) -> null);
+        PlanDefinition definition = new PlanDefinition(List.of(
+                new PlanNode.Action(new QueuedStep(
+                        stay.name(),
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of())),
+                new PlanNode.Action(new QueuedStep(
+                        obtained.name(),
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of()))));
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long planId = queue.addStructuredPlan("restored", definition, PlanOptions.DEFAULT);
+
+        Map<String, PlanStepFactory> factories = registry.planFactories(queue).get(planId);
+
+        assertTrue(
+                factories.containsKey(stay.name()),
+                "a plan whose template queued a non-plannable step keeps its factory after the reload: "
                         + factories.keySet());
     }
 

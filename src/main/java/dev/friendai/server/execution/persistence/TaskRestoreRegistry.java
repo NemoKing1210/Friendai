@@ -120,9 +120,11 @@ public final class TaskRestoreRegistry {
     }
 
     /**
-     * One factory per plannable tool for every restored structured plan, not only the tools its current tree names: an
+     * One factory per restorable tool for every restored structured plan, not only the tools its current tree names: an
      * edit after the reload may add an action the plan never carried before, and a missing factory would abort the
-     * whole plan at that emission. Each factory still authorizes the emitted step's own principal.
+     * whole plan at that emission. {@code plannable} is not the filter: it says whether the model may draft the tool,
+     * while a template or a reflex may have queued a non-plannable one such as {@code stay}, and the plan still needs
+     * to run it after the reload. Each factory still authorizes the emitted step's own principal.
      */
     public Map<Long, Map<String, PlanStepFactory>> planFactories(JobQueue queue) {
         Map<Long, Map<String, PlanStepFactory>> result = new HashMap<>();
@@ -131,7 +133,7 @@ public final class TaskRestoreRegistry {
             Map<String, PlanStepFactory> byTool = new HashMap<>();
             for (var entry : taskTools.entrySet()) {
                 TaskToolDefinition def = entry.getValue();
-                if (def == null || !def.plannable()) continue;
+                if (def == null) continue;
                 byTool.put(entry.getKey(), new PlanStepFactory() {
                     @Override
                     public Task create(TaskContext context, QueuedStep step) {
@@ -156,11 +158,17 @@ public final class TaskRestoreRegistry {
         return taskTools.containsKey(tool);
     }
 
+    /**
+     * Whether every step of a saved tree still has a registered tool. {@code plannable} is not asked: a template or a
+     * reflex may have queued a step the model could not draft (a {@code stay}, for instance), and refusing the plan for
+     * that would discard work the player was relying on. A tool absent from the restorable registry is the real reason
+     * a restored plan cannot run, because the tool set changed between versions or an integration is missing.
+     */
     public boolean hasPlanTools(PlanRecord plan) {
         if (plan.definition() == null) return plan.cursor() == null;
         Map<String, TaskToolDefinition> definitions = new HashMap<>();
         collectPlanTools(plan.definition().nodes(), definitions);
-        return definitions.values().stream().allMatch(def -> def != null && def.plannable());
+        return definitions.values().stream().allMatch(java.util.Objects::nonNull);
     }
 
     public boolean authorized(Job job, UUID owner) {

@@ -78,7 +78,7 @@ public final class FarmingTools implements FeatureToolContributor {
                     return place.isEmpty() && optionalPos(a).isEmpty() ? task.movingToNearestWork() : task;
                 },
                 true,
-                TaskToolDefinition.QueueTraits.DEFAULT,
+                TaskToolDefinition.QueueTraits.DEFAULT.building(),
                 metadata("farm")));
         registry.registerTool(
                 new Tool<>() {
