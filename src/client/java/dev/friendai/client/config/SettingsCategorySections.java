@@ -550,6 +550,15 @@ final class SettingsCategorySections {
                                 IntegerFieldControllerBuilder.create(option).range(1, 50))
                         .build())
                 .option(Option.<Integer>createBuilder()
+                        .name(tr("friendai.config.pathing.search_budget_per_tick_ms"))
+                        .description(
+                                OptionDescription.of(tr("friendai.config.pathing.search_budget_per_tick_ms.tooltip")))
+                        .binding(
+                                50, () -> pathing.searchBudgetPerTickMs, value -> pathing.searchBudgetPerTickMs = value)
+                        .controller(option ->
+                                IntegerFieldControllerBuilder.create(option).range(5, 200))
+                        .build())
+                .option(Option.<Integer>createBuilder()
                         .name(tr("friendai.config.pathing.max_gather"))
                         .description(OptionDescription.of(tr("friendai.config.pathing.max_gather.tooltip")))
                         .binding(64, () -> pathing.maxGatherBlocks, value -> pathing.maxGatherBlocks = value)

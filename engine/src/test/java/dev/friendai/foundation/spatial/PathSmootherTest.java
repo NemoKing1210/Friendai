@@ -90,4 +90,14 @@ class PathSmootherTest {
         Path path = path(eastRun(1));
         assertSame(path, PathSmoother.simplify(path, FLOOR));
     }
+
+    @Test
+    void aRouteTooLongToSmoothCheaplyIsAdoptedAsSearched() {
+        Path path = path(eastRun(PathSmoother.MAX_SMOOTHED_STEPS + 1));
+
+        assertSame(
+                path,
+                PathSmoother.simplify(path, FLOOR),
+                "a long route is walked per node instead of paying a standable check per step outside the slice");
+    }
 }

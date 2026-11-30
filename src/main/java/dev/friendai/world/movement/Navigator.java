@@ -374,10 +374,11 @@ public final class Navigator {
     }
 
     private void stepSearch(TaskContext c) {
-        long budget = config().searchBudgetMs() * 1_000_000L;
+        // One server-wide slice per tick is shared by every companion searching now, so several difficult routes do
+        // not each cost a full budget on the same tick; the route already being walked also leaves room for its own
+        // executor in this tick.
+        long budget = c.searchBudgetNanos();
         if (executor != null) {
-            // The old route is walked in this tick as well, so the opportunistic re-plan takes half the budget: the
-            // whole tick then costs one search budget instead of two full phases.
             budget = Math.max(1L, budget / 2);
         }
         long begin = System.nanoTime();

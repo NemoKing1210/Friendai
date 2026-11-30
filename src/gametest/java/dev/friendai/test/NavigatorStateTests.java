@@ -18,6 +18,14 @@ import net.minecraft.world.phys.Vec3;
  */
 public class NavigatorStateTests {
 
+    /** A companion whose pathing may not leave the platform that starts at {@code base}. */
+    private static CompanionEntity platformWalker(GameTestHelper h, int base, int x, int z) {
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, x, base + 1, z);
+        c.setPathBounds(
+                new AABB(h.absoluteVec(new Vec3(-1, base - 1, -1)), h.absoluteVec(new Vec3(17, base + 12, 17))));
+        return c;
+    }
+
     private static CompanionEntity walker(GameTestHelper h, float x, float y, float z) {
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, x, y, z);
         // Several GameTests share one world: the search and the walk must stay inside this structure. The box is
@@ -94,6 +102,47 @@ public class NavigatorStateTests {
             // not look like a search already in progress.
             navigator.setGoal(new GoalPoint(far.x, far.y, far.z, 1.0, 2.0));
             h.assertTrue(navigator.searching(), "a new goal must restart a stopped navigator");
+        });
+    }
+
+    /**
+     * Two companions searching in the same server tick share one slice: neither may spend the whole per-tick
+     * allowance on its own route, and both keep making progress until each has its route.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void twoCompanionsSearchOnOneSharedTickSlice(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 300, 16);
+        CompanionEntity first = platformWalker(h, 300, 2, 2);
+        CompanionEntity second = platformWalker(h, 300, 2, 12);
+        TaskContext firstContext = new TaskContext(first, h.getLevel());
+        TaskContext secondContext = new TaskContext(second, h.getLevel());
+        Navigator firstNavigator = new Navigator(firstContext, true);
+        Navigator secondNavigator = new Navigator(secondContext, true);
+        Vec3 firstGoal = h.absoluteVec(new Vec3(11.5, 301, 2.5));
+        Vec3 secondGoal = h.absoluteVec(new Vec3(11.5, 301, 12.5));
+        firstNavigator.setGoal(new GoalPoint(firstGoal.x, firstGoal.y, firstGoal.z, 1.0, 2.0));
+        secondNavigator.setGoal(new GoalPoint(secondGoal.x, secondGoal.y, secondGoal.z, 1.0, 2.0));
+
+        boolean[] firstPlanned = {false};
+        boolean[] secondPlanned = {false};
+        java.util.concurrent.atomic.AtomicInteger tickCount = new java.util.concurrent.atomic.AtomicInteger();
+        h.succeedWhen(() -> {
+            tickCount.incrementAndGet();
+            firstNavigator.tick(firstContext);
+            secondNavigator.tick(secondContext);
+            firstPlanned[0] |= firstNavigator.plan() != null || firstNavigator.state() == Navigator.State.ARRIVED;
+            secondPlanned[0] |= secondNavigator.plan() != null || secondNavigator.state() == Navigator.State.ARRIVED;
+            // A shared slice that starved one search would show up as a companion that never got a route at all.
+            h.assertTrue(
+                    firstPlanned[0] && secondPlanned[0],
+                    "both companions must get a route from the shared slice at tick " + tickCount.get() + ": "
+                            + firstNavigator.state() + "/" + secondNavigator.state() + " ["
+                            + firstNavigator.lastSearch() + "] | [" + secondNavigator.lastSearch() + "]");
+            h.assertTrue(
+                    firstNavigator.state() == Navigator.State.ARRIVED
+                            && secondNavigator.state() == Navigator.State.ARRIVED,
+                    "both shared companions must arrive: " + firstNavigator.state() + "/" + secondNavigator.state()
+                            + " " + firstNavigator.lastSearch() + " | " + secondNavigator.lastSearch());
         });
     }
 

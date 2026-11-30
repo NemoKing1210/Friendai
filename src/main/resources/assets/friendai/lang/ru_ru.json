@@ -901,6 +901,8 @@
   "friendai.config.pathing.allow_place": "Разрешать ставить блоки по пути",
   "friendai.config.pathing.search_budget_ms": "Бюджет поиска пути (мс)",
   "friendai.config.pathing.search_budget_ms.tooltip": "Сколько времени поиск пути может тратить за тик (1–50 мс, по умолчанию 2). Больше — быстрее находит путь, но может влиять на FPS.",
+  "friendai.config.pathing.search_budget_per_tick_ms": "Общий поиск пути за тик сервера (мс)",
+  "friendai.config.pathing.search_budget_per_tick_ms.tooltip": "Сколько всего времени все компаньоны вместе могут тратить за один тик сервера на поиск пути (5–200 мс, по умолчанию 50). У каждого поиска остаётся свой бюджет, а загруженный сервер делит общее время поровну.",
   "friendai.config.pathing.max_gather": "Блоков собирается по пути",
   "friendai.config.pathing.max_gather.tooltip": "Сколько блоков компаньон может собрать по пути (1–256, по умолчанию 64).",
   "friendai.config.places.enabled": "Запоминать места",

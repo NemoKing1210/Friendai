@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.237.6] - 2026-11-30
+
+### Changed
+
+- Several companions searching for a route on the same server tick now share one time allowance instead of each taking a full one, so a busy server no longer freezes when many of them are trying to find their way at once. A lone companion searches exactly as before, and the new "Shared path search per server tick" setting bounds the total.
+
 ## [0.237.5] - 2026-11-30
 
 ### Fixed

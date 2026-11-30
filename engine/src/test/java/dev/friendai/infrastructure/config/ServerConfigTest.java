@@ -206,6 +206,7 @@ class ServerConfigTest {
         assertEquals(2, c.pathing.searchBudgetMs);
         assertEquals(20_000, c.pathing.maxNodes);
         assertEquals(64, c.pathing.maxGatherBlocks);
+        assertEquals(50, c.pathing.searchBudgetPerTickMs);
         assertTrue(c.pathing.breakBlacklist.contains("#minecraft:planks"));
         assertFalse(c.pathing.breakBlacklist.stream().anyMatch(entry -> entry.contains("terracotta")));
         assertEquals(ServerConfig.VERSION, c.version);
@@ -248,10 +249,12 @@ class ServerConfigTest {
         c.pathing.searchBudgetMs = 50;
         c.pathing.maxNodes = 10;
         c.pathing.maxGatherBlocks = -1;
+        c.pathing.searchBudgetPerTickMs = 1;
         c.validate();
         assertEquals(10, c.pathing.searchBudgetMs);
         assertEquals(1000, c.pathing.maxNodes);
         assertEquals(0, c.pathing.maxGatherBlocks);
+        assertEquals(5, c.pathing.searchBudgetPerTickMs);
     }
 
     @Test

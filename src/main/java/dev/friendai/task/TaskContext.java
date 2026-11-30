@@ -150,6 +150,19 @@ public record TaskContext(
         return serverSettings.breakList();
     }
 
+    /**
+     * The nanos this tick may spend on one route search: one server-wide slice shared by every companion, so several
+     * difficult routes on the same tick cost the server one search budget rather than one each. A lone companion
+     * still receives its own {@code pathing.searchBudgetMs} when that is smaller than the whole tick's slice.
+     */
+    public long searchBudgetNanos() {
+        long each = Math.max(0, pathingConfig().searchBudgetMs()) * 1_000_000L;
+        if (each == 0L) return 0L; // a caller that switched searching off keeps it off
+        long tick = Math.max(0, pathingConfig().searchBudgetPerTickMs()) * 1_000_000L;
+        long share = runtime().searchBudget().open(level.getGameTime(), tick, System::nanoTime);
+        return Math.min(each, share);
+    }
+
     public BlockList placeList() {
         return serverSettings.placeList();
     }

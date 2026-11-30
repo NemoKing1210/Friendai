@@ -904,6 +904,8 @@
   "friendai.config.pathing.allow_place": "Platzieren auf dem Weg erlauben",
   "friendai.config.pathing.search_budget_ms": "Budgets für Pfadsuche (ms)",
   "friendai.config.pathing.search_budget_ms.tooltip": "Zeit, die eine Pfadsuche pro Tick nutzen darf (1–50 ms, Standard 2). Höhere Werte finden Pfade schneller, können aber Bildrate kosten.",
+  "friendai.config.pathing.search_budget_per_tick_ms": "Geteilte Pfadsuche pro Server-Tick (ms)",
+  "friendai.config.pathing.search_budget_per_tick_ms.tooltip": "Gesamtzeit, die alle Begleiter zusammen pro Server-Tick für Pfadsuchen nutzen dürfen (5–200 ms, Standard 50). Jede Suche behält ihr eigenes Budget; ein ausgelasteter Server teilt die Gesamtzeit gerecht auf.",
   "friendai.config.pathing.max_gather": "Blöcke auf dem Weg sammeln",
   "friendai.config.pathing.max_gather.tooltip": "Wie viele Blöcke der Begleiter auf dem Weg sammeln darf (1–256, Standard 64).",
   "friendai.config.places.enabled": "Orte merken",

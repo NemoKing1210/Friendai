@@ -70,6 +70,9 @@ public final class ServerRuntime implements AutoCloseable {
     private final PlaceViewStream placeViewStream;
     /** When this server's players left, so a genuine return can be mentioned once; dropped with the runtime. */
     private final AwayBook awayBook = new AwayBook();
+    /** One search allowance shared by every companion route in the same server tick. */
+    private final dev.friendai.foundation.spatial.TickSearchBudget searchBudget =
+            new dev.friendai.foundation.spatial.TickSearchBudget();
 
     private boolean acceptingWork = true;
     private boolean closed;
@@ -249,6 +252,11 @@ public final class ServerRuntime implements AutoCloseable {
 
     public ServerSettings settings() {
         return services.settings();
+    }
+
+    /** The search slice every companion route in one tick shares; see {@code TaskContext.searchBudgetNanos}. */
+    public dev.friendai.foundation.spatial.TickSearchBudget searchBudget() {
+        return searchBudget;
     }
 
     public ServerConfig config() {

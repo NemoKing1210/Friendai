@@ -901,6 +901,8 @@
   "friendai.config.pathing.allow_place": "允许途中放置",
   "friendai.config.pathing.search_budget_ms": "寻路预算（毫秒）",
   "friendai.config.pathing.search_budget_ms.tooltip": "每次寻路每个 tick 可使用的时间（1–50 毫秒，默认 2）。更高会更快找到路径，但可能影响帧率。",
+  "friendai.config.pathing.search_budget_per_tick_ms": "每服务器 tick 共享寻路时间（毫秒）",
+  "friendai.config.pathing.search_budget_per_tick_ms.tooltip": "所有同伴在一个服务器 tick 内寻路总共可花费的时间（5–200 毫秒，默认 50）。每次搜索仍保留自己的预算，繁忙服务器会公平分配总时间。",
   "friendai.config.pathing.max_gather": "途中收集方块数",
   "friendai.config.pathing.max_gather.tooltip": "同伴在寻路途中可以收集多少方块（1–256，默认 64）。",
   "friendai.config.places.enabled": "记住地点",

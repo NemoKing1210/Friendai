@@ -283,6 +283,8 @@ public class ServerConfig {
         public int searchBudgetMs = 2;
         public int maxNodes = 20_000;
         public int maxGatherBlocks = 64;
+        /** How much time one server tick may spend on route searches across every companion. */
+        public int searchBudgetPerTickMs = 50;
 
         public PathingConfig toPathingConfig() {
             return new PathingConfig(
@@ -292,7 +294,8 @@ public class ServerConfig {
                     placeBlacklist == null ? List.of() : placeBlacklist,
                     searchBudgetMs,
                     maxNodes,
-                    maxGatherBlocks);
+                    maxGatherBlocks,
+                    searchBudgetPerTickMs);
         }
     }
 
@@ -558,6 +561,8 @@ public class ServerConfig {
         pathing.searchBudgetMs = clamp(problems, "pathing.searchBudgetMs", pathing.searchBudgetMs, 1, 10);
         pathing.maxNodes = clamp(problems, "pathing.maxNodes", pathing.maxNodes, 1_000, 100_000);
         pathing.maxGatherBlocks = clamp(problems, "pathing.maxGatherBlocks", pathing.maxGatherBlocks, 0, 256);
+        pathing.searchBudgetPerTickMs =
+                clamp(problems, "pathing.searchBudgetPerTickMs", pathing.searchBudgetPerTickMs, 5, 200);
         if (mining == null) {
             mining = new MiningSection();
             problems.add("mining was missing");

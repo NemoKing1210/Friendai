@@ -904,6 +904,8 @@
   "friendai.config.pathing.allow_place": "Permitir colocar no caminho",
   "friendai.config.pathing.search_budget_ms": "Orçamento de busca de caminho (ms)",
   "friendai.config.pathing.search_budget_ms.tooltip": "Tempo que uma busca de caminho pode usar por tick (1–50 ms, padrão 2). Mais alto encontra antes, mas pode custar FPS.",
+  "friendai.config.pathing.search_budget_per_tick_ms": "Busca de caminho compartilhada por tick (ms)",
+  "friendai.config.pathing.search_budget_per_tick_ms.tooltip": "Tempo total que todos os companheiros juntos podem gastar por tick do servidor buscando caminhos (5–200 ms, padrão 50). Cada busca mantém o próprio orçamento e um servidor ocupado divide o total de forma justa.",
   "friendai.config.pathing.max_gather": "Blocos coletados no caminho",
   "friendai.config.pathing.max_gather.tooltip": "Quantos blocos o companheiro pode coletar ao rotear (1–256, padrão 64).",
   "friendai.config.places.enabled": "Lembrar lugares",

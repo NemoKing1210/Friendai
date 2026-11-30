@@ -213,6 +213,41 @@ class PathSearchTest {
     }
 
     @Test
+    void aSliceSpentByExpensiveNodesStopsAtTheNextMeasuredCheck() {
+        GridCellView view = wallGrid(20, 14, 10, 13, '#');
+        GoalPoint goal = point(18.5, 1, 0.5);
+        // Every candidate step the generator offers advances the clock, so each expansion costs far more than the
+        // whole slice: a fixed sixteen-node cadence would expand the full batch before noticing.
+        java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong();
+        PathSearch search = new PathSearch(
+                view, COSTS, goal, new Node(1, 1, 0), new SearchOptions(20_000, 64, 0, 1), (freshView, step) -> {
+                    now.addAndGet(100_000L);
+                    return java.util.Optional.of(step);
+                });
+
+        SearchResult result = search.step(1_000_000L, now::get);
+
+        assertEquals(SearchResult.Status.RUNNING, result.status());
+        assertTrue(search.expanded() <= 10, "expanded " + search.expanded() + " nodes for a 1 ms slice");
+    }
+
+    @Test
+    void aLargeSliceDoesNotPayForAClockReadOnEveryNode() {
+        GridCellView view = new GridCellView("####################", "....................", "....................");
+        PathSearch search = search(view, new Node(1, 1, 0), point(8.5, 1, 0.5), 20_000, 0);
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+
+        search.step(Long.MAX_VALUE / 2, () -> {
+            reads.incrementAndGet();
+            return 0L;
+        });
+
+        assertTrue(
+                search.expanded() > 6, "the run must expand enough nodes to judge the cadence: " + search.expanded());
+        assertTrue(reads.get() <= 3, "reads " + reads.get() + " clock values for " + search.expanded() + " nodes");
+    }
+
+    @Test
     void nodeLimitGivesPartialCloser() {
         GridCellView view = new GridCellView("####################", "....................", "....................");
         GoalPoint goal = point(19.5, 1, 0.5);

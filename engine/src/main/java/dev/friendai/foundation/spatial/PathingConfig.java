@@ -16,7 +16,8 @@ public record PathingConfig(
         List<String> placeBlacklist,
         int searchBudgetMs,
         int maxNodes,
-        int maxGatherBlocks) {
+        int maxGatherBlocks,
+        int searchBudgetPerTickMs) {
 
     /**
      * How far from the start a search may look, in blocks along each horizontal axis. Shared with the callers that
@@ -63,7 +64,8 @@ public record PathingConfig(
             List.of(),
             2,
             20_000,
-            64);
+            64,
+            50);
 
     public PathingConfig {
         breakBlacklist = List.copyOf(breakBlacklist);
@@ -73,7 +75,14 @@ public record PathingConfig(
     /** A copy with digging and placing switched; every limit and blacklist is kept. */
     public PathingConfig withActions(boolean allowBreak, boolean allowPlace) {
         return new PathingConfig(
-                allowBreak, allowPlace, breakBlacklist, placeBlacklist, searchBudgetMs, maxNodes, maxGatherBlocks);
+                allowBreak,
+                allowPlace,
+                breakBlacklist,
+                placeBlacklist,
+                searchBudgetMs,
+                maxNodes,
+                maxGatherBlocks,
+                searchBudgetPerTickMs);
     }
 
     /**
@@ -88,6 +97,13 @@ public record PathingConfig(
             }
         }
         return new PathingConfig(
-                allowBreak, allowPlace, extended, placeBlacklist, searchBudgetMs, maxNodes, maxGatherBlocks);
+                allowBreak,
+                allowPlace,
+                extended,
+                placeBlacklist,
+                searchBudgetMs,
+                maxNodes,
+                maxGatherBlocks,
+                searchBudgetPerTickMs);
     }
 }

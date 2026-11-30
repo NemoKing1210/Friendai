@@ -59,6 +59,8 @@ public final class PathSearch {
     private final double startHeuristic;
 
     private long sequence;
+    private long sliceNanos;
+    private int sliceStartExpanded;
     private int expanded;
     private Record best;
     private double bestHeuristic;
@@ -93,15 +95,22 @@ public final class PathSearch {
             return finished;
         }
         long begin = nanoClock.getAsLong();
+        sliceNanos = budgetNanos;
+        sliceStartExpanded = expanded;
+        // The check is scheduled at the expansion that ends the measured slice, not at a fixed count of nodes: a few
+        // expensive expansions between two clock reads would otherwise finish far past a small shared slice, which is
+        // what lets several companions searching on one tick stay inside the server's allowance.
         int sinceClock = 0;
         while (!open.isEmpty() && expanded < options.maxNodes()) {
-            // The clock is a system call: read it every few nodes, and always before the first so a budget of 0
-            // expands nothing.
+            // The clock is a system call: read it only when the measured slice may be over — always before the first
+            // expansion, so a budget of 0 expands nothing — and then every {@link #CLOCK_INTERVAL} expansions at most.
             if (sinceClock-- == 0) {
-                if (nanoClock.getAsLong() - begin >= budgetNanos) {
+                long now = nanoClock.getAsLong();
+                long left = budgetNanos - (now - begin);
+                if (left <= 0L) {
                     break;
                 }
-                sinceClock = CLOCK_INTERVAL - 1;
+                sinceClock = expansionsWithin(left);
             }
             Entry entry = open.poll();
             Record record = entry.record();
@@ -130,6 +139,26 @@ public final class PathSearch {
             finished = finish();
         }
         return finished == null ? SearchResult.running() : finished;
+    }
+
+    /**
+     * How many further expansions the measured remainder may afford before the clock is read again. The estimate is
+     * the node rate this call has measured, and never more than {@link #CLOCK_INTERVAL} expansions or half the rest of
+     * the budget: a larger guess is what would let a small shared slice overrun while a large one keeps paying for
+     * clock reads it does not need.
+     */
+    private int expansionsWithin(long remainderNanos) {
+        long elapsed = Math.max(0L, sliceNanos) - remainderNanos;
+        // The first slice has no rate of its own yet: the count before the first clock read seeds one, and a later
+        // slice measures from both.
+        long expansions = expanded - sliceStartExpanded;
+        if (elapsed <= 0L || expansions <= 0L) {
+            return CLOCK_INTERVAL / 2;
+        }
+        long perNode = Math.max(1L, elapsed / expansions);
+        long fit = remainderNanos / perNode;
+        // Half the remainder, so one slow expansion cannot spend the whole rest before the next clock read.
+        return (int) Math.max(0L, Math.min(CLOCK_INTERVAL - 1L, fit / 2));
     }
 
     /** How many nodes have been expanded so far, across all calls. */

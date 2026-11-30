@@ -593,7 +593,7 @@ public class ExcavationTests {
      * 200-tick stall fallback fires deterministically instead of racing a real search.
      */
     private static PathingConfig stalledPathing() {
-        return new PathingConfig(true, true, PathingConfig.DEFAULTS.breakBlacklist(), List.of(), 0, 20_000, 64);
+        return new PathingConfig(true, true, PathingConfig.DEFAULTS.breakBlacklist(), List.of(), 0, 20_000, 64, 50);
     }
 
     /** A runner whose own task context carries the stalled pathing config; the task cannot walk to its region. */

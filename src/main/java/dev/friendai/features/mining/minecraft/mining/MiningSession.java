@@ -1181,8 +1181,9 @@ public final class MiningSession {
         companion.owner().ifPresent(player -> player.sendSystemMessage(Components.of(message), true));
     }
 
+    /** The shared per-tick search slice: mining and exploration searches obey the same server-wide allowance. */
     private long searchBudget(TaskContext context) {
-        return Math.max(0, context.pathingConfig().searchBudgetMs()) * 1_000_000L;
+        return context.searchBudgetNanos();
     }
 
     private ExcavationGuard guard(TaskContext context) {

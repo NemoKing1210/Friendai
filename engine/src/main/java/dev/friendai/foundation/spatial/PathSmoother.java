@@ -14,13 +14,19 @@ import java.util.List;
  * has closed is left split.
  */
 public final class PathSmoother {
+    /**
+     * The longest route that is smoothed. The pass costs one standable check per step, and it runs while the search's
+     * own time slice is already spent, so a route long enough to make that check dominate is adopted as searched: the
+     * executor walks per-node steps perfectly well, only with one re-aim per block.
+     */
+    public static final int MAX_SMOOTHED_STEPS = 1_024;
 
     private PathSmoother() {}
 
     /** A route with each collinear plain run merged; the same instance when nothing can be merged. */
     public static Path simplify(Path path, CellView view) {
         List<PathStep> steps = path.steps();
-        if (steps.size() < 2) {
+        if (steps.size() < 2 || steps.size() > MAX_SMOOTHED_STEPS) {
             return path;
         }
         List<PathStep> merged = new ArrayList<>(steps.size());

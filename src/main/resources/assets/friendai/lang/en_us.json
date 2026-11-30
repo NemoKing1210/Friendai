@@ -904,6 +904,8 @@
   "friendai.config.pathing.allow_place": "Allow placing on the way",
   "friendai.config.pathing.search_budget_ms": "Path search budget (ms)",
   "friendai.config.pathing.search_budget_ms.tooltip": "Time one path search may spend per tick (1–50 ms, default 2). Higher values find paths sooner but can cost frame time.",
+  "friendai.config.pathing.search_budget_per_tick_ms": "Shared path search per server tick (ms)",
+  "friendai.config.pathing.search_budget_per_tick_ms.tooltip": "Total time all companions together may spend searching for routes in one server tick (5–200 ms, default 50). Each search still keeps its own per-tick budget, and a busy server shares the total fairly.",
   "friendai.config.pathing.max_gather": "Blocks gathered on the way",
   "friendai.config.pathing.max_gather.tooltip": "How many blocks the companion may gather while routing (1–256, default 64).",
   "friendai.config.places.enabled": "Remember places",

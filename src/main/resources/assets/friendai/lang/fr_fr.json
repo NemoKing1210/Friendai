@@ -904,6 +904,8 @@
   "friendai.config.pathing.allow_place": "Autoriser la pose en chemin",
   "friendai.config.pathing.search_budget_ms": "Budget de recherche de chemin (ms)",
   "friendai.config.pathing.search_budget_ms.tooltip": "Temps qu’une recherche de chemin peut utiliser par tick (1–50 ms, défaut 2). Plus haut trouve plus vite mais peut coûter des images.",
+  "friendai.config.pathing.search_budget_per_tick_ms": "Recherche de chemin partagée par tick (ms)",
+  "friendai.config.pathing.search_budget_per_tick_ms.tooltip": "Temps total que tous les compagnons ensemble peuvent consacrer aux recherches de chemin par tick du serveur (5–200 ms, défaut 50). Chaque recherche garde son propre budget et un serveur chargé partage le total équitablement.",
   "friendai.config.pathing.max_gather": "Blocs récoltés en chemin",
   "friendai.config.pathing.max_gather.tooltip": "Combien de blocs le compagnon peut récolter en chemin (1–256, défaut 64).",
   "friendai.config.places.enabled": "Mémoriser les lieux",
