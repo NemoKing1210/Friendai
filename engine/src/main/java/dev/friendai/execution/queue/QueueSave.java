@@ -19,9 +19,29 @@ public final class QueueSave {
 
     private QueueSave() {}
 
-    public record Decoded(JobQueue queue, long activeJobId) {}
+    public record Decoded(JobQueue queue, List<Long> activeJobIds) {
+        public Decoded {
+            activeJobIds = activeJobIds == null ? List.of() : List.copyOf(activeJobIds);
+        }
 
-    public static JsonObject encode(JobQueue queue, long activeJobId) {
+        /** The one-activation form every caller that predates several running rows still uses. */
+        public Decoded(JobQueue queue, long activeJobId) {
+            this(queue, activeJobId == 0 ? List.of() : List.of(activeJobId));
+        }
+
+        /** The first active job, for the one-activation paths that predate several running rows. */
+        public long activeJobId() {
+            return activeJobIds.isEmpty() ? 0 : activeJobIds.getFirst();
+        }
+    }
+
+    /**
+     * Encodes the queue and the jobs whose activations are live: the active one, every parked one and every restored
+     * one waiting for its owner. A save that carries several is what lets a reload bring each held job back with its
+     * own checkpoint; a queue with no live activation writes an empty list, which an older reader still understands as
+     * "no active job".
+     */
+    public static JsonObject encode(JobQueue queue, List<Long> activeJobIds) {
         JsonObject root = new JsonObject();
         root.addProperty("clock", queue.clock());
         root.addProperty("nextJob", queue.nextJobId());
@@ -99,11 +119,19 @@ public final class QueueSave {
             holds.add(o);
         }
         root.add("holds", holds);
-        root.addProperty("active", activeJobId);
+        root.addProperty("active", activeJobIds.isEmpty() ? 0 : activeJobIds.getFirst());
+        JsonArray running = new JsonArray();
+        for (long id : activeJobIds) running.add(id);
+        root.add("running", running);
         String result = root.toString();
         if (result.getBytes(StandardCharsets.UTF_8).length > MAX_SAVE_CHARS)
             throw new IllegalStateException("queue save exceeds size limit");
         return root;
+    }
+
+    /** The old single-id encoding, kept for callers that carry exactly one active job. */
+    public static JsonObject encode(JobQueue queue, long activeJobId) {
+        return encode(queue, activeJobId == 0 ? List.of() : List.of(activeJobId));
     }
 
     public static Optional<Decoded> decode(JsonObject root, QueueLimits limits) {
@@ -245,14 +273,26 @@ public final class QueueSave {
                 }
             }
             if (holds.size() > JobQueue.MAX_HOLDS) return Optional.empty();
+            // Which jobs carry a live activation. A save written before a body could keep several names one under
+            // "active"; a later save also lists every one under "running", so a reload can bring each back with its
+            // own checkpoint instead of discarding the queue because two rows are RUNNING.
+            List<Long> activeJobIds = new ArrayList<>();
+            Set<Long> runningIds = new HashSet<>();
+            for (Job job : jobs) if (job.state() == JobState.RUNNING) runningIds.add(job.id());
             long active = root.get("active").getAsLong();
-            long runningCount =
-                    jobs.stream().filter(j -> j.state() == JobState.RUNNING).count();
-            if (runningCount > 1) return Optional.empty();
-            boolean activeFound = false;
-            for (Job job : jobs) if (job.id() == active && job.state() == JobState.RUNNING) activeFound = true;
-            if (active != 0 && !activeFound) active = 0;
-            if (active == 0 && runningCount == 1) return Optional.empty();
+            if (active != 0 && runningIds.contains(active) && !activeJobIds.contains(active)) {
+                activeJobIds.add(0, active);
+            }
+            if (root.has("running")) {
+                for (var e : root.getAsJsonArray("running")) {
+                    long id = e.getAsLong();
+                    if (runningIds.contains(id) && !activeJobIds.contains(id)) activeJobIds.add(id);
+                }
+            } else if (activeJobIds.isEmpty() && runningIds.size() == 1) {
+                // A document written before a body could keep several live activations but that lost its id: the one
+                // RUNNING row is the active work, so it is restored rather than the queue being dropped whole.
+                activeJobIds.addAll(runningIds);
+            }
             JobQueue q = JobQueue.restore(
                     limits,
                     root.get("clock").getAsLong(),
@@ -272,9 +312,10 @@ public final class QueueSave {
                         + " could not be continued: its saved step no longer matched the job it pointed at;"
                         + " other queued work was kept");
             }
-            if (active != 0 && q.job(active).isEmpty()) active = 0;
+            // A poisoned plan may have withdrawn the row that carried an activation; the list names only live rows.
+            activeJobIds.removeIf(id -> q.job(id).isEmpty());
             for (String notice : holdNotices) q.addHoldNotice(notice);
-            return Optional.of(new Decoded(q, active));
+            return Optional.of(new Decoded(q, activeJobIds));
         } catch (RuntimeException ignored) {
             return Optional.empty();
         }

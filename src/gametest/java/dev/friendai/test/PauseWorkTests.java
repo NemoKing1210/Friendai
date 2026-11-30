@@ -30,6 +30,9 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.Vec3;
 
 /** The owner's pause, logout and stop hold the runner the same way, and only the owner's own pause outlives a restart. */
@@ -445,6 +448,120 @@ public class PauseWorkTests {
                 "once its wake passes the action is evaluated: "
                         + coordinator.queue().jobs());
         h.succeed();
+    }
+
+    /**
+     * Two independent queued jobs each give up the body and stay parked; a save written while both wait carries both
+     * their checkpoints, and a reload keeps each job instead of keeping only the last one or discarding the queue.
+     * Each job then runs to its end once, from the point it was parked.
+     */
+    @GameTest(maxTicks = 400)
+    public void twoParkedJobsKeepTheirOwnCheckpointsAcrossASave(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        var coordinator = companion.executionCoordinator();
+        coordinator.resume();
+        UUID principal = owner.getUUID();
+        long digJob = coordinator.enqueue(
+                new QueuedStep(
+                        "stay",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        principal,
+                        false),
+                context -> new StayTask(120));
+        for (int i = 0; i < 3 && !coordinator.runningJobIs(digJob); i++) coordinator.tick();
+        h.assertTrue(coordinator.runningJobIs(digJob), "the first job starts");
+        for (int i = 0; i < 3; i++) coordinator.tick();
+        // The owner parks it: the body is free, the job keeps its place and its activation stays parked.
+        coordinator.queue().setHold(HoldKey.job(digJob), QueueHold.pause("owner"));
+        coordinator.tick();
+        h.assertTrue(coordinator.current().isEmpty(), "the held job gave up the body");
+
+        long buildJob = coordinator.enqueue(
+                new QueuedStep(
+                        "stay",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        principal,
+                        false),
+                context -> new StayTask(120));
+        for (int i = 0; i < 4 && !coordinator.runningJobIs(buildJob); i++) coordinator.tick();
+        h.assertTrue(coordinator.runningJobIs(buildJob), "the unrelated ready job uses the body");
+        coordinator.queue().setHold(HoldKey.job(buildJob), QueueHold.pause("owner"));
+        coordinator.tick();
+        h.assertTrue(coordinator.current().isEmpty(), "both jobs are parked and the body is free");
+
+        // A third job with no hold takes the body; both parked activations must survive it.
+        long tidyJob = coordinator.enqueue(
+                new QueuedStep(
+                        "stay",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        principal,
+                        false),
+                context -> new StayTask(5));
+        for (int i = 0; i < 40 && coordinator.queue().job(tidyJob).isPresent(); i++) coordinator.tick();
+        h.assertTrue(coordinator.queue().job(tidyJob).isEmpty(), "the unrelated job finished");
+
+        // Save and reload the companion the way a real restart does; the pause holds travel with the queue.
+        TagValueOutput output = TagValueOutput.createWithContext(
+                ProblemReporter.DISCARDING, h.getLevel().registryAccess());
+        companion.saveWithoutId(output);
+        CompanionEntity restored = h.spawn(FriendaiEntities.COMPANION, 5, 2, 5);
+        restored.load(
+                TagValueInput.create(ProblemReporter.DISCARDING, h.getLevel().registryAccess(), output.buildResult()));
+        var reloaded = restored.executionCoordinator();
+        h.assertTrue(
+                reloaded.queue()
+                        .job(digJob)
+                        .map(job -> job.state() == dev.friendai.execution.queue.JobState.RUNNING)
+                        .orElse(false),
+                "the parked first job keeps its place across the save: "
+                        + reloaded.queue().jobs());
+        h.assertTrue(
+                reloaded.queue()
+                        .job(buildJob)
+                        .map(job -> job.state() == dev.friendai.execution.queue.JobState.RUNNING)
+                        .orElse(false),
+                "the parked second job keeps its place across the save: "
+                        + reloaded.queue().jobs());
+
+        reloaded.queue().release(HoldKey.job(digJob));
+        reloaded.queue().release(HoldKey.job(buildJob));
+        CompanionManager.get(h.getLevel().getServer()).register(restored);
+        GameTestSupport.runtime(h.getLevel().getServer()).sessions().onOwnerJoined(owner.getUUID());
+        h.succeedWhen(() -> {
+            for (int i = 0; i < 400; i++) reloaded.tick();
+            h.assertTrue(
+                    reloaded.queue().job(digJob).isEmpty(),
+                    "the first job completed once: " + reloaded.queue().jobs());
+            h.assertTrue(
+                    reloaded.queue().job(buildJob).isEmpty(),
+                    "the second job completed once: " + reloaded.queue().jobs());
+            for (int i = 0; i < 10 && !reloaded.current().isEmpty(); i++) reloaded.tick();
+            h.assertTrue(
+                    reloaded.current().map(task -> task.type().equals("follow")).orElse(true),
+                    "the body returned to the follow, not to a stuck activation: "
+                            + reloaded.current().orElse(null));
+        });
     }
 
     /** Counts its ticks and finishes after the first one, so a preempting job hands the body back. */

@@ -161,14 +161,13 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     private boolean manualPause;
 
     private boolean stoppedByOrder;
-    /** A restored task held back because its owner was away; resume() starts it before the queue. */
-    private Task pendingRestoredTask;
 
-    private long pendingRestoredJobId;
-    /** The active budget the pending restored task already spent before the save, and the timeout it ran under. */
-    private int pendingRestoredElapsedTicks;
-
-    private int pendingRestoredTimeoutSec;
+    /**
+     * One restored activation the save carried and the runner has not started yet. It waits for the owner to come
+     * back (or for the free-time policy to resume the runner), because the owner's pause must outlive the reload; a
+     * save may carry several, and each belongs to its own job.
+     */
+    public record RestoredActivation(Task task, long jobId, int elapsedTicks, int timeoutSec) {}
 
     private final HoldRegistry holds = new HoldRegistry();
 
@@ -438,42 +437,49 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         });
     }
 
+    private final java.util.List<RestoredActivation> pendingRestored = new java.util.ArrayList<>();
+
     /**
-     * Drops a restored task that waits for the owner, so a stop or dismissal covers it too. The task never started,
-     * so it has no slot of its own in the active or frozen task and no queue job.
+     * Drops every restored task that waits for the owner, so a stop or dismissal covers it too. None of them started,
+     * so none has a slot of its own in the active or parked tasks and none owns a queue job yet.
      */
     public void discardPendingRestored() {
-        pendingRestoredTask = null;
-        pendingRestoredJobId = 0;
-        pendingRestoredElapsedTicks = 0;
-        pendingRestoredTimeoutSec = 0;
+        pendingRestored.clear();
     }
 
+    /**
+     * Starts the restored activations the save carried once the runner may run: the owner is back and the owner's
+     * pause — which may have come back with the save — is released. One takes the body; the rest stay queued here and
+     * are started one at a time as the body frees, so every saved checkpoint keeps its own job and budget.
+     */
     private void startPendingRestoredTask() {
         if (suspended) {
             return; // Kept for the next resume: a manual pause must not start what it was holding.
         }
-        Task task = pendingRestoredTask;
-        long jobId = pendingRestoredJobId;
-        int elapsed = pendingRestoredElapsedTicks;
-        int timeoutSec = pendingRestoredTimeoutSec;
-        if (task == null) return;
-        if (jobId == 0 && companion.owner().isEmpty()) {
-            // Owner work restored from a save waits for its owner; the offline free-time policy resumes the runner
-            // without meaning to start it.
-            return;
+        if (pendingRestored.isEmpty()) return;
+        for (RestoredActivation activation : java.util.List.copyOf(pendingRestored)) {
+            long jobId = activation.jobId();
+            if (jobId == 0) {
+                // A stand-alone task has no queue row of its own and waits for the owner, never for a job.
+                if (companion.owner().isEmpty()) continue;
+                pendingRestored.remove(activation);
+                restore(activation.task(), activation.elapsedTicks(), activation.timeoutSec());
+                continue;
+            }
+            Job job = queueDriver.queue().job(jobId).orElse(null);
+            if (job == null || job.state() != JobState.RUNNING) {
+                pendingRestored.remove(activation);
+                continue;
+            }
+            if (activeTask() != null) return;
+            pendingRestored.remove(activation);
+            startRestoredTask(activation.task(), job, activation.elapsedTicks(), activation.timeoutSec());
         }
-        pendingRestoredTask = null;
-        pendingRestoredJobId = 0;
-        pendingRestoredElapsedTicks = 0;
-        pendingRestoredTimeoutSec = 0;
-        if (jobId == 0) {
-            restore(task, elapsed, timeoutSec);
-            return;
-        }
-        Job job = queueDriver.queue().job(jobId).orElse(null);
-        if (job == null || job.state() != JobState.RUNNING) return;
-        startRestoredTask(task, job, elapsed, timeoutSec);
+    }
+
+    /** Whether a saved activation still waits here for the body or for its owner. */
+    private boolean hasPendingRestored() {
+        return !pendingRestored.isEmpty();
     }
 
     @Override
@@ -587,6 +593,21 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     /** The tool that started the running task, empty when nothing runs. */
     public String currentToolName() {
         return activeTask() == null ? "" : activeTask().toolName();
+    }
+
+    /**
+     * Whether any parked activation may take the body back now: its job is still queued and RUNNING and the owner is
+     * not holding it. When none may, unrelated ready work is dispatched instead.
+     */
+    private boolean anyParkedMayRun() {
+        JobQueue queue = queueDriver.queue();
+        for (ActiveTaskController.Parked entry : activeTasks.allParked()) {
+            Job job = queue.job(entry.task().jobId()).orElse(null);
+            if (job != null && job.state() == JobState.RUNNING && !QueuePolicy.held(queue, job, facts())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -978,7 +999,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         requireCreativeAuthorization(actionContext == null ? null : actionContext.principal(), creativeSensitive);
         ActiveTask current = activeTask();
         if (current != null && current.jobId() > 0 && !current.interrupt()) {
-            activeTasks.freezeCurrent();
+            activeTasks.parkCurrent();
             // A frozen task keeps its own route and move-control command; the new task owns the body from its first
             // tick, so the old one must stop driving it here rather than when it is resumed.
             companion.withdrawMovement();
@@ -1020,7 +1041,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         if (current != null && current.interrupt()) {
             cancelCurrent("replaced by urgent task");
         } else if (current != null && current.jobId() > 0) {
-            activeTasks.freezeCurrent();
+            activeTasks.parkCurrent();
             companion.withdrawMovement();
         } else if (current != null && current.defaultActivity()) clearDefaultActivity("replaced by an urgent task");
         else if (current != null) cancelCurrent("interrupted by urgent task");
@@ -1256,9 +1277,11 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         if (hasStructuredPlan) {
             queueDriver.refreshFacts(companion);
         }
+        // A save may carry more than one activation; as the body frees, the next one starts with its own budget.
+        if (activeTask() == null && hasPendingRestored()) startPendingRestoredTask();
         if (activeTask() == null) {
             if (frozenTask() != null) {
-                if (heldByOwner(frozenTask())) pollQueue();
+                if (!anyParkedMayRun()) pollQueue();
                 else resumeFrozen();
             } else if (!pollQueue()) startDefault();
             return;
@@ -1274,7 +1297,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         // A pause or deferral of the work that is already running stops it at its next tick boundary, so no further
         // placement, withdrawal or block change happens under a hold the owner has already asked for.
         if (heldByOwner(active)) {
-            activeTasks.freezeCurrent();
+            activeTasks.parkCurrent();
             activeTasks.recordHoldTick();
             companion.withdrawMovement();
             resumeFrozen();
@@ -1768,7 +1791,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             ActiveTask frozen = frozenTask();
             StopRequest deadline = new StopRequest("ran out of time");
             if (frozen != null && frozen.planId() == id) {
-                publishPlanTimeout(activeTasks.timeoutFrozen(deadline, context(frozen)));
+                publishPlanTimeout(activeTasks.timeoutFrozen(id, deadline, context(frozen)));
             }
             if (a != null && a.planId() == id) {
                 Task cleanup = a.task().cleanupAfterCancel(context());
@@ -1805,33 +1828,43 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
     }
 
+    /**
+     * Settles the activations that gave up the body and hands the body to the next thing that may run it. Each parked
+     * activation belongs to one job and is judged by that job's state: a job the queue no longer has, or that is no
+     * longer RUNNING, leaves its task stopped; a job the owner holds stays parked and lets unrelated ready work use
+     * the body; a job that may run again is resumed with the budget it had already spent. At most one activation is
+     * resumed per transition, because the body is one.
+     */
     void resumeFrozen() {
-        ActiveTask old = frozenTask();
-        Job frozenJob =
-                old == null ? null : queueDriver.queue().job(old.jobId()).orElse(null);
-        if (old != null && frozenJob != null && frozenJob.state() == JobState.RUNNING) {
+        for (ActiveTaskController.Parked entry : activeTasks.allParked()) {
+            ActiveTask old = entry.task();
+            Job frozenJob = queueDriver.queue().job(old.jobId()).orElse(null);
+            if (frozenJob == null || frozenJob.state() != JobState.RUNNING) {
+                if (old.planId() == 0) noteDirectCancelled(old.jobId());
+                activeTasks.stopFrozen(old.jobId(), new StopRequest("frozen task is no longer queued"), context(old));
+                continue;
+            }
             if (!stillAuthorized(frozenJob)) {
                 // Revoked work is settled here rather than resumed: a preempting task must not hand the grant back.
                 mutations.cancelJob(old.jobId(), REVOKED);
-                startNextOrDefault();
-                return;
+                continue;
             }
             if (QueuePolicy.held(queueDriver.queue(), frozenJob, facts())) {
                 // The owner parked this action; it keeps its place until the hold is released, and unrelated ready
                 // work may use the body meanwhile.
-                activeTasks.recordHoldTick();
-                if (activeTask() == null) startNextQueued();
-                return;
+                continue;
             }
-            activeTasks.takeFrozen();
-            activeTasks.resumeFrozen(old);
-        } else {
-            if (old != null) {
-                if (old.planId() == 0) noteDirectCancelled(old.jobId());
-                stopFrozen("frozen task is no longer queued");
-            }
-            startNextOrDefault();
+            if (activeTask() != null) return; // One body: another activation keeps it.
+            activeTasks.resumeFrozen(activeTasks.takeFrozen(old.jobId()));
+            return;
         }
+        if (activeTask() == null && frozenTask() != null) {
+            // Every remaining activation is held: the companion does not take up the follow, which would walk it away
+            // from work the owner parked. Unrelated ready work may still use the body.
+            startNextQueued();
+            return;
+        }
+        if (activeTask() == null) startNextOrDefault();
     }
 
     /**
@@ -1840,21 +1873,29 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
      */
     public void revalidateAuthority() {
         inTransition(() -> {
-            for (ActiveTask task : java.util.Arrays.asList(activeTask(), frozenTask())) {
+            for (ActiveTask task : revalidatedTasks()) {
                 if (task == null || task.jobId() == 0) continue;
                 Job job = queueDriver.queue().job(task.jobId()).orElse(null);
                 if (job != null && !stillAuthorized(job)) mutations.cancelJob(task.jobId(), REVOKED);
             }
-            if (pendingRestoredTask != null && pendingRestoredJobId > 0) {
-                Job job = queueDriver.queue().job(pendingRestoredJobId).orElse(null);
+            for (RestoredActivation activation : java.util.List.copyOf(pendingRestored)) {
+                if (activation.jobId() == 0) continue;
+                Job job = queueDriver.queue().job(activation.jobId()).orElse(null);
                 if (job == null || !stillAuthorized(job)) {
-                    long jobId = pendingRestoredJobId;
-                    discardPendingRestored();
-                    if (job != null) mutations.cancelJob(jobId, REVOKED);
+                    pendingRestored.remove(activation);
+                    if (job != null) mutations.cancelJob(activation.jobId(), REVOKED);
                 }
             }
             if (activeTask() == null) startNextOrDefault();
         });
+    }
+
+    /** The current activation and every parked one, for a check that must cover all work holding the body or not. */
+    private java.util.List<ActiveTask> revalidatedTasks() {
+        java.util.List<ActiveTask> tasks = new java.util.ArrayList<>();
+        if (activeTask() != null) tasks.add(activeTask());
+        for (ActiveTaskController.Parked entry : activeTasks.allParked()) tasks.add(entry.task());
+        return tasks;
     }
 
     /**
@@ -1882,13 +1923,24 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
     }
 
+    /**
+     * The one resume path after a task settles: a parked activation, then a saved activation still waiting for the
+     * body, then ready queued work, and only then the follow. A saved activation goes before the follow, because the
+     * follow would hold the body for a second it does not need and the saved work would wait behind it every tick.
+     */
     void startNextOrDefault() {
         if (activeTask() != null) return;
         if (frozenTask() != null) {
             resumeFrozen();
             return;
         }
-        if (!startNextQueued()) startDefault();
+        if (!startNextQueued()) {
+            if (hasPendingRestored()) {
+                startPendingRestoredTask();
+                if (activeTask() != null) return;
+            }
+            startDefault();
+        }
     }
 
     Task combineCleanup(Task first, Task second) {
@@ -2112,6 +2164,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 && !held()
                 && !suspended
                 && activeTask() == null
+                && !hasPendingRestored()
                 && !plansAwaitingDecision()
                 && defaultFollow.getAsBoolean()
                 && mayFollowOwner.getAsBoolean()) {
@@ -2148,9 +2201,11 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     public long persistenceActiveJobId() {
-        // A task waiting for its owner to log in is still the active work of its job: a save must keep the
-        // document consistent (one RUNNING job with its active id) or the whole queue would be discarded.
-        if (pendingRestoredTask != null && pendingRestoredJobId > 0) return pendingRestoredJobId;
+        // A task waiting for its owner to log in is still the active work of its job: a save must keep the document
+        // consistent (the RUNNING job with its active id) or the whole queue would be discarded.
+        if (!pendingRestored.isEmpty() && pendingRestored.getFirst().jobId() > 0) {
+            return pendingRestored.getFirst().jobId();
+        }
         return activeTask() != null && activeTask().jobId() > 0
                 ? activeTask().jobId()
                 : frozenTask() == null ? 0 : frozenTask().jobId();
@@ -2161,18 +2216,20 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
      * in the task's budget, so its remaining time depends on this number rather than on a fresh activation clock.
      */
     public int persistenceActiveElapsedTicks() {
-        if (pendingRestoredTask != null) return pendingRestoredElapsedTicks;
+        if (!pendingRestored.isEmpty()) return pendingRestored.getFirst().elapsedTicks();
         return activeTasks.elapsedActiveTicks();
     }
 
     /** The timeout the activation named by {@link #persistenceTaskState()} runs under, so a reload keeps its contract. */
     public int persistenceActiveTimeoutSec() {
-        if (pendingRestoredTask != null) return pendingRestoredTimeoutSec;
+        if (!pendingRestored.isEmpty()) return pendingRestored.getFirst().timeoutSec();
         return activeTasks.activeTimeoutSec();
     }
 
     public Optional<TaskState> persistenceTaskState() {
-        if (pendingRestoredTask != null) return persistenceState(pendingRestoredTask, "pending restored task");
+        if (!pendingRestored.isEmpty()) {
+            return persistenceState(pendingRestored.getFirst().task(), "pending restored task");
+        }
         ActiveTask active = activeTask() != null && activeTask().jobId() > 0
                 ? activeTask()
                 : frozenTask() != null ? frozenTask() : activeTask();
@@ -2180,6 +2237,42 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             return Optional.empty();
         return persistenceState(active.task(), "task " + active.toolName());
     }
+
+    /**
+     * Every activation a save must carry, one per RUNNING job: the active one, every parked one and every restored one
+     * still waiting for its owner or for the body. A follow is not world work and a stand-alone restored activation
+     * has no job row, so neither is named here; a job the save cannot checkpoint is re-queued by
+     * {@link #settleUnclaimedRunningRows()} rather than left RUNNING without an activation. This is what lets a reload
+     * bring back each held job with its own checkpoint and budget instead of only the last one.
+     */
+    public java.util.List<PersistedActivation> persistenceActivations() {
+        java.util.List<PersistedActivation> saved = new java.util.ArrayList<>();
+        for (RestoredActivation activation : pendingRestored) {
+            if (activation.jobId() <= 0) continue;
+            persistenceState(activation.task(), "pending restored task")
+                    .ifPresent(state -> saved.add(new PersistedActivation(
+                            activation.jobId(), state, activation.elapsedTicks(), activation.timeoutSec())));
+        }
+        ActiveTask current = activeTask();
+        if (current != null && current.jobId() > 0 && !current.defaultActivity()) {
+            persistenceState(current.task(), "task " + current.toolName())
+                    .ifPresent(state -> saved.add(new PersistedActivation(
+                            current.jobId(), state, activeTasks.elapsedActiveTicks(), activeTasks.activeTimeoutSec())));
+        }
+        for (ActiveTaskController.Parked entry : activeTasks.allParked()) {
+            ActiveTask task = entry.task();
+            if (task.jobId() <= 0 || task.defaultActivity()) continue;
+            persistenceState(task.task(), "parked task " + task.toolName())
+                    .ifPresent(state -> saved.add(
+                            new PersistedActivation(task.jobId(), state, entry.elapsedTicks(), task.timeoutSec())));
+        }
+        // A running row left out of this list is re-queued by the restore, which is the safe answer when no
+        // checkpoint describes it: a repeat of an unrecorded attempt is better than a RUNNING row that never runs.
+        return saved;
+    }
+
+    /** One activation a save carries: the job it belongs to, its checkpoint, the active work it spent and its timeout. */
+    public record PersistedActivation(long jobId, TaskState state, int elapsedTicks, int timeoutSec) {}
 
     private Optional<TaskState> persistenceState(Task task, String label) {
         String data;
@@ -2256,43 +2349,84 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             int timeoutSec) {
         syncSettings();
         retryCheckpoints.restore(retryProgress);
-        pendingRestoredTask = null;
-        pendingRestoredJobId = 0;
-        pendingRestoredElapsedTicks = 0;
-        pendingRestoredTimeoutSec = 0;
+        pendingRestored.clear();
         queueDriver.restore(decoded, restoredFactories, restoredPlanFactories);
         activeTasks.reset();
-        Job activeJob = decoded.activeJobId() == 0
-                ? null
-                : queueDriver.queue().job(decoded.activeJobId()).orElse(null);
-        if (restoredTask != null && activeJob != null && activeJob.state() == JobState.RUNNING) {
-            if (suspended) {
-                pendingRestoredTask = restoredTask;
-                pendingRestoredJobId = activeJob.id();
-                pendingRestoredElapsedTicks = elapsedActiveTicks;
-                pendingRestoredTimeoutSec = timeoutSec;
-            } else {
-                startRestoredTask(restoredTask, activeJob, elapsedActiveTicks, timeoutSec);
-            }
-        } else if (restoredTask != null && activeJob == null) {
-            if (suspended) {
-                pendingRestoredTask = restoredTask;
-                pendingRestoredJobId = 0;
-                pendingRestoredElapsedTicks = elapsedActiveTicks;
-                pendingRestoredTimeoutSec = timeoutSec;
-            } else {
-                restore(restoredTask, elapsedActiveTicks, timeoutSec);
-            }
-        }
-        for (Job job : List.copyOf(queueDriver.queue().jobs()))
-            if (job.state() == JobState.RUNNING
-                    && job.id() != pendingRestoredJobId
-                    && (activeTask() == null || activeTask().jobId() != job.id())) queueDriver.requeue(job.id());
+        installRestoredActivation(restoredTask, decoded.activeJobId(), elapsedActiveTicks, timeoutSec);
         queueDriver.rebuildAwaitingDecisionState();
         registerRepairs();
         // The first reconcile runs now, before any poll can start the loaded rows: a remedy whose saved hold came from
         // its step is released if that step is no longer held, and a hold the save lost is restored.
         reconcileRepairs();
+    }
+
+    /**
+     * Settles the saved RUNNING rows no activation was installed for. Called after every saved activation is in place
+     * — a save from a body that could keep several carries several, and each keeps its own job — so a row that is
+     * still bare is work whose checkpoint the save did not carry, and it is re-queued rather than left RUNNING forever
+     * (a RUNNING row without a task would never start again, and its job would read as active work that is not).
+     */
+    public void settleUnclaimedRunningRows() {
+        inTransition(() -> {
+            for (Job job : List.copyOf(queueDriver.queue().jobs()))
+                if (job.state() == JobState.RUNNING && !ownsActivation(job.id())) queueDriver.requeue(job.id());
+        });
+    }
+
+    /** Whether a saved activation — running, parked, or waiting for its owner — already belongs to this job. */
+    private boolean ownsActivation(long jobId) {
+        if (jobId <= 0) return false;
+        if (activeTask() != null && activeTask().jobId() == jobId) return true;
+        if (activeTasks.parkedFor(jobId) != null) return true;
+        for (RestoredActivation activation : pendingRestored) if (activation.jobId() == jobId) return true;
+        return false;
+    }
+
+    /**
+     * Installs one restored activation: starts it now when the runner may run, otherwise keeps it in the pending list
+     * so a join or a release starts it with the budget the save carried. A task with no job is a stand-alone restore
+     * that the coordinator started directly before the save.
+     */
+    private void installRestoredActivation(
+            Task restoredTask, long activeJobId, int elapsedActiveTicks, int timeoutSec) {
+        if (restoredTask == null) return;
+        Job activeJob =
+                activeJobId == 0 ? null : queueDriver.queue().job(activeJobId).orElse(null);
+        if (activeJob != null && activeJob.state() == JobState.RUNNING) {
+            if (suspended) {
+                pendingRestored.add(
+                        new RestoredActivation(restoredTask, activeJob.id(), elapsedActiveTicks, timeoutSec));
+            } else {
+                startRestoredTask(restoredTask, activeJob, elapsedActiveTicks, timeoutSec);
+            }
+        } else if (activeJob == null) {
+            if (suspended) {
+                pendingRestored.add(new RestoredActivation(restoredTask, 0, elapsedActiveTicks, timeoutSec));
+            } else {
+                restore(restoredTask, elapsedActiveTicks, timeoutSec);
+            }
+        }
+    }
+
+    /**
+     * Installs the activations a save carried beyond the one named by {@code decoded.activeJobId()}: each belongs to
+     * its own RUNNING job. They are started one at a time — the body is one — so the rest wait here for their turn.
+     */
+    public void installAdditionalActivations(
+            List<RestoredActivation> activations, Map<Long, StepFactory> restoredFactories) {
+        inTransition(() -> {
+            for (RestoredActivation activation : activations) {
+                Job job = queueDriver.queue().job(activation.jobId()).orElse(null);
+                if (job == null || job.state() != JobState.RUNNING) continue;
+                StepFactory factory = restoredFactories.get(job.id());
+                if (factory != null) queueDriver.addFactory(job.id(), factory);
+                if (suspended || activeTask() != null) {
+                    pendingRestored.add(activation);
+                } else {
+                    startRestoredTask(activation.task(), job, activation.elapsedTicks(), activation.timeoutSec());
+                }
+            }
+        });
     }
 
     /**
@@ -2377,9 +2511,26 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return activeTasks.frozenActive();
     }
 
+    /** Every activation that gave up the body and waits for its own job, oldest first. */
+    java.util.List<ActiveTaskController.Parked> parkedTasks() {
+        return activeTasks.allParked();
+    }
+
+    /** The parked activation of one job, or null. */
+    ActiveTaskController.Parked parkedTaskOf(long jobId) {
+        return activeTasks.parkedFor(jobId);
+    }
+
     void stopFrozen(String reason) {
-        ActiveTask frozen = frozenTask();
-        if (frozen != null) activeTasks.stopFrozen(new StopRequest(reason), context(frozen));
+        for (ActiveTaskController.Parked entry : activeTasks.allParked()) {
+            activeTasks.stopFrozen(entry.task().jobId(), new StopRequest(reason), context(entry.task()));
+        }
+    }
+
+    /** Stops one parked activation by its job, leaving every other parked activation in place. */
+    void stopFrozen(long jobId, String reason) {
+        ActiveTaskController.Parked entry = activeTasks.parkedFor(jobId);
+        if (entry != null) activeTasks.stopFrozen(jobId, new StopRequest(reason), context(entry.task()));
     }
 
     void emit(java.util.function.Consumer<TaskEventSink> event) {

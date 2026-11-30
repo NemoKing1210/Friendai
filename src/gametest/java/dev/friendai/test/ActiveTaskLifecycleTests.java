@@ -582,7 +582,7 @@ public class ActiveTaskLifecycleTests {
         DiagnosticTask frozen = new DiagnosticTask();
         runner.start(frozen, "frozen_diagnostic");
         runner.tick();
-        DiagnosticClockTestAccess.freezeCurrent(runner);
+        DiagnosticClockTestAccess.parkCurrent(runner);
         frozen.detail = " ";
         runner.setPaused(true);
         try {

@@ -49,7 +49,7 @@ class SavedExecutionCodecTest {
         assertFalse(encoded.contains("queue:v2:"));
         assertEquals("gather", decoded.queue().queue().plan(plan).orElseThrow().goal());
         assertEquals(active, decoded.queue().activeJobId());
-        assertEquals(saved.activeTask(), decoded.activeTask());
+        assertEquals(saved.firstCheckpoint(), decoded.firstCheckpoint());
         assertFalse(decoded.manualPause(), "an unpaused save stays unpaused");
     }
 
@@ -132,13 +132,88 @@ class SavedExecutionCodecTest {
         assertEquals(300, decoded.activeTimeoutSec(), "the timeout the budget was measured against survives too");
 
         String older = SavedExecutionCodec.encode(saved)
-                .replace(",\"activeElapsedTicks\":1200", "")
-                .replace(",\"activeTimeoutSec\":300", "")
+                .replaceAll(",\"activeElapsedTicks\":1200", "")
+                .replaceAll(",\"activeTimeoutSec\":300", "")
                 .replace("\"version\":" + SavedExecution.CURRENT_VERSION, "\"version\":3");
         SavedExecution legacy =
                 SavedExecutionCodec.decode(older, QueueLimits.DEFAULTS).orElseThrow();
         assertEquals(0, legacy.activeElapsedTicks(), "a document from before the clock cannot claim spent time");
         assertEquals(0, legacy.activeTimeoutSec(), "and it keeps the current server timeout");
+    }
+
+    @Test
+    void theSingleActivationShapeFromBeforeVersionFiveStillLoads() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        // A hand-written version-4 document: the queue, one task, one budget and one timeout, no activations list.
+        String v4 = "{\"version\":4,\"queue\":"
+                + QueueSave.encode(queue, 0)
+                + ",\"activeTask\":{\"type\":\"stay\",\"data\":\"40\"},"
+                + "\"activeElapsedTicks\":7,\"activeTimeoutSec\":60}";
+
+        SavedExecution decoded =
+                SavedExecutionCodec.decode(v4, QueueLimits.DEFAULTS).orElseThrow();
+
+        assertEquals(1, decoded.activations().size(), "one task in an old save is one activation");
+        assertEquals(new TaskState("stay", "40"), decoded.firstCheckpoint());
+        assertEquals(7, decoded.activeElapsedTicks());
+        assertEquals(60, decoded.activeTimeoutSec());
+    }
+
+    @Test
+    void twoActivationsRoundTripWithTheirOwnBudgets() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long first = queue.addPlan(
+                        "dig",
+                        List.of(new QueuedStep(
+                                "mine_blocks",
+                                new JsonObject(),
+                                null,
+                                List.of(),
+                                GuardAction.WAIT,
+                                FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        dev.friendai.execution.queue.PlanOptions.DEFAULT)
+                .jobIds()
+                .getFirst();
+        long second = queue.addPlan(
+                        "build",
+                        List.of(new QueuedStep(
+                                "place_block",
+                                new JsonObject(),
+                                null,
+                                List.of(),
+                                GuardAction.WAIT,
+                                FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        dev.friendai.execution.queue.PlanOptions.DEFAULT)
+                .jobIds()
+                .getFirst();
+        queue.markRunning(first);
+        queue.markRunning(second);
+        SavedExecution saved = new SavedExecution(
+                SavedExecution.CURRENT_VERSION,
+                new QueueSave.Decoded(queue, List.of(first, second)),
+                List.of(
+                        new SavedExecution.Activation(first, new TaskState("mine_blocks", "cell 3"), 30, 120),
+                        new SavedExecution.Activation(second, new TaskState("place_block", "x 4"), 5, 60)),
+                false,
+                Map.of());
+
+        SavedExecution decoded = SavedExecutionCodec.decode(SavedExecutionCodec.encode(saved), QueueLimits.DEFAULTS)
+                .orElseThrow();
+
+        assertEquals(List.of(first, second), decoded.queue().activeJobIds(), "both live rows are named");
+        assertEquals(2, decoded.activations().size());
+        assertEquals(
+                new TaskState("mine_blocks", "cell 3"),
+                decoded.activations().get(0).state());
+        assertEquals(30, decoded.activations().get(0).elapsedTicks());
+        assertEquals(
+                new TaskState("place_block", "x 4"),
+                decoded.activations().get(1).state());
+        assertEquals(60, decoded.activations().get(1).timeoutSec());
     }
 
     @Test
@@ -148,7 +223,6 @@ class SavedExecutionCodecTest {
                 new QueueSave.Decoded(queue, 0), new TaskState("mine_blocks", "checkpoint"), false, Map.of(), 5, 60));
         String huge = encoded.replace("\"activeElapsedTicks\":5", "\"activeElapsedTicks\":99999999");
         String longTimeout = encoded.replace("\"activeTimeoutSec\":60", "\"activeTimeoutSec\":999999");
-
         assertTrue(SavedExecutionCodec.decode(huge, QueueLimits.DEFAULTS).isEmpty());
         assertTrue(SavedExecutionCodec.decode(longTimeout, QueueLimits.DEFAULTS).isEmpty());
     }

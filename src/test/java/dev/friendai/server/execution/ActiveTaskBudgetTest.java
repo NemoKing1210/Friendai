@@ -78,14 +78,37 @@ class ActiveTaskBudgetTest {
         controller.tick(context());
         controller.tick(context());
 
-        controller.freezeCurrent();
+        controller.parkCurrent();
         assertEquals(2, controller.elapsedActiveTicks(), "a freeze saves the work done before the interrupt");
         assertEquals(60, controller.activeTimeoutSec());
 
-        controller.resumeFrozen(controller.takeFrozen().orElseThrow());
+        controller.resumeFrozen(controller.takeFrozen());
         assertEquals(2, controller.elapsedActiveTicks(), "the interrupt itself adds no active time");
         controller.tick(context());
         assertEquals(3, controller.elapsedActiveTicks(), "work continues from where the freeze left it");
+    }
+
+    @Test
+    void parkingASecondActivationKeepsTheFirstOnesOwnBudget() {
+        ActiveTaskController controller = new ActiveTaskController(() -> 60);
+        controller.start(new SpinningTask(), start("mine_blocks", 11));
+        controller.tick(context());
+        controller.parkCurrent();
+        controller.start(new SpinningTask(), start("place_block", 22));
+        controller.tick(context());
+        controller.tick(context());
+        controller.parkCurrent();
+
+        assertEquals(2, controller.allParked().size(), "both activations stay parked");
+        assertEquals(1, controller.allParked().get(0).elapsedTicks(), "the first keeps its own spent work");
+        assertEquals(2, controller.allParked().get(1).elapsedTicks(), "the second keeps its own");
+        assertEquals(22, controller.frozenActive().jobId(), "the most recently parked is the one a resume prefers");
+
+        controller.resumeFrozen(controller.takeFrozen(11));
+        assertEquals(1, controller.elapsedActiveTicks(), "resuming the first restores its budget, not the other's");
+        controller.tick(context());
+        assertEquals(2, controller.elapsedActiveTicks());
+        assertEquals(1, controller.allParked().size(), "the other activation is untouched by that resume");
     }
 
     private static TaskContext context() {
@@ -93,8 +116,25 @@ class ActiveTaskBudgetTest {
     }
 
     private static TaskStartContext start(String tool) {
+        return start(tool, 1);
+    }
+
+    private static TaskStartContext start(String tool, long jobId) {
         return new TaskStartContext(
-                tool, null, null, true, false, false, 1, 0, 0, false, ServerSettings.DEFAULTS, context(), null, "test");
+                tool,
+                null,
+                null,
+                true,
+                false,
+                false,
+                1,
+                jobId,
+                0,
+                false,
+                ServerSettings.DEFAULTS,
+                context(),
+                null,
+                "test");
     }
 
     private static final class SpinningTask implements Task {

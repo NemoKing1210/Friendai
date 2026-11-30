@@ -80,9 +80,9 @@ final class QueueMutationService {
     private void stopWithoutCleanupActive(String reason) {
         List<Job> pending = uncancelledJobs(coordinator.queueDriver().queue().jobs(), activeAndFrozenIds());
         if (coordinator.activeTask() != null) coordinator.cancelCurrent(reason);
-        ActiveTask frozen = coordinator.frozenTask();
-        if (frozen != null) {
-            coordinator.stopFrozen(reason);
+        for (dev.friendai.server.execution.ActiveTaskController.Parked parked : coordinator.parkedTasks()) {
+            ActiveTask frozen = parked.task();
+            coordinator.stopFrozen(frozen.jobId(), reason);
             publishStopped(frozen, reason);
         }
         publishCancelled(pending, reason);
@@ -105,11 +105,11 @@ final class QueueMutationService {
         coordinator.discardPendingRestored();
         ActiveTask active = coordinator.activeTask();
         Task cleanup = active == null ? null : active.task().cleanupAfterCancel(coordinator.context());
-        ActiveTask frozen = coordinator.frozenTask();
-        if (frozen != null) {
+        for (dev.friendai.server.execution.ActiveTaskController.Parked parked : coordinator.parkedTasks()) {
+            ActiveTask frozen = parked.task();
             cleanup =
                     coordinator.combineCleanup(cleanup, frozen.task().cleanupAfterCancel(coordinator.context(frozen)));
-            coordinator.stopFrozen("creative authority changed");
+            coordinator.stopFrozen(frozen.jobId(), "creative authority changed");
             if (frozen.planId() == 0) coordinator.noteDirectCancelled(frozen.jobId());
         }
         if (active != null) {
@@ -132,12 +132,12 @@ final class QueueMutationService {
         coordinator.discardPendingRestored();
         ActiveTask active = coordinator.activeTask();
         Task cleanup = active == null ? null : active.task().cleanupAfterCancel(coordinator.context());
-        ActiveTask frozen = coordinator.frozenTask();
         List<Job> pending = uncancelledJobs(coordinator.queueDriver().queue().jobs(), activeAndFrozenIds());
-        if (frozen != null) {
+        for (dev.friendai.server.execution.ActiveTaskController.Parked parked : coordinator.parkedTasks()) {
+            ActiveTask frozen = parked.task();
             cleanup =
                     coordinator.combineCleanup(cleanup, frozen.task().cleanupAfterCancel(coordinator.context(frozen)));
-            coordinator.stopFrozen(reason);
+            coordinator.stopFrozen(frozen.jobId(), reason);
             publishStopped(frozen, reason);
         }
         if (active != null) coordinator.cancelCurrent(reason);
@@ -166,11 +166,11 @@ final class QueueMutationService {
         Set<Long> activeAndFrozen = activeAndFrozenIds();
         List<Job> pending = uncancelledJobs(coordinator.queueDriver().queue().jobs(), activeAndFrozen);
         Task cleanup = stoppedActive ? active.task().cleanupAfterCancel(coordinator.context()) : null;
-        ActiveTask frozen = coordinator.frozenTask();
-        if (frozen != null) {
+        for (dev.friendai.server.execution.ActiveTaskController.Parked parked : coordinator.parkedTasks()) {
+            ActiveTask frozen = parked.task();
             cleanup =
                     coordinator.combineCleanup(cleanup, frozen.task().cleanupAfterCancel(coordinator.context(frozen)));
-            coordinator.stopFrozen(reason);
+            coordinator.stopFrozen(frozen.jobId(), reason);
             publishStopped(frozen, reason);
         }
         if (stoppedActive) coordinator.cancelCurrent(reason);
@@ -201,9 +201,10 @@ final class QueueMutationService {
     private void cancelJobActive(long id, String reason) {
         Job original = coordinator.queueDriver().queue().job(id).orElse(null);
         ActiveTask active = coordinator.activeTask();
-        ActiveTask frozen = coordinator.frozenTask();
+        dev.friendai.server.execution.ActiveTaskController.Parked parked = coordinator.parkedTaskOf(id);
+        ActiveTask frozen = parked == null ? null : parked.task();
         boolean activeMatched = active != null && active.jobId() == id;
-        boolean frozenMatched = frozen != null && frozen.jobId() == id;
+        boolean frozenMatched = frozen != null;
         boolean wholePlan =
                 original != null && original.planId() > 0 && coordinator.isStructuredPlan(original.planId());
         Set<Long> excluded = new HashSet<>();
@@ -219,7 +220,7 @@ final class QueueMutationService {
         } else {
             if (frozenMatched) {
                 cleanup = frozen.task().cleanupAfterCancel(coordinator.context(frozen));
-                coordinator.stopFrozen(reason);
+                coordinator.stopFrozen(id, reason);
                 publishStopped(frozen, reason);
             } else if (original != null && !JobQueue.terminal(original) && !wholePlan) {
                 coordinator.publishQueuedCancellation(original, reason);
@@ -260,19 +261,22 @@ final class QueueMutationService {
     private void cancelPlanActive(long id, String reason) {
         ActiveTask active = coordinator.activeTask();
         Task cleanup = null;
-        ActiveTask frozen = coordinator.frozenTask();
         Set<Long> excluded = new HashSet<>();
         if (active != null && active.planId() == id) excluded.add(active.jobId());
-        if (frozen != null && frozen.planId() == id) excluded.add(frozen.jobId());
+        for (dev.friendai.server.execution.ActiveTaskController.Parked parked : coordinator.parkedTasks()) {
+            if (parked.task().planId() == id) excluded.add(parked.task().jobId());
+        }
         List<Job> pending = uncancelledJobsOfPlan(id, excluded);
         if (active != null && active.planId() == id) {
             cleanup = active.task().cleanupAfterCancel(coordinator.context());
             coordinator.cancelCurrent(reason);
         }
-        if (frozen != null && frozen.planId() == id) {
+        for (dev.friendai.server.execution.ActiveTaskController.Parked parked : coordinator.parkedTasks()) {
+            ActiveTask frozen = parked.task();
+            if (frozen.planId() != id) continue;
             cleanup =
                     coordinator.combineCleanup(cleanup, frozen.task().cleanupAfterCancel(coordinator.context(frozen)));
-            coordinator.stopFrozen(reason);
+            coordinator.stopFrozen(frozen.jobId(), reason);
             publishStopped(frozen, reason);
         }
         publishCancelled(pending, reason);
@@ -293,9 +297,10 @@ final class QueueMutationService {
     private Set<Long> activeAndFrozenIds() {
         Set<Long> ids = new HashSet<>();
         ActiveTask active = coordinator.activeTask();
-        ActiveTask frozen = coordinator.frozenTask();
         if (active != null && active.jobId() > 0) ids.add(active.jobId());
-        if (frozen != null && frozen.jobId() > 0) ids.add(frozen.jobId());
+        for (dev.friendai.server.execution.ActiveTaskController.Parked parked : coordinator.parkedTasks()) {
+            if (parked.task().jobId() > 0) ids.add(parked.task().jobId());
+        }
         return ids;
     }
 

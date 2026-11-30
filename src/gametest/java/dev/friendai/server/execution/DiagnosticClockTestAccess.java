@@ -12,7 +12,7 @@ public final class DiagnosticClockTestAccess {
                 companion, () -> 300, () -> false, () -> false, companion::serverSettings, clock);
     }
 
-    public static void freezeCurrent(ExecutionCoordinator runner) {
-        runner.activeTasks().freezeCurrent();
+    public static void parkCurrent(ExecutionCoordinator runner) {
+        runner.activeTasks().parkCurrent();
     }
 }

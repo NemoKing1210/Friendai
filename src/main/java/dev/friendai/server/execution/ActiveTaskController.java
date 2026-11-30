@@ -100,11 +100,19 @@ public final class ActiveTaskController {
     /** The longest restored activation timeout a save may claim. */
     public static final int MAX_RESTORED_TIMEOUT_SEC = 86_400;
 
+    /** The most activations one body may keep parked at once; past it the oldest gives up its place. */
+    public static final int MAX_PARKED = 8;
+
+    /**
+     * One activation that gave up the body: the task keeps its partial state, and this record keeps the active work
+     * it had already spent, so a later resume continues its own budget rather than a fresh one.
+     */
+    public record Parked(ActiveTask task, int elapsedTicks) {}
+
     private final IntSupplier timeoutSec;
     private UnaryOperator<String> redactor;
     private ActiveTask current;
-    private ActiveTask frozen;
-    private int frozenElapsed;
+    private final java.util.List<Parked> parked = new java.util.ArrayList<>();
     private int nextId = 1;
     private long nextExecution = 1;
     private int activeTicks;
@@ -306,10 +314,10 @@ public final class ActiveTaskController {
         return Optional.of(timeOut(active, request, taskContext));
     }
 
-    Completion timeoutFrozen(StopRequest request, TaskContext taskContext) {
-        ActiveTask active = frozen;
-        clearFrozen();
-        return timeOut(active, request, taskContext);
+    /** Times out one parked activation by its job, leaving every other parked activation in place. */
+    Completion timeoutFrozen(long jobId, StopRequest request, TaskContext taskContext) {
+        Parked entry = takeParked(jobId);
+        return entry == null ? null : timeOut(entry.task(), request, taskContext);
     }
 
     private Completion timeOut(ActiveTask active, StopRequest request, TaskContext taskContext) {
@@ -328,9 +336,11 @@ public final class ActiveTaskController {
         return new Completion(active, TaskStatus.FAILED, TaskDisposition.TIMED_OUT, summary, workResult);
     }
 
-    public Optional<ActiveTask> stopFrozen(StopRequest request, TaskContext taskContext) {
-        ActiveTask active = frozen;
-        if (active == null) return Optional.empty();
+    /** Stops one parked activation by its job, leaving every other parked activation in place. */
+    public Optional<ActiveTask> stopFrozen(long jobId, StopRequest request, TaskContext taskContext) {
+        Parked entry = takeParked(jobId);
+        if (entry == null) return Optional.empty();
+        ActiveTask active = entry.task();
         Optional<TaskWorkResult> workResult = captureWorkResult(active.task());
         diagnostics.accept(TaskLogEvents.cancelEvent(
                 active.logContext(),
@@ -338,30 +348,53 @@ public final class ActiveTaskController {
                 request.reason(),
                 active.timing().elapsedMs(),
                 terminalFacts(active, active.timing().snapshot(), request.reason(), workResult)));
-        frozen = null;
-        frozenElapsed = 0;
         safeStop(active.task(), context(taskContext, active), request.reason());
         return Optional.of(active);
     }
 
-    public void freezeCurrent() {
+    /**
+     * Parks the current activation: it gives up the body, keeps its task state and the active work it has already
+     * spent, and waits for its own job to be resumed. Parking never replaces an activation that is already parked, so
+     * two held jobs interrupted by unrelated work each come back with their own checkpoint and budget.
+     */
+    public void parkCurrent() {
         if (current == null) return;
         diagnostics.accept(TaskLogEvents.holdEvent(current.logContext(), current.toolName()));
-        frozen = current;
-        frozenElapsed = Math.max(0, activeTicks - current.startActiveTick());
+        parked.removeIf(entry -> entry.task().jobId() == current.jobId() && current.jobId() > 0);
+        parked.add(new Parked(current, Math.max(0, activeTicks - current.startActiveTick())));
+        while (parked.size() > MAX_PARKED) {
+            // The oldest gives up its place; its job is still RUNNING, so the next resume finds it bare and re-queues
+            // it with {@code ExecutionCoordinator.settleUnclaimedRunningRows()} before any poll can dispatch it.
+            parked.removeFirst();
+        }
         current = null;
     }
 
-    public Optional<ActiveTask> takeFrozen() {
-        ActiveTask active = frozen;
-        frozen = null;
-        return Optional.ofNullable(active);
+    /** Removes and returns the most recently parked activation; a resume prefers it because it lost the body last. */
+    public Parked takeFrozen() {
+        return parked.isEmpty() ? null : parked.removeLast();
     }
 
-    public void resumeFrozen(ActiveTask active) {
-        if (active == null) return;
-        // The interrupt ran on this runner while the task was frozen; that time is not the task's stall time.
-        active.progress().rebase(frozenElapsed);
+    /** Removes and returns the parked activation of one job, if any. */
+    public Parked takeFrozen(long jobId) {
+        Parked entry = takeParked(jobId);
+        return entry;
+    }
+
+    private Parked takeParked(long jobId) {
+        for (int at = 0; at < parked.size(); at++) {
+            if (parked.get(at).task().jobId() == jobId) return parked.remove(at);
+        }
+        return null;
+    }
+
+    /** Resumes a parked activation with the active budget it had already spent. */
+    public void resumeFrozen(Parked entry) {
+        if (entry == null) return;
+        ActiveTask active = entry.task();
+        int spent = Math.max(0, entry.elapsedTicks());
+        // The interrupt ran on this runner while the task was parked; that time is not the task's stall time.
+        active.progress().rebase(spent);
         current = new ActiveTask(
                 active.id(),
                 active.jobId(),
@@ -372,7 +405,7 @@ public final class ActiveTaskController {
                 active.emit(),
                 false,
                 false,
-                activeTicks - frozenElapsed,
+                activeTicks - spent,
                 active.creativeActionContext(),
                 active.creativeSensitive(),
                 active.timeoutSec(),
@@ -384,19 +417,23 @@ public final class ActiveTaskController {
                 active.progressThrottle(),
                 active.episode(),
                 active.spans());
-        frozenElapsed = 0;
         diagnostics.accept(TaskLogEvents.resumeEvent(active.logContext(), active.toolName()));
     }
 
+    /** Drops every parked activation. */
     public void clearFrozen() {
-        frozen = null;
-        frozenElapsed = 0;
+        parked.clear();
     }
 
-    /** One runner tick observed under an explicit hold; it does not advance the task's active work. */
+    /** Drops one parked activation by its job. */
+    public void clearFrozen(long jobId) {
+        takeParked(jobId);
+    }
+
+    /** One runner tick observed under an explicit hold; it does not advance any parked activation's work. */
     public void recordHoldTick() {
-        ActiveTask active = current != null ? current : frozen;
-        if (active != null) active.timing().onHoldTick();
+        if (current != null) current.timing().onHoldTick();
+        for (Parked entry : parked) entry.task().timing().onHoldTick();
     }
 
     public void reset() {
@@ -413,22 +450,34 @@ public final class ActiveTaskController {
         return current;
     }
 
+    /** The most recently parked activation, the one a resume prefers; null when none is parked. */
     public ActiveTask frozenActive() {
-        return frozen;
+        return parked.isEmpty() ? null : parked.getLast().task();
+    }
+
+    /** Every parked activation, oldest first. */
+    public java.util.List<Parked> allParked() {
+        return java.util.List.copyOf(parked);
+    }
+
+    /** The parked activation of one job, if any. */
+    public Parked parkedFor(long jobId) {
+        for (Parked entry : parked) if (entry.task().jobId() == jobId) return entry;
+        return null;
     }
 
     /**
-     * The active ticks the current activation has already spent, or the frozen activation's own count. Pending and
-     * suspended time is not active work, so it never appears here.
+     * The active ticks the current activation has already spent, or the most recently parked activation's own count.
+     * Pending and suspended time is not active work, so it never appears here.
      */
     public int elapsedActiveTicks() {
         if (current != null) return Math.max(0, activeTicks - current.startActiveTick());
-        return frozen == null ? 0 : frozenElapsed;
+        return parked.isEmpty() ? 0 : parked.getLast().elapsedTicks();
     }
 
-    /** The timeout the current or frozen activation was started under, or zero when none is running. */
+    /** The timeout the current or most recently parked activation was started under, or zero when none is running. */
     public int activeTimeoutSec() {
-        ActiveTask active = current != null ? current : frozen;
+        ActiveTask active = current != null ? current : frozenActive();
         return active == null ? 0 : active.timeoutSec();
     }
 

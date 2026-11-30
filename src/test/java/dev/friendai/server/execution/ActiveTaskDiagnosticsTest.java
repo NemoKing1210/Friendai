@@ -124,12 +124,12 @@ class ActiveTaskDiagnosticsTest {
         FakeTask task = new FakeTask();
         start(task, 1);
         ticks(51);
-        controller.freezeCurrent();
+        controller.parkCurrent();
         FakeTask interrupt = new FakeTask();
         start(interrupt, 2);
         ticks(250);
         controller.stop(new StopRequest("test"), context);
-        controller.resumeFrozen(controller.takeFrozen().orElseThrow());
+        controller.resumeFrozen(controller.takeFrozen());
         events.clear();
         ticks(149);
         assertEquals(0, samples().size());

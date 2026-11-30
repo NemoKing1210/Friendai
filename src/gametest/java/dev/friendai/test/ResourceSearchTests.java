@@ -483,14 +483,14 @@ public final class ResourceSearchTests {
         // The durable document is written before the restart, exactly as a real save would be.
         String stored = persistence.encode(captured);
         h.assertTrue(
-                captured.activeTask() != null
-                        && captured.activeTask().type().equals("search_resource")
+                captured.firstCheckpoint() != null
+                        && captured.firstCheckpoint().type().equals("search_resource")
                         && captured.queue().activeJobId() > 0,
                 "an active search must carry a checkpoint that names its session; activeJob="
                         + captured.queue().activeJobId() + " task="
-                        + (captured.activeTask() == null
+                        + (captured.firstCheckpoint() == null
                                 ? "none"
-                                : captured.activeTask().type()) + " jobs="
+                                : captured.firstCheckpoint().type()) + " jobs="
                         + captured.queue().queue().jobs());
         ledger.interruptActive();
         original.executionCoordinator().stop("simulated restart");
@@ -576,12 +576,12 @@ public final class ResourceSearchTests {
         var captured = persistence.capture(original.executionCoordinator()).orElseThrow();
         String stored = persistence.encode(captured);
         h.assertTrue(
-                captured.activeTask() != null && captured.queue().activeJobId() > 0,
+                captured.firstCheckpoint() != null && captured.queue().activeJobId() > 0,
                 "a mining search must carry a checkpoint: activeJob="
                         + captured.queue().activeJobId() + " task="
-                        + (captured.activeTask() == null
+                        + (captured.firstCheckpoint() == null
                                 ? "none"
-                                : captured.activeTask().type()) + " jobs="
+                                : captured.firstCheckpoint().type()) + " jobs="
                         + captured.queue().queue().jobs());
         ledger.interruptActive();
         original.executionCoordinator().stop("simulated restart");

@@ -26,21 +26,22 @@ public final class SavedExecutionCodec {
     public static String encode(SavedExecution saved) {
         JsonObject root = new JsonObject();
         root.addProperty("version", SavedExecution.CURRENT_VERSION);
-        root.add("queue", QueueSave.encode(saved.queue().queue(), saved.queue().activeJobId()));
+        root.add("queue", QueueSave.encode(saved.queue().queue(), saved.queue().activeJobIds()));
         if (saved.manualPause()) {
             root.addProperty("manualPause", true);
         }
-        if (saved.activeElapsedTicks() > 0) {
-            root.addProperty("activeElapsedTicks", saved.activeElapsedTicks());
-        }
-        if (saved.activeTimeoutSec() > 0) {
-            root.addProperty("activeTimeoutSec", saved.activeTimeoutSec());
-        }
-        if (saved.activeTask() != null) {
-            JsonObject task = new JsonObject();
-            task.addProperty("type", saved.activeTask().type());
-            task.addProperty("data", saved.activeTask().data());
-            root.add("activeTask", task);
+        if (!saved.activations().isEmpty()) {
+            JsonArray activations = new JsonArray();
+            for (SavedExecution.Activation activation : saved.activations()) {
+                JsonObject row = new JsonObject();
+                row.addProperty("job", activation.jobId());
+                row.addProperty("type", activation.state().type());
+                row.addProperty("data", activation.state().data());
+                if (activation.elapsedTicks() > 0) row.addProperty("activeElapsedTicks", activation.elapsedTicks());
+                if (activation.timeoutSec() > 0) row.addProperty("activeTimeoutSec", activation.timeoutSec());
+                activations.add(row);
+            }
+            root.add("activeActivations", activations);
         }
         if (!saved.retryProgress().isEmpty()) {
             JsonArray retries = new JsonArray();
@@ -76,41 +77,70 @@ public final class SavedExecutionCodec {
             if (queue.isEmpty()) return Optional.empty();
             boolean manualPause =
                     root.has("manualPause") && root.get("manualPause").getAsBoolean();
-            TaskState activeTask = null;
-            if (root.has("activeTask")) {
-                JsonObject task = root.getAsJsonObject("activeTask");
-                String type = task.get("type").getAsString();
-                String data = task.get("data").getAsString();
-                if (data.length() > MAX_TASK_STATE_CHARS) return Optional.empty();
-                activeTask = new TaskState(type, data);
-            }
+            List<SavedExecution.Activation> activations = readActivations(root);
+            if (activations == null) return Optional.empty();
             Map<Long, RetryCheckpoints.Entry> retryProgress = readRetries(root);
             if (retryProgress == null) return Optional.empty();
-            int activeElapsedTicks = 0;
-            if (root.has("activeElapsedTicks")) {
-                activeElapsedTicks = root.get("activeElapsedTicks").getAsInt();
-                if (activeElapsedTicks < 0 || activeElapsedTicks > SavedExecution.MAX_ACTIVE_ELAPSED_TICKS) {
-                    return Optional.empty();
-                }
-            }
-            int activeTimeoutSec = 0;
-            if (root.has("activeTimeoutSec")) {
-                activeTimeoutSec = root.get("activeTimeoutSec").getAsInt();
-                if (activeTimeoutSec < 0 || activeTimeoutSec > SavedExecution.MAX_ACTIVE_TIMEOUT_SEC) {
-                    return Optional.empty();
-                }
-            }
             return Optional.of(new SavedExecution(
-                    SavedExecution.CURRENT_VERSION,
-                    queue.get(),
-                    activeTask,
-                    manualPause,
-                    retryProgress,
-                    activeElapsedTicks,
-                    activeTimeoutSec));
+                    SavedExecution.CURRENT_VERSION, queue.get(), activations, manualPause, retryProgress));
         } catch (RuntimeException invalid) {
             return Optional.empty();
         }
+    }
+
+    /** The activations a save carries, or null when the document is malformed or asks to keep too many. */
+    private static List<SavedExecution.Activation> readActivations(JsonObject root) {
+        if (root.has("activeActivations")) {
+            JsonArray rows = root.getAsJsonArray("activeActivations");
+            if (rows == null || rows.size() > SavedExecution.MAX_ACTIVATIONS) return null;
+            List<SavedExecution.Activation> activations = new ArrayList<>();
+            for (var element : rows) {
+                JsonObject row = element.getAsJsonObject();
+                TaskState state = readState(row);
+                if (state == null) return null;
+                long jobId = row.has("job") ? Math.max(0, row.get("job").getAsLong()) : 0;
+                Integer elapsed = readElapsed(row);
+                Integer timeout = readTimeout(row);
+                if (elapsed == null || timeout == null) return null;
+                activations.add(new SavedExecution.Activation(jobId, state, elapsed, timeout));
+            }
+            return activations;
+        }
+        // A document from before several activations travelled together: one task, one budget, one timeout.
+        TaskState activeTask = null;
+        if (root.has("activeTask")) {
+            activeTask = readState(root.getAsJsonObject("activeTask"));
+            if (activeTask == null) return null;
+        }
+        Integer elapsed = root.has("activeElapsedTicks") ? readElapsed(root) : 0;
+        Integer timeout = root.has("activeTimeoutSec") ? readTimeout(root) : 0;
+        if (elapsed == null || timeout == null) return null;
+        return activeTask == null ? List.of() : List.of(new SavedExecution.Activation(0, activeTask, elapsed, timeout));
+    }
+
+    /** One checkpoint's type and data, or null when it is malformed or too large. */
+    private static TaskState readState(JsonObject row) {
+        if (!row.has("type") || !row.has("data")) return null;
+        String type = row.get("type").getAsString();
+        String data = row.get("data").getAsString();
+        if (data.length() > MAX_TASK_STATE_CHARS) return null;
+        try {
+            return new TaskState(type, data);
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
+    private static Integer readElapsed(JsonObject row) {
+        if (!row.has("activeElapsedTicks")) return 0;
+        int value = row.get("activeElapsedTicks").getAsInt();
+        return value < 0 || value > SavedExecution.MAX_ACTIVE_ELAPSED_TICKS ? null : value;
+    }
+
+    private static Integer readTimeout(JsonObject row) {
+        if (!row.has("activeTimeoutSec")) return 0;
+        int value = row.get("activeTimeoutSec").getAsInt();
+        return value < 0 || value > SavedExecution.MAX_ACTIVE_TIMEOUT_SEC ? null : value;
     }
 
     /** The saved retry progress, or null when the document carries more of it than a save may hold. */

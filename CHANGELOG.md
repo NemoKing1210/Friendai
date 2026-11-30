@@ -4,6 +4,12 @@ All notable, player-visible changes to Friendai. The format follows [Keep a Chan
 
 The file starts at 0.87.0. Earlier versions predate it, so their history stays in `git log`. Every shipped change adds a line here; see `AGENTS.md`, "Changelog", for the categories and the wording.
 
+## [0.237.20] - 2026-11-30
+
+### Fixed
+
+- When your companion set two jobs aside because you had paused them, or because something urgent interrupted them, then did something else and only then reloaded the world, each of those jobs now comes back with the progress and time it had already spent instead of one of them being forgotten; both finish once, in order.
+
 ## [Unreleased]
 
 ### Changed

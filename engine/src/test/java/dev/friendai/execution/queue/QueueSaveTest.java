@@ -38,6 +38,75 @@ class QueueSaveTest {
     }
 
     @Test
+    void severalRunningJobsLoadTogetherWithEveryActiveId() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long first = queue.addPlan(
+                        "dig",
+                        List.of(new QueuedStep(
+                                "mine_blocks",
+                                new JsonObject(),
+                                null,
+                                List.of(),
+                                GuardAction.WAIT,
+                                null,
+                                1,
+                                List.of())),
+                        PlanOptions.DEFAULT)
+                .jobIds()
+                .getFirst();
+        long second = queue.addPlan(
+                        "build",
+                        List.of(new QueuedStep(
+                                "place_block",
+                                new JsonObject(),
+                                null,
+                                List.of(),
+                                GuardAction.WAIT,
+                                null,
+                                1,
+                                List.of())),
+                        PlanOptions.DEFAULT)
+                .jobIds()
+                .getFirst();
+        queue.markRunning(first);
+        queue.markRunning(second);
+
+        QueueSave.Decoded decoded = QueueSave.decode(
+                        QueueSave.encode(queue, List.of(first, second)), QueueLimits.DEFAULTS)
+                .orElseThrow();
+
+        assertEquals(List.of(first, second), decoded.activeJobIds(), "both live activations are named");
+        assertEquals(JobState.RUNNING, decoded.queue().job(second).orElseThrow().state());
+    }
+
+    @Test
+    void aLegacyDocumentWithOneRunningRowButNoActiveIdStillLoadsThatJob() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long id = queue.addPlan(
+                        "dig",
+                        List.of(new QueuedStep(
+                                "mine_blocks",
+                                new JsonObject(),
+                                null,
+                                List.of(),
+                                GuardAction.WAIT,
+                                null,
+                                1,
+                                List.of())),
+                        PlanOptions.DEFAULT)
+                .jobIds()
+                .getFirst();
+        queue.markRunning(id);
+        JsonObject legacy = QueueSave.encode(queue, 0);
+        legacy.remove("running");
+
+        QueueSave.Decoded decoded =
+                QueueSave.decode(legacy, QueueLimits.DEFAULTS).orElseThrow();
+
+        assertEquals(List.of(id), decoded.activeJobIds(), "the one running row is the recovery, not a lost queue");
+    }
+
+    @Test
     void aRelativeDeferralSurvivesReloadWithItsAbsoluteTick() {
         JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
         long planId = queue.addPlan(

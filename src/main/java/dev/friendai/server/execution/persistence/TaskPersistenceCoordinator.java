@@ -59,19 +59,28 @@ public final class TaskPersistenceCoordinator {
                 && queue.planCount() == 0
                 && queue.archives().isEmpty()
                 && activeTask.isEmpty()) return Optional.empty();
-        long activeJob = runner.persistenceActiveJobId();
         // Only progress whose job is still queued is worth saving; a job that settled takes its checkpoint with it.
         runner.retryCheckpoints().retainOnly(queue.jobs().stream().map(Job::id).toList());
-        // A checkpoint is a position in a budget, not a fresh start: the remaining active time and the timeout it was
-        // measured against travel with it.
-        boolean hasActiveTask = activeTask.isPresent();
+        // Every activation a save must carry, one per RUNNING job: the active one, each parked one and each restored
+        // one still waiting. A checkpoint is a position in a budget, so the remaining active time and the timeout it
+        // was measured against travel with it; that is what lets a reload bring two held jobs back separately.
+        java.util.List<SavedExecution.Activation> activations = new java.util.ArrayList<>();
+        for (ExecutionCoordinator.PersistedActivation activation : runner.persistenceActivations()) {
+            activations.add(new SavedExecution.Activation(
+                    activation.jobId(), activation.state(), activation.elapsedTicks(), activation.timeoutSec()));
+        }
+        long activeJob = runner.persistenceActiveJobId();
+        java.util.List<Long> activeJobs = new java.util.ArrayList<>();
+        for (SavedExecution.Activation activation : activations) {
+            if (activation.jobId() > 0 && !activeJobs.contains(activation.jobId())) activeJobs.add(activation.jobId());
+        }
+        if (activeJobs.isEmpty() && activeJob > 0) activeJobs.add(activeJob);
         return Optional.of(new SavedExecution(
-                new QueueSave.Decoded(queue, activeJob),
-                activeTask.orElse(null),
+                SavedExecution.CURRENT_VERSION,
+                new QueueSave.Decoded(queue, activeJobs),
+                activations,
                 manualPause,
-                runner.retryCheckpoints().snapshot(),
-                hasActiveTask ? runner.persistenceActiveElapsedTicks() : 0,
-                hasActiveTask ? runner.persistenceActiveTimeoutSec() : 0));
+                runner.retryCheckpoints().snapshot()));
     }
 
     public String encode(SavedExecution saved) {
@@ -165,7 +174,7 @@ public final class TaskPersistenceCoordinator {
         Map<Long, Map<String, dev.friendai.task.plan.PlanStepFactory>> planFactories = registry.planFactories(queue);
         long activeJobId = saved.queue().activeJobId();
         Task activeTask = null;
-        TaskState checkpoint = saved.activeTask();
+        TaskState checkpoint = saved.firstCheckpoint();
         Job activeJob = activeJobId == 0 ? null : queue.job(activeJobId).orElse(null);
         // An acquisition now saves its own boundary. A save written before that kept its child's checkpoint, which is
         // one step's progress and not the whole order; restoring it would report that step as a finished acquisition,
@@ -252,6 +261,33 @@ public final class TaskPersistenceCoordinator {
                         // a task restored from its own checkpoint keeps the active time and timeout it already had.
                         activeTask == null ? 0 : saved.activeElapsedTicks(),
                         activeTask == null ? 0 : saved.activeTimeoutSec());
+        // The activations a save carried beside the one above: each owns its own RUNNING job and comes back as its
+        // own parked task, so two jobs that were both held before the reload each keep their checkpoint and budget.
+        java.util.List<ExecutionCoordinator.RestoredActivation> extra = new java.util.ArrayList<>();
+        for (SavedExecution.Activation activation : saved.activations()) {
+            if (activation.jobId() <= 0 || activation.jobId() == restoreJobId(activeJobId, activeTask)) continue;
+            Job job = queue.job(activation.jobId()).orElse(null);
+            if (job == null || job.state() != JobState.RUNNING) continue;
+            if (activation.state().type().equals(SearchResourceTask.TYPE)) {
+                // A resource search keeps its own recovery path above; a second copy here would restart it twice.
+                continue;
+            }
+            Task task = registry.restore(activation.state(), companion).orElse(null);
+            if (task == null) {
+                rejected.add("job #" + activation.jobId() + ": saved progress could not be read, needs a decision");
+                queue.markNeedsDecision(activation.jobId(), Job.UNREADABLE_PROGRESS_RESULT);
+                continue;
+            }
+            restored.add("job #" + activation.jobId() + ": resumed after restart");
+            extra.add(new ExecutionCoordinator.RestoredActivation(
+                    task, activation.jobId(), activation.elapsedTicks(), activation.timeoutSec()));
+        }
+        if (!extra.isEmpty()) {
+            companion.executionCoordinator().installAdditionalActivations(extra, factories);
+        }
+        // Every saved activation is in place now: a RUNNING row still without one is a job whose checkpoint the save
+        // did not carry, and it is re-queued instead of staying active forever.
+        companion.executionCoordinator().settleUnclaimedRunningRows();
         reconcileFreeTimePlan(companion);
         if (creativeRejected)
             companion
@@ -276,6 +312,11 @@ public final class TaskPersistenceCoordinator {
         }
         for (String message : rejected) FriendaiMod.LOGGER.info("Execution restore: {}", message);
         return new RestoreReport(restored, rejected);
+    }
+
+    /** The job the activation installed by {@code installRestoredState} belongs to; zero when it has none. */
+    private static long restoreJobId(long activeJobId, Task activeTask) {
+        return activeTask == null ? 0 : activeJobId;
     }
 
     public RestoreReport restoreEncoded(CompanionEntity companion, List<String> parts) {
