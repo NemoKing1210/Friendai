@@ -227,11 +227,26 @@ public final class QueueSave {
             }
             int argumentChars =
                     jobs.stream().mapToInt(j -> j.args().toString().length()).sum();
-            if (jobs.size() > limits.maxJobs()
-                    || plans.size() > limits.maxPlans()
-                    || archives.size() > limits.maxArchives()
-                    || argumentChars > limits.maxQueueArgsChars()
-                    || jobs.stream().anyMatch(j -> j.args().toString().length() > limits.maxArgsChars()))
+            // Work admitted under a larger configuration must still load after the owner lowers a bound: the capacity
+            // check uses the widest limits a save can come from, and the live queue applies the current settings
+            // right after restore. Only the history bound is enforced as written, with live references exempt.
+            QueueLimits loadLimits = limits.restoreLimits();
+            // Archives a live guard or plan still asks about may outlive the history bound, exactly as the queue keeps
+            // them in memory; counting only the unreferenced ones keeps that work loadable across the bound.
+            Set<Long> referencedArchives = new HashSet<>();
+            for (Job job : jobs) for (Guard guard : job.guards()) referencedArchives.addAll(guard.referencedPlanIds());
+            for (PlanRecord plan : plans) {
+                if (plan.definition() != null)
+                    referencedArchives.addAll(plan.definition().referencedPlanIds());
+            }
+            long unreferencedArchives = archives.stream()
+                    .filter(a -> !referencedArchives.contains(a.id()))
+                    .count();
+            if (jobs.size() > loadLimits.maxJobs()
+                    || plans.size() > loadLimits.maxPlans()
+                    || unreferencedArchives > loadLimits.maxArchives()
+                    || argumentChars > loadLimits.maxQueueArgsChars()
+                    || jobs.stream().anyMatch(j -> j.args().toString().length() > loadLimits.maxArgsChars()))
                 return Optional.empty();
             long clock = root.get("clock").getAsLong();
             Set<Long> planIds = new HashSet<>();
@@ -294,7 +309,7 @@ public final class QueueSave {
                 activeJobIds.addAll(runningIds);
             }
             JobQueue q = JobQueue.restore(
-                    limits,
+                    loadLimits,
                     root.get("clock").getAsLong(),
                     root.get("nextJob").getAsLong(),
                     root.get("nextPlan").getAsLong(),

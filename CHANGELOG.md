@@ -4,13 +4,13 @@ All notable, player-visible changes to Friendai. The format follows [Keep a Chan
 
 The file starts at 0.87.0. Earlier versions predate it, so their history stays in `git log`. Every shipped change adds a line here; see `AGENTS.md`, "Changelog", for the categories and the wording.
 
-## [0.237.20] - 2026-11-30
+## [Unreleased]
 
 ### Fixed
 
-- When your companion set two jobs aside because you had paused them, or because something urgent interrupted them, then did something else and only then reloaded the world, each of those jobs now comes back with the progress and time it had already spent instead of one of them being forgotten; both finish once, in order.
+- Work your companion had already accepted no longer disappears when you reload after lowering the queue limit in the settings, and a plan that is waiting on several finished plans keeps those results across a reload instead of the whole queue being dropped.
 
-## [Unreleased]
+## [0.237.20] - 2026-11-30
 
 ### Changed
 
@@ -18,6 +18,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- When your companion set two jobs aside because you had paused them, or because something urgent interrupted them, then did something else and only then reloaded the world, each of those jobs now comes back with the progress and time it had already spent instead of one of them being forgotten; both finish once, in order.
 - A plan that waits for an earlier goal to be met no longer stays stuck forever after the companion has finished a few other goals: the settled goal a waiting plan still names is kept until that plan no longer needs it, instead of being forgotten as old history.
 - A plan you or your companion queued but that has not started yet can now be repaired by the planner with the same kind of step that queued it, instead of only with unrelated general steps; a build held before its first block is placed is still repaired as a build.
 - A free-time shift that ends while the companion is still drafting its plan — because its time ran out, you came back, or you paused it — now drops that draft instead of keeping the planner busy with it, so the next stretch of free time starts without waiting for a reply that can no longer be used.
@@ -26,7 +27,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Two companions sharing a base no longer block each other's work because both call their own home "home", and two companions that give one worksite different names no longer work it twice.
 - Asking your companion to do something of its own ("go chop some wood") while the planner is off no longer sends it off on unrelated work such as cooking because it happened to be hungry; it either does exactly what you asked, or says in one line that it could not plan it.
 - A companion's free time no longer places, builds or clears anything while "Allow building" is off in the settings, including a plan it already queued or one restored after a reload; the same steps asked for by you still run.
-- Free time a companion started on its own no longer stops on its first step with an unexplained failure when that step is an ordinary wait, rest or other move the companion chose from a template rather than from a drafted plan, and a plan like that now survives a reload.
+- Free time a companion started on its own no longer stops on its first step with an unexplained failure when that step is an ordinary wait, rest or move the companion chose from a template rather than from a drafted plan, and a plan like that now survives a reload.
 - A companion no longer counts a meal it ate, a gift it received or any other unrelated item in its bag as proof that a gathering step worked, so it stops repeating a route that is actually blocked; a genuinely new source of the same block still counts even when it replaces one.
 - A finished building is now checked once more before the companion calls it done: a block a player, a flow of water or a falling block removed while the last walls went up is put back instead of being reported as a finished build, and a cell that keeps coming back is named in the answer rather than counted as a success.
 - Starting, failing or finishing a building no longer makes the game pause while the companion writes down where it had got to; a slow or busy disk is handled in the background, and the notes survive a reload exactly as before.

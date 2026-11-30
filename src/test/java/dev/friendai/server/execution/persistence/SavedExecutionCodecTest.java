@@ -217,6 +217,40 @@ class SavedExecutionCodecTest {
     }
 
     @Test
+    void admittedWorkAndTheOwnersPauseLoadAfterTheAdmissionBoundIsLowered() {
+        JobQueue queue = new JobQueue(new QueueLimits(3, 8, 32, 8192, 5));
+        long first = queue.addPlan(
+                        "dig",
+                        List.of(new QueuedStep(
+                                "mine_blocks",
+                                new JsonObject(),
+                                null,
+                                List.of(),
+                                GuardAction.WAIT,
+                                FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        dev.friendai.execution.queue.PlanOptions.DEFAULT)
+                .jobIds()
+                .getFirst();
+        queue.addDirect(new QueuedStep(
+                "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of()));
+        queue.addDirect(new QueuedStep(
+                "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of()));
+        queue.markRunning(first);
+        SavedExecution saved =
+                new SavedExecution(new QueueSave.Decoded(queue, first), new TaskState("mine_blocks", "cell 1"), true);
+
+        SavedExecution decoded = SavedExecutionCodec.decode(
+                        SavedExecutionCodec.encode(saved), new QueueLimits(1, 8, 32, 8192, 5))
+                .orElseThrow();
+
+        assertEquals(3, decoded.queue().queue().jobCount(), "work admitted under a higher bound still loads");
+        assertTrue(decoded.manualPause(), "and the owner's pause comes back with it");
+        assertEquals(new TaskState("mine_blocks", "cell 1"), decoded.firstCheckpoint());
+    }
+
+    @Test
     void anOutOfRangeActiveClockIsRejectedRatherThanClamped() {
         JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
         String encoded = SavedExecutionCodec.encode(new SavedExecution(

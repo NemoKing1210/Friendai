@@ -1163,6 +1163,14 @@ public final class JobQueue {
         }
     }
 
+    /**
+     * The archive ids a live job guard or plan still asks about through {@code plan_done} or {@code plan_failed}. Such
+     * a record may outlive the history bound, which the queue keeps in memory and a save must keep across a reload.
+     */
+    public Set<Long> referencedArchiveIds() {
+        return referencedPlanIds();
+    }
+
     private Set<Long> referencedPlanIds() {
         Set<Long> ids = new HashSet<>();
         for (Job job : jobs.values()) {

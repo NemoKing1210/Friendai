@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -104,6 +105,86 @@ class QueueSaveTest {
                 QueueSave.decode(legacy, QueueLimits.DEFAULTS).orElseThrow();
 
         assertEquals(List.of(id), decoded.activeJobIds(), "the one running row is the recovery, not a lost queue");
+    }
+
+    @Test
+    void workAdmittedUnderAHigherJobBoundLoadsAfterTheBoundIsLowered() {
+        JobQueue queue = new JobQueue(new QueueLimits(3, 8, 32, 8192, 5));
+        for (int i = 0; i < 3; i++)
+            queue.addDirect(
+                    new QueuedStep("stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()));
+        JsonObject encoded = QueueSave.encode(queue, 0);
+
+        // The owner lowers the job bound below what was already admitted: the saved work must not be discarded.
+        QueueSave.Decoded decoded =
+                QueueSave.decode(encoded, new QueueLimits(1, 8, 32, 8192, 5)).orElseThrow();
+
+        assertEquals(3, decoded.queue().jobCount(), "every admitted job survives a lowered bound");
+        // The live queue applies the current settings after restore and admits nothing beyond them.
+        decoded.queue().setLimits(new QueueLimits(1, 8, 32, 8192, 5));
+        assertTrue(
+                !decoded.queue()
+                        .insertPrerequisite(
+                                decoded.queue().jobs().getFirst().id(),
+                                new QueuedStep(
+                                        "stay",
+                                        new JsonObject(),
+                                        null,
+                                        List.of(),
+                                        GuardAction.WAIT,
+                                        null,
+                                        1,
+                                        List.of()))
+                        .ok(),
+                "the lowered bound refuses new work while keeping the admitted rows");
+    }
+
+    @Test
+    void archivesALivePlanStillWaitsOnSurviveTheHistoryBoundAcrossASave() {
+        // Five entries is the history bound; a dependent plan keeps six older archives referenced, and the queue
+        // holds them above the bound in memory. A save must load that same state instead of dropping the queue.
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long[] archived = new long[6];
+        for (int i = 0; i < archived.length; i++) {
+            archived[i] = queue.addPlan(
+                            "old" + i,
+                            List.of(new QueuedStep(
+                                    "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                            PlanOptions.DEFAULT)
+                    .planId();
+        }
+        // The dependent is queued first, so every archive is referenced before the history trim can consider it.
+        List<Guard> waits = new ArrayList<>();
+        for (long planId : archived) waits.add(new Guard.PlanDone(planId));
+        queue.addDirect(new QueuedStep("wait", new JsonObject(), null, waits, GuardAction.WAIT, null, 1, List.of()));
+        for (long planId : archived) queue.archivePlan(planId, true, "finished");
+        assertEquals(6, queue.archives().size(), "the referenced archives are kept above the history bound");
+
+        QueueSave.Decoded decoded = QueueSave.decode(QueueSave.encode(queue, 0), QueueLimits.DEFAULTS)
+                .orElseThrow();
+
+        assertEquals(6, decoded.queue().archives().size(), "every referenced archive survives the round trip");
+        assertEquals(1, decoded.queue().jobCount(), "and so does the job that waits on them");
+    }
+
+    @Test
+    void severalUnreferencedArchivesBeyondTheBoundAreRejected() {
+        // The exemption is for evidence a live plan asks about; an old history with nothing referencing it stays
+        // bounded, so a hostile save cannot grow the archive list without also naming a live reader.
+        JobQueue queue = new JobQueue(new QueueLimits(64, 8, 32, 8192, 6));
+        for (int i = 0; i < 6; i++) {
+            long planId = queue.addPlan(
+                            "old" + i,
+                            List.of(new QueuedStep(
+                                    "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                            PlanOptions.DEFAULT)
+                    .planId();
+            queue.archivePlan(planId, true, "finished");
+        }
+        JsonObject encoded = QueueSave.encode(queue, 0);
+        assertTrue(
+                QueueSave.decode(encoded, QueueLimits.DEFAULTS).isEmpty(),
+                "unreferenced history past the bound is refused, not silently grown");
     }
 
     @Test
