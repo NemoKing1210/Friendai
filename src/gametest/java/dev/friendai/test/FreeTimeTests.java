@@ -316,10 +316,13 @@ public class FreeTimeTests {
                 false,
                 Set.of());
         h.assertTrue(!result.error(), result.content());
-        long plan = c.executionCoordinator().queue().plans().stream()
-                .mapToLong(dev.friendai.execution.queue.PlanRecord::id)
-                .max()
-                .orElseThrow();
+        // The queue may settle a plan whose work starts at once and finishes inside the enqueue, so its own record
+        // can already be terminal by the time the helper links the shift; the id in the reply is the plan either way.
+        long plan = queuePlanId(result.content())
+                .orElseGet(() -> c.executionCoordinator().queue().plans().stream()
+                        .mapToLong(dev.friendai.execution.queue.PlanRecord::id)
+                        .max()
+                        .orElseThrow());
         c.executionCoordinator().markAutonomousPlan(plan);
         var service = GameTestSupport.runtime(h.getLevel().getServer()).freeTime();
         service.beginShift(c.ownerUuid(), "free time", java.util.List.of(), "", need, true, 0, deadline);
@@ -711,6 +714,120 @@ public class FreeTimeTests {
                         .getAsJsonArray(),
                 "",
                 "");
+    }
+
+    /** A proposal whose only visit to one place sits behind a conditional, so the top-level nodes say nothing. */
+    private static dev.friendai.agent.plan.PlanProposal nestedVisitPlan(String place) {
+        var nested = new dev.friendai.execution.queue.QueuedStep(
+                "go_to_place",
+                argsOf("name", place),
+                null,
+                java.util.List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                java.util.List.of());
+        var shelter = new dev.friendai.execution.queue.QueuedStep(
+                "go_to_place",
+                argsOf("name", "nested shelter"),
+                null,
+                java.util.List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                java.util.List.of());
+        return new dev.friendai.agent.plan.PlanProposal(
+                new dev.friendai.execution.queue.PlanDefinition(
+                        java.util.List.of(new dev.friendai.execution.queue.PlanNode.Conditional(
+                                new dev.friendai.execution.queue.Guard.HasItem("minecraft:oak_planks", 64),
+                                java.util.List.of(new dev.friendai.execution.queue.PlanNode.Action(shelter)),
+                                java.util.List.of(new dev.friendai.execution.queue.PlanNode.Action(nested))))),
+                // No planks in hand, so the else arm runs now and only the nesting hides the walk the queue holds.
+                com.google.gson.JsonParser.parseString("[{\"when\":{\"type\":\"has_item\","
+                                + "\"item\":\"minecraft:oak_planks\",\"count\":64},"
+                                + "\"then\":[{\"tool\":\"go_to_place\",\"args\":"
+                                + "\"{\\\"name\\\":\\\"nested shelter\\\"}\"}],"
+                                + "\"else\":[{\"tool\":\"go_to_place\",\"args\":"
+                                + "\"{\\\"name\\\":\\\"" + place + "\\\"}\"}]}]")
+                        .getAsJsonArray(),
+                "",
+                "");
+    }
+
+    private static com.google.gson.JsonObject argsOf(String key, String value) {
+        var args = new com.google.gson.JsonObject();
+        args.addProperty(key, value);
+        return args;
+    }
+
+    /**
+     * A nested proposal visits the same place the queue already holds: the duplicate guard reads every executable
+     * branch, so the shift ends instead of walking there a second time.
+     */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", maxTicks = 300)
+    public void aNestedVisitToQueuedWorkIsRefused(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        housePlace(h, c, "nested home", 4, 2, 4, 2);
+        var walker = new dev.friendai.execution.tool.Caller(owner, "", dev.friendai.execution.tool.AccessLevel.OWNER);
+        var walked = GameTestToolRegistry.addPlan(
+                c,
+                walker,
+                com.google.gson.JsonParser.parseString("{\"goal\":\"walk home\",\"on_failure\":\"stop_plan\","
+                                + "\"steps\":[{\"tool\":\"go_to_place\",\"args\":"
+                                + "\"{\\\"name\\\":\\\"nested home\\\"}\","
+                                + "\"when\":[{\"type\":\"has_item\",\"item\":\"minecraft:oak_planks\","
+                                + "\"count\":64}]}],\"auto_repair\":false}")
+                        .getAsJsonObject(),
+                dev.friendai.server.agent.tools.FriendaiTools.build(
+                                () -> 16, dev.friendai.features.memory.minecraft.tool.MemoryAccess.DISABLED)
+                        .plannable(),
+                false,
+                Set.of());
+        h.assertTrue(!walked.error(), "the first walk is queued: " + walked.content());
+        // Free time's own earlier plan, not the owner's work: only the target matters to the duplicate guard.
+        c.executionCoordinator()
+                .markAutonomousPlan(queuePlanId(walked.content()).orElseThrow());
+        h.assertValueEqual(c.executionCoordinator().queue().jobs().size(), 1, "the place is already being walked to");
+        h.assertTrue(
+                driver(h)
+                        .refusalToStart(
+                                c,
+                                false,
+                                java.util.List.of(new dev.friendai.agent.autonomy.ReflexStep(
+                                        "go_to_place",
+                                        nestedVisitPlan("nested home").plan().executableActions().stream()
+                                                .filter(step -> "nested home"
+                                                        .equals(step.args()
+                                                                .get("name")
+                                                                .getAsString()))
+                                                .findFirst()
+                                                .orElseThrow()
+                                                .args())))
+                        .isPresent(),
+                "the guard reads the nested walk out of the plan tree");
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setPlannerOverride(
+                owner, input -> java.util.concurrent.CompletableFuture.completedFuture(nestedVisitPlan("nested home")));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        // The director turn itself is not what this test is about: the queued walk would rightly hold it back, so the
+        // choice is taken directly and only the planner's answer is awaited.
+        GameTestSupport.runtime(h.getLevel().getServer()).freeTime().awaitChoice(owner);
+        var result = driver(h).choose(c, "visit the nested home", java.util.List.of(), "", 5, "EXPLORE");
+        h.assertTrue(!result.error(), result.content());
+        int[] waited = {0};
+        h.succeedWhen(() -> {
+            h.assertTrue(++waited[0] >= 60, "waiting for the nested refusal: " + waited[0]);
+            var state = driver(h).state(owner);
+            h.assertTrue(state.shift() == null, "the nested duplicate ends the shift: " + state);
+            h.assertTrue(
+                    !state.history().isEmpty()
+                            && state.history().getFirst().summary().contains("already holds"),
+                    "the refusal names the queued work: " + state.history());
+            h.assertValueEqual(
+                    c.executionCoordinator().queue().planCount(), 1, "only the original plan remains queued");
+        });
     }
 
     /** An owner who is online, whose brain never reaches a real model. */
@@ -1174,6 +1291,14 @@ public class FreeTimeTests {
             h.assertTrue(state.shift() == null || state.shift().planId() == 0, "the shift is not linked: " + state);
             h.succeed();
         });
+    }
+
+    /** The id in a successful {@code queue_add} reply, {@code plan #N "goal" added}. */
+    private static java.util.OptionalLong queuePlanId(String content) {
+        var matcher = java.util.regex.Pattern.compile("plan #(\\d+)").matcher(content == null ? "" : content);
+        return matcher.find()
+                ? java.util.OptionalLong.of(Long.parseLong(matcher.group(1)))
+                : java.util.OptionalLong.empty();
     }
 
     /** Whether the newest planner request was told to stop; the request the test is holding is the last one. */

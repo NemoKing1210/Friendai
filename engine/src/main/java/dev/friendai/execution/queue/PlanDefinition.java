@@ -18,6 +18,30 @@ public record PlanDefinition(List<PlanNode> nodes) {
         return Set.copyOf(ids);
     }
 
+    /**
+     * Every action the plan can execute, in order: both arms of a conditional, since either may run, and the body of
+     * a repeat. A caller that judges the plan's work as a whole — the duplicate guard, an owner-facing digest — reads
+     * this instead of the top-level nodes, which say nothing about what a nested branch does.
+     */
+    public List<QueuedStep> executableActions() {
+        return actions(nodes);
+    }
+
+    private static List<QueuedStep> actions(List<PlanNode> nodes) {
+        List<QueuedStep> out = new java.util.ArrayList<>();
+        for (PlanNode node : nodes) {
+            switch (node) {
+                case PlanNode.Action action -> out.add(action.step());
+                case PlanNode.Conditional branch -> {
+                    out.addAll(actions(branch.thenNodes()));
+                    out.addAll(actions(branch.elseNodes()));
+                }
+                case PlanNode.Repeat repeat -> out.addAll(actions(repeat.body()));
+            }
+        }
+        return List.copyOf(out);
+    }
+
     /** Returns the bounded worst-case number of emitted actions, saturating on overflow. */
     public long worstCaseActions() {
         long total = 0;

@@ -1,9 +1,6 @@
 package dev.friendai.server.agent;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeLogEvents;
@@ -24,6 +21,8 @@ import dev.friendai.agent.route.PlanningDecision;
 import dev.friendai.agent.route.PlanningPolicy;
 import dev.friendai.agent.turn.PlannerAttempt;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.execution.queue.PlanDefinition;
+import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.places.minecraft.PlaceService;
@@ -227,7 +226,7 @@ final class ShiftPlanRequester {
                         return;
                     }
                     Optional<String> refused = error == null && proposal != null
-                            ? refusal.check(companion, false, stepsOf(proposal.stepsJson()))
+                            ? refusal.check(companion, false, stepsOf(proposal.plan()))
                             : Optional.empty();
                     if (refused.isPresent()) {
                         Shift shift = state.shift();
@@ -403,29 +402,14 @@ final class ShiftPlanRequester {
                 state.shift().goal()));
     }
 
-    /** A planner proposal's steps in the shape the duplicate guard reads: a tool and its named arguments. */
-    static List<ReflexStep> stepsOf(JsonArray steps) {
+    /**
+     * A validated plan's executable actions in the shape the duplicate guard reads: every branch and repeat body is
+     * included, so work nested behind a condition cannot slip past a queue that already holds it.
+     */
+    static List<ReflexStep> stepsOf(PlanDefinition plan) {
         List<ReflexStep> out = new java.util.ArrayList<>();
-        for (JsonElement element : steps) {
-            if (!element.isJsonObject()) {
-                continue;
-            }
-            JsonObject step = element.getAsJsonObject();
-            if (!step.has("tool") || step.get("tool").isJsonNull()) {
-                continue;
-            }
-            JsonObject args = new JsonObject();
-            JsonElement raw = step.get("args");
-            if (raw != null && raw.isJsonObject()) {
-                args = raw.getAsJsonObject();
-            } else if (raw != null && raw.isJsonPrimitive()) {
-                try {
-                    args = JsonParser.parseString(raw.getAsString()).getAsJsonObject();
-                } catch (RuntimeException ignored) {
-                    args = new JsonObject();
-                }
-            }
-            out.add(new ReflexStep(step.get("tool").getAsString(), args));
+        for (QueuedStep step : plan.executableActions()) {
+            out.add(new ReflexStep(step.tool(), step.args()));
         }
         return out;
     }

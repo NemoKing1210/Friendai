@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.236.8] - 2026-11-30
+
+### Fixed
+
+- A free-time activity no longer repeats work the companion is already doing when that work sits inside a plan's condition or repeat, such as walking to a place chosen by a branch.
+
 ## [0.236.7] - 2026-11-30
 
 ### Fixed
