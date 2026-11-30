@@ -437,6 +437,14 @@ public final class BatchObtainTask implements Task {
                                 search = sharedSearch(context, companion, inventory, book, stations);
                             }
                             List<NeedAllocation.Leg> legs = allocate(search, liveNeed, reserveShare);
+                            // A family nothing here can supply yet is still the material the target needs: reserving
+                            // nothing would let support work spend the very ingredients the order will gather first.
+                            // The fallback is the same one the planning pass takes, and a work-limited family is not
+                            // evidence of absence, so it reserves nothing rather than guessing a candidate.
+                            if (legs.isEmpty()) {
+                                NeedAllocation.Leg fallback = fallback(liveNeed);
+                                legs = fallback == null ? List.of() : List.of(fallback);
+                            }
                             candidate = legs.isEmpty() ? null : legs.get(0).item();
                         }
                         if (candidate != null) {
