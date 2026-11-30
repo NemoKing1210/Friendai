@@ -551,6 +551,75 @@ public final class TerminalPrerequisiteTests {
         });
     }
 
+    @GameTest(maxTicks = 300)
+    public void aRestoredRemedyFollowsItsStepAcrossTheReload(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        dev.friendai.server.configuration.ServerSettings[] current = {
+            new dev.friendai.server.configuration.ServerSettings(
+                    new dev.friendai.execution.settings.TaskRuntimeSettings(
+                            300, 4, 64, 8, 30, 32, false, 32, 32, true, true, true, 12, 4, 120),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null)
+        };
+        ExecutionCoordinator runner =
+                new ExecutionCoordinator(companion, () -> 300, () -> false, () -> true, () -> current[0]);
+        int[] remedyTicks = {0};
+        runner.setRepairFactory((principal, args) -> java.util.Optional.of(
+                new ExecutionCoordinator.RepairPlan(context -> countingRemedy(remedyTicks), false)));
+        long planId = runner.enqueuePlan(
+                "place planks", List.of(planksStep(null)), List.of(context -> quickTask()), PlanOptions.DEFAULT);
+        long blockedJob = runner.queue().jobsOfPlan(planId).getFirst().id();
+        long remedyId = 0;
+        for (int i = 0; i < 5 && remedyId == 0; i++) {
+            runner.tick();
+            remedyId = runner.queue().jobs().stream()
+                    .filter(job -> job.planId() == 0 && job.tool().equals("obtain_item"))
+                    .mapToLong(Job::id)
+                    .findFirst()
+                    .orElse(0);
+        }
+        h.assertTrue(remedyId > 0, "the blocked step got a remedy");
+        for (int i = 0; i < 2; i++) runner.tick();
+        // The owner pauses the step, so the mirror puts the same hold on the remedy before the save is written.
+        runner.queue().setHold(HoldKey.job(blockedJob), QueueHold.pause("paused by the owner"));
+        runner.tick();
+
+        var saved = dev.friendai.execution.queue.QueueSave.decode(
+                        dev.friendai.execution.queue.QueueSave.encode(
+                                runner.queue(),
+                                runner.activeJob().map(job -> job.id()).orElse(0L)),
+                        dev.friendai.execution.queue.QueueLimits.DEFAULTS)
+                .orElseThrow();
+        ExecutionCoordinator reloaded =
+                new ExecutionCoordinator(companion, () -> 300, () -> false, () -> true, () -> current[0]);
+        int[] reloadedTicks = {0};
+        reloaded.setRepairFactory((principal, args) -> java.util.Optional.of(
+                new ExecutionCoordinator.RepairPlan(context -> countingRemedy(reloadedTicks), false)));
+        reloaded.installRestoredState(
+                saved, java.util.Map.of(remedyId, context -> countingRemedy(reloadedTicks)), java.util.Map.of(), null);
+
+        h.assertTrue(reloaded.queue().job(remedyId).isPresent(), "the remedy survived the reload");
+        for (int i = 0; i < 5; i++) reloaded.tick();
+        h.assertValueEqual(reloadedTicks[0], 0, "a remedy restored under its held step runs nothing");
+        h.assertValueEqual(reloaded.idleRepairInserted(), 0, "and the held plan starts no second remedy");
+
+        // The owner releases the step after the reload: its remedy must resume, not stay paused forever.
+        reloaded.queue().release(HoldKey.job(blockedJob));
+        for (int i = 0; i < 5; i++) reloaded.tick();
+
+        h.assertTrue(
+                reloaded.queue().hold(HoldKey.job(remedyId)).isEmpty(),
+                "the remedy's inherited hold was released with its step");
+        h.succeedWhen(() -> {
+            reloaded.tick();
+            h.assertTrue(reloadedTicks[0] > 0, "the restored remedy runs after the release");
+        });
+    }
+
     @GameTest(maxTicks = 200)
     public void aRemedyFollowsItsBlockedStepsHoldAndStopsWhenTheStepGoes(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

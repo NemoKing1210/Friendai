@@ -110,8 +110,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     private dev.friendai.task.structure.StructureBuilder structureBuilder =
             new dev.friendai.features.construction.minecraft.build.ConstructionStructureBuilder();
     private final java.util.Set<String> repairRequests = new java.util.HashSet<>();
-    /** Each live automatic remedy and the blocked step it exists for; bounded so a long run cannot grow it. */
-    private final java.util.LinkedHashMap<Long, RepairTarget> repairs = new java.util.LinkedHashMap<>();
+    /**
+     * Each live automatic remedy and whether its hold was mirrored from the blocked step. The remedy-to-step link
+     * itself is derived from the queue through {@link dev.friendai.execution.queue.AutomaticRepairs}, so a restored
+     * queue keeps it without a second saved structure.
+     */
+    private final java.util.LinkedHashMap<Long, Boolean> repairs = new java.util.LinkedHashMap<>();
 
     /** Enough for every job a default queue can hold; beyond that the oldest entry is dropped, not the work. */
     private static final int MAX_TRACKED_REPAIRS = 64;
@@ -1899,7 +1903,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             return false;
         }
         queueDriver.addFactory(id, plan.factory());
-        repairs.put(id, new RepairTarget(blocked.id(), item.item(), false));
+        repairs.put(id, false);
         if (repairs.size() > MAX_TRACKED_REPAIRS) {
             var oldest = repairs.keySet().iterator();
             if (oldest.hasNext()) {
@@ -1938,9 +1942,6 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return plan;
     }
 
-    /** One automatic remedy, the blocked step it exists for, and whether its hold was mirrored onto the remedy. */
-    private record RepairTarget(long blocked, String item, boolean inheritedHold) {}
-
     /** The once-per-blocked-fact memory is bounded; a stale entry is dropped when its step moved on. */
     private void pruneRepairRequests(GuardFacts facts) {
         repairRequests.removeIf(key -> {
@@ -1963,28 +1964,48 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
      * release, instead of carrying on for a plan the owner paused.
      */
     private void reconcileRepairs() {
-        if (repairs.isEmpty()) return;
+        // The link is read from the queue itself, so a queue restored from a save keeps it even though only the
+        // holds were persisted; the engine derives the same pairs the live tracking holds.
+        java.util.List<dev.friendai.execution.queue.AutomaticRepairs.Repair> live =
+                dev.friendai.execution.queue.AutomaticRepairs.of(queueDriver.queue());
+        if (live.isEmpty() && repairs.isEmpty()) return;
         GuardFacts facts = null;
         java.util.List<Long> cancel = new java.util.ArrayList<>();
         java.util.List<String> reasons = new java.util.ArrayList<>();
-        var iterator = repairs.entrySet().iterator();
-        while (iterator.hasNext()) {
-            var entry = iterator.next();
-            long remedyId = entry.getKey();
+        java.util.Set<Long> derived = new java.util.HashSet<>();
+        for (var repair : live) derived.add(repair.remedy());
+        // A remedy the live tracking knows but the queue no longer links to its step is settled with it, exactly as
+        // a live step going away does; a remedy only the restored queue names is adopted by the tracking below.
+        var tracked = repairs.keySet().iterator();
+        while (tracked.hasNext()) {
+            long remedyId = tracked.next();
             Job remedy = queueDriver.queue().job(remedyId).orElse(null);
             if (remedy == null || JobQueue.terminal(remedy)) {
-                iterator.remove();
+                tracked.remove();
                 continue;
             }
-            RepairTarget target = entry.getValue();
-            Job blocked = queueDriver.queue().job(target.blocked()).orElse(null);
+            if (!derived.contains(remedyId)) {
+                cancel.add(remedyId);
+                reasons.add("the step it was fetching for is no longer waiting");
+                tracked.remove();
+            }
+        }
+        for (var repair : live) {
+            long remedyId = repair.remedy();
+            Job remedy = queueDriver.queue().job(remedyId).orElse(null);
+            if (remedy == null || JobQueue.terminal(remedy)) {
+                repairs.remove(remedyId);
+                continue;
+            }
+            Job blocked = queueDriver.queue().job(repair.blocked()).orElse(null);
             if (blocked == null || blocked.state() != JobState.PENDING) {
                 cancel.add(remedyId);
                 reasons.add("the step it was fetching for is no longer waiting");
-                repairRequests.remove(target.blocked() + ":" + target.item());
-                iterator.remove();
+                repairs.remove(remedyId);
+                forgetRepairRequests(repair.blocked());
                 continue;
             }
+            boolean inherited = Boolean.TRUE.equals(repairs.getOrDefault(remedyId, false));
             if (facts == null) facts = facts();
             QueueHold hold = QueuePolicy.blockingHold(queueDriver.queue(), blocked, facts)
                     .orElse(null);
@@ -1993,20 +2014,26 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                             queueDriver.queue().hold(HoldKey.job(remedyId)).orElse(null))) {
                 try {
                     queueDriver.queue().setHold(HoldKey.job(remedyId), hold);
-                    entry.setValue(new RepairTarget(target.blocked(), target.item(), true));
+                    repairs.put(remedyId, true);
                 } catch (IllegalArgumentException tooManyHolds) {
                     // The hold table is full: stop the remedy rather than let it run for held work.
                     cancel.add(remedyId);
                     reasons.add("the step it was fetching for is held");
-                    repairRequests.remove(target.blocked() + ":" + target.item());
-                    iterator.remove();
+                    repairs.remove(remedyId);
+                    forgetRepairRequests(repair.blocked());
                 }
-            } else if (hold == null && target.inheritedHold()) {
+            } else if (hold == null && inherited) {
                 queueDriver.queue().release(HoldKey.job(remedyId));
-                entry.setValue(new RepairTarget(target.blocked(), target.item(), false));
+                repairs.put(remedyId, false);
             }
         }
         for (int i = 0; i < cancel.size(); i++) cancelJob(cancel.get(i), reasons.get(i));
+    }
+
+    /** Drops the once-per-fact markers of a step whose remedy was cancelled, so a later repair may be tried again. */
+    private void forgetRepairRequests(long blocked) {
+        String prefix = blocked + ":";
+        repairRequests.removeIf(key -> key.startsWith(prefix));
     }
 
     /** Whether this job still has the guard a remedy for {@code item} would satisfy. */
@@ -2203,6 +2230,26 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                     && job.id() != pendingRestoredJobId
                     && (activeTask() == null || activeTask().jobId() != job.id())) queueDriver.requeue(job.id());
         queueDriver.rebuildAwaitingDecisionState();
+        registerRepairs();
+        // The first reconcile runs now, before any poll can start the loaded rows: a remedy whose saved hold came from
+        // its step is released if that step is no longer held, and a hold the save lost is restored.
+        reconcileRepairs();
+    }
+
+    /**
+     * Re-derives which live jobs are automatic remedies. A saved queue records the remedy and its blocked step as an
+     * ordinary dependency, so the link survives the reload without a second saved structure; the inherited-hold flag
+     * is inferred from the saved holds, because both rows carrying the same hold is what only the mirror produces. The
+     * execution save rebuilds the queue in a fresh coordinator, so its restore calls this.
+     */
+    public void registerRepairs() {
+        repairs.clear();
+        JobQueue queue = queueDriver.queue();
+        for (var repair : dev.friendai.execution.queue.AutomaticRepairs.of(queue)) {
+            QueueHold onRemedy = queue.hold(HoldKey.job(repair.remedy())).orElse(null);
+            QueueHold onStep = queue.hold(HoldKey.job(repair.blocked())).orElse(null);
+            repairs.put(repair.remedy(), onRemedy != null && onRemedy.equals(onStep));
+        }
     }
 
     private void startRestoredTask(Task restoredTask, Job activeJob) {

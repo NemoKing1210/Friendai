@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.237.2] - 2026-11-30
+
+### Fixed
+
+- A companion reloaded while it was gathering something for a paused step no longer keeps that gathering paused forever after you release the step, and a reload after you cancelled the step drops its gathering instead of starting it for nobody.
+
 ## [0.237.1] - 2026-11-30
 
 ### Fixed
