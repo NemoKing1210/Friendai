@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
+import dev.friendai.features.conversation.Audience;
 import dev.friendai.features.memory.transcript.Speaker;
 import dev.friendai.features.memory.transcript.TranscriptEntry;
 import java.util.ArrayList;
@@ -18,6 +19,10 @@ class RecentConversationTest {
 
     private static TranscriptEntry entry(long id, Speaker speaker, String text) {
         return new TranscriptEntry(id, 1_000L + id, OWNER, "Steve", speaker, text);
+    }
+
+    private static TranscriptEntry entry(long id, Speaker speaker, String text, Audience audience) {
+        return new TranscriptEntry(id, 1_000L + id, OWNER, "Steve", speaker, text, audience);
     }
 
     /** Rows as the book returns them: newest first. */
@@ -77,5 +82,21 @@ class RecentConversationTest {
         assertEquals(List.of(), RecentConversation.messages(List.of(), 8));
         assertEquals(List.of(), RecentConversation.messages(null, 8));
         assertEquals(List.of(), RecentConversation.messages(newestFirst(entry(1, Speaker.PLAYER, "hi")), 0));
+    }
+
+    @Test
+    void aBroadcastSeedNeverRepeatsAPrivateLine() {
+        List<TranscriptEntry> rows = newestFirst(
+                entry(1, Speaker.PLAYER, "meet me at the vault", Audience.PRIVATE),
+                entry(2, Speaker.COMPANION, "on my way", Audience.PRIVATE),
+                entry(3, Speaker.PLAYER, "hello everyone"));
+
+        List<Message> publicSeed = RecentConversation.messages(rows, 8, false);
+        assertEquals(1, publicSeed.size(), "only the public line survives: " + publicSeed);
+        assertEquals("hello everyone", publicSeed.getFirst().text());
+
+        List<Message> privateSeed = RecentConversation.messages(rows, 8, true);
+        assertEquals(3, privateSeed.size(), "the private turn was party to both: " + privateSeed);
+        assertEquals("meet me at the vault", privateSeed.getFirst().text());
     }
 }

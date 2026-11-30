@@ -25,6 +25,16 @@ public interface RecentConversationSource {
     /** The newest delivered messages the principal may see, oldest first; empty when there are none. */
     List<Message> recent(Caller principal, int maxMessages);
 
+    /**
+     * The newest messages a turn of this privacy may see. A broadcast turn takes only broadcast lines; a private
+     * turn may also take private ones, because the speaker was party to both. An implementation whose lines carry no
+     * audience keeps the plain behaviour.
+     */
+    default List<Message> recent(
+            Caller principal, int maxMessages, dev.friendai.features.conversation.Audience audience) {
+        return recent(principal, maxMessages);
+    }
+
     /** No continuity: a fresh companion starts where the conversation starts. */
     RecentConversationSource NONE = (principal, maxMessages) -> List.of();
 }

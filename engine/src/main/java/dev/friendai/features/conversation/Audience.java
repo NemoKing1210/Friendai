@@ -11,5 +11,10 @@ public enum Audience {
     /** A line the companion starts, or the spoken form of a public reply: heard around the companion. */
     NEARBY,
     /** Push-to-talk and wake-word speech: the reply belongs to the speaker alone. */
-    PRIVATE
+    PRIVATE;
+
+    /** Whether anyone but the speaker may see this line: PUBLIC and NEARBY are broadcast, PRIVATE is not. */
+    public boolean broadcast() {
+        return this != PRIVATE;
+    }
 }

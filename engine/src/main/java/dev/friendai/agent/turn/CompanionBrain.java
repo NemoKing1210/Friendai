@@ -100,7 +100,7 @@ public final class CompanionBrain {
     private final MemorySource memorySource;
     private final int historyMessages;
     /** Principal-scoped conversations, least recently used first; the map access order is the LRU order. */
-    private final Map<UUID, PrincipalHistory> histories = new LinkedHashMap<>(16, 0.75f, true);
+    private final Map<ConversationKey, PrincipalHistory> histories = new LinkedHashMap<>(16, 0.75f, true);
     /** Last model-turn attempt for a blocked action, bounded and keyed by blocker rather than transient job id. */
     private final LinkedHashMap<String, Long> authorityQuestionAt = new LinkedHashMap<>(16, 0.75f, true);
     /** What one blocked job has already spent on recovery, so a chain of unrelated jobs cannot reset it. */
@@ -112,6 +112,9 @@ public final class CompanionBrain {
 
     private ConversationMemory memory;
     private UUID activePrincipal;
+    /** Whether the running turn's conversation is the principal's private one rather than the broadcast one. */
+    private boolean activePrivateConversation;
+
     private BrainObserver observer = BrainObserver.NONE;
     private GoalSource goalSource = GoalSource.NONE;
     private PlaceSource placeSource = PlaceSource.NONE;
@@ -286,7 +289,17 @@ public final class CompanionBrain {
         this.memory = new ConversationMemory(historyMessages);
     }
 
-    /** A conversation plus the access level it was built under; a level change invalidates the text. */
+    /** A principal and the privacy class of the conversation: a private turn never reads or writes the broadcast one. */
+    private record ConversationKey(UUID principal, boolean privateTurn) {
+        private ConversationKey {
+            Objects.requireNonNull(principal, "principal");
+        }
+    }
+
+    /**
+     * A conversation plus the access level it was built under; a level change invalidates the text. A principal has
+     * a broadcast conversation and a private one, so text said or heard privately cannot enter a public request.
+     */
     private static final class PrincipalHistory {
         private final ConversationMemory memory;
         private AccessLevel access;
@@ -722,14 +735,15 @@ public final class CompanionBrain {
     }
 
     /** Selects the conversation for this turn; the same history serves every step of the turn. */
-    private void beginHistory(UUID principal, AccessLevel level) {
-        PrincipalHistory history = histories.get(principal);
+    private void beginHistory(ConversationKey key, AccessLevel level) {
+        UUID principal = key.principal();
+        PrincipalHistory history = histories.get(key);
         if (history == null) {
-            evictHistorySlot();
+            evictHistorySlot(key);
             ConversationMemory fresh = new ConversationMemory(historyMessages);
-            seedRecentConversation(fresh, principal, level);
+            seedRecentConversation(fresh, principal, level, key.privateTurn());
             history = new PrincipalHistory(fresh, level);
-            histories.put(principal, history);
+            histories.put(key, history);
         } else if (history.access != level) {
             // A trust change must not carry text or tool output across the authorization boundary.
             history.memory.clear();
@@ -737,6 +751,7 @@ public final class CompanionBrain {
         }
         memory = history.memory;
         activePrincipal = principal;
+        activePrivateConversation = key.privateTurn();
     }
 
     /**
@@ -746,14 +761,19 @@ public final class CompanionBrain {
      * start at a player line. A guest's conversation is never restored, a failing source costs only the continuity,
      * and a source that returns anything else is ignored line by line.
      */
-    private void seedRecentConversation(ConversationMemory fresh, UUID principal, AccessLevel level) {
+    private void seedRecentConversation(
+            ConversationMemory fresh, UUID principal, AccessLevel level, boolean privateTurn) {
         if (level == AccessLevel.GUEST) {
             return;
         }
         List<Message> recent;
         try {
             recent = recentConversation.recent(
-                    new Caller(principal, "", level), RecentConversationSource.BUDGET_MESSAGES);
+                    new Caller(principal, "", level),
+                    RecentConversationSource.BUDGET_MESSAGES,
+                    privateTurn
+                            ? dev.friendai.features.conversation.Audience.PRIVATE
+                            : dev.friendai.features.conversation.Audience.PUBLIC);
         } catch (RuntimeException e) {
             LOGGER.debug("Recent conversation unavailable", e);
             return;
@@ -783,12 +803,14 @@ public final class CompanionBrain {
     }
 
     /** Drops the least recently used guest conversation; the owner and the active turn are never evicted. */
-    private void evictHistorySlot() {
+    private void evictHistorySlot(ConversationKey keep) {
         if (histories.size() < MAX_HISTORIES) return;
         var iterator = histories.keySet().iterator();
         while (iterator.hasNext()) {
-            UUID candidate = iterator.next();
-            if (candidate.equals(access.owner()) || candidate.equals(activePrincipal)) continue;
+            ConversationKey candidate = iterator.next();
+            if (candidate.equals(keep)
+                    || candidate.principal().equals(access.owner())
+                    || candidate.principal().equals(activePrincipal)) continue;
             iterator.remove();
             return;
         }
@@ -812,13 +834,24 @@ public final class CompanionBrain {
             return;
         }
         UUID principal = principalOf(queue.peekFirst());
+        // A turn never mixes a public line with a private one: a private voice line and a later typed line of the
+        // same player start separate turns, so a public request cannot repeat what was whispered to the companion.
+        boolean privateBatch = queue.stream()
+                .filter(event -> principalOf(event).equals(principal))
+                .filter(event -> event instanceof BrainEvent.PlayerSaid)
+                .findFirst()
+                .map(event -> !((BrainEvent.PlayerSaid) event).audience().broadcast())
+                .orElse(false);
         List<BrainEvent> batch = new ArrayList<>();
         queue.removeIf(event -> {
-            if (principalOf(event).equals(principal)) {
-                batch.add(event);
-                return true;
+            if (!principalOf(event).equals(principal)) {
+                return false;
             }
-            return false;
+            if (event instanceof BrainEvent.PlayerSaid said && !said.audience().broadcast() != privateBatch) {
+                return false;
+            }
+            batch.add(event);
+            return true;
         });
         String name = "";
         turnPlayerTexts.clear();
@@ -828,7 +861,12 @@ public final class CompanionBrain {
             if (event instanceof BrainEvent.PlayerSaid said) {
                 name = said.playerName();
                 turnPlayerTexts.add(said.text());
-                turnAudience = said.audience();
+                // The narrowest line in the batch decides who hears the answer, and a typed line stays public.
+                if (!said.audience().broadcast()) {
+                    turnAudience = Audience.PRIVATE;
+                } else if (turnAudience == Audience.NEARBY && said.audience() == Audience.PUBLIC) {
+                    turnAudience = Audience.PUBLIC;
+                }
                 said.referent()
                         .filter(referent -> referent.hasTarget() || turnReferent.isEmpty())
                         .ifPresent(referent -> turnReferent = Optional.of(referent));
@@ -853,7 +891,7 @@ public final class CompanionBrain {
         boolean recoveryPaused = recoveryTurn && incidents.paused();
         observe(o -> o.onTurnStart(startedTurn));
         AccessLevel level = access.accessOf(principal);
-        beginHistory(principal, level);
+        beginHistory(new ConversationKey(principal, !turnAudience.broadcast()), level);
         Caller candidateCaller = new Caller(principal, name == null ? "" : name, level);
         boolean ownerInitiated = batch.stream()
                 .anyMatch(event -> event instanceof BrainEvent.PlayerSaid said
@@ -1795,7 +1833,7 @@ public final class CompanionBrain {
         deliverSpeech(spoken, raw);
         rememberSpoken(spoken);
         String heard = spoken;
-        observe(o -> o.onReply(turnCaller, heard));
+        observe(o -> o.onReply(turnCaller, heard, turnAudience));
         turnReplyDelivered = true;
     }
 

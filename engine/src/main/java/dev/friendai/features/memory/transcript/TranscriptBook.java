@@ -26,9 +26,20 @@ public final class TranscriptBook {
         return limits;
     }
 
-    /** Appends one line, then prunes by age and count. Blank text and a missing player are ignored. */
+    /** Appends a broadcast line, then prunes by age and count. Blank text and a missing player are ignored. */
     public synchronized TranscriptEntry add(
             UUID playerUuid, String playerName, Speaker speaker, String text, long now) {
+        return add(playerUuid, playerName, speaker, text, now, dev.friendai.features.conversation.Audience.PUBLIC);
+    }
+
+    /** Appends one line with its audience, then prunes by age and count. */
+    public synchronized TranscriptEntry add(
+            UUID playerUuid,
+            String playerName,
+            Speaker speaker,
+            String text,
+            long now,
+            dev.friendai.features.conversation.Audience audience) {
         if (playerUuid == null || speaker == null) {
             return null;
         }
@@ -37,7 +48,13 @@ public final class TranscriptBook {
             return null;
         }
         TranscriptEntry entry = new TranscriptEntry(
-                nextId++, now, playerUuid, playerName == null ? "" : playerName.strip(), speaker, truncate(normalized));
+                nextId++,
+                now,
+                playerUuid,
+                playerName == null ? "" : playerName.strip(),
+                speaker,
+                truncate(normalized),
+                audience);
         entries.put(entry.id(), entry);
         pruneLocked(now);
         dirty = true;
@@ -219,6 +236,12 @@ public final class TranscriptBook {
         return text.equals(entry.text())
                 ? entry
                 : new TranscriptEntry(
-                        entry.id(), entry.atMillis(), entry.playerUuid(), entry.playerName(), entry.speaker(), text);
+                        entry.id(),
+                        entry.atMillis(),
+                        entry.playerUuid(),
+                        entry.playerName(),
+                        entry.speaker(),
+                        text,
+                        entry.audience());
     }
 }

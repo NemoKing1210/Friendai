@@ -363,7 +363,7 @@ const RU = {
   "Merge duplicate facts safely, dry run first (owner only).": "Безопасно слить дубликаты фактов, сначала пробный запуск (только владелец).",
   "Drop a manner the owner dislikes and never drift back into it (owner only).": "Убрать манеру, которая не нравится владельцу, и не возвращаться к ней (только владелец).",
   "Conversation transcript": "Запись разговоров",
-  "Both sides of every chat, redacted, capped by count and age; a line past the age limit drops from every view and the next save, and a recreated companion restores the last few delivered lines.": "Обе стороны каждого разговора, секреты скрыты, ограничено по числу и возрасту; реплика старше срока исчезает из всех видов и из следующего сохранения, а пересозданный компаньон восстанавливает последние произнесённые реплики.",
+  "Both sides of every chat with the audience it was meant for, redacted, capped by count and age; a line past the age limit drops from every view and the next save, and a recreated companion restores the last few delivered lines of the same kind as the answer it is about to give.": "Обе стороны каждого разговора с аудиторией, для которой он был предназначен, секреты скрыты, ограничено по числу и возрасту; реплика старше срока исчезает из всех видов и из следующего сохранения, а пересозданный компаньон восстанавливает последние произнесённые реплики того же рода, что и ответ, который он собирается дать.",
   "One primary and three background goals, lessons, replan budget, and the owner order each one answers.": "Одна главная и три фоновые цели, уроки, бюджет перепланирования и исходный приказ владельца для каждой.",
   "Verified receipts|Bounded per-item proofs of finished work, tagged with their goal and plan; a handover stays history, while a carried count is rechecked against the inventory before a plan cites it.": "Подтверждённые квитанции|Ограниченные доказательства по каждому предмету о выполненной работе, помеченные своей целью и планом; передача остаётся историей, а подсчёт на руках заново сверяется с инвентарём, прежде чем план на него сошлётся.",
   "Delivery receipts|The bounded hand-over ledger records what left the companion, the stock the owner already had, and what they later picked up.": "Квитанции передач|Ограниченный журнал передач хранит, что ушло от компаньона, какой запас уже был у владельца и что он потом подобрал.",
@@ -443,8 +443,8 @@ const RU = {
   "Address detection": "Распознавание обращения",
   "Name or direct address.": "Имя или прямое обращение.",
   "Chosen audience": "Выбранная аудитория",
-  "Typed chat is public in chat and spoken nearby; push-to-talk is private to the speaker; a companion-initiated line is public chat spoken nearby.":
-    "Печатный чат публичен в чате и звучит рядом; push-to-talk личен для говорящего; реплика по инициативе компаньона — публичный чат, озвученный рядом.",
+  "Typed chat is public in chat; speech is spoken nearby; push-to-talk is private to the speaker; a companion-initiated line is public chat spoken nearby. Private and public lines from one speaker never share a turn, and a public turn never sees a private line.":
+    "Печатный чат публичен в чате; речь звучит рядом; push-to-talk личен для говорящего; реплика по инициативе компаньона — публичный чат, озвученный рядом. Личные и публичные реплики одного говорящего никогда не попадают в один ход, и публичный ход не видит личную реплику.",
   "Companion picker": "Выбор компаньона",
   "Own within hearing range, else nearest other.": "Свой в зоне слышимости, иначе ближайший чужой.",
   "Reply splitter": "Разбиение ответа",

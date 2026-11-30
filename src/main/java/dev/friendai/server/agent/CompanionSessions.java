@@ -1022,6 +1022,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
      * per world, so another world has nothing to restore.
      */
     private List<Message> recentConversation(UUID owner, Caller caller, int limit) {
+        return recentConversation(owner, caller, limit, false);
+    }
+
+    private List<Message> recentConversation(UUID owner, Caller caller, int limit, boolean privateTurn) {
         if (caller == null || caller.uuid() == null || config == null || limit < 1) {
             return List.of();
         }
@@ -1032,7 +1036,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         long now = System.currentTimeMillis();
         long since = limits.retentionMillis() > 0 ? now - limits.retentionMillis() : 0L;
         List<TranscriptEntry> rows = transcripts.book(owner).query(caller.uuid(), since, 0, limit, true);
-        return RecentConversation.messages(rows, limit);
+        return RecentConversation.messages(rows, limit, privateTurn);
     }
 
     /** The memory block, the continuity block and the tone line, each only when it has text. */
@@ -1141,7 +1145,19 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 },
                 toolCatalog);
         brain.setTradingTurnPort(session.tradingAuthority());
-        brain.setRecentConversationSource((caller, limit) -> recentConversation(owner, caller, limit));
+        // A public turn reads only what others heard; a private turn may also read the whispers it was part of.
+        brain.setRecentConversationSource(new dev.friendai.agent.turn.RecentConversationSource() {
+            @Override
+            public List<Message> recent(Caller principal, int limit) {
+                return recentConversation(owner, principal, limit, false);
+            }
+
+            @Override
+            public List<Message> recent(
+                    Caller principal, int limit, dev.friendai.features.conversation.Audience audience) {
+                return recentConversation(owner, principal, limit, !audience.broadcast());
+            }
+        });
         // The planner grounds a follow-up in the same delivered lines and the same visible facts the reply prompt
         // uses, so "the second one" or "there" is resolved from evidence instead of guessed. A guest sees their own
         // lines and their own facts only; a trusted player never sees the owner's private block.
@@ -1223,7 +1239,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 debugObserver,
                 new dev.friendai.agent.turn.BrainObserver() {
                     @Override
-                    public void onReply(Caller caller, String text) {
+                    public void onReply(
+                            Caller caller, String text, dev.friendai.features.conversation.Audience audience) {
                         dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
                                 .ifPresent(runtime -> runtime.socialDirector()
                                         .companionSpoke(

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.features.conversation.Audience;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -239,5 +240,27 @@ class TranscriptBookTest {
 
     private static List<String> texts(List<TranscriptEntry> entries) {
         return entries.stream().map(TranscriptEntry::text).toList();
+    }
+
+    @Test
+    void anAudienceSurvivesTheFileAndANewOlderFileIsReadAsPrivate() {
+        TranscriptBook book = new TranscriptBook(LIMITS);
+        book.add(ALEX, "Alex", Speaker.PLAYER, "meet me at the vault", 1_000, Audience.PRIVATE);
+        book.add(ALEX, "Alex", Speaker.PLAYER, "hello", 2_000, Audience.PUBLIC);
+
+        TranscriptBook loaded =
+                TranscriptFile.decode(TranscriptFile.encode(book).toJson(), LIMITS, 2_500);
+        List<TranscriptEntry> rows = loaded.snapshot();
+        assertEquals(Audience.PRIVATE, rows.get(0).audience());
+        assertEquals(Audience.PUBLIC, rows.get(1).audience());
+
+        String legacy = "{\"version\":1,\"nextId\":2,\"entries\":[{\"id\":1,\"atMillis\":1000,"
+                + "\"playerUuid\":\"" + ALEX + "\",\"playerName\":\"Alex\",\"speaker\":\"PLAYER\","
+                + "\"text\":\"an old line\"}]}";
+        TranscriptBook old = TranscriptFile.decode(legacy, LIMITS, 2_500);
+        assertEquals(
+                Audience.PRIVATE,
+                old.snapshot().getFirst().audience(),
+                "text whose audience was never recorded must not re-enter a public request");
     }
 }

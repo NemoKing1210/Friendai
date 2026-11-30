@@ -15,7 +15,7 @@ import java.util.UUID;
  * it untouched and read-only). The newest entries win when the file exceeds the count cap.
  */
 public final class TranscriptFile {
-    public static final int CURRENT_VERSION = 1;
+    public static final int CURRENT_VERSION = 2;
 
     private static final Gson GSON =
             new GsonBuilder().setPrettyPrinting().serializeNulls().create();
@@ -38,6 +38,7 @@ public final class TranscriptFile {
             record.playerName = entry.playerName();
             record.speaker = entry.speaker().name();
             record.text = entry.text();
+            record.audience = entry.audience().name();
             file.entries.add(record);
         }
         return file;
@@ -78,7 +79,7 @@ public final class TranscriptFile {
         long maxId = 0;
         if (file.entries != null) {
             for (Record record : file.entries) {
-                TranscriptEntry entry = entry(record, limits, seen);
+                TranscriptEntry entry = entry(record, limits, seen, file.version);
                 if (entry == null) {
                     continue;
                 }
@@ -91,7 +92,22 @@ public final class TranscriptFile {
         return book;
     }
 
-    private static TranscriptEntry entry(Record record, TranscriptLimits limits, Set<Long> seen) {
+    /**
+     * The audience a stored line carries. A version-1 file predates the field, so its lines are read as private:
+     * the safe answer for text whose audience was never recorded is that no public turn repeats it.
+     */
+    private static dev.friendai.features.conversation.Audience audience(String stored, int version) {
+        if (version < 2 || stored == null || stored.isBlank()) {
+            return dev.friendai.features.conversation.Audience.PRIVATE;
+        }
+        try {
+            return dev.friendai.features.conversation.Audience.valueOf(stored);
+        } catch (IllegalArgumentException unknown) {
+            return dev.friendai.features.conversation.Audience.PRIVATE;
+        }
+    }
+
+    private static TranscriptEntry entry(Record record, TranscriptLimits limits, Set<Long> seen, int version) {
         if (record == null || record.id < 1 || !seen.add(record.id)) {
             return null;
         }
@@ -120,7 +136,8 @@ public final class TranscriptFile {
                 uuid,
                 record.playerName == null ? "" : record.playerName.strip(),
                 speaker,
-                text);
+                text,
+                audience(record.audience, version));
     }
 
     /** One stored line; field names and order mirror the file format. */
@@ -131,5 +148,6 @@ public final class TranscriptFile {
         public String playerName;
         public String speaker;
         public String text;
+        public String audience;
     }
 }

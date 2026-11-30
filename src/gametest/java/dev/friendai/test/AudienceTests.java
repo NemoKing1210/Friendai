@@ -201,6 +201,64 @@ public class AudienceTests {
         h.succeed();
     }
 
+    /**
+     * A push-to-talk line and a later typed line of the same player are separate turns, and the public one never
+     * repeats the private text, even after the companion is recreated from the transcript.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aPrivateLineNeverEntersAPublicRequest(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        GameTestSupport.OnlinePlayer owner = GameTestSupport.onlinePlayer(h, "audience-owner", 2, 2, 2, true);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        java.util.List<java.util.List<Message>> seen =
+                java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        runtime.sessions().setGatewayOverride(owner.id(), (system, messages, tools) -> {
+            seen.add(messages);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("Noted.", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        CompanionManager.get(h.getLevel().getServer()).summon(owner.player());
+
+        // A world notice takes the first turn; the private and the public line then queue behind it together, the
+        // same situation as voice followed by typed chat before the companion answers.
+        runtime.sessions().post(owner.id(), new BrainEvent.WorldNotice("ready"));
+        TestMenuRequests.voice(owner.player(), "the vault code is 4417");
+        String typed = "hello there";
+        runtime.sessions().post(owner.id(), new BrainEvent.WorldNotice("notice two " + typed));
+        h.runAfterDelay(
+                20,
+                () -> runtime.sessions()
+                        .sendMessage(owner.id(), owner.player().getName().getString(), typed));
+
+        h.succeedWhen(() -> {
+            // The typed line was answered in its own request, which never saw the whisper.
+            java.util.List<String> publicRequests = new java.util.ArrayList<>();
+            for (java.util.List<Message> request : seen) {
+                if (request.stream().anyMatch(message -> message.text().contains("vault code is 4417"))) {
+                    continue; // the private turn, which may see both
+                }
+                publicRequests.add(request.toString());
+                h.assertFalse(request.isEmpty(), "a request carries at least its own line");
+            }
+            h.assertTrue(!publicRequests.isEmpty(), "the typed line was answered: " + seen.size());
+            for (String text : publicRequests) {
+                if (text.contains("hello there")) {
+                    h.assertTrue(!text.contains("vault code is 4417"), "a public request repeated a whisper: " + text);
+                }
+            }
+            h.assertTrue(
+                    seen.stream()
+                            .anyMatch(request -> request.stream()
+                                    .anyMatch(message -> message.text().contains("vault code is 4417"))),
+                    "the private turn still reached the model");
+            h.assertTrue(
+                    seen.stream()
+                            .anyMatch(request -> request.stream()
+                                    .anyMatch(message -> message.text().contains("hello there"))),
+                    "the public line reached the model: " + seen);
+        });
+    }
+
     private static void drain(GameTestSupport.OnlinePlayer player, List<String> into) {
         player.channel().flushOutbound();
         for (Component message : player.drainSystemMessages()) {

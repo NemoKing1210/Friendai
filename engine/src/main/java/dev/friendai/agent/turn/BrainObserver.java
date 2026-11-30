@@ -24,7 +24,18 @@ public interface BrainObserver {
 
     default void onAssistantText(String text) {}
 
-    /** The text a player actually heard, after the reply guard; silent and empty lines are not reported. */
+    /**
+     * The text a player actually heard, after the reply guard, with the audience it was meant for; silent and empty
+     * lines are not reported.
+     */
+    default void onReply(
+            dev.friendai.execution.tool.Caller caller,
+            String text,
+            dev.friendai.features.conversation.Audience audience) {
+        onReply(caller, text);
+    }
+
+    /** The same reply for an observer that does not need the audience; a public line by default. */
     default void onReply(dev.friendai.execution.tool.Caller caller, String text) {}
 
     /** A player-facing line delivered from a translation key rather than from model text. */

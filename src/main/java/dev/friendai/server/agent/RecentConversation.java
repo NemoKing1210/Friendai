@@ -22,11 +22,25 @@ public final class RecentConversation {
 
     /** At most {@code maxMessages} of the newest rows, oldest first, starting at a player line. */
     public static List<Message> messages(List<TranscriptEntry> newestFirst, int maxMessages) {
+        return messages(newestFirst, maxMessages, false);
+    }
+
+    /**
+     * The same selection for a turn of one privacy. A broadcast turn keeps only broadcast rows, so a whisper the
+     * player gave privately is never re-read into a public request; a private turn keeps both, because the speaker
+     * was party to everything said.
+     */
+    public static List<Message> messages(List<TranscriptEntry> newestFirst, int maxMessages, boolean privateTurn) {
         if (newestFirst == null || newestFirst.isEmpty() || maxMessages < 1) {
             return List.of();
         }
-        List<TranscriptEntry> rows =
-                newestFirst.size() > maxMessages ? newestFirst.subList(0, maxMessages) : newestFirst;
+        List<TranscriptEntry> visible = new ArrayList<>(newestFirst.size());
+        for (TranscriptEntry entry : newestFirst) {
+            if (entry != null && (privateTurn || entry.audience().broadcast())) {
+                visible.add(entry);
+            }
+        }
+        List<TranscriptEntry> rows = visible.size() > maxMessages ? visible.subList(0, maxMessages) : visible;
         List<Message> messages = new ArrayList<>(rows.size());
         for (int i = rows.size() - 1; i >= 0; i--) {
             TranscriptEntry entry = rows.get(i);

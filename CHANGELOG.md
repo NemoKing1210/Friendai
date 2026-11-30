@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.237.0] - 2026-11-30
+
+### Fixed
+
+- A line you spoke privately can no longer shape an answer spoken out loud to everyone: the companion now keeps private and public conversations apart, and the conversation it restores after a reload or re-summon contains only the lines of the same kind as the answer it is about to give.
+
 ## [0.236.9] - 2026-11-30
 
 ### Fixed

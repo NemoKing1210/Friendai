@@ -111,7 +111,8 @@ public final class TranscriptActions {
                             entry.playerUuid(),
                             entry.playerName(),
                             entry.speaker(),
-                            redactor.apply(entry.text())),
+                            redactor.apply(entry.text()),
+                            entry.audience()),
                     player,
                     label,
                     now));

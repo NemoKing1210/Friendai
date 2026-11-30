@@ -6,7 +6,10 @@ import java.util.UUID;
 public final class TranscriptText {
     private TranscriptText() {}
 
-    /** One line: {@code [12] 5m ago You: ...} for a companion line, the player's name otherwise. */
+    /**
+     * One line: {@code [12] 5m ago You: ...} for a companion line, the player's name otherwise; a private line is
+     * marked so the model can tell a whispered exchange from something others heard.
+     */
     public static String line(TranscriptEntry entry, UUID viewer, String playerLabel, long now) {
         String who;
         if (entry.speaker() == Speaker.COMPANION) {
@@ -16,7 +19,9 @@ public final class TranscriptText {
         } else {
             who = entry.playerName();
         }
-        return "[" + entry.id() + "] " + age(now - entry.atMillis()) + " " + who + ": " + entry.text();
+        String privateMark =
+                entry.audience() == dev.friendai.features.conversation.Audience.PRIVATE ? " (privately)" : "";
+        return "[" + entry.id() + "] " + age(now - entry.atMillis()) + " " + who + privateMark + ": " + entry.text();
     }
 
     /** A compact age: now, minutes, hours or days. */

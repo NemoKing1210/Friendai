@@ -83,8 +83,8 @@ public final class BrainObservers implements BrainObserver {
     }
 
     @Override
-    public void onReply(Caller caller, String text) {
-        each(o -> o.onReply(caller, text));
+    public void onReply(Caller caller, String text, dev.friendai.features.conversation.Audience audience) {
+        each(o -> o.onReply(caller, text, audience));
     }
 
     @Override
