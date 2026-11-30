@@ -14,6 +14,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 - A companion no longer counts a meal it ate, a gift it received or any other unrelated item in its bag as proof that a gathering step worked, so it stops repeating a route that is actually blocked; a genuinely new source of the same block still counts even when it replaces one.
 - A finished building is now checked once more before the companion calls it done: a block a player, a flow of water or a falling block removed while the last walls went up is put back instead of being reported as a finished build, and a cell that keeps coming back is named in the answer rather than counted as a success.
+- Starting, failing or finishing a building no longer makes the game pause while the companion writes down where it had got to; a slow or busy disk is handled in the background, and the notes survive a reload exactly as before.
 
 ## [0.237.7] - 2026-11-30
 

@@ -7,6 +7,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Coalesces repeated writes of one key onto a single writer: the newest value is the one that reaches the disk, and
@@ -19,6 +20,10 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>{@link #delete} runs the caller's delete while holding the key's write lock, so a value written after the delete
  * was requested cannot recreate what the delete removed. A failed write is counted and named by its exception type,
  * never by a path or a value; the next successful write clears the failure episode.
+ *
+ * <p>The slot monitor guards only the pending value and the scheduling flags; the disk write runs under a separate
+ * write lock. A caller that offers a snapshot or asks whether a key is settled therefore never waits for a slow disk,
+ * while a delete or a terminal write still serializes behind an in-flight write of the same key.
  *
  * <p>The slot of a key is removed from the map only while it is idle. Every operation re-reads the map once it holds
  * the lock and retries on the live slot if the map moved on, so a caller that raced the removal can never write
@@ -33,6 +38,12 @@ public final class LatestWriteQueue<K, V> {
     private static final class Slot<V> {
         private V pending;
         private boolean scheduled;
+        /**
+         * Held while the disk write runs, and by a delete or a terminal write that must follow one. Deliberately not
+         * the monitor: the monitor only guards the two flags above, so a caller that submits or asks whether a key is
+         * settled never waits for the disk.
+         */
+        private final ReentrantLock writeLock = new ReentrantLock();
 
         private boolean isEmpty() {
             return pending == null && !scheduled;
@@ -92,21 +103,25 @@ public final class LatestWriteQueue<K, V> {
         Objects.requireNonNull(value);
         while (true) {
             Slot<V> slot = slots.computeIfAbsent(key, ignored -> new Slot<>());
-            synchronized (slot) {
-                if (slots.get(key) != slot) {
-                    continue;
+            slot.writeLock.lock();
+            try {
+                synchronized (slot) {
+                    if (slots.get(key) != slot) {
+                        continue;
+                    }
+                    slot.pending = null;
                 }
-                slot.pending = null;
                 try {
                     writer.write(value);
                     clearFailure();
                 } catch (RuntimeException failed) {
                     recordFailure(failed);
                     throw failed;
-                } finally {
-                    if (slot.isEmpty() && !slot.scheduled) slots.remove(key, slot);
                 }
                 return;
+            } finally {
+                releaseIfIdle(key, slot);
+                slot.writeLock.unlock();
             }
         }
     }
@@ -117,15 +132,40 @@ public final class LatestWriteQueue<K, V> {
         Objects.requireNonNull(delete);
         while (true) {
             Slot<V> slot = slots.computeIfAbsent(key, ignored -> new Slot<>());
-            synchronized (slot) {
-                if (slots.get(key) != slot) {
-                    continue;
+            slot.writeLock.lock();
+            try {
+                synchronized (slot) {
+                    if (slots.get(key) != slot) {
+                        continue;
+                    }
+                    slot.pending = null;
                 }
-                slot.pending = null;
                 delete.run();
-                if (slot.isEmpty() && !slot.scheduled) slots.remove(key, slot);
                 return;
+            } finally {
+                releaseIfIdle(key, slot);
+                slot.writeLock.unlock();
             }
+        }
+    }
+
+    /**
+     * Schedules {@code delete} for {@code key} on the queue's executor instead of the calling thread, under the same
+     * lock {@link #delete} takes. The value pending at the moment the task starts is dropped first, so a snapshot
+     * submitted before the request can never follow the delete; a value submitted after it wins, exactly as it does
+     * for {@link #delete}.
+     *
+     * @return false when the executor refused the work; nothing was removed and the caller may retry
+     */
+    public boolean submitDelete(K key, Runnable delete) {
+        Objects.requireNonNull(key);
+        Objects.requireNonNull(delete);
+        try {
+            executor.execute(() -> delete(key, delete));
+            return true;
+        } catch (RejectedExecutionException refused) {
+            recordFailure(refused);
+            return false;
         }
     }
 
@@ -155,22 +195,37 @@ public final class LatestWriteQueue<K, V> {
 
     private void drain(K key, Slot<V> slot) {
         while (true) {
-            V value;
-            synchronized (slot) {
-                value = slot.pending;
-                if (value == null) {
-                    slot.scheduled = false;
-                    if (slot.isEmpty()) slots.remove(key, slot);
-                    return;
+            // The write lock is taken before the pending value is read, so a terminal write or a delete that waits for
+            // it is ordered after everything already taken here. The monitor is only ever held for the two flags: a
+            // caller that offers another snapshot or asks whether the key is settled never waits for the disk.
+            slot.writeLock.lock();
+            try {
+                V value;
+                synchronized (slot) {
+                    value = slot.pending;
+                    if (value == null) {
+                        slot.scheduled = false;
+                        if (slot.isEmpty()) slots.remove(key, slot);
+                        return;
+                    }
+                    slot.pending = null;
                 }
-                slot.pending = null;
                 try {
                     writer.write(value);
                     clearFailure();
                 } catch (RuntimeException failed) {
                     recordFailure(failed);
                 }
+            } finally {
+                slot.writeLock.unlock();
             }
+        }
+    }
+
+    /** Removes an idle slot so the map does not keep a key that has nothing to write. Call under the write lock. */
+    private void releaseIfIdle(K key, Slot<V> slot) {
+        synchronized (slot) {
+            if (slot.isEmpty()) slots.remove(key, slot);
         }
     }
 

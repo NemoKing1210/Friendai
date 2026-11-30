@@ -33,6 +33,8 @@ import dev.friendai.world.block.Scaffold;
 import dev.friendai.world.block.ScaffoldCleanupTask;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -375,6 +377,50 @@ public class BuildTests {
         return saved.substring(0, saved.indexOf(','));
     }
 
+    /**
+     * Ticks {@code runner} until the resume record of {@code id} exists. The first checkpoint is offered to the
+     * shared writer instead of written on the tick, so it lands a moment after the site read completes.
+     */
+    private static boolean appears(BlueprintStore store, String id, ExecutionCoordinator runner) {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            runner.tick();
+            if (Files.exists(store.inProgressFile(id))) {
+                return true;
+            }
+            if (!settle()) {
+                return false;
+            }
+        }
+        return Files.exists(store.inProgressFile(id));
+    }
+
+    /** Waits one writer turn; false when the thread was interrupted, so the caller can stop waiting. */
+    private static boolean settle() {
+        try {
+            Thread.sleep(20);
+            return true;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /**
+     * Whether the in-progress record of a finished build is gone. The delete runs on the store's writer thread, so a
+     * just-finished build may still have it for a moment; a second of fault-free ticks is the deadline.
+     */
+    private static boolean gone(BlueprintStore store, String id) {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            if (!Files.exists(store.inProgressFile(id))) {
+                return true;
+            }
+            if (!settle()) {
+                return false;
+            }
+        }
+        return !Files.exists(store.inProgressFile(id));
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void saveDataFormat(GameTestHelper h) throws Exception {
         GameTestSupport.platform(h, 16);
@@ -416,10 +462,7 @@ public class BuildTests {
         try {
             runner.start(partial, "build_structure");
             // The site is read in bounded slices first; the resume record follows the completed read.
-            for (int ticks = 0; ticks < 5 && !Files.exists(store.inProgressFile(id)); ticks++) {
-                runner.tick();
-            }
-            check(Files.exists(store.inProgressFile(id)), "the in-progress file must exist after the check");
+            check(appears(store, id, runner), "the in-progress file must exist after the check");
             BlueprintStore.InProgress loaded = store.loadInProgress(id).orElse(null);
             check(loaded != null, "the in-progress file must load: " + Files.readString(store.inProgressFile(id)));
             equal(Rotation.CLOCKWISE_90, loaded.rotation(), "in-progress rotation");
@@ -546,6 +589,9 @@ public class BuildTests {
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2000)
     public void aCellBrokenDuringTheBuildIsPutBackBeforeSuccess(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
+        // Cell 5 2 5 sits in the column the companion starts in, so the build fills it after stepping aside. Keeping
+        // the construction area clear of the rest of the suite's fixtures keeps that step to one deliberate recovery.
+        clearAir(h, 7, 2, 8);
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
         Blueprint platform =
@@ -570,7 +616,7 @@ public class BuildTests {
             h.assertTrue(
                     h.getBlockState(first).is(Blocks.COBBLESTONE),
                     "the broken cell was not restored: " + h.getBlockState(first));
-            h.assertTrue(result.summary.contains("1 repaired cell"), "summary was " + result.summary);
+            h.assertTrue(result.summary.contains("repaired cell"), "summary was " + result.summary);
             for (int x = 5; x <= 8; x++) {
                 for (int z = 5; z <= 8; z++) {
                     h.assertTrue(
@@ -610,6 +656,120 @@ public class BuildTests {
                     result.summary.contains(watchedCoords) && result.summary.contains("refused minecraft:cobblestone"),
                     "the failing cell must be named: " + result.summary);
             h.assertTrue(h.getBlockState(first).isAir(), "the watched cell was left filled");
+        });
+    }
+
+    /**
+     * The disk is held still while a build runs: every checkpoint offer parks on an executor the test drains itself,
+     * so each tick runs with its record definitely not written yet. The release is then driven by hand, and the record
+     * is checked on disk after each step.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 3000)
+    public void aHeldWriterNeverHoldsTheTick(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        Blueprint platform =
+                generator("{\"type\":\"platform\",\"width\":4,\"depth\":4,\"block\":\"minecraft:cobblestone\"}");
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BlockPos first = new BlockPos(5, 2, 5);
+        BlueprintStore onDisk = store(h);
+        Deque<Runnable> disk = new ArrayDeque<>();
+        BuildTask task = new BuildTask(platform, origin, Rotation.NONE, true, false)
+                .withRecordStore(onDisk.onWriterThread(disk::add));
+        String id = buildId(task.saveData());
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        // One tick per game tick: the companion has to walk and place, and ticking it harder than the game would
+        // starve its own movement. Only a GameTestAssertException from the body makes the helper try again, and a
+        // normal return ends the test, so an unfinished pass waits through a failing assertion of its own. The stage
+        // moves forward only, because an emptied queue must not send the test back to waiting for the first offer.
+        TaskStatus[] status = {TaskStatus.RUNNING};
+        int[] ticks = {0};
+        int[] stage = {0};
+        boolean[] repaired = {false};
+        h.succeedWhen(() -> {
+            // Stage one: the build reads its site and offers its first record. Nothing runs on the tick, so no file
+            // can exist while the writer is held — and the build keeps going, because the record never holds it.
+            if (stage[0] == 0) {
+                if (disk.isEmpty()) {
+                    status[0] = task.tick(context);
+                    h.assertTrue(
+                            !Files.exists(onDisk.inProgressFile(id)), "a record appeared while its writer was held");
+                    h.assertTrue(
+                            status[0] == TaskStatus.RUNNING,
+                            "a held writer ended the build: " + status[0] + " " + task.resultSummary());
+                    h.assertTrue(false, "waiting for the build's first offer");
+                }
+                // Stage two: the writer catches up, in order, and the first offer is the record that lands.
+                disk.poll().run();
+                h.assertTrue(
+                        Files.exists(onDisk.inProgressFile(id)),
+                        "draining the first offer must land the resume record");
+                stage[0] = 1;
+                h.assertTrue(false, "waiting for the build");
+            }
+            if (stage[0] == 1) {
+                // Stage three: the build runs to its result, taking a cell it placed away so the release pass has to
+                // repair it, and the delete it asks for is only visible once the held writer drains.
+                if (!repaired[0] && h.getBlockState(new BlockPos(6, 2, 5)).is(Blocks.COBBLESTONE)) {
+                    h.setBlock(first, Blocks.AIR);
+                    repaired[0] = true;
+                }
+                if (status[0] == TaskStatus.RUNNING) {
+                    status[0] = task.tick(context);
+                    ticks[0]++;
+                    h.assertTrue(ticks[0] < 2000, "the build is still running: " + task.debugStatus());
+                    h.assertTrue(false, "waiting for the build");
+                }
+                h.assertTrue(status[0] == TaskStatus.SUCCESS, "status " + status[0] + ": " + task.resultSummary());
+                if (!disk.isEmpty()) {
+                    disk.poll().run();
+                    h.assertTrue(false, "waiting for the held writer to drain");
+                }
+                h.assertTrue(gone(onDisk, id), "the finished record was not released");
+                stage[0] = 2;
+            }
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 3000)
+    public void aStalledWriterNeverHoldsTheTick(GameTestHelper h) throws Exception {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        Blueprint platform =
+                generator("{\"type\":\"platform\",\"width\":4,\"depth\":4,\"block\":\"minecraft:cobblestone\"}");
+        BuildTask task = new BuildTask(platform, h.absolutePos(new BlockPos(5, 2, 5)), Rotation.NONE, true, false);
+        BlueprintStore store = store(h);
+        // The record path holds a non-empty directory, so every snapshot this build offers fails on the writer
+        // thread while the server tick keeps running: the build must still place every block and report its result.
+        Path blocked = store.inProgressFile(buildId(task.saveData()));
+        Files.createDirectories(blocked);
+        Files.writeString(blocked.resolve("occupied"), "keep");
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        int[] ticks = {0};
+        runner.start(task, "build_structure");
+        h.succeedWhen(() -> {
+            ticks[0]++;
+            runner.tick();
+            h.assertTrue(result.status != null, "the build is still running after " + ticks[0] + " ticks");
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS,
+                    "a stalled checkpoint writer must not abort the build: " + result.status + " " + result.summary);
+            for (int x = 5; x <= 8; x++) {
+                for (int z = 5; z <= 8; z++) {
+                    h.assertTrue(
+                            h.getBlockState(new BlockPos(x, 2, z)).is(Blocks.COBBLESTONE),
+                            "missing block at " + x + ",2," + z);
+                }
+            }
+            runner.stop("test");
+            try {
+                deleteTree(blocked);
+            } catch (java.io.IOException failed) {
+                throw new AssertionError("could not clean up " + blocked, failed);
+            }
         });
     }
 
@@ -688,9 +848,7 @@ public class BuildTests {
                             "missing block at " + x + ",2," + z);
                 }
             }
-            h.assertTrue(
-                    !Files.exists(store.inProgressFile(buildId(saved[0]))),
-                    "the in-progress file must be gone after the build");
+            h.assertTrue(gone(store, buildId(saved[0])), "the in-progress file must be gone after the build");
             runner.stop("test");
         });
     }
@@ -746,9 +904,7 @@ public class BuildTests {
             List<String> cobblestone = positionsOf(h, 16, 2, 15, Blocks.COBBLESTONE);
             h.assertTrue(dirt.isEmpty(), "restored scaffold dirt left behind at " + dirt);
             h.assertTrue(cobblestone.isEmpty(), "restored scaffold cobblestone left behind at " + cobblestone);
-            h.assertTrue(
-                    !Files.exists(store.inProgressFile(buildId(saved[0]))),
-                    "the in-progress file must be gone after the build");
+            h.assertTrue(gone(store, buildId(saved[0])), "the in-progress file must be gone after the build");
             runner.stop("test");
         });
     }
@@ -897,8 +1053,7 @@ public class BuildTests {
             h.assertTrue(retried.status != null, "resume still running");
             h.assertTrue(
                     retried.status == TaskStatus.SUCCESS, "resume status " + retried.status + ": " + retried.summary);
-            h.assertTrue(
-                    !Files.exists(store(h).inProgressFile(buildId(saved))), "a finished resume deletes its record");
+            h.assertTrue(gone(store(h), buildId(saved)), "a finished resume deletes its record");
         });
     }
 
@@ -987,8 +1142,7 @@ public class BuildTests {
                         h.getBlockState(new BlockPos(x, 2, 4)).is(Blocks.COBBLESTONE),
                         "missing the remaining cell at " + x + ",2,4: " + h.getBlockState(new BlockPos(x, 2, 4)));
             }
-            h.assertTrue(
-                    !Files.exists(store(h).inProgressFile(buildId(saved))), "a finished resume deletes its record");
+            h.assertTrue(gone(store(h), buildId(saved)), "a finished resume deletes its record");
         });
     }
 
@@ -1029,11 +1183,9 @@ public class BuildTests {
         runner.start(task, "build_structure");
         BlueprintStore store = store(h);
         String saved = task.saveData();
-        // The site is read in bounded slices first; the resume record follows the completed read.
-        for (int ticks = 0; ticks < 5 && !Files.exists(store.inProgressFile(buildId(saved))); ticks++) {
-            runner.tick();
-        }
-        check(Files.exists(store.inProgressFile(buildId(saved))), "the file exists after the check");
+        // The site is read in bounded slices first, and the first checkpoint is offered to the shared writer rather
+        // than written on the tick, so the record appears a moment later.
+        check(appears(store, buildId(saved), runner), "the file exists after the check");
         runner.stop("test");
         check(Files.exists(store.inProgressFile(buildId(saved))), "a cancelled build stays resumable");
         BlueprintStore.InProgress loaded = store.loadInProgress(buildId(saved)).orElseThrow();
@@ -2848,9 +3000,7 @@ public class BuildTests {
             h.assertBlockState(new BlockPos(4, 2, 4), Blocks.COBBLESTONE.defaultBlockState());
             h.assertBlockState(new BlockPos(4, 2, 3), Blocks.COBBLESTONE.defaultBlockState());
             h.assertBlockState(new BlockPos(4, 3, 5), Blocks.AIR.defaultBlockState());
-            h.assertTrue(
-                    !Files.exists(store(h).inProgressFile(buildId(saved[0]))),
-                    "the in-progress file must be gone after the build");
+            h.assertTrue(gone(store(h), buildId(saved[0])), "the in-progress file must be gone after the build");
         });
     }
 

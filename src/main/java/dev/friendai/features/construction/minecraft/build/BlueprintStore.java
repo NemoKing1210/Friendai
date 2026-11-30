@@ -85,6 +85,17 @@ public final class BlueprintStore {
         this.dir = dir;
         this.queued = writer == null ? null : new LatestWriteQueue<>(writer, this::writeInProgress);
     }
+    /**
+     * The same directory over another executor: every write and delete goes to {@code executor}. A caller that has to
+     * watch a checkpoint reach the disk uses this with an executor it drains itself.
+     */
+    public BlueprintStore onWriterThread(Executor executor) {
+        return new BlueprintStore(dir, executor);
+    }
+    /** Whether snapshots are queued on another thread instead of written on the calling one. */
+    public boolean defersWrites() {
+        return queued != null;
+    }
     /** The blueprint directory of the world the level belongs to. */
     public static BlueprintStore forLevel(ServerLevel level) {
         return forLevel(level, null);
@@ -186,6 +197,14 @@ public final class BlueprintStore {
     /** Total failed in-progress writes, for a caller that logs the first failure of an episode. */
     public long writeFailures() {
         return queued == null ? 0 : queued.writeFailures();
+    }
+
+    /**
+     * Whether nothing is waiting to be written or being written for {@code id}. A caller that must not block its own
+     * thread on the disk asks this on a later tick instead of calling {@link #saveInProgress(InProgress)}.
+     */
+    public boolean settled(String id) {
+        return queued == null || !validBuildId(id) || queued.idle(id);
     }
 
     /** Consecutive failed in-progress writes; a success clears the episode. */
@@ -392,6 +411,23 @@ public final class BlueprintStore {
         } else {
             queued.delete(id, () -> deleteInProgressFile(id));
         }
+    }
+
+    /**
+     * Removes the in-progress file on the store's writer thread instead of the calling one, under the same lock, so a
+     * caller that must not wait for the disk never does. A queued checkpoint is dropped by the write lock itself.
+     *
+     * @return false when the writer refused the work; nothing was removed and a later call may retry
+     */
+    public boolean deleteInProgressSoon(String id) {
+        if (!validBuildId(id)) {
+            return true;
+        }
+        if (queued == null) {
+            deleteInProgressFile(id);
+            return true;
+        }
+        return queued.submitDelete(id, () -> deleteInProgressFile(id));
     }
 
     private void deleteInProgressFile(String id) {

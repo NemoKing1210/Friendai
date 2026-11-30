@@ -92,6 +92,14 @@ public final class BuildTask implements Task {
     private static final int VERIFY_CELLS_PER_TICK = 256;
     /** How many times one planned cell may be rebuilt before the build reports it as still wrong. */
     private static final int MAX_VERIFY_REPAIRS = 2;
+    /**
+     * Ticks a build waits for its first snapshot to reach the disk before carrying on without it. The checkpoint is
+     * best effort and the periodic one that follows carries the same state, so the build never waits on a slow disk
+     * longer than this.
+     */
+    private static final int FIRST_CHECKPOINT_MAX_TICKS = 100;
+    /** Ticks a finished failure waits for its record to reach the disk; the write already runs off the tick. */
+    private static final int FAILED_RELEASE_MAX_TICKS = 100;
     /** How far a block may be horizontally from the companion for a pillar to bring it into reach. */
     private static final double SCAFFOLD_RANGE = 3.8;
     /** How many stance attempts one cell may cost before the build names it as the cause. */
@@ -231,6 +239,21 @@ public final class BuildTask implements Task {
     private String summary = "";
     private int ticks;
     private TaskStatus pendingStatus;
+    /** The remaining cells of the first snapshot, waiting until the queued write has reached the disk. */
+    private List<BlockPos> firstCheckpoint = List.of();
+    /** Ticks the first snapshot has waited; the checkpoint is best effort, so a slow disk never holds the build. */
+    private int firstCheckpointTicks;
+    /** Whether the record on disk lists the cells that are still wrong; the periodic snapshots leave them out. */
+    private boolean remainingKnown;
+    /** The last typed refusal, kept so the record of a failed build names the cell that stopped it. */
+    private PlacementRefusal lastRefusal;
+    /** Whether the record of a failed build was offered, and how long it has waited for the writer. */
+    private boolean releaseRequested;
+
+    private int releaseTicks;
+
+    /** The store this build writes its resume record to; a test supplies one whose writer it drains itself. */
+    private BlueprintStore recordStore;
 
     private Placement.PlacedBlueprint placed;
     private Site.SiteReport site;
@@ -489,10 +512,15 @@ public final class BuildTask implements Task {
             syncInProgress(c);
         } else if (status == TaskStatus.SUCCESS) {
             succeeded = true;
-            deleteInProgress(c);
+            // The record is removed on the writer thread: a delete serialized behind any in-flight snapshot must not
+            // hold the server tick, and the queue itself keeps a late snapshot from recreating the file.
+            releaseInProgress(c);
         } else {
             // A failed build is resumable at its origin instead of being re-sited by the next tool call.
-            persistForResume(c);
+            TaskStatus released = releaseFailed(c);
+            if (released != TaskStatus.RUNNING) {
+                status = released;
+            }
         }
         return status;
     }
@@ -572,6 +600,8 @@ public final class BuildTask implements Task {
         stagedSite = null;
         // The first checkpoint reuses the scan: another pass over the footprint here would only repeat it.
         writeInProgressFromScan(c, remainingSpecs);
+        // The scaffold a resumed build found is already on disk; no further snapshot is offered before this one.
+        inProgressStarted = true;
         return TaskStatus.RUNNING;
     }
 
@@ -1696,6 +1726,7 @@ public final class BuildTask implements Task {
         // A site check happens before any work, so the owner gets the bare cause; a placement refusal says what to do
         // next as well, because the build is already half done.
         summary = BuildReport.failed(refusal, siteFailure, resumeHint(c), selfRecoveries);
+        lastRefusal = refusal;
         return complete(c, TaskStatus.FAILED);
     }
 
@@ -1741,7 +1772,12 @@ public final class BuildTask implements Task {
         if (scaffold == null || placed == null) {
             return;
         }
-        writeInProgress(c);
+        // A stopped build offers the same coalesced snapshot every other checkpoint uses: the runner stops a task
+        // outside its tick, so waiting for the disk here would stall whatever the tick is doing right now.
+        offerInProgress(c);
+        if (!inProgressStarted) {
+            writeInProgress(c);
+        }
     }
 
     /** Leftover scaffold is the one thing a cancelled build leaves in the world: the runner takes it down next. */
@@ -1778,9 +1814,26 @@ public final class BuildTask implements Task {
      * Offers a checkpoint while the scaffold grows, at most once per interval. The write happens on the runtime's
      * writer thread and only the newest offer of this build is written, so a fast scaffold costs one background write
      * per drain instead of one whole-blueprint write on every tick.
+     *
+     * <p>The first snapshot of a build carries the cells that are still wrong, which the later ones leave out. It is
+     * offered the same way and only waits (bounded) for the store to say it reached the disk, so a slow disk never
+     * holds the tick that starts the build. A writer that refuses it is not retried with the expensive scan: the
+     * periodic snapshot that follows carries everything but that list, and a resumed build rescans the footprint.
      */
     private void syncInProgress(TaskContext c) {
-        if (!inProgressStarted || scaffold == null) {
+        if (scaffold == null || placed == null) {
+            return;
+        }
+        if (!firstCheckpoint.isEmpty()) {
+            if (flushFirstCheckpoint(c)) {
+                return;
+            }
+        }
+        if (!inProgressStarted) {
+            return;
+        }
+        if (!remainingKnown) {
+            restoreFirstCheckpoint(c);
             return;
         }
         if (scaffold.placed().size() == writtenScaffoldCount) {
@@ -1790,6 +1843,52 @@ public final class BuildTask implements Task {
             return;
         }
         offerInProgress(c);
+    }
+
+    /**
+     * Waits, one tick at a time, for the first snapshot to be written. Returns true while the build should do nothing
+     * else this tick; a snapshot that cannot be written is dropped after its bounded window, because every other
+     * checkpoint carries the same state.
+     */
+    private boolean flushFirstCheckpoint(TaskContext c) {
+        BlueprintStore store = checkpoints(c);
+        reportCheckpointFailure(store);
+        if (store.settled(id) || ++firstCheckpointTicks > FIRST_CHECKPOINT_MAX_TICKS) {
+            // Whatever the disk did with it, no further read may answer for the first scan: a later periodic snapshot
+            // carries the scaffold but not the remaining cells, and a record missing them is worse than no record.
+            firstCheckpoint = List.of();
+            firstCheckpointTicks = 0;
+            inProgressStarted = true;
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Re-offers the remaining cells a checkpoint that dropped them would lose. A terminal write or a refused first
+     * submit leaves the record without the work left; the next periodic snapshot fills it back in from one rescan,
+     * off the tick.
+     */
+    private void restoreFirstCheckpoint(TaskContext c) {
+        if (remainingKnown || scaffold == null || placed == null) {
+            return;
+        }
+        BlueprintStore store = checkpoints(c);
+        try {
+            List<Placement.PlacedSpec> still = remaining(c.level());
+            List<BlockPos> cells = new ArrayList<>(still.size());
+            for (Placement.PlacedSpec spec : still) {
+                cells.add(spec.pos());
+            }
+            if (!store.saveInProgressSoon(snapshot(c, cells))) {
+                return;
+            }
+            remainingKnown = true;
+            checkpointOffers++;
+        } catch (RuntimeException ignored) {
+            // The build continues; the record without the remaining cells is only a coarser resume hint.
+            reportCheckpointFailure(store);
+        }
     }
 
     private void offerInProgress(TaskContext c) {
@@ -1818,8 +1917,8 @@ public final class BuildTask implements Task {
     }
 
     /**
-     * Persists the build now, on the server thread, with the cells that are still wrong. Used for the first checkpoint
-     * and the terminal one, where the record must exist before the caller returns.
+     * Persists the build with the cells that are still wrong, without waiting for the disk. Used for the first
+     * checkpoint, where the record should exist early in the build; {@link #syncInProgress} watches it until it lands.
      */
     private void writeInProgress(TaskContext c) {
         if (scaffold == null || placed == null) {
@@ -1828,12 +1927,16 @@ public final class BuildTask implements Task {
         writeInProgressFromScan(c, remaining(c.level()));
     }
 
-    /** The same synchronous write, reusing a scan the caller already has. Best effort, like the periodic one. */
+    /** The same offer, reusing a scan the caller already has. Best effort, like the periodic one. */
     private void writeInProgressFromScan(TaskContext c, List<Placement.PlacedSpec> remaining) {
         List<BlockPos> cells = new ArrayList<>(remaining.size());
         for (Placement.PlacedSpec spec : remaining) {
             cells.add(spec.pos());
         }
+        firstCheckpoint = List.copyOf(cells);
+        firstCheckpointTicks = 0;
+        remainingKnown = false;
+        inProgressStarted = false;
         writeInProgress(c, cells);
     }
 
@@ -1843,9 +1946,9 @@ public final class BuildTask implements Task {
         }
         BlueprintStore store = checkpoints(c);
         try {
-            store.saveInProgress(snapshot(c, remaining));
-            inProgressStarted = true;
-            writtenScaffoldCount = scaffold.placed().size();
+            if (store.saveInProgressSoon(snapshot(c, remaining))) {
+                remainingKnown = true;
+            }
             lastCheckpointTick = ticks;
             checkpointOffers++;
         } catch (RuntimeException ignored) {
@@ -1889,16 +1992,96 @@ public final class BuildTask implements Task {
                 store.lastWriteFailure());
     }
 
+    /** The store this build keeps its resume record in; a store the test supplied wins over the runtime's. */
     private BlueprintStore checkpoints(TaskContext c) {
+        if (recordStore != null) {
+            return recordStore;
+        }
         if (checkpoints == null) {
             checkpoints = BlueprintStore.forLevel(c.level(), c.checkpointWriter());
         }
         return checkpoints;
     }
 
+    /**
+     * Writes this build's resume record through {@code store} instead of the runtime's writer. For a test that has to
+     * hold the disk still and watch one snapshot land; production never calls it.
+     */
+    public BuildTask withRecordStore(BlueprintStore store) {
+        this.recordStore = store;
+        return this;
+    }
+
     private void deleteInProgress(TaskContext c) {
         inProgressStarted = false;
         checkpoints(c).deleteInProgress(id);
+    }
+
+    /**
+     * Removes the record of a finished build without waiting for it. The runtime's writer is bounded and may be busy
+     * with an older snapshot; asking it to delete is what keeps a slow disk out of the tick that reports the result.
+     * A writer that refuses the request is retried on the next tick, and the build is over either way — a stale
+     * record is data, not a reason to hold the result.
+     */
+    private void releaseInProgress(TaskContext c) {
+        inProgressStarted = false;
+        BlueprintStore store = checkpoints(c);
+        try {
+            // One request is enough: the writer serializes the delete behind any snapshot it is already writing, and
+            // whatever was pending for this build is dropped under the same lock.
+            store.deleteInProgressSoon(id);
+        } catch (RuntimeException ignored) {
+            // A record left behind is stale data, never a failed build: the build itself is over.
+        }
+    }
+
+    /**
+     * Keeps the record of a failed build truthful. The first snapshot was taken before the first block and the
+     * periodic ones carry no remaining list, so the record is filled in again with the cell that refused the build
+     * and the ones still missing. The offered write is coalesced and runs on the writer thread, so the failing tick
+     * never waits for the disk; the task stays alive while the writer settles its last offer (bounded).
+     */
+    private TaskStatus releaseFailed(TaskContext c) {
+        if (scaffold == null || placed == null) {
+            return TaskStatus.FAILED;
+        }
+        BlueprintStore store = checkpoints(c);
+        if (!releaseRequested) {
+            List<BlockPos> cells = failedRemaining(c.level());
+            if (store.saveInProgressSoon(snapshot(c, cells))) {
+                releaseRequested = true;
+                releaseTicks = 0;
+            }
+            return TaskStatus.RUNNING;
+        }
+        reportCheckpointFailure(store);
+        if (store.settled(id) || ++releaseTicks > FAILED_RELEASE_MAX_TICKS) {
+            return TaskStatus.FAILED;
+        }
+        return TaskStatus.RUNNING;
+    }
+
+    /** Every cell of the plan the world does not hold, starting with the one the refusal named. */
+    private List<BlockPos> failedRemaining(ServerLevel level) {
+        List<BlockPos> cells = new ArrayList<>();
+        if (lastRefusal != null) {
+            BlockPos blamed = new BlockPos(
+                    lastRefusal.pos().x(),
+                    lastRefusal.pos().y(),
+                    lastRefusal.pos().z());
+            for (Placement.PlacedSpec spec : placed.specs()) {
+                if (spec.pos().equals(blamed) && !Parts.isComplete(level, blamed, spec.wanted())) {
+                    cells.add(blamed);
+                    break;
+                }
+            }
+        }
+        for (Placement.PlacedSpec spec : remaining(level)) {
+            if (!cells.contains(spec.pos())) {
+                cells.add(spec.pos());
+            }
+        }
+        return cells;
     }
 
     @Override
