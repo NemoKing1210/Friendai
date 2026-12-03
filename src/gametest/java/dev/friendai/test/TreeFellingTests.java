@@ -5,6 +5,7 @@ import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.TaskWorkResult;
+import dev.friendai.execution.log.TaskLogEvent;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
@@ -12,6 +13,7 @@ import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.features.mining.minecraft.task.FellLogsTask;
 import dev.friendai.features.mining.minecraft.task.FellTreeTask;
+import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.server.agent.perception.PerceptionContext;
 import dev.friendai.server.agent.tools.FriendaiTools;
 import dev.friendai.server.execution.ExecutionCoordinator;
@@ -84,6 +86,15 @@ public class TreeFellingTests {
     private static final class Result implements TaskEventSink {
         TaskStatus status;
         String summary;
+        TaskLogEvent lastTreeAttempt;
+
+        @Override
+        public void onDiagnostic(TaskLogEvent event) {
+            if (event.event().equals(LogEvents.RESOURCE_DECISION)
+                    && "tree_attempt".equals(event.facts().get("reason"))) {
+                lastTreeAttempt = event;
+            }
+        }
 
         @Override
         public void onFinished(int id, String toolName, TaskStatus status, String summary) {
@@ -1282,6 +1293,63 @@ public class TreeFellingTests {
             h.assertTrue(
                     h.getBlockState(new BlockPos(18, surfaceY + 10, 11)).is(Blocks.OAK_LOG),
                     "a tree left standing proves the walk stopped before the budget ran out");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 1600)
+    public void obtainLogsFallsBackAfterTheOnlyTreeIsExcluded(GameTestHelper h) {
+        checkExcludedTreeFallback(h, true);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 1600)
+    public void obtainLogsReportsABlockerAfterTheOnlyTreeIsExcluded(GameTestHelper h) {
+        checkExcludedTreeFallback(h, false);
+    }
+
+    private static void checkExcludedTreeFallback(GameTestHelper h, boolean looseLogs) {
+        int surfaceY = 60;
+        GameTestSupport.platformAt(h, surfaceY, 20);
+        for (int y = surfaceY + 1; y <= surfaceY + 9; y++) {
+            h.setBlock(new BlockPos(16, y, 16), Blocks.STONE);
+        }
+        for (int y = surfaceY + 10; y <= surfaceY + 15; y++) {
+            h.setBlock(new BlockPos(16, y, 16), Blocks.OAK_LOG);
+        }
+        leaf(h, 16, surfaceY + 16, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, surfaceY + 1, 2);
+        c.inventory().addItem(new ItemStack(Items.IRON_AXE));
+        BlockPos top = new BlockPos(16, surfaceY + 15, 16);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(top)), "the only tree should be visible");
+        if (looseLogs) {
+            for (int x = 6; x <= 10; x++) {
+                h.setBlock(new BlockPos(x, surfaceY + 1, 2), Blocks.OAK_LOG);
+            }
+            h.assertTrue(
+                    GameTestSupport.observeVisible(h, c, h.absolutePos(new BlockPos(6, surfaceY + 1, 2))),
+                    "the near end of the loose row should be visible");
+        }
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 300, () -> false);
+        runner.setEventSink(result);
+        FellLogsTask task = new FellLogsTask(oak(), 3, 24, true);
+        runner.start(task, "obtain_logs");
+        h.succeedWhen(() -> {
+            runner.tick();
+            TaskStatus expected = looseLogs ? TaskStatus.SUCCESS : TaskStatus.FAILED;
+            h.assertTrue(result.status == expected, "status " + result.status + " " + task.debugStatus());
+            h.assertTrue(
+                    task.debugStatus().contains("trees=1/8") && task.debugStatus().contains("mode=count-mine"),
+                    "only one tree attempt should precede the fallback: " + task.debugStatus());
+            h.assertValueEqual(c.inventory().countItem(Items.OAK_LOG), looseLogs ? 3 : 0, "carried logs");
+            h.assertTrue(h.getBlockState(top).is(Blocks.OAK_LOG), "the excluded tree must remain standing");
+            h.assertTrue(
+                    result.lastTreeAttempt != null
+                            && "0".equals(result.lastTreeAttempt.facts().get("yielded"))
+                            && !result.lastTreeAttempt.facts().getOrDefault("detail", "").isBlank(),
+                    "the tree_attempt decision must include its bounded failure detail");
+            h.assertTrue(
+                    looseLogs ? result.summary.contains("mined") : result.summary.startsWith("cut 0 of 3 " + oak().label() + ": "),
+                    "expected fallback outcome: " + result.summary);
         });
     }
 
