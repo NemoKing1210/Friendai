@@ -675,6 +675,17 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return ownerSkills.teach(owner, caller, args);
     }
 
+    /** Stops the owner's current work and model turn from chat, voice, the menu or the command. */
+    public void stopByOwner(CompanionEntity companion, String reason) {
+        UUID owner = companion.ownerUuid();
+        // Release the shift before stopping its task so it is not reported as a failed shift.
+        freeTime.stop(owner, reason);
+        var coordinator = companion.executionCoordinator();
+        coordinator.markStoppedByOrder();
+        coordinator.stop(reason);
+        cancel(owner);
+    }
+
     public void cancel(UUID owner) {
         CompanionSession session = sessions.get(owner);
         if (session != null && session.brain() != null) session.brain().cancel();

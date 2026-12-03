@@ -2,6 +2,7 @@ package dev.friendai.server.agent.chat;
 
 import dev.friendai.agent.chat.LocalOrders;
 import dev.friendai.agent.llm.model.ToolCall;
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
@@ -11,18 +12,29 @@ import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
-/** Runs an exact local order through the same tool registry the model uses. */
+/** Runs an exact local order without opening a model turn. */
 public final class LocalOrderExecutor {
     private LocalOrderExecutor() {}
 
     public static boolean tryRun(ServerRuntime runtime, ServerPlayer sender, UUID owner, String text) {
         Optional<ToolCall> parsed = LocalOrders.parse(text);
-        if (parsed.isEmpty() || runtime.companions().find(owner).isEmpty()) {
+        if (parsed.isEmpty()) {
+            return false;
+        }
+        Optional<CompanionEntity> companion = runtime.companions().find(owner);
+        if (companion.isEmpty()) {
             return false;
         }
         Caller caller = new Caller(sender.getUUID(), sender.getName().getString(), access(runtime, owner, sender));
-        ToolResult result = runtime.sessions().runTool(owner, parsed.get(), caller);
-        sender.sendSystemMessage(message(parsed.get().name(), result, caller));
+        ToolCall call = parsed.get();
+        ToolResult result;
+        if (caller.access() == AccessLevel.OWNER && "stop".equals(call.name())) {
+            runtime.sessions().stopByOwner(companion.get(), "stopped by owner order");
+            result = ToolResult.ok("stopped");
+        } else {
+            result = runtime.sessions().runTool(owner, call, caller);
+        }
+        sender.sendSystemMessage(message(call.name(), result, caller));
         return true;
     }
 

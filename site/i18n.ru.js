@@ -556,8 +556,8 @@ const RU = {
   "Player": "Игрок",
   "Types in chat or holds push-to-talk.": "Пишет в чат или удерживает push-to-talk.",
   "Voice STT": "Голос → текст",
-  "Local Whisper or a cloud recogniser; the transcript is sent to the server, where an exact stop, follow or stay phrase runs at once like a chat order.":
-    "Локальный Whisper или облачный распознаватель; транскрипт уходит на сервер, где точная фраза «стоп», «следуй» или «стой» выполняется сразу, как команда в чате.",
+  "Local Whisper or a cloud recogniser sends the transcript to the server. Exact orders work like chat: the owner's stop ends free time, the current task and the pending reply.":
+    "Локальный Whisper или облачный распознаватель отправляет распознанный текст на сервер. Точные команды работают как в чате: «стоп» владельца завершает свободное время, текущую задачу и подготовку ответа.",
   "ChatRouter": "ChatRouter",
   "Detects whether the companion is addressed.": "Определяет, обращаются ли к компаньону.",
   "Detects whether the companion is addressed. An accepted line keeps what the player pointed at when they sent it, so a delayed answer still matches the block they meant.": "Определяет, обращаются ли к компаньону. Принятая фраза сохраняет блок, на который игрок указал в момент отправки, поэтому запоздалый ответ всё ещё соответствует тому, что он имел в виду.",
