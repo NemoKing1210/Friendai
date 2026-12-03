@@ -202,9 +202,11 @@ public class AnimalTests {
 
     @GameTest(structure = GameTestArenas.ARENA_16)
     public void aWhiteShearOrderWithOnlyBlackSheepFails(GameTestHelper h) {
-        GameTestSupport.platform(h, 16);
-        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
-        Sheep black = h.spawn(EntityTypes.SHEEP, 4, 2, 4);
+        // Keep sheep from other arenas outside the shearing search volume.
+        int floorY = 300;
+        GameTestSupport.platformAt(h, floorY, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, floorY + 1, 2);
+        Sheep black = h.spawn(EntityTypes.SHEEP, 4, floorY + 1, 4);
         black.setColor(net.minecraft.world.item.DyeColor.BLACK);
         c.inventory().addItem(new ItemStack(Items.SHEARS));
         Result result = new Result();

@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.237.24] - 2026-12-03
+
 ### Fixed
 
 - An exact stop order from the owner in chat or voice now ends free time, stops the current task and cancels the pending reply, just like Stop in the menu or `/friendai stop`.
