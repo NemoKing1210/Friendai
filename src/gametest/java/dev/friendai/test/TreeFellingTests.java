@@ -1308,18 +1308,29 @@ public class TreeFellingTests {
 
     private static void checkExcludedTreeFallback(GameTestHelper h, boolean looseLogs) {
         int surfaceY = 60;
+        int treeX = 11;
+        int treeZ = 11;
+        int radius = 24;
         GameTestSupport.platformAt(h, surfaceY, 20);
         for (int y = surfaceY + 1; y <= surfaceY + 9; y++) {
-            h.setBlock(new BlockPos(16, y, 16), Blocks.STONE);
+            h.setBlock(new BlockPos(treeX, y, treeZ), Blocks.STONE);
         }
         for (int y = surfaceY + 10; y <= surfaceY + 15; y++) {
-            h.setBlock(new BlockPos(16, y, 16), Blocks.OAK_LOG);
+            h.setBlock(new BlockPos(treeX, y, treeZ), Blocks.OAK_LOG);
         }
-        leaf(h, 16, surfaceY + 16, 16);
+        BlockPos crown = new BlockPos(treeX, surfaceY + 16, treeZ);
+        leaf(h, crown.getX(), crown.getY(), crown.getZ());
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, surfaceY + 1, 2);
         c.inventory().addItem(new ItemStack(Items.IRON_AXE));
-        BlockPos top = new BlockPos(16, surfaceY + 15, 16);
-        h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(top)), "the only tree should be visible");
+        BlockPos top = crown.below();
+        var ground = c.position();
+        // Keep all of the tree inside the felling search's spherical radius. Observe the whole trunk from its side,
+        // then put the companion back on the ground, with no blocks to scaffold up the pillar.
+        h.assertTrue(h.absolutePos(crown).distSqr(c.blockPosition()) < radius * radius, "crown inside search radius");
+        for (int y = surfaceY + 10; y <= crown.getY(); y++) {
+            observeFromBeside(h, c, new BlockPos(treeX, y, treeZ));
+        }
+        c.teleportTo(ground.x, ground.y, ground.z);
         if (looseLogs) {
             for (int x = 6; x <= 10; x++) {
                 h.setBlock(new BlockPos(x, surfaceY + 1, 2), Blocks.OAK_LOG);
@@ -1331,7 +1342,7 @@ public class TreeFellingTests {
         Result result = new Result();
         ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 300, () -> false);
         runner.setEventSink(result);
-        FellLogsTask task = new FellLogsTask(oak(), 3, 24, true);
+        FellLogsTask task = new FellLogsTask(oak(), 3, radius, true);
         runner.start(task, "obtain_logs");
         h.succeedWhen(() -> {
             runner.tick();

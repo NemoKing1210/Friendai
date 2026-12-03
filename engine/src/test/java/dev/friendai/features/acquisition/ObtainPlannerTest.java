@@ -1013,7 +1013,9 @@ class ObtainPlannerTest {
 
         assertTrue(plan.ok(), plan.missing().toString());
         assertEquals(
-                List.of(new ObtainStep.Shear("minecraft:sheep", 2, "white")), plan.steps(), plan.steps().toString());
+                List.of(new ObtainStep.Shear("minecraft:sheep", 2, "white")),
+                plan.steps(),
+                plan.steps().toString());
     }
 
     @Test
