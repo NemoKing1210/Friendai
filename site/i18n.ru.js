@@ -100,8 +100,8 @@ const RU = {
   "Fell a whole tree from the base when one stance reaches it, or from the crown; a partly felled tree reports the logs left standing.": "Срубить дерево целиком снизу, если до него можно дотянуться с одной позиции, или сверху; частично срубленное дерево сообщает, какие брёвна остались.",
   "Mine up to 64 blocks of a type in one call; wood comes from whole felled trees; searches once for a target you have not seen.":
     "Добыть до 64 блоков одного типа за один вызов; древесину получает из целых сваленных деревьев; один раз ищет цель, которую ещё не видел.",
-  "Mine the block you point at, follow its vein, and report what was taken.":
-    "Добыть указанный блок, пройти по его жиле и сообщить, что подобрано.",
+  "Mine the block you point at, follow its vein, and report what was taken. For an order about what you pointed at, it also checks the block id captured when you spoke, so a block that was replaced is refused instead of mined.":
+    "Добыть указанный блок, пройти по жиле и сообщить, что собрано. Напарник сверяет блок с тем, на который ты указал в момент команды, и не добывает его, если блок подменили.",
   "Mine a box, tunnel, stair, shaft or strip mine in one call, with drops and safety; a stair is carved as a walkable passage, fallback descents stay within the target depth, and uncleared solid cells are reported; a count larger than the region is capped and the result names both numbers.":
     "Выкопать котлован, тоннель, лестницу, шахту или штрек с безопасным сбором добычи. По лестнице можно пройти, запасные спуски ограничены глубиной цели, а неубранные твёрдые блоки указываются в отчёте; запрос больше области ограничивается её объёмом, и результат называет оба числа.",
   "Collect every drop in the radius in one call.": "Подобрать все выпавшие предметы в радиусе за один вызов.",

@@ -210,11 +210,12 @@ public class AnimalTests {
         Result result = new Result();
         ExecutionCoordinator runner = runner(c, result);
         runner.start(new ShearTask(EntityTypes.SHEEP, 1, "white"), "shear");
-        runner.tick();
-        h.assertValueEqual(result.status, TaskStatus.FAILED, "status");
-        h.assertTrue(result.summary.contains("no minecraft:sheep ready to shear"), "summary was " + result.summary);
-        h.assertTrue(black.readyForShearing(), "the black sheep was not shorn");
-        h.succeed();
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status);
+            h.assertTrue(result.summary.contains("no minecraft:sheep ready to shear"), "summary was " + result.summary);
+            h.assertTrue(black.readyForShearing(), "the black sheep was not shorn");
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)

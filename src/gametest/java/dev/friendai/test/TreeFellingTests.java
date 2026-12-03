@@ -1349,17 +1349,23 @@ public class TreeFellingTests {
             TaskStatus expected = looseLogs ? TaskStatus.SUCCESS : TaskStatus.FAILED;
             h.assertTrue(result.status == expected, "status " + result.status + " " + task.debugStatus());
             h.assertTrue(
-                    task.debugStatus().contains("trees=1/8") && task.debugStatus().contains("mode=count-mine"),
+                    task.debugStatus().contains("trees=1/8")
+                            && task.debugStatus().contains("mode=count-mine"),
                     "only one tree attempt should precede the fallback: " + task.debugStatus());
             h.assertValueEqual(c.inventory().countItem(Items.OAK_LOG), looseLogs ? 3 : 0, "carried logs");
             h.assertTrue(h.getBlockState(top).is(Blocks.OAK_LOG), "the excluded tree must remain standing");
             h.assertTrue(
                     result.lastTreeAttempt != null
                             && "0".equals(result.lastTreeAttempt.facts().get("yielded"))
-                            && !result.lastTreeAttempt.facts().getOrDefault("detail", "").isBlank(),
+                            && !result.lastTreeAttempt
+                                    .facts()
+                                    .getOrDefault("detail", "")
+                                    .isBlank(),
                     "the tree_attempt decision must include its bounded failure detail");
             h.assertTrue(
-                    looseLogs ? result.summary.contains("mined") : result.summary.startsWith("cut 0 of 3 " + oak().label() + ": "),
+                    looseLogs
+                            ? result.summary.contains("mined")
+                            : result.summary.startsWith("cut 0 of 3 " + oak().label() + ": "),
                     "expected fallback outcome: " + result.summary);
         });
     }
