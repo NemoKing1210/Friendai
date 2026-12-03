@@ -18,7 +18,7 @@ import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.ToolResult;
-import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;

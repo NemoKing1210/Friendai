@@ -3,6 +3,7 @@ package dev.friendai.server.agent.chat;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.conversation.*;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.agent.perception.OwnerFocusBuilder;
 import dev.friendai.server.runtime.ServerRuntime;

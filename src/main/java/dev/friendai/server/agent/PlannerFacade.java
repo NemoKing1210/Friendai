@@ -13,6 +13,7 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolRegistry;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.foundation.concurrent.CancelLink;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.infrastructure.persistence.places.PlaceStore;
@@ -335,16 +336,17 @@ final class PlannerFacade {
             var goalSnapshot = goals.board(owner).find(input.goal().id()).orElse(null);
             // Instructions, profile and description are assembled as the requester this input was built for; the
             // provider settings still come from the companion owner through the planner adapter.
-            return PlannerFacade.this
-                    .propose(owner, input, false, cancelled, consultedAs)
-                    .thenApply(proposal -> new PlanProposal(
-                            proposal.plan(),
-                            proposal.stepsJson(),
-                            proposal.rationale(),
-                            proposal.expectedOutcome(),
-                            input.targetPlanId(),
-                            input.targetFingerprint(),
-                            goalSnapshot));
+            var request = PlannerFacade.this.propose(owner, input, false, cancelled, consultedAs);
+            var tagged = request.thenApply(proposal -> new PlanProposal(
+                    proposal.plan(),
+                    proposal.stepsJson(),
+                    proposal.rationale(),
+                    proposal.expectedOutcome(),
+                    input.targetPlanId(),
+                    input.targetFingerprint(),
+                    goalSnapshot));
+            CancelLink.link(tagged, request);
+            return tagged;
         }
 
         /**

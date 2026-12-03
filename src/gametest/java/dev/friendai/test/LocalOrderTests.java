@@ -1,9 +1,12 @@
 package dev.friendai.test;
 
+import dev.friendai.agent.autonomy.FreeTime;
+import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.server.agent.chat.ChatRouter;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 
@@ -45,6 +48,61 @@ public class LocalOrderTests {
         ChatRouter.onChat(GameTestSupport.runtime(h), owner, "@ stop");
         String after = currentTask(companion);
         h.assertTrue(!"stay".equals(after), "stop must end the stay task, was " + after);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void ownerStopCancelsFreeTimeAndThePendingReply(GameTestHelper h) {
+        var owner = online(h, "local-stop-pending", 71);
+        var runtime = GameTestSupport.runtime(h);
+        var companion = runtime.companions().summon(owner);
+        var requested = new AtomicBoolean();
+        var reply = new CompletableFuture<LlmResponse>();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), (system, messages, tools) -> {
+            requested.set(true);
+            return reply;
+        });
+        ChatRouter.onChat(runtime, owner, "@ stay");
+        ChatRouter.onChat(runtime, owner, "@ why did you say stop?");
+        h.assertValueEqual(currentTask(companion), "stay", "a question that mentions stop leaves the task running");
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(requested.get(), "the question reaches the model"))
+                .thenExecute(() -> {
+                    runtime.freeTime().start(owner.getUUID(), FreeTime.Origin.COMMAND, "", System.currentTimeMillis());
+                    runtime.freeTime().awaitChoice(owner.getUUID());
+                    h.assertTrue(
+                            runtime.freeTime().state(owner.getUUID()).awaitingChoice(), "free time awaits a choice");
+                    h.assertFalse(reply.isDone(), "the model is still answering");
+                    ChatRouter.onChat(runtime, owner, "@ stop");
+                    h.assertFalse(runtime.freeTime().state(owner.getUUID()).on(), "the owner's stop ends free time");
+                    h.assertFalse("stay".equals(currentTask(companion)), "the owner's stop ends the task");
+                    h.assertTrue(reply.isCancelled(), "the owner's stop cancels the pending model reply");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void onlyTheOwnerStopEndsFreeTime(GameTestHelper h) {
+        var owner = online(h, "local-stop-owner", 73);
+        var guest = GameTestSupport.onlinePlayer(h, "local-stop-guest", 3, 73, 3, true)
+                .player();
+        var runtime = GameTestSupport.runtime(h);
+        var companion = runtime.companions().summon(owner);
+        offline(h, owner);
+        ChatRouter.onChat(runtime, owner, "@ stay");
+        runtime.freeTime().start(owner.getUUID(), FreeTime.Origin.COMMAND, "", System.currentTimeMillis());
+
+        ChatRouter.onChat(runtime, guest, "@ stop");
+        h.assertValueEqual(currentTask(companion), "stay", "a guest cannot stop the task");
+        h.assertTrue(runtime.freeTime().state(owner.getUUID()).on(), "a guest cannot turn off free time");
+
+        runtime.memory()
+                .book(owner.getUUID())
+                .setTrusted(guest.getUUID(), guest.getName().getString(), true, h.getTick());
+        ChatRouter.onChat(runtime, guest, "@ stop");
+        h.assertFalse("stay".equals(currentTask(companion)), "a trusted player can still stop the task");
+        h.assertTrue(runtime.freeTime().state(owner.getUUID()).on(), "a trusted player's stop leaves free time on");
+        runtime.sessions().freeTime().stop(owner.getUUID(), "test over");
         h.succeed();
     }
 

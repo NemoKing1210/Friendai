@@ -64,6 +64,7 @@ import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.features.social.InteractionStyle;
 import dev.friendai.features.trading.TradeAuthority;
 import dev.friendai.features.trading.TradePromptSummary;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.diagnostics.DebugLog;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.teaching.TeachingContext.OutcomeKind;
@@ -675,6 +676,17 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return ownerSkills.teach(owner, caller, args);
     }
 
+    /** Stops the owner's current work and model turn from chat, voice, the menu or the command. */
+    public void stopByOwner(CompanionEntity companion, String reason) {
+        UUID owner = companion.ownerUuid();
+        // Release the shift before stopping its task so it is not reported as a failed shift.
+        freeTime.stop(owner, reason);
+        var coordinator = companion.executionCoordinator();
+        coordinator.markStoppedByOrder();
+        coordinator.stop(reason);
+        cancel(owner);
+    }
+
     public void cancel(UUID owner) {
         CompanionSession session = sessions.get(owner);
         if (session != null && session.brain() != null) session.brain().cancel();
@@ -1174,8 +1186,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             }
 
             @Override
-            public List<Message> recent(
-                    Caller principal, int limit, dev.friendai.features.conversation.Audience audience) {
+            public List<Message> recent(Caller principal, int limit, Audience audience) {
                 return recentConversation(owner, principal, limit, !audience.broadcast());
             }
         });
@@ -1260,8 +1271,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 debugObserver,
                 new dev.friendai.agent.turn.BrainObserver() {
                     @Override
-                    public void onReply(
-                            Caller caller, String text, dev.friendai.features.conversation.Audience audience) {
+                    public void onReply(Caller caller, String text, Audience audience) {
                         dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
                                 .ifPresent(runtime -> runtime.socialDirector()
                                         .companionSpoke(
