@@ -188,11 +188,7 @@ public final class CompanionRequestHandler {
         } else if (request instanceof ControlRequest.RetryJob retry) {
             companions.find(owner).ifPresent(c -> retry(c, player, retry.jobId(), retry.expectedStatus()));
         } else if (request instanceof ControlRequest.Stop) {
-            companions.find(owner).ifPresent(c -> {
-                brains.freeTime().stop(owner, "stopped from menu");
-                c.executionCoordinator().stop("stopped from menu");
-                brains.cancel(owner);
-            });
+            companions.find(owner).ifPresent(c -> brains.stopByOwner(c, "stopped from menu"));
         } else if (request instanceof DebugRequest.PromptGet) {
             brains.currentPrompt(owner).ifPresent(prompt -> {
                 String clipped = prompt.length() > PromptProtocolViewCodec.MAX_PROMPT_BYTES
