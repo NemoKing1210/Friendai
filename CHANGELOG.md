@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Stopping your companion now also stops an unfinished planning request and its pending retries. If planning times out, it cancels that request before trying again.
 - Work your companion had already accepted no longer disappears when you reload after lowering the queue limit in the settings, and a plan that is waiting on several finished plans keeps those results across a reload instead of the whole queue being dropped.
 - If somebody else takes over, replaces or locks the furnace or campfire your companion is cooking at, it now stops and says so instead of collecting whatever is in there: it no longer reports another player's items as the result of your order, and it never takes the fuel back from a station it may no longer use.
 - Making charcoal no longer loses the logs it is about to cook: the companion used to take one log from the bag as fuel for the same batch, so the furnace could show a log in the input slot and its fuel at once. Firewood the batch does not need can still be burned, and an item the furnace or campfire accepts afterwards is never counted twice.
