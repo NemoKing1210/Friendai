@@ -102,4 +102,56 @@ class OrderIntentTest {
         return java.util.List.of(
                 "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:stone_sword");
     }
+
+    /** A recipient or a retained share describes its own action, not every item later in the line. */
+    @Test
+    void aMixedOrderKeepsTheRecipientWithItsOwnClause() {
+        OrderIntent intent = OrderIntent.parse("give me 2 bread and mine 4 stone");
+
+        assertEquals(2, need(intent, "minecraft:bread").ownerCount(), "the bread is a delivery");
+        assertEquals(0, need(intent, "minecraft:bread").companionCount());
+        assertEquals(0, need(intent, "minecraft:stone").ownerCount(), "the stone was only to be mined");
+        assertEquals(4, need(intent, "minecraft:stone").companionCount());
+    }
+
+    @Test
+    void aGatheringOrderThatEndsWithADeliveryKeepsTheFirstItemMined() {
+        OrderIntent intent = OrderIntent.parse("mine 4 stone and bring me 2 bread");
+
+        assertEquals(4, need(intent, "minecraft:stone").companionCount());
+        assertEquals(0, need(intent, "minecraft:stone").ownerCount());
+        assertEquals(2, need(intent, "minecraft:bread").ownerCount());
+        assertEquals(0, need(intent, "minecraft:bread").companionCount());
+    }
+
+    @Test
+    void aTrailingRetainedShareBelongsToTheItemItFollows() {
+        OrderIntent intent = OrderIntent.parse("mine 3 stone and gather 4 oak logs and keep 2");
+
+        assertEquals(0, need(intent, "minecraft:stone").ownerCount(), "the logs carry the keep, not the stone");
+        assertEquals(
+                2, need(intent, "minecraft:oak_log").ownerCount(), "the surplus beyond the kept share is handed over");
+        assertEquals(2, need(intent, "minecraft:oak_log").companionCount());
+        assertEquals(3, need(intent, "minecraft:stone").companionCount());
+    }
+
+    /** An item named in a clause that asks for no work is not promoted to a delivery by an earlier verb. */
+    @Test
+    void aClauseWithNoRequestOfItsOwnIsNotAnOrderForItsNoun() {
+        OrderIntent intent = OrderIntent.parse("bring me 2 bread then look at the stone");
+
+        assertEquals(1, intent.items().size(), "the stone names no work: " + intent.items());
+        assertEquals(2, need(intent, "minecraft:bread").ownerCount());
+    }
+
+    /** A clause with no verb of its own continues the action before it, as in a list of deliveries. */
+    @Test
+    void anItemListAfterTheRecipientContinuesTheSameAction() {
+        OrderIntent intent = OrderIntent.parse("give me 2 bread and 4 oak logs");
+
+        assertEquals(2, need(intent, "minecraft:bread").ownerCount());
+        assertEquals(0, need(intent, "minecraft:bread").companionCount());
+        assertEquals(4, need(intent, "minecraft:oak_log").ownerCount());
+        assertEquals(0, need(intent, "minecraft:oak_log").companionCount());
+    }
 }

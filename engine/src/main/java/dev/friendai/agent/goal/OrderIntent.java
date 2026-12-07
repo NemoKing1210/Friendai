@@ -214,18 +214,9 @@ public final class OrderIntent {
                 || joined.contains("check that")
                 || joined.contains("how many")
                 || joined.contains("do i own");
-        boolean eachOfUs = joined.contains("each of us")
-                || joined.contains("both of us")
-                || joined.contains("you and me")
-                || joined.contains("for us");
-        boolean toOwner = !possession
-                && (joined.contains("give me")
-                        || joined.contains("bring me")
-                        || joined.contains("to me")
-                        || joined.contains("for me")
-                        || joined.contains("hand me")
-                        || joined.contains("deliver"));
-        int keep = keepCount(tokens);
+
+        List<Clause> clauses = clauses(tokens);
+        Clause[] byToken = clarify(clauses, tokens);
 
         List<ItemNeed> items = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
@@ -235,8 +226,9 @@ public final class OrderIntent {
             String token = tokens.get(i);
             if (TOOL_SETS.containsKey(token) && setWordNearby(tokens, i)) {
                 int scale = countBefore(tokens, i);
+                Clause clause = clauseAt(clauses, byToken, i);
                 for (String item : TOOL_SETS.get(token)) {
-                    addNeed(items, seen, item, scale, eachOfUs, toOwner, keep, possession);
+                    addNeed(items, seen, item, scale, clause, possession);
                 }
                 consumed[i] = true;
                 for (int j = i + 1; j < Math.min(tokens.size(), i + 4); j++) consumed[j] = true;
@@ -247,12 +239,13 @@ public final class OrderIntent {
             String token = tokens.get(i);
             String item = itemId(tokens, i);
             if (item == null) continue;
-            // A bare noun names a thing, not an order for it: only a line that asks for the item (an order verb
-            // near it, a retained share, or a possession question) raises a requirement.
-            boolean asks = possession || keep >= 0 || orderVerbBefore(tokens, i);
+            // A bare noun names a thing, not an order for it: only a clause that asks for the item (an order verb, a
+            // retained share, or a possession question) raises a requirement. An earlier clause's verb stops here.
+            Clause clause = clauseAt(clauses, byToken, i);
+            boolean asks = possession || clause.keep() >= 0 || clause.requesting();
             if (!asks) continue;
             int count = countBefore(tokens, i);
-            addNeed(items, seen, item, count, eachOfUs, toOwner, keep, possession);
+            addNeed(items, seen, item, count, clause, possession);
             consumed[i] = true;
         }
         List<BuildNeed> builds = new ArrayList<>();
@@ -278,28 +271,175 @@ public final class OrderIntent {
         return new OrderIntent(normalized, items, builds, unresolved, possession);
     }
 
+    /**
+     * One action of the line, with the recipient and retained share that belong to it. A connector (`and`, `then`,
+     * `also`) starts a new action, except inside a phrase that joins the speakers ("you and me").
+     */
+    private record Clause(int first, int last, boolean requesting, boolean toOwner, boolean eachOfUs, int keep) {}
+
+    /** The words that open a new action rather than continue the current one. */
+    private static final Set<String> CONNECTORS = Set.of("and", "then", "also", "plus", "afterwards");
+
+    /** Whether the connector at this position separates two actions rather than joining two nouns or speakers. */
+    private static boolean startsClause(List<String> tokens, int index) {
+        if (index == 0) return false;
+        String cls = tokens.get(index);
+        String next = index + 1 < tokens.size() ? tokens.get(index + 1) : "";
+        String prev = tokens.get(index - 1);
+        // "you and me", "both of us": a connector between pronouns names one recipient, not a new action.
+        if (cls.equals("and") && (prev.equals("you") || prev.equals("both")) && next.equals("me")) return false;
+        if (cls.equals("and") && prev.equals("you") && next.equals("i")) return false;
+        // A connector between a number and an item ("2 and 4 oak logs") still separates actions, so only a pronoun
+        // or a determiner join is special: every other connector closes the clause.
+        return true;
+    }
+
+    private static List<Clause> clauses(List<String> tokens) {
+        List<List<Integer>> ranges = new ArrayList<>();
+        List<Integer> current = new ArrayList<>();
+        for (int i = 0; i < tokens.size(); i++) {
+            String token = tokens.get(i);
+            if (CONNECTORS.contains(token) && startsClause(tokens, i)) {
+                if (!current.isEmpty()) ranges.add(current);
+                current = new ArrayList<>();
+                continue;
+            }
+            current.add(i);
+        }
+        if (!current.isEmpty()) ranges.add(current);
+        List<Clause> clauses = new ArrayList<>(ranges.size());
+        for (List<Integer> range : ranges) {
+            int first = range.getFirst();
+            int last = range.getLast();
+            List<String> words = tokens.subList(first, last + 1);
+            String text = String.join(" ", words);
+            boolean eachOfUs = text.contains("each of us")
+                    || text.contains("both of us")
+                    || text.contains("you and me")
+                    || text.contains("for us");
+            boolean toOwner = text.contains("give me")
+                    || text.contains("bring me")
+                    || text.contains("to me")
+                    || text.contains("for me")
+                    || text.contains("hand me")
+                    || words.contains("deliver");
+            int keep = -1;
+            for (int i = 0; i < words.size() - 1; i++) {
+                if (!words.get(i).equals("keep")) continue;
+                Integer number = number(words.get(i + 1));
+                if (number != null) {
+                    keep = number;
+                    break;
+                }
+            }
+            boolean requesting = toOwner || keep >= 0 || hasClauseVerb(words);
+            clauses.add(new Clause(first, last, requesting, toOwner, eachOfUs, keep));
+        }
+        return clauses;
+    }
+
+    /**
+     * Which clause owns each word. A clause with no request of its own and one item word continues the previous
+     * action, so "give me 2 bread and 4 oak logs" hands both over while "give me 2 bread and look at the stone"
+     * leaves the stone alone. A trailing retained share with no item of its own is kept by the item action before it,
+     * so "give me 3 bread and keep 2" reads as the owner receiving one loaf.
+     */
+    private static Clause[] clarify(List<Clause> clauses, List<String> tokens) {
+        Clause[] byToken = new Clause[tokens.size()];
+        for (int c = 0; c < clauses.size(); c++) {
+            Clause clause = clauses.get(c);
+            Clause effective = clause;
+            if (!clause.requesting() && carriesItem(tokens, clause) && continuesList(tokens, clause)) {
+                // An item list after a request ("give me 2 bread and 4 oak logs") is one action with several items.
+                // A clause that opens with work of its own ("and look at the stone") asks for nothing instead.
+                Clause before = c == 0 ? null : clauses.get(c - 1);
+                if (before != null && before.requesting()) {
+                    effective = new Clause(
+                            clause.first(), clause.last(), true, before.toOwner(), before.eachOfUs(), before.keep());
+                }
+            }
+            for (int i = clause.first(); i <= clause.last(); i++) byToken[i] = effective;
+        }
+        // A clause carrying only a retained share belongs to the item action it follows.
+        for (int c = 1; c < clauses.size(); c++) {
+            Clause clause = clauses.get(c);
+            if (clause.requesting() && !clause.toOwner() && clause.keep() >= 0 && !carriesItem(tokens, clause)) {
+                // Fold the kept share into the preceding item clause instead of creating an order of its own.
+                Clause before = previousClause(byToken, clause.first());
+                if (before != null && before.keep() < 0) {
+                    Clause folded = new Clause(
+                            before.first(), clause.last(), true, before.toOwner(), before.eachOfUs(), clause.keep());
+                    for (int i = before.first(); i <= clause.last(); i++) byToken[i] = folded;
+                }
+            }
+        }
+        return byToken;
+    }
+
+    /** The clause owning the word before this index, skipping the connector that split the clauses. */
+    private static Clause previousClause(Clause[] byToken, int index) {
+        for (int i = index - 1; i >= 0; i--) {
+            if (byToken[i] != null) return byToken[i];
+        }
+        return null;
+    }
+
+    /**
+     * Whether a request-less clause with an item extends the request before it: it opens like a list (a number, a
+     * determiner, an item name or a tool word), not like an action of its own.
+     */
+    private static boolean continuesList(List<String> tokens, Clause clause) {
+        String first = tokens.get(clause.first());
+        return number(first) != null
+                || first.equals("a")
+                || first.equals("an")
+                || first.equals("the")
+                || first.equals("some")
+                || first.equals("more")
+                || TOOL_SETS.containsKey(first)
+                || itemId(tokens, clause.first()) != null;
+    }
+
+    /** A clause's own order verb; a verbless clause is a continuation, not a new request. */
+    private static boolean hasClauseVerb(List<String> words) {
+        for (String word : words) {
+            if (ORDER_VERBS.contains(word)) return true;
+        }
+        return false;
+    }
+
+    /** Whether the clause names a measurable item, in either the plain or the set/tool form. */
+    private static boolean carriesItem(List<String> tokens, Clause clause) {
+        for (int i = clause.first(); i <= clause.last(); i++) {
+            if (TOOL_SETS.containsKey(tokens.get(i)) || itemId(tokens, i) != null) return true;
+        }
+        return false;
+    }
+
+    /** The clause that owns a token, read through the word list so every token has one. */
+    private static Clause clauseAt(List<Clause> clauses, Clause[] byToken, int index) {
+        Clause clause = byToken[index];
+        if (clause != null) return clause;
+        // The token was the connector that split the clauses: it belongs to neither side, and the order's own
+        // possession question is the only reading left. An empty clause asks nothing.
+        return new Clause(index, index, false, false, false, -1);
+    }
+
     private static void addNeed(
-            List<ItemNeed> items,
-            Set<String> seen,
-            String item,
-            int count,
-            boolean eachOfUs,
-            boolean toOwner,
-            int keep,
-            boolean possession) {
+            List<ItemNeed> items, Set<String> seen, String item, int count, Clause clause, boolean possession) {
         if (items.size() >= MAX_ITEMS || !seen.add(item)) return;
         int owner;
         int companion;
-        if (keep >= 0) {
-            companion = Math.min(keep, count);
-            owner = Math.max(0, count - companion);
-        } else if (possession) {
+        if (possession) {
             owner = count;
             companion = 0;
-        } else if (eachOfUs) {
+        } else if (clause.keep() >= 0) {
+            companion = Math.min(clause.keep(), count);
+            owner = Math.max(0, count - companion);
+        } else if (clause.eachOfUs()) {
             owner = count;
             companion = count;
-        } else if (toOwner) {
+        } else if (clause.toOwner()) {
             owner = count;
             companion = 0;
         } else {
@@ -308,14 +448,6 @@ public final class OrderIntent {
         }
         if (owner == 0 && companion == 0) return;
         items.add(new ItemNeed(item, owner, companion));
-    }
-
-    /** Whether a verb that asks for an item appears before this token, in the same line. */
-    private static boolean orderVerbBefore(List<String> tokens, int index) {
-        for (int i = 0; i < index; i++) {
-            if (ORDER_VERBS.contains(tokens.get(i))) return true;
-        }
-        return false;
     }
 
     private static boolean setWordNearby(List<String> tokens, int index) {
@@ -360,15 +492,6 @@ public final class OrderIntent {
             break;
         }
         return 1;
-    }
-
-    private static int keepCount(List<String> tokens) {
-        for (int i = 0; i < tokens.size() - 1; i++) {
-            if (!tokens.get(i).equals("keep")) continue;
-            Integer number = number(tokens.get(i + 1));
-            if (number != null) return number;
-        }
-        return -1;
     }
 
     private static Integer number(String token) {

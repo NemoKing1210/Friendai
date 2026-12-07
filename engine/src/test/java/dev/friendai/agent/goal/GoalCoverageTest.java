@@ -510,4 +510,20 @@ class GoalCoverageTest {
                 GoalCoverage.checkPlan(residual, plan(step("jump", "{}"))).covered(),
                 "a plan without the build step does not answer the residual");
     }
+
+    /**
+     * A resource the owner only asked to mine is not a delivery. The plan that gathers the stone and hands over the
+     * bread is complete; a plan that gathers the stone alone is not.
+     */
+    @Test
+    void anOrderToMineAndToDeliverDoesNotDemandADeliveryOfTheMinedItem() {
+        OrderIntent order = OrderIntent.parse("give me 2 bread and mine 4 stone");
+        var complete = plan(
+                step("mine_blocks", "{\"block\":\"minecraft:stone\",\"count\":4}"),
+                step("give_items", "{\"item\":\"minecraft:bread\",\"count\":2}"));
+
+        assertTrue(GoalCoverage.checkPlan(order, complete).covered(), "the order was answered in full");
+        var gatheringOnly = plan(step("mine_blocks", "{\"block\":\"minecraft:stone\",\"count\":4}"));
+        assertFalse(GoalCoverage.checkPlan(order, gatheringOnly).covered(), "the bread is still owed");
+    }
 }
