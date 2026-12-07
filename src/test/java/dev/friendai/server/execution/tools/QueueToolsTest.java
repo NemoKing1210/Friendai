@@ -6,12 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
+import dev.friendai.agent.goal.Criterion;
+import dev.friendai.agent.goal.OrderIntent;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.tools.ToolCatalog;
 import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.queue.FailurePolicy;
+import dev.friendai.execution.queue.Guard;
 import dev.friendai.execution.queue.GuardAction;
 import dev.friendai.execution.queue.Job;
 import dev.friendai.execution.queue.JobQueue;
@@ -134,8 +137,54 @@ class QueueToolsTest {
         assertTrue(applied.ok(), "the named plan_patch path accepts an unstarted structured plan: " + applied.text());
     }
 
+    /**
+     * The rule a preview applies before the owner approves and the queue applies when they do: an incomplete proposal
+     * is refused by name, and a complete one passes. Neither verdict depends on the queue.
+     */
+    @Test
+    void theOrderAdmissionRefusesAnIncompleteProposalAndAcceptsACompleteOne() {
+        OrderIntent order = OrderIntent.parse("give me 2 bread and 4 oak logs");
+        PlanDefinition breadOnly = new PlanDefinition(
+                List.of(new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":2}"))));
+        PlanDefinition both = new PlanDefinition(List.of(
+                new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":2}")),
+                new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:oak_log\",\"count\":4}"))));
+
+        ToolResult refused = QueueTools.admitOrder(order, List.of(), breadOnly);
+        assertTrue(refused.error(), "a preview of the bread alone must not be offered as ready");
+        assertTrue(refused.content().contains("minecraft:oak_log"), refused.content());
+        assertFalse(QueueTools.admitOrder(order, List.of(), both).error(), "both deliveries answer the order");
+    }
+
+    /** A proven delivery shrinks the order the same way at preview time, so a recovery proposal is not refused. */
+    @Test
+    void aProvenDeliveryIsNotDemandedAgainAtPreview() {
+        OrderIntent order = OrderIntent.parse("give me 2 bread and 4 oak logs");
+        PlanDefinition logsOnly = new PlanDefinition(
+                List.of(new PlanNode.Action(step("give_items", "{\"item\":\"minecraft:oak_log\",\"count\":4}"))));
+        List<Criterion> proved = List.of(new Criterion(
+                "two loaves handed over", java.util.Optional.of(new Guard.HandedOver("minecraft:bread", 2, 10))));
+
+        assertTrue(QueueTools.admitOrder(order, List.of(), logsOnly).error(), "the whole order still owes its bread");
+        assertFalse(
+                QueueTools.admitOrder(order, proved, logsOnly).error(),
+                "the bread is already proved, so the logs alone answer the rest");
+    }
+
     private static QueuedStep step() {
         return new QueuedStep("wait", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of());
+    }
+
+    private static QueuedStep step(String tool, String json) {
+        return new QueuedStep(
+                tool,
+                com.google.gson.JsonParser.parseString(json).getAsJsonObject(),
+                null,
+                List.of(),
+                GuardAction.WAIT,
+                null,
+                1,
+                List.of());
     }
 
     private static Job job(long id, long planId, JobState state) {

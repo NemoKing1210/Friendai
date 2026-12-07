@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A plan you asked to see before it starts is now checked against your order before it is shown to you. When the plan leaves something out, your companion says what is missing and offers no ready-to-approve plan, instead of presenting an incomplete plan that would be refused the moment you approved it.
 - A queued job that waits for both a delay and an earlier plan to finish now wakes after the delay even when a lot of newer plans have completed in the meantime. Its record of the finished prerequisite was being pushed out of history, so the job could wait forever.
 - A planned order that asks you to keep some of the items is now checked against what the plan actually leaves with your companion at the end, including surplus it gathers and does not hand over. A plan whose alternative branch would leave too few items is refused before it starts instead of promising stock that a successful run may never leave.
 - A build goal now remembers where its structure was meant to be placed after the plan that built it has ended or been replaced. Finishing the goal still checks that exact place, so a wall or floor that already existed somewhere else can no longer be mistaken for the finished build after a reload or a failed plan.

@@ -365,8 +365,17 @@ final class PlannerFacade {
                     .execute(
                             new ToolCall("planner", "plan_validate", args, args.toString(), null),
                             consultCaller(subject, caller));
-            debugLog(owner, result.error() ? "planner disposition=proposal refused" : "planner disposition=proposed");
-            return result;
+            if (result.error()) {
+                debugLog(owner, "planner disposition=proposal refused");
+                return result;
+            }
+            // The same measurable-order rule approval applies, applied while the owner is looking at the proposal: an
+            // incomplete plan is refused here instead of being offered as ready and then refused when they approve it.
+            var order = orderOf(subject, goals.board(owner), proposal).orElse(null);
+            ToolResult admitted = dev.friendai.server.execution.tools.QueueTools.admitOrder(
+                    order, java.util.List.of(), proposal.plan());
+            debugLog(owner, admitted.error() ? "planner disposition=proposal refused" : "planner disposition=proposed");
+            return admitted.error() ? admitted : result;
         }
 
         @Override

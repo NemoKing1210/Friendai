@@ -250,7 +250,11 @@ public class PlannerTests {
         ServerRuntime state = GameTestSupport.runtime(server);
         CompanionSessions brains = state.sessions();
         AtomicInteger asked = new AtomicInteger();
-        brains.setPlannerOverride(player.getUUID(), jumpPlanner(asked));
+        // The proposal answers the owner's order, so it passes the measurable-order check the preview now applies.
+        brains.setPlannerOverride(player.getUUID(), input -> {
+            asked.incrementAndGet();
+            return CompletableFuture.completedFuture(buildProposal());
+        });
         java.util.List<String> prompts = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
         brains.setGatewayOverride(player.getUUID(), (system, messages, tools) -> {
             prompts.add(system);
@@ -294,6 +298,72 @@ public class PlannerTests {
                     plan != null || !queue.archives().isEmpty(),
                     "the approved plan is queued or already ran: plans=" + queue.plans());
         });
+    }
+
+    /**
+     * A proposal the owner asked to see is checked against their order before they see it. An incomplete plan is
+     * refused as a proposal — the model is told what it leaves out — instead of being offered as ready and then
+     * refused after the owner approves it. The queue and the goals stay untouched either way.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void an_incomplete_preview_is_refused_before_the_owner_sees_it(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        CompanionSessions brains = state.sessions();
+        AtomicInteger asked = new AtomicInteger();
+        brains.setPlannerOverride(player.getUUID(), input -> {
+            asked.incrementAndGet();
+            return CompletableFuture.completedFuture(breadOnlyProposal());
+        });
+        java.util.List<String> prompts = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        brains.setGatewayOverride(player.getUUID(), (system, messages, tools) -> {
+            prompts.add(system);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        CompanionEntity c = CompanionManager.get(server).summon(player);
+        brains.post(
+                player.getUUID(),
+                new BrainEvent.PlayerSaid(
+                        player.getUUID(),
+                        "Steve",
+                        "Make a plan to bring me 2 bread and 4 oak logs. Do nothing yet.",
+                        BrainEvent.Source.CHAT));
+        h.succeedWhen(() -> {
+            h.assertTrue(asked.get() == 1, "the planner is asked once, asked=" + asked.get());
+            h.assertTrue(
+                    prompts.stream()
+                            .anyMatch(system ->
+                                    system.contains("did not pass validation") && system.contains("minecraft:oak_log")),
+                    "the incomplete proposal is refused before approval, naming the missing logs: " + prompts);
+            h.assertTrue(
+                    prompts.stream().noneMatch(system -> system.contains("NOT queued")),
+                    "the refused proposal is never presented as ready: " + prompts);
+            var queue = c.executionCoordinator().queue();
+            h.assertTrue(queue.plans().isEmpty() && queue.jobs().isEmpty(), "preview queued nothing");
+            h.assertTrue(queue.archives().isEmpty(), "preview ran nothing");
+            h.assertTrue(state.goals().board(player.getUUID()).primary().isEmpty(), "preview set no goal");
+        });
+    }
+
+    /** A proposal that hands over only the bread, leaving the logs of the order undone. */
+    private static PlanProposal breadOnlyProposal() {
+        JsonArray steps = new JsonArray();
+        JsonObject step = new JsonObject();
+        step.addProperty("tool", "give_items");
+        step.addProperty("args", "{\"item\":\"minecraft:bread\",\"count\":2}");
+        steps.add(step);
+        var plan = dev.friendai.execution.tool.QueueParser.parsePlan(
+                        steps,
+                        java.util.Map.of("give_items", new JsonObject()),
+                        java.util.Set.of("give_items"),
+                        16,
+                        8192,
+                        49152)
+                .plan();
+        return new PlanProposal(plan, steps, "hand the bread over", "the bread is delivered", 0, "", null);
     }
 
     /**

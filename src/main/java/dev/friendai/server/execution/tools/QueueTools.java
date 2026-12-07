@@ -315,6 +315,30 @@ public final class QueueTools implements FeatureToolContributor {
     }
 
     /**
+     * The one admission rule for an owner's measurable order: a plan must do every part of it. The criteria the world
+     * already proves shrink the order first, so a recovery plan answers the remaining work instead of repeating a
+     * delivery; an order with nothing measurable left is accounted for and needs no plan step. Shown to the owner as a
+     * preview and queued at approval, the same rule applies, so a proposal is never presented as ready and then refused.
+     *
+     * @param order the measurable order the plan answers
+     * @param proved criteria the world already satisfies; empty when nothing has been delivered yet
+     * @param plan the tree about to be admitted, possibly only as a proposal
+     */
+    public static ToolResult admitOrder(
+            dev.friendai.agent.goal.OrderIntent order,
+            java.util.List<dev.friendai.agent.goal.Criterion> proved,
+            PlanDefinition plan) {
+        if (order == null || !order.recognised()) return ToolResult.ok("");
+        dev.friendai.agent.goal.OrderIntent owed = dev.friendai.agent.goal.GoalCoverage.residual(order, proved);
+        if (!owed.recognised()) return ToolResult.ok("");
+        var coverage = dev.friendai.agent.goal.GoalCoverage.checkPlan(owed, plan);
+        if (coverage.covered()) return ToolResult.ok("");
+        return ToolResult.error("Invalid plan: it does not cover the order — "
+                + coverage.describeMissing()
+                + ". Add the step that delivers each requested item and keeps the requested share.");
+    }
+
+    /**
      * The linked goal's criteria the world has already met: only those shrink the order a new plan is admitted
      * against. A fresh owner line has no goal record, so nothing is proved yet, and a goal whose own order differs
      * from the resolved one does not lend its criteria to a different request.
@@ -441,17 +465,8 @@ public final class QueueTools implements FeatureToolContributor {
         // demanding a delivery the world already proved would refuse it or force a second hand-over. An order with
         // nothing measurable left is accounted for the same way as no order at all.
         if (orderIntent.isPresent() && orderIntent.get().recognised()) {
-            dev.friendai.agent.goal.OrderIntent owed = dev.friendai.agent.goal.GoalCoverage.residual(
-                    orderIntent.get(), provedCriteria(selected, orderIntent.get(), c));
-            // Every measurable part is already proved: the plan answers work the world has recorded, not new demand.
-            if (owed.recognised()) {
-                var coverage = dev.friendai.agent.goal.GoalCoverage.checkPlan(owed, bound);
-                if (!coverage.covered()) {
-                    return ToolResult.error("Invalid plan: it does not cover the order — "
-                            + coverage.describeMissing()
-                            + ". Add the step that delivers each requested item and keeps the requested share.");
-                }
-            }
+            ToolResult refused = admitOrder(orderIntent.get(), provedCriteria(selected, orderIntent.get(), c), bound);
+            if (refused.error()) return refused;
         }
         java.util.function.LongConsumer attach = planId -> {
             goalToAttach.ifPresent(chosen -> access.linkPlan(c, planId, chosen));
