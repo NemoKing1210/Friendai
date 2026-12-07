@@ -105,6 +105,7 @@
 			"dev.friendai.test.TradingTransactionTests",
 			"dev.friendai.test.TradingTaskTests",
 			"dev.friendai.test.TradingToolsTests",
+			"dev.friendai.test.TradingConsentTests",
 			"dev.friendai.test.TradingRefreshTests",
 			"dev.friendai.test.TradingBarterAttributionTests",
 			"dev.friendai.test.TradingBarterTaskTests",

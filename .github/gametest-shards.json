@@ -67,6 +67,7 @@
 				"TradingTransactionTests",
 				"TradingTaskTests",
 				"TradingToolsTests",
+				"TradingConsentTests",
 				"TradingRefreshTests",
 				"TradingBarterAttributionTests",
 				"TradingBarterTaskTests",
