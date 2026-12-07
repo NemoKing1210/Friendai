@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A planned order that asks you to keep some of the items is now checked against what the plan actually leaves with your companion at the end, including surplus it gathers and does not hand over. A plan whose alternative branch would leave too few items is refused before it starts instead of promising stock that a successful run may never leave.
 - A build goal now remembers where its structure was meant to be placed after the plan that built it has ended or been replaced. Finishing the goal still checks that exact place, so a wall or floor that already existed somewhere else can no longer be mistaken for the finished build after a reload or a failed plan.
 - When your companion has already delivered part of an order and still owes the rest, it can now finish the remaining part. A recovery plan for the missing item is accepted instead of being refused for not repeating the delivery you already received, and a plan that falls short of what is still owed is still refused. An item that was requested but not yet verified as handed over is never counted as done.
 - A mining order that was interrupted by a world reload now continues from where it stopped instead of starting over: it mines only the blocks you still asked for, and if the world cannot say what it already broke, it waits for your decision rather than breaking the same blocks again.

@@ -96,13 +96,13 @@ public final class GoalCoverage {
             // guarantees only one iteration. The walk keeps the reading honest instead of summing the flattened tree.
             PlanPathWalk.Reading reading =
                     plan == null ? PlanPathWalk.Reading.NONE : PlanPathWalk.read(plan.nodes(), need.item(), PRODUCERS);
-            if (reading.owner() < need.ownerCount()) {
+            if (reading.delivered() < need.ownerCount()) {
                 missing.add(new Missing(
                         need.item(),
                         need.ownerCount(),
                         need.companionCount(),
                         "no delivery of the requested quantity"));
-            } else if (reading.companion() < need.companionCount()) {
+            } else if (reading.stock() < need.companionCount()) {
                 missing.add(new Missing(
                         need.item(), need.ownerCount(), need.companionCount(), "the retained share is not planned"));
             }

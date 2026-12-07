@@ -327,6 +327,54 @@ class GoalCoverageTest {
                 GoalCoverage.checkPlan(intent, plan).describeMissing());
     }
 
+    // ---- retained stock at the end of each executable path (TODO 242) ----
+
+    /**
+     * A plan that gathers three and hands over two keeps one: the surplus is carried through the hand-over instead
+     * of being cancelled by the producer's own requested count.
+     */
+    @Test
+    void surplusAfterAHandOverCountsTowardsTheRetainedShare() {
+        OrderIntent keepOne = OrderIntent.parse("give me 3 bread and keep 1");
+        var gatherThree = plan(
+                step("obtain_item", "{\"item\":\"minecraft:bread\",\"count\":3}"),
+                step("give_items", "{\"item\":\"minecraft:bread\",\"count\":2,\"strict\":true}"));
+        assertTrue(
+                GoalCoverage.checkPlan(keepOne, gatherThree).covered(),
+                GoalCoverage.checkPlan(keepOne, gatherThree).describeMissing());
+
+        OrderIntent keepTwo = OrderIntent.parse("give me 3 bread and keep 2");
+        assertFalse(
+                GoalCoverage.checkPlan(keepTwo, gatherThree).covered(),
+                "one gathered item is left after the hand-over, not two");
+    }
+
+    /**
+     * A conditional runs one arm. A plan whose other arm keeps the required stock is not a promise: a successful run
+     * may take the arm that keeps nothing, so admission must read the poorer path's stock, not the best floor named
+     * anywhere in the tree.
+     */
+    @Test
+    void aSuccessfulArmThatKeepsTooFewItemsIsRefused() {
+        OrderIntent keepOne = OrderIntent.parse("give me 3 bread and keep 1");
+        var plan = new PlanDefinition(List.of(new PlanNode.Conditional(
+                new Guard.HasItem("minecraft:bread", 3),
+                List.of(
+                        new PlanNode.Action(step("obtain_item", "{\"item\":\"minecraft:bread\",\"count\":3}")),
+                        new PlanNode.Action(step(
+                                "give_items",
+                                "{\"item\":\"minecraft:bread\",\"count\":2,\"retain\":1,\"strict\":true}"))),
+                List.of(
+                        new PlanNode.Action(step("obtain_item", "{\"item\":\"minecraft:bread\",\"count\":3}")),
+                        new PlanNode.Action(
+                                step("give_items", "{\"item\":\"minecraft:bread\",\"count\":3,\"strict\":true}"))))));
+
+        var result = GoalCoverage.checkPlan(keepOne, plan);
+
+        assertFalse(result.covered(), "the arm that hands all three over keeps nothing");
+        assertTrue(result.describeMissing().contains("retained share"), result.describeMissing());
+    }
+
     // ---- the residual order of a partially met request (TODO 240) ----
 
     /**
