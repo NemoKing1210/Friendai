@@ -39,6 +39,17 @@ import org.junit.jupiter.api.Test;
 
 class TaskRestoreRegistryTest {
     @Test
+    void aMiningJobCountsAsCommittingBecauseItAlreadyBrokeBlocks() {
+        TaskRestoreRegistry registry =
+                new TaskRestoreRegistry(Map.of(), Map.of(), Set.of(), () -> null, (owner, principal) -> null);
+
+        assertTrue(
+                registry.commitsWorldEffects("mine_blocks"),
+                "an unrecorded break may already be in the world, so the job needs a decision");
+        assertFalse(registry.commitsWorldEffects("fell_tree"), "a felling checkpoints every cut log instead");
+    }
+
+    @Test
     void nonRestorableTaskIsExcludedFromRestoreLookup() {
         TaskToolDefinition task = task("temporary", false, false);
         TaskRestoreRegistry registry = new TaskRestoreRegistry(

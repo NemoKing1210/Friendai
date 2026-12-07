@@ -11,17 +11,20 @@ import dev.friendai.features.mining.minecraft.mining.BlockFilter;
 import dev.friendai.features.mining.minecraft.mining.MiningSession;
 import dev.friendai.features.mining.minecraft.mining.SoftCover;
 import dev.friendai.features.mining.minecraft.task.MineBlockAtTask;
+import dev.friendai.features.mining.minecraft.task.MineBlocksCheckpoints;
 import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
 import dev.friendai.server.agent.tools.FriendaiTools;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
+import dev.friendai.task.TaskState;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BlockBreaker;
 import dev.friendai.world.block.BlockMatcher;
 import java.util.List;
+import java.util.regex.Pattern;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -1788,6 +1791,121 @@ public class MineBlocksTests {
             h.assertTrue(result.status == TaskStatus.FAILED, "not finished: " + result.status + " " + result.summary);
             h.assertTrue(countBlocks(h, Blocks.STONE, stone) == 1, "stone must stay without a tool");
             h.assertTrue(result.summary.contains("suitable tool"), "summary was " + result.summary);
+        });
+    }
+
+    /** The payload with its last two counters ({@code untilTaken} and {@code mined}) replaced by hand. */
+    private static String replaceTail(String data, String mined) {
+        String[] parts = data.split(Pattern.quote("|"), -1);
+        parts[parts.length - 1] = "0";
+        parts[parts.length - 2] = mined.substring(1);
+        return String.join("|", parts);
+    }
+
+    /** The payload round-trips the request and its counters, and refuses a position its own count cannot hold. */
+    @GameTest
+    public void aMiningCheckpointKeepsTheRequestAndItsCounters(GameTestHelper h) {
+        BlockPos origin = h.absolutePos(new BlockPos(10, 4, 10));
+        MineBlocksTask task = new MineBlocksTask(
+                new BlockFilter(BlockMatcher.parse("minecraft:stone").orElseThrow(), List.of()),
+                4,
+                16,
+                origin,
+                true,
+                false,
+                true,
+                ItemMatcher.parse("minecraft:raw_iron").orElseThrow(),
+                3);
+        String data = task.saveData();
+        var request = MineBlocksCheckpoints.request(new TaskState("mine_blocks", data))
+                .orElseThrow();
+
+        h.assertTrue(request.include().equals("minecraft:stone"), "include survives");
+        h.assertTrue(request.excludes().isEmpty(), "no exclusion is added by the payload");
+        h.assertTrue(request.count() == 4 && request.radius() == 16, "request survives");
+        h.assertTrue(origin.equals(request.origin()), "the named origin survives: " + request.origin());
+        h.assertTrue(request.collect() && request.requireTool(), "options survive");
+        h.assertTrue("minecraft:raw_iron".equals(request.untilItem()) && request.untilCount() == 3, "goal survives");
+        h.assertTrue(request.mined() == 0 && request.untilTaken() == 0, "a fresh job starts at nothing");
+
+        String done = replaceTail(data, "|4");
+        var finished = MineBlocksCheckpoints.request(new TaskState("mine_blocks", done))
+                .orElseThrow();
+        h.assertTrue(finished.mined() == 4, "the payload carries the blocks already broken");
+        String impossible = replaceTail(data, "|5");
+        h.assertTrue(
+                MineBlocksCheckpoints.request(new TaskState("mine_blocks", impossible))
+                        .isEmpty(),
+                "a position beyond the requested count must not restore");
+        h.assertTrue(
+                MineBlocksCheckpoints.request(new TaskState("mine_blocks", "v9|broken"))
+                        .isEmpty(),
+                "an unknown version must not restore");
+        h.succeed();
+    }
+
+    /**
+     * The order is a quota, not a replay: a job stopped after breaking one of its four blocks is restored from the
+     * checkpoint its save carries and mines only the three it still owes.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void aReloadedCountJobMinesOnlyTheBlocksStillOwed(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos[] targets = {
+            new BlockPos(5, 2, 3), new BlockPos(4, 2, 8), new BlockPos(8, 2, 5), new BlockPos(10, 2, 9)
+        };
+        for (BlockPos target : targets) h.setBlock(target, Blocks.ACACIA_LOG);
+        CompanionEntity original = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        original.setOwner(java.util.UUID.randomUUID());
+        for (BlockPos relative : targets) {
+            h.assertTrue(
+                    GameTestSupport.observeVisible(h, original, h.absolutePos(relative)),
+                    "requested log should be visible at " + relative);
+        }
+        Result first = new Result();
+        ExecutionCoordinator runner = runner(original, first);
+        runner.start(mine("minecraft:acacia_log", 4), "mine_blocks");
+        String[] saved = {null};
+        ExecutionCoordinator[] reloaded = new ExecutionCoordinator[1];
+        Result second = new Result();
+        boolean[] stopped = {false};
+        h.succeedWhen(() -> {
+            // succeedWhen succeeds the moment the runnable returns, so only the finished restored job may return
+            // normally: every earlier tick throws, which is how the sequence keeps waiting.
+            if (reloaded[0] == null) {
+                if (!stopped[0]) {
+                    runner.tick();
+                    if (countBlocks(h, Blocks.ACACIA_LOG, targets) == 3) {
+                        // The payload is read before the stop so it is the position the run really had.
+                        saved[0] = runner.current().map(Task::saveData).orElse(null);
+                        runner.stopWithoutCleanup("simulated restart");
+                        stopped[0] = true;
+                    }
+                } else {
+                    h.assertTrue(saved[0] != null, "a running count job must record where it is");
+                    h.assertTrue(
+                            MineBlocksCheckpoints.request(new TaskState("mine_blocks", saved[0]))
+                                            .map(MineBlocksCheckpoints.Request::mined)
+                                            .orElse(-1)
+                                    == 1,
+                            "the save must carry the block the job already broke: " + saved[0]);
+                    Task restored = MineBlocksCheckpoints.mine(new TaskState("mine_blocks", saved[0]), null)
+                            .orElse(null);
+                    h.assertTrue(restored != null, "the saved position must restore");
+                    reloaded[0] = runner(original, second);
+                    reloaded[0].start(restored, "mine_blocks");
+                }
+                h.fail("the first job has not been saved and restored yet");
+            }
+            reloaded[0].tick();
+            h.assertTrue(
+                    second.status == TaskStatus.SUCCESS,
+                    "the restored job must succeed: " + second.status + " " + second.summary);
+            h.assertValueEqual(
+                    countBlocks(h, Blocks.ACACIA_LOG, targets), 0, "the restored job must take the logs still owed");
+            h.assertTrue(
+                    second.summary != null && second.summary.contains("mined 4"),
+                    "the summary must count the block broken before the save: " + second.summary);
         });
     }
 }

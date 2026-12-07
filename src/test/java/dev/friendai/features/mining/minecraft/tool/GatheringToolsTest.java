@@ -24,6 +24,15 @@ import org.junit.jupiter.api.Test;
 
 class GatheringToolsTest {
     @Test
+    void mineBlocksCarriesItsCheckpointBesideTheFelling() {
+        assertEquals(
+                "mine_blocks",
+                definition("mine_blocks").checkpointType(),
+                "a count job that already broke blocks must resume from where it was");
+        assertTrue(definition("mine_blocks").checkpointRestorer() != null);
+    }
+
+    @Test
     void mineBlocksSchemaCarriesTheNewOptionalFields() {
         JsonObject properties = definition("mine_blocks").schema().getAsJsonObject("properties");
 

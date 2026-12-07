@@ -1598,6 +1598,65 @@ public class StorageTests {
         h.succeed();
     }
 
+    /**
+     * A miner already broke blocks before its save: a RUNNING row with no readable checkpoint cannot be replayed from
+     * the call, so it stops for the owner's decision and the restored body breaks nothing.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void aReloadedCountJobWithoutRecordedProgressAsksBeforeReplaying(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos target = h.absolutePos(new BlockPos(5, 2, 3));
+        h.setBlock(new BlockPos(5, 2, 3), Blocks.ACACIA_LOG);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity original = wiredCompanion(h, new BlockPos(2, 2, 2), owner.getUUID());
+        original.executionCoordinator().resume();
+        Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
+        JsonObject args = new JsonObject();
+        args.addProperty("block", "minecraft:acacia_log");
+        args.addProperty("count", 1);
+        ToolResult started = GameTestToolRegistry.create(original, () -> 16, MemoryAccess.DISABLED)
+                .bind(original)
+                .execute(
+                        new dev.friendai.agent.llm.model.ToolCall("test", "mine_blocks", args, args.toString(), null),
+                        caller);
+        h.assertTrue(!started.error(), "mine_blocks refused: " + started.content());
+
+        // The job is saved as the queue knows it, then the restart arrives with a save whose progress cannot be read.
+        var persistence = GameTestSupport.runtime(h).taskPersistence();
+        String stored = persistence.encode(
+                persistence.capture(original.executionCoordinator()).orElseThrow());
+        var captured = persistence.decode(stored).orElseThrow();
+        long jobId = captured.queue().activeJobId();
+        h.assertTrue(jobId > 0, "the mining order must be the running job");
+        original.executionCoordinator().stop("simulated restart");
+        original.discard();
+
+        CompanionEntity reloaded = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        reloaded.setOwner(owner.getUUID());
+        // The save names the RUNNING row but carries no activation: the attempt broke blocks without recording
+        // where, so the call cannot be replayed at all.
+        var report = persistence.restore(
+                reloaded,
+                new SavedExecution(
+                        SavedExecution.LEGACY_VERSION,
+                        new QueueSave.Decoded(captured.queue().queue(), jobId),
+                        null));
+        var blocked = reloaded.executionCoordinator().queue().job(jobId).orElseThrow();
+        h.assertTrue(
+                blocked.state() == JobState.CANCELLED, "a miner whose broken blocks are unrecorded must not run again");
+        h.assertTrue(
+                Job.UNREADABLE_PROGRESS_RESULT.equals(blocked.result()),
+                "the blocker must name the unreadable progress: " + blocked.result());
+        h.assertTrue(
+                report.rejected().stream().anyMatch(line -> line.contains("needs a decision")),
+                "the restore must report the job waiting for a decision: " + report.rejected());
+        reloaded.executionCoordinator().tick();
+        h.assertTrue(
+                h.getLevel().getBlockState(target).is(Blocks.ACACIA_LOG),
+                "an idle restored queue must not break the log");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void anInconsistentMoveItemsCheckpointIsRefused(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

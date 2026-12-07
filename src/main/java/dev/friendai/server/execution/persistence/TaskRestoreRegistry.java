@@ -14,6 +14,7 @@ import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.SearchResourceTask;
 import dev.friendai.features.construction.minecraft.task.BuildCheckpoints;
 import dev.friendai.features.farming.minecraft.task.FarmCheckpoints;
+import dev.friendai.features.mining.minecraft.task.MineBlocksCheckpoints;
 import dev.friendai.features.navigation.minecraft.task.NavigationCheckpoints;
 import dev.friendai.server.configuration.ServerSettings;
 import dev.friendai.server.execution.tools.CheckpointRestorer;
@@ -50,14 +51,16 @@ public final class TaskRestoreRegistry {
             NavigationCheckpoints::goTo,
             "tend_farm",
             FarmCheckpoints::tendFarm,
+            "mine_blocks",
+            MineBlocksCheckpoints::mine,
             "build_structure",
             (state, context) -> BuildCheckpoints.build(
                     state,
                     context,
                     dev.friendai.features.construction.minecraft.task.BuildTask.ObtainFactory.UNAVAILABLE));
 
-    /** Contributions that move the owner's items across a commit boundary before they finish. */
-    private static final Set<String> COMMITTING_TOOLS = Set.of("move_items", "smelt_items", "cook_food");
+    /** Contributions that change the world before they finish: a withdrawal, a furnace load, a broken block. */
+    private static final Set<String> COMMITTING_TOOLS = Set.of("move_items", "smelt_items", "cook_food", "mine_blocks");
 
     private final Map<String, TaskToolDefinition> taskTools;
     private final Map<String, TaskToolDefinition> planTools;
@@ -269,9 +272,9 @@ public final class TaskRestoreRegistry {
     }
 
     /**
-     * True for a contribution that commits world effects before it finishes: a transfer that already withdrew items,
-     * a batch already loaded into a furnace. Such work resumes only from its saved checkpoint; when no usable one
-     * exists the job stops for a decision instead of repeating the request.
+     * True for a contribution that changes the world before it finishes: a transfer that already withdrew items,
+     * a batch already loaded into a furnace, a miner that already broke a block. Such work resumes only from its
+     * saved checkpoint; when no usable one exists the job stops for a decision instead of repeating the request.
      */
     public boolean commitsWorldEffects(String tool) {
         return COMMITTING_TOOLS.contains(tool);

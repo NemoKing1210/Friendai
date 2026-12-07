@@ -35,6 +35,11 @@ public final class BlockFilter implements BlockMatcher {
         return include.label();
     }
 
+    /** The exclusion labels in the order the caller supplied them, for a checkpoint that must re-parse them. */
+    public List<String> excludeLabels() {
+        return excludes.stream().map(BlockMatcher::label).toList();
+    }
+
     /** The include label followed by every exclusion, in the order the caller supplied them. */
     @Override
     public String label() {

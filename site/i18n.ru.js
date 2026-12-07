@@ -98,8 +98,8 @@ const RU = {
   "Mining & Gathering": "Добыча и сбор",
   "Collects raw materials: trees, ores, drops. Tool choice comes from item data components, never hard-coded tiers.": "Собирает сырьё: деревья, руды, выпавшие предметы. Инструмент выбирается по компонентам предмета, а не по зашитым уровням.",
   "Fell a whole tree from the base when one stance reaches it, or from the crown; a partly felled tree reports the logs left standing.": "Срубить дерево целиком снизу, если до него можно дотянуться с одной позиции, или сверху; частично срубленное дерево сообщает, какие брёвна остались.",
-  "Mine up to 64 blocks of a type in one call; wood comes from whole felled trees; searches once for a target you have not seen.":
-    "Добыть до 64 блоков одного типа за один вызов; древесину получает из целых сваленных деревьев; один раз ищет цель, которую ещё не видел.",
+  "Mine up to 64 blocks of a type in one call; wood comes from whole felled trees; searches once for a target you have not seen. A job reloaded mid-run resumes only the blocks it still owes.":
+    "Добыть до 64 блоков одного типа за один вызов; древесину получает из целых сваленных деревьев; один раз ищет цель, которую ещё не видел. Задание, перезапущенное посреди работы, дорабатывает только оставшиеся блоки.",
   "Mine the block you point at, follow its vein, and report what was taken. For an order about what you pointed at, it also checks the block id captured when you spoke, so a block that was replaced is refused instead of mined.":
     "Добыть указанный блок, пройти по жиле и сообщить, что собрано. Напарник сверяет блок с тем, на который ты указал в момент команды, и не добывает его, если блок подменили.",
   "Mine a box, tunnel, stair, shaft or strip mine in one call, with drops and safety; a stair is carved as a walkable passage, fallback descents stay within the target depth, and uncleared solid cells are reported; a count larger than the region is capped and the result names both numbers.":

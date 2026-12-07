@@ -14,6 +14,7 @@ import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.features.mining.minecraft.task.FellTreeSearchTask;
 import dev.friendai.features.mining.minecraft.task.FellTreeTask;
 import dev.friendai.features.mining.minecraft.task.MineBlockAtTask;
+import dev.friendai.features.mining.minecraft.task.MineBlocksCheckpoints;
 import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
 import dev.friendai.features.mining.minecraft.task.TreeCheckpoints;
 import dev.friendai.features.places.minecraft.PlaceService;
@@ -160,60 +161,68 @@ public final class GatheringTools implements FeatureToolContributor {
         JsonObject excludeItem = new JsonObject();
         excludeItem.addProperty("type", "string");
         registry.registerTask(task(
-                "mine_blocks",
-                "Mine N blocks of the given block id or #tag near the companion and collect the drops. "
-                        + "When the target has not been observed or remembered nearby, one bounded search runs first "
-                        + "and may walk away from the start to find it; pass explore:false to skip it. A call that "
-                        + "names a place, me or coordinates never searches away from that origin. "
-                        + "One call mines up to 64 blocks; give count for the whole batch. "
-                        + "When the player gave no number (a plural: \"pick the flowers\", \"clear this sand away\", "
-                        + "\"take the bushes\"), they mean all of them here: pass all_nearby:true with count 64, "
-                        + "never count 1. "
-                        + "For a standing tree use fell_tree: it climbs once and cuts the whole tree, while this tool "
-                        + "would mine one log at a time. "
-                        + "Stone and ores need a pickaxe of sufficient tier; without one the task refuses "
-                        + "instead of destroying the block. near: me searches around the speaker; place:<name> "
-                        + "around a remembered place. For one block the owner pointed at, use mine_block_at: it mines "
-                        + "that block and continues into its connected vein.",
-                SchemaBuilder.object()
-                        .string("block", "Block id like minecraft:oak_log, or a tag like #minecraft:logs")
-                        .integer(
-                                "count", "How many blocks to mine; with all_nearby it is only a cap, so pass 64", 1, 64)
-                        .bool(
-                                "all_nearby",
-                                "Mine every matching block in view within the radius, then stop and succeed; it "
-                                        + "never goes searching once it has mined one. Use it when the player "
-                                        + "named no number")
-                        .integer("radius", "How far around the search origin to look, in blocks", 4, 64)
-                        .array("exclude", "Block ids or #tags to skip even when they match", excludeItem, 0, 8)
-                        .string(
-                                "near",
-                                "Search around yourself (self, default), the speaker (me), or a "
-                                        + "remembered place (place:<name>)")
-                        .integer("x", "Block x coordinate to search around instead of near", -30000000, 30000000)
-                        .integer("y", "Block y coordinate to search around instead of near", -64, 320)
-                        .integer("z", "Block z coordinate to search around instead of near", -30000000, 30000000)
-                        .bool("collect", "Whether to pick up the drops afterwards; default follows the server setting")
-                        .bool(
-                                "placed",
-                                "Mine only blocks you placed yourself that are still in the world; "
-                                        + "never an unplaced neighbour")
-                        .string(
-                                "until_item",
-                                "Stop once this many of this item have been taken, e.g. minecraft:raw_iron")
-                        .integer("until_count", "How many of until_item to take before stopping", 1, 4096)
-                        .bool(
-                                "require_tool",
-                                "Do not break a block that needs a harvest tool unless the companion carries one")
-                        .bool(
-                                "explore",
-                                "Run one bounded search for an unseen target before giving up; default true. A call "
-                                        + "that names a place, me or coordinates never searches away from that origin")
-                        .required("block", "count")
-                        .build(),
-                (c, a) -> createMineTask(c, new Caller(null, "", AccessLevel.TRUSTED), a),
-                (c, caller, a) -> createMineTask(c, caller, a),
-                new TaskToolDefinition.QueueTraits(false, "count")));
+                        "mine_blocks",
+                        "Mine N blocks of the given block id or #tag near the companion and collect the drops. "
+                                + "When the target has not been observed or remembered nearby, one bounded search runs first "
+                                + "and may walk away from the start to find it; pass explore:false to skip it. A call that "
+                                + "names a place, me or coordinates never searches away from that origin. "
+                                + "One call mines up to 64 blocks; give count for the whole batch. "
+                                + "When the player gave no number (a plural: \"pick the flowers\", \"clear this sand away\", "
+                                + "\"take the bushes\"), they mean all of them here: pass all_nearby:true with count 64, "
+                                + "never count 1. "
+                                + "For a standing tree use fell_tree: it climbs once and cuts the whole tree, while this tool "
+                                + "would mine one log at a time. "
+                                + "Stone and ores need a pickaxe of sufficient tier; without one the task refuses "
+                                + "instead of destroying the block. near: me searches around the speaker; place:<name> "
+                                + "around a remembered place. For one block the owner pointed at, use mine_block_at: it mines "
+                                + "that block and continues into its connected vein.",
+                        SchemaBuilder.object()
+                                .string("block", "Block id like minecraft:oak_log, or a tag like #minecraft:logs")
+                                .integer(
+                                        "count",
+                                        "How many blocks to mine; with all_nearby it is only a cap, so pass 64",
+                                        1,
+                                        64)
+                                .bool(
+                                        "all_nearby",
+                                        "Mine every matching block in view within the radius, then stop and succeed; it "
+                                                + "never goes searching once it has mined one. Use it when the player "
+                                                + "named no number")
+                                .integer("radius", "How far around the search origin to look, in blocks", 4, 64)
+                                .array("exclude", "Block ids or #tags to skip even when they match", excludeItem, 0, 8)
+                                .string(
+                                        "near",
+                                        "Search around yourself (self, default), the speaker (me), or a "
+                                                + "remembered place (place:<name>)")
+                                .integer(
+                                        "x", "Block x coordinate to search around instead of near", -30000000, 30000000)
+                                .integer("y", "Block y coordinate to search around instead of near", -64, 320)
+                                .integer(
+                                        "z", "Block z coordinate to search around instead of near", -30000000, 30000000)
+                                .bool(
+                                        "collect",
+                                        "Whether to pick up the drops afterwards; default follows the server setting")
+                                .bool(
+                                        "placed",
+                                        "Mine only blocks you placed yourself that are still in the world; "
+                                                + "never an unplaced neighbour")
+                                .string(
+                                        "until_item",
+                                        "Stop once this many of this item have been taken, e.g. minecraft:raw_iron")
+                                .integer("until_count", "How many of until_item to take before stopping", 1, 4096)
+                                .bool(
+                                        "require_tool",
+                                        "Do not break a block that needs a harvest tool unless the companion carries one")
+                                .bool(
+                                        "explore",
+                                        "Run one bounded search for an unseen target before giving up; default true. A call "
+                                                + "that names a place, me or coordinates never searches away from that origin")
+                                .required("block", "count")
+                                .build(),
+                        (c, a) -> createMineTask(c, new Caller(null, "", AccessLevel.TRUSTED), a),
+                        (c, caller, a) -> createMineTask(c, caller, a),
+                        new TaskToolDefinition.QueueTraits(false, "count"))
+                .withCheckpoint("mine_blocks", MineBlocksCheckpoints::mine));
         registry.registerTask(task(
                 "mine_block_at",
                 "Mine the block at the given coordinates and collect the drops. When the block is an ore or a log it "

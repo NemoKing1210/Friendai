@@ -50,6 +50,9 @@ import org.slf4j.LoggerFactory;
 
 /** Finds, walks to, breaks N blocks of a kind and sweeps up what they drop. */
 public final class MineBlocksTask implements Task {
+    /** The stable key its queue rows and its checkpoints are named by. */
+    public static final String TYPE = "mine_blocks";
+
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/task");
     private final BlockFilter matcher;
     private final int count;
@@ -281,6 +284,102 @@ public final class MineBlocksTask implements Task {
     }
 
     /**
+     * A job rebuilt from its checkpoint: the request is the one that was saved and the counters continue it. The one
+     * bounded search was already spent before the save, so a resumed job carries {@link BlockSearchTaskFactory#NONE}
+     * and no caller; it reuses its own observations and the evidence its owner's book kept instead.
+     */
+    static MineBlocksTask resumed(
+            BlockFilter matcher,
+            int count,
+            int radius,
+            BlockPos origin,
+            boolean collect,
+            boolean placedOnly,
+            boolean requireTool,
+            ItemMatcher untilMatcher,
+            int untilCount,
+            boolean originIsPlace,
+            boolean allNearby,
+            int mined,
+            int untilTaken) {
+        MineBlocksTask task = new MineBlocksTask(
+                matcher,
+                count,
+                radius,
+                origin,
+                collect,
+                placedOnly,
+                requireTool,
+                untilMatcher,
+                untilCount,
+                BlockSearchTaskFactory.NONE,
+                false,
+                null,
+                originIsPlace);
+        task.mined = mined;
+        task.untilTaken = untilTaken;
+        task.allNearby = allNearby;
+        return task;
+    }
+
+    @Override
+    public String saveData() {
+        return MineBlocksCheckpoints.encode(this);
+    }
+
+    BlockFilter filter() {
+        return matcher;
+    }
+
+    int requestedCount() {
+        return count;
+    }
+
+    int searchRadius() {
+        return radius;
+    }
+
+    BlockPos explicitOrigin() {
+        return origin;
+    }
+
+    boolean collects() {
+        return collect;
+    }
+
+    boolean placedOnly() {
+        return placedOnly;
+    }
+
+    boolean requiresTool() {
+        return requireTool;
+    }
+
+    ItemMatcher untilMatcher() {
+        return untilMatcher;
+    }
+
+    int untilCount() {
+        return untilCount;
+    }
+
+    boolean originIsPlace() {
+        return originIsPlace;
+    }
+
+    boolean allNearbyMode() {
+        return allNearby;
+    }
+
+    int minedBlocks() {
+        return mined;
+    }
+
+    int untilTakenItems() {
+        return untilTaken;
+    }
+
+    /**
      * Whether this job may delegate one bounded search when its own scan found nothing. A call that named its own
      * origin ({@code near}, a remembered place or coordinates) never searches: the search starts from the companion
      * and could walk away from the place the caller named, so the job reports what it could not find around that
@@ -325,7 +424,7 @@ public final class MineBlocksTask implements Task {
 
     @Override
     public String type() {
-        return "mine_blocks";
+        return TYPE;
     }
 
     /** The blocks this job was sent for are not path material: a climb must find its own. */
