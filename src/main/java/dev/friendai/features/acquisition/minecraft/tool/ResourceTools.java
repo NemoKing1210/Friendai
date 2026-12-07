@@ -448,17 +448,19 @@ public final class ResourceTools implements FeatureToolContributor {
             TaskToolDefinition.Factory factory,
             TaskToolDefinition.CallerFactory callerFactory) {
         TaskToolDefinition definition = new TaskToolDefinition(
-                name,
-                description,
-                schema,
-                factory,
-                callerFactory,
-                true,
-                AccessLevel.TRUSTED,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                true,
-                true,
-                metadata(name));
+                        name,
+                        description,
+                        schema,
+                        factory,
+                        callerFactory,
+                        true,
+                        AccessLevel.TRUSTED,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata(name))
+                // A search only moves and looks; a repeat re-reads the live world and cannot spend anything.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE);
         // The four search tools all produce one task type, so its checkpoint decoder is contributed exactly once;
         // the registry rejects a second definition claiming the same type.
         if (SearchResourceTask.TYPE.equals(name)) {

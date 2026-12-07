@@ -47,6 +47,8 @@ public final class FireTools implements FeatureToolContributor {
                         true,
                         true,
                         metadata("extinguish_fire"))
+                // Putting out the same fire again finds it already out, or pours the bucket it still carries.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE)
                 .withNormalizer(FireTools::normalize));
     }
 

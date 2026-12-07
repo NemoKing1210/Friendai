@@ -298,6 +298,53 @@ class FeatureToolRegistryTest {
         }
     }
 
+    @Test
+    void aRestorableWorldChangingTaskMustDeclareItsRestartPolicy() {
+        FeatureToolRegistry registry = new FeatureToolRegistry(new ToolRegistry<>(), FeatureToolRegistryTest::taskTool);
+        TaskToolDefinition undeclared = new TaskToolDefinition(
+                "undeclared",
+                "A test-only restorable task that destroys blocks.",
+                new JsonObject(),
+                (companion, args) -> new WaitTask(5),
+                false,
+                new ToolMeta("undeclared", ToolGroup.GATHERING, false, "", List.of(), Cost.LOW));
+
+        IllegalArgumentException refused =
+                assertThrows(IllegalArgumentException.class, () -> registry.registerTask(undeclared));
+        assertTrue(
+                refused.getMessage().contains("undeclared")
+                        && refused.getMessage().contains("GATHERING"),
+                "the refusal names the tool and its group: " + refused.getMessage());
+        assertTrue(
+                registry.taskDefinitions().isEmpty(),
+                "a refused registration must not leave a half-registered tool behind");
+
+        TaskToolDefinition declared = undeclared.withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE);
+        registry.registerTask(declared);
+        assertEquals(
+                TaskToolDefinition.RestartPolicy.REPEATABLE,
+                registry.taskDefinitions().get("undeclared").effectiveRestartPolicy());
+    }
+
+    @Test
+    void aMovementTaskMayKeepTheDerivedSafeDefault() {
+        FeatureToolRegistry registry = new FeatureToolRegistry(new ToolRegistry<>(), FeatureToolRegistryTest::taskTool);
+        TaskToolDefinition walking = new TaskToolDefinition(
+                "walking",
+                "A test-only restorable movement task.",
+                new JsonObject(),
+                (companion, args) -> new WaitTask(5),
+                false,
+                new ToolMeta("walking", ToolGroup.MOVEMENT, false, "", List.of(), Cost.LOW));
+
+        registry.registerTask(walking);
+
+        assertEquals(
+                TaskToolDefinition.RestartPolicy.REPEATABLE,
+                registry.taskDefinitions().get("walking").effectiveRestartPolicy(),
+                "movement cannot spend anything, so the safe default applies");
+    }
+
     private static void assertMetadataContract(ToolCatalog catalog, ToolMeta actual) {
         ToolMeta expected = catalog.meta(actual.name()).orElseThrow();
         assertEquals(expected.group(), actual.group(), actual.name());

@@ -23,22 +23,24 @@ public final class FlightTools implements FeatureToolContributor {
     @Override
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(new TaskToolDefinition(
-                "fly_to",
-                "Fly to coordinates in the current dimension using a bounded route that respects collisions, world bounds, and loaded chunks.",
-                SchemaBuilder.object()
-                        .number("x", "Target X coordinate")
-                        .number("y", "Target Y coordinate")
-                        .number("z", "Target Z coordinate")
-                        .required("x", "y", "z")
-                        .build(),
-                FlightTools::flyTask,
-                FlightTools::flyTask,
-                false,
-                AccessLevel.OWNER,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                true,
-                true,
-                metadata("fly_to")));
+                        "fly_to",
+                        "Fly to coordinates in the current dimension using a bounded route that respects collisions, world bounds, and loaded chunks.",
+                        SchemaBuilder.object()
+                                .number("x", "Target X coordinate")
+                                .number("y", "Target Y coordinate")
+                                .number("z", "Target Z coordinate")
+                                .required("x", "y", "z")
+                                .build(),
+                        FlightTools::flyTask,
+                        FlightTools::flyTask,
+                        false,
+                        AccessLevel.OWNER,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("fly_to"))
+                // Flying moves the companion and nothing else, so a repeat re-resolves the route from its position.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
     }
 
     private static FlyToTask flyTask(CompanionEntity companion, Caller caller, JsonObject args) {

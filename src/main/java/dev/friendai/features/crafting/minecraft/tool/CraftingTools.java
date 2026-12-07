@@ -41,22 +41,28 @@ public final class CraftingTools implements FeatureToolContributor {
     @Override
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(new TaskToolDefinition(
-                "craft_item",
-                "Craft an item from the companion's inventory, crafting intermediate items (planks, sticks, a crafting table) as needed. Uses a nearby crafting table, stonecutter or smithing table, or places its own. The optional station argument is only the policy for a station it places itself (keep or take), never a station type; omit it to use the default. Call get_recipe first for anything complex. Example: {\"item\":\"minecraft:stone_pickaxe\",\"count\":1}.",
-                SchemaBuilder.object()
-                        .string("item", "Item id like minecraft:stick; tags are not accepted")
-                        .integer("count", "How many to craft; ones already carried do not count", 1, 64)
-                        .enumeration("station", "What to do with a station the companion places itself", "keep", "take")
-                        .required("item", "count")
-                        .build(),
-                (c, a) -> {
-                    String item = itemId(a.get("item").getAsString());
-                    int count = a.get("count").getAsInt();
-                    return new CraftTask(item, count, policy(a));
-                },
-                true,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                metadata("craft_item")));
+                        "craft_item",
+                        "Craft an item from the companion's inventory, crafting intermediate items (planks, sticks, a crafting table) as needed. Uses a nearby crafting table, stonecutter or smithing table, or places its own. The optional station argument is only the policy for a station it places itself (keep or take), never a station type; omit it to use the default. Call get_recipe first for anything complex. Example: {\"item\":\"minecraft:stone_pickaxe\",\"count\":1}.",
+                        SchemaBuilder.object()
+                                .string("item", "Item id like minecraft:stick; tags are not accepted")
+                                .integer("count", "How many to craft; ones already carried do not count", 1, 64)
+                                .enumeration(
+                                        "station",
+                                        "What to do with a station the companion places itself",
+                                        "keep",
+                                        "take")
+                                .required("item", "count")
+                                .build(),
+                        (c, a) -> {
+                            String item = itemId(a.get("item").getAsString());
+                            int count = a.get("count").getAsInt();
+                            return new CraftTask(item, count, policy(a));
+                        },
+                        true,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        metadata("craft_item"))
+                // Ingredients may already be consumed before the save, so a reload asks the owner.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTool(
                 new Tool<>() {
                     @Override

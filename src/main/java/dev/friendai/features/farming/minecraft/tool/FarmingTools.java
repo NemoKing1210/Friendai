@@ -51,35 +51,39 @@ public final class FarmingTools implements FeatureToolContributor {
     @Override
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(new TaskToolDefinition(
-                "farm",
-                "Harvest ripe crops around the companion, a point or a remembered place, replant them and sow "
-                        + "empty farmland. One pass covers the whole radius (up to 16 blocks, so a 9x9 field is one "
-                        + "call); give the centre and radius instead of harvesting block by block. Seeds grow only on "
-                        + "farmland: with till (on by default when a crop is named) it also hoes grass or dirt next to "
-                        + "water first. Leave the centre out to farm around the companion.",
-                SchemaBuilder.object()
-                        .integer("radius", "Farm radius in blocks", 1, 16)
-                        .integer("x", "Farm X coordinate")
-                        .integer("y", "Farm Y coordinate")
-                        .integer("z", "Farm Z coordinate")
-                        .string("place", "Remembered place to farm around; used only when x, y and z are absent")
-                        .string("crop", "Seed item id to sow on empty farmland, like minecraft:carrot")
-                        .bool("till", "Also till soil next to water; defaults to true when a crop is named")
-                        .bool(
-                                "bonemeal",
-                                "Use bone meal from the inventory on growing crops after the pass's other work")
-                        .build(),
-                (c, a) -> {
-                    Optional<Place> place = place(places, c, a);
-                    FarmTask task = new FarmTask(
-                            center(c, a, place), radius(a, place, 8), crop(a), till(a), flag(a, "bonemeal"));
-                    // Explicit coordinates and remembered places bound the work. Only an unspecified centre may
-                    // follow nearby work beyond its initial radius.
-                    return place.isEmpty() && optionalPos(a).isEmpty() ? task.movingToNearestWork() : task;
-                },
-                true,
-                TaskToolDefinition.QueueTraits.DEFAULT.building(),
-                metadata("farm")));
+                        "farm",
+                        "Harvest ripe crops around the companion, a point or a remembered place, replant them and sow "
+                                + "empty farmland. One pass covers the whole radius (up to 16 blocks, so a 9x9 field is one "
+                                + "call); give the centre and radius instead of harvesting block by block. Seeds grow only on "
+                                + "farmland: with till (on by default when a crop is named) it also hoes grass or dirt next to "
+                                + "water first. Leave the centre out to farm around the companion.",
+                        SchemaBuilder.object()
+                                .integer("radius", "Farm radius in blocks", 1, 16)
+                                .integer("x", "Farm X coordinate")
+                                .integer("y", "Farm Y coordinate")
+                                .integer("z", "Farm Z coordinate")
+                                .string(
+                                        "place",
+                                        "Remembered place to farm around; used only when x, y and z are absent")
+                                .string("crop", "Seed item id to sow on empty farmland, like minecraft:carrot")
+                                .bool("till", "Also till soil next to water; defaults to true when a crop is named")
+                                .bool(
+                                        "bonemeal",
+                                        "Use bone meal from the inventory on growing crops after the pass's other work")
+                                .build(),
+                        (c, a) -> {
+                            Optional<Place> place = place(places, c, a);
+                            FarmTask task = new FarmTask(
+                                    center(c, a, place), radius(a, place, 8), crop(a), till(a), flag(a, "bonemeal"));
+                            // Explicit coordinates and remembered places bound the work. Only an unspecified centre may
+                            // follow nearby work beyond its initial radius.
+                            return place.isEmpty() && optionalPos(a).isEmpty() ? task.movingToNearestWork() : task;
+                        },
+                        true,
+                        TaskToolDefinition.QueueTraits.DEFAULT.building(),
+                        metadata("farm"))
+                // A pass re-reads every crop and replants what is missing, so a repeat cannot harvest twice.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTool(
                 new Tool<>() {
                     @Override
@@ -131,21 +135,25 @@ public final class FarmingTools implements FeatureToolContributor {
                         false,
                         TaskToolDefinition.QueueTraits.DEFAULT,
                         metadata("tend_farm"))
-                .withCheckpoint("tend_farm", FarmCheckpoints::tendFarm));
+                .withCheckpoint("tend_farm", FarmCheckpoints::tendFarm)
+                // A pass re-examines each crop before acting, so the same farm may be tended again from scratch.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(new TaskToolDefinition(
-                "use_bonemeal",
-                "Use bone meal from the inventory on growing crops at a point or around the companion.",
-                SchemaBuilder.object()
-                        .integer("x", "Crop X coordinate")
-                        .integer("y", "Crop Y coordinate")
-                        .integer("z", "Crop Z coordinate")
-                        .integer("radius", "Search radius in blocks", 1, 8)
-                        .integer("count", "How many bone meal to use", 1, 64)
-                        .build(),
-                FarmingTools::bonemeal,
-                true,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                metadata("use_bonemeal")));
+                        "use_bonemeal",
+                        "Use bone meal from the inventory on growing crops at a point or around the companion.",
+                        SchemaBuilder.object()
+                                .integer("x", "Crop X coordinate")
+                                .integer("y", "Crop Y coordinate")
+                                .integer("z", "Crop Z coordinate")
+                                .integer("radius", "Search radius in blocks", 1, 8)
+                                .integer("count", "How many bone meal to use", 1, 64)
+                                .build(),
+                        FarmingTools::bonemeal,
+                        true,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        metadata("use_bonemeal"))
+                // Each sprinkle consumes a bone meal before the attempt records it.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
     }
 
     private static BlockPos center(CompanionEntity c, JsonObject args) {

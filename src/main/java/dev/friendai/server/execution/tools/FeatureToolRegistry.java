@@ -31,6 +31,15 @@ public final class FeatureToolRegistry {
     public void registerTask(TaskToolDefinition definition) {
         Objects.requireNonNull(definition);
         ensureNameAvailable(definition.name());
+        // A restorable task that may spend, destroy or spawn something has to state its replay rule here, where the
+        // task is registered; nothing else in the codebase knows what repeating it would do.
+        if (definition.restorable() && definition.restartPolicy() == null && definition.mayChangeWorld()) {
+            throw new IllegalArgumentException("restorable task " + definition.name() + " in "
+                    + definition.catalogMeta().group()
+                    + " may change the world before it records progress; declare"
+                    + " withRestartPolicy(REPEATABLE) when a repeat re-reads live state, or"
+                    + " withRestartPolicy(NEEDS_PROGRESS) when it must ask");
+        }
         if (definition.checkpointType() != null
                 && taskDefinitions.values().stream()
                         .anyMatch(existing -> definition.checkpointType().equals(existing.checkpointType())))

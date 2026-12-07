@@ -80,41 +80,50 @@ public final class CookingTools implements FeatureToolContributor {
                         true,
                         TaskToolDefinition.QueueTraits.DEFAULT,
                         metadata("smelt_items"))
+                // A furnace may already be loaded and its input consumed, so a reload asks the owner.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS)
                 .withCheckpoint(
                         "smelt_items",
                         (state, context) -> CookingCheckpoints.smelt(state, context, craftingTaskFactory)));
         registry.registerTask(new TaskToolDefinition(
-                "cook_food",
-                "Cook the raw food the companion carries, using a smoker, campfire or furnace nearby. A long job is loaded and left; when the next step of a plan needs the result, it stays until the cooked food is collected.",
-                SchemaBuilder.object()
-                        .integer("count", "How many raw food items to cook; all when omitted", 1, MAX_COUNT)
-                        .bool("wait", "true collects the result now, false loads and leaves it cooking")
-                        .enumeration(
-                                "keep_station", "What to do with a station the companion places itself", "keep", "take")
-                        .build(),
-                (c, a) -> new CookFoodTask(
-                        a.has("count") && !a.get("count").isJsonNull()
-                                ? a.get("count").getAsInt()
-                                : MAX_COUNT,
-                        wait(a),
-                        policy(a),
-                        WAIT_LIMIT_TICKS,
-                        craftingTaskFactory),
-                true,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                metadata("cook_food")));
+                        "cook_food",
+                        "Cook the raw food the companion carries, using a smoker, campfire or furnace nearby. A long job is loaded and left; when the next step of a plan needs the result, it stays until the cooked food is collected.",
+                        SchemaBuilder.object()
+                                .integer("count", "How many raw food items to cook; all when omitted", 1, MAX_COUNT)
+                                .bool("wait", "true collects the result now, false loads and leaves it cooking")
+                                .enumeration(
+                                        "keep_station",
+                                        "What to do with a station the companion places itself",
+                                        "keep",
+                                        "take")
+                                .build(),
+                        (c, a) -> new CookFoodTask(
+                                a.has("count") && !a.get("count").isJsonNull()
+                                        ? a.get("count").getAsInt()
+                                        : MAX_COUNT,
+                                wait(a),
+                                policy(a),
+                                WAIT_LIMIT_TICKS,
+                                craftingTaskFactory),
+                        true,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        metadata("cook_food"))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTask(new TaskToolDefinition(
-                "collect_smelted",
-                "Collect finished items from furnaces the companion loaded, or from the furnace at the given coordinates. Furnaces this companion loaded are waited for: the task collects them when they finish, or reports the named blocker (removed, out of fuel, out of sight, or still cooking at the deadline).",
-                SchemaBuilder.object()
-                        .integer("x", "Furnace x")
-                        .integer("y", "Furnace y")
-                        .integer("z", "Furnace z")
-                        .build(),
-                (c, a) -> new CollectSmeltedTask(optionalPos(a).orElse(null)),
-                true,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                metadata("collect_smelted")));
+                        "collect_smelted",
+                        "Collect finished items from furnaces the companion loaded, or from the furnace at the given coordinates. Furnaces this companion loaded are waited for: the task collects them when they finish, or reports the named blocker (removed, out of fuel, out of sight, or still cooking at the deadline).",
+                        SchemaBuilder.object()
+                                .integer("x", "Furnace x")
+                                .integer("y", "Furnace y")
+                                .integer("z", "Furnace z")
+                                .build(),
+                        (c, a) -> new CollectSmeltedTask(optionalPos(a).orElse(null)),
+                        true,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        metadata("collect_smelted"))
+                // Collecting re-reads the station's live contents and stops at the requested count, so a repeat
+                // after a partial collection takes only what is still there.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
     }
 
     private static ToolMeta metadata(String name) {

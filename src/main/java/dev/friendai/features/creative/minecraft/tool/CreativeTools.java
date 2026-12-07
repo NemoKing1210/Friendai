@@ -27,30 +27,32 @@ public final class CreativeTools implements FeatureToolContributor {
     @Override
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(new TaskToolDefinition(
-                "create_item",
-                "Create registered items with their default components. Delivered items remain after creative mode is turned off. "
-                        + "The destination is your inventory unless owner is requested; the owner must be online within "
-                        + CreateItemsTask.OWNER_DELIVERY_RADIUS + " blocks in the same dimension.",
-                SchemaBuilder.object()
-                        .string("item", "Registered item id, for example minecraft:iron_ingot")
-                        .integer(
-                                "count",
-                                "Exact positive number of items to create; delivery is bounded by inventory space")
-                        .enumeration(
-                                "destination",
-                                "Where to deliver items: self (default) or owner nearby",
-                                "self",
-                                "owner")
-                        .required("item", "count")
-                        .build(),
-                CreativeTools::createTask,
-                CreativeTools::createTask,
-                false,
-                AccessLevel.OWNER,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                true,
-                true,
-                metadata("create_item")));
+                        "create_item",
+                        "Create registered items with their default components. Delivered items remain after creative mode is turned off. "
+                                + "The destination is your inventory unless owner is requested; the owner must be online within "
+                                + CreateItemsTask.OWNER_DELIVERY_RADIUS + " blocks in the same dimension.",
+                        SchemaBuilder.object()
+                                .string("item", "Registered item id, for example minecraft:iron_ingot")
+                                .integer(
+                                        "count",
+                                        "Exact positive number of items to create; delivery is bounded by inventory space")
+                                .enumeration(
+                                        "destination",
+                                        "Where to deliver items: self (default) or owner nearby",
+                                        "self",
+                                        "owner")
+                                .required("item", "count")
+                                .build(),
+                        CreativeTools::createTask,
+                        CreativeTools::createTask,
+                        false,
+                        AccessLevel.OWNER,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("create_item"))
+                // Created items remain after creative mode ends, so a repeat is another delivery.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
     }
 
     private static CreateItemsTask createTask(CompanionEntity companion, Caller caller, JsonObject args) {

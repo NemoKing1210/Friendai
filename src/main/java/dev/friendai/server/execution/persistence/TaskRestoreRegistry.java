@@ -60,9 +60,8 @@ public final class TaskRestoreRegistry {
                     dev.friendai.features.construction.minecraft.task.BuildTask.ObtainFactory.UNAVAILABLE));
 
     /** Contributions that change the world before they finish: a withdrawal, a furnace load, a broken block. */
-    private static final Set<String> COMMITTING_TOOLS = Set.of("move_items", "smelt_items", "cook_food", "mine_blocks");
-
     private final Map<String, TaskToolDefinition> taskTools;
+
     private final Map<String, TaskToolDefinition> planTools;
     private final Map<String, CheckpointRestorer> checkpoints;
     private final Supplier<ServerSettings> settings;
@@ -275,9 +274,15 @@ public final class TaskRestoreRegistry {
      * True for a contribution that changes the world before it finishes: a transfer that already withdrew items,
      * a batch already loaded into a furnace, a miner that already broke a block. Such work resumes only from its
      * saved checkpoint; when no usable one exists the job stops for a decision instead of repeating the request.
+     *
+     * <p>The answer is the definition's own {@link TaskToolDefinition.RestartPolicy}, so the reload and the retry
+     * cannot disagree and a new task states the rule once, where it is registered. A tool this registry does not
+     * know (a save from another build, a test registry) commits nothing.
      */
     public boolean commitsWorldEffects(String tool) {
-        return COMMITTING_TOOLS.contains(tool);
+        TaskToolDefinition definition = taskTools.get(tool);
+        return definition != null
+                && definition.effectiveRestartPolicy() == TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS;
     }
 
     /** An interrupted search is not resumed by guesswork: the job's own effective explore option says it may look far away. */

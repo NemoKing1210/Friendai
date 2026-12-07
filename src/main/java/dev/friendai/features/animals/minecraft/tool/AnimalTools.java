@@ -123,7 +123,19 @@ public final class AnimalTools implements FeatureToolContributor {
 
     private static TaskToolDefinition task(
             String name, String description, JsonObject schema, TaskToolDefinition.Factory factory) {
-        return new TaskToolDefinition(name, description, schema, factory, true, metadata(name));
+        return new TaskToolDefinition(name, description, schema, factory, true, metadata(name))
+                .withRestartPolicy(restartPolicy(name));
+    }
+
+    /**
+     * What a reload or a retry may do without a recorded step. Shearing, milking, leading and harvesting re-read the
+     * animal or the hive before acting; feeding a pair and taming spend food per attempt and must ask.
+     */
+    private static TaskToolDefinition.RestartPolicy restartPolicy(String name) {
+        return switch (name) {
+            case "breed_animals", "tame_animal" -> TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS;
+            default -> TaskToolDefinition.RestartPolicy.REPEATABLE;
+        };
     }
 
     private static ToolMeta metadata(String name) {

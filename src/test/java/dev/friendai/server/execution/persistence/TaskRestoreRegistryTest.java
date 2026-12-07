@@ -39,14 +39,70 @@ import org.junit.jupiter.api.Test;
 
 class TaskRestoreRegistryTest {
     @Test
-    void aMiningJobCountsAsCommittingBecauseItAlreadyBrokeBlocks() {
-        TaskRestoreRegistry registry =
-                new TaskRestoreRegistry(Map.of(), Map.of(), Set.of(), () -> null, (owner, principal) -> null);
+    void theRegistrationDecidesWhetherAnUnrecordedAttemptMayRepeat() {
+        TaskToolDefinition mining = new TaskToolDefinition(
+                        "mine_blocks",
+                        "Mine a count of blocks.",
+                        new JsonObject(),
+                        (companion, args) -> null,
+                        true,
+                        meta("mine_blocks", ToolGroup.GATHERING))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS);
+        TaskToolDefinition felling = new TaskToolDefinition(
+                        "fell_tree",
+                        "Fell a tree.",
+                        new JsonObject(),
+                        (companion, args) -> null,
+                        true,
+                        meta("fell_tree", ToolGroup.GATHERING))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE);
+        TaskToolDefinition walking = new TaskToolDefinition(
+                "go_to",
+                "Walk somewhere.",
+                new JsonObject(),
+                (companion, args) -> null,
+                true,
+                meta("go_to", ToolGroup.MOVEMENT));
+        TaskRestoreRegistry registry = new TaskRestoreRegistry(
+                Map.of(mining.name(), mining, felling.name(), felling, walking.name(), walking),
+                Map.of(),
+                Set.of(mining.name(), felling.name(), walking.name()),
+                () -> null,
+                (owner, principal) -> null);
 
         assertTrue(
                 registry.commitsWorldEffects("mine_blocks"),
                 "an unrecorded break may already be in the world, so the job needs a decision");
-        assertFalse(registry.commitsWorldEffects("fell_tree"), "a felling checkpoints every cut log instead");
+        assertFalse(
+                registry.commitsWorldEffects("fell_tree"),
+                "a felling that re-reads the live tree is declared repeatable");
+        assertFalse(registry.commitsWorldEffects("go_to"), "a walk is movement and repeats from its arguments");
+        assertFalse(registry.commitsWorldEffects("unknown_tool"), "a tool this registry does not know commits nothing");
+    }
+
+    /**
+     * The inventory test refuses an undeclared world-changing tool, but this test pins the fail-safe itself: a
+     * definition the audit never sees (a test registry, a future contributor) still asks rather than replaying.
+     */
+    @Test
+    void anUndeclaredWorldChangingToolAsksInsteadOfReplaying() {
+        TaskToolDefinition undeclared = new TaskToolDefinition(
+                "undeclared_mining",
+                "A mining task with no stated policy.",
+                new JsonObject(),
+                (companion, args) -> null,
+                true,
+                meta("undeclared_mining", ToolGroup.GATHERING));
+        TaskRestoreRegistry registry = new TaskRestoreRegistry(
+                Map.of(undeclared.name(), undeclared),
+                Map.of(),
+                Set.of(undeclared.name()),
+                () -> null,
+                (owner, principal) -> null);
+
+        assertTrue(
+                registry.commitsWorldEffects("undeclared_mining"),
+                "a world-changing task with no declaration falls back to asking, never to replaying");
     }
 
     @Test
@@ -382,6 +438,10 @@ class TaskRestoreRegistryTest {
                                 "local",
                                 null)
                         .encode());
+    }
+
+    private static ToolMeta meta(String name, ToolGroup group) {
+        return new ToolMeta(name, group, false, "", List.of(), Cost.LOW);
     }
 
     private static TaskToolDefinition task(String name, boolean plannable, boolean restorable) {

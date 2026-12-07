@@ -73,6 +73,8 @@ public final class ExcavationTools implements FeatureToolContributor {
                         true,
                         true,
                         metadata())
+                // Cells may already be broken and drops taken before the save, so a reload asks the owner.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS)
                 .withCheckpoint("excavate", ExcavationCheckpoints::excavate));
     }
 

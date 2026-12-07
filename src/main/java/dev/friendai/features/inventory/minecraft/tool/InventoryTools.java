@@ -42,69 +42,86 @@ public final class InventoryTools implements FeatureToolContributor {
     @Override
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(task(
-                "give_items",
-                "Walk to the authenticated owner and hand over items from the companion's inventory. retain keeps that many matching items with the companion; strict requires the full count in addition to retain. Calls without strict preserve legacy partial delivery. Example: {\"item\":\"minecraft:bread\",\"count\":8}.",
-                SchemaBuilder.object()
-                        .string("item", "Item id like minecraft:oak_log, or a tag like #minecraft:planks")
-                        .integer("count", "How many items to give", 1, 64)
-                        .integer("retain", "How many matching items to keep with the companion", 0, 64)
-                        .bool("strict", "Require the full requested count in addition to the retained share")
-                        .required("item", "count")
-                        .build(),
-                (c, a) -> new GiveItemsTask(
-                        matcher(a.get("item").getAsString()),
-                        a.get("count").getAsInt(),
-                        a.has("retain") ? a.get("retain").getAsInt() : 0,
-                        a.has("strict") && a.get("strict").getAsBoolean())));
+                        "give_items",
+                        "Walk to the authenticated owner and hand over items from the companion's inventory. retain keeps that many matching items with the companion; strict requires the full count in addition to retain. Calls without strict preserve legacy partial delivery. Example: {\"item\":\"minecraft:bread\",\"count\":8}.",
+                        SchemaBuilder.object()
+                                .string("item", "Item id like minecraft:oak_log, or a tag like #minecraft:planks")
+                                .integer("count", "How many items to give", 1, 64)
+                                .integer("retain", "How many matching items to keep with the companion", 0, 64)
+                                .bool("strict", "Require the full requested count in addition to the retained share")
+                                .required("item", "count")
+                                .build(),
+                        (c, a) -> new GiveItemsTask(
+                                matcher(a.get("item").getAsString()),
+                                a.get("count").getAsInt(),
+                                a.has("retain") ? a.get("retain").getAsInt() : 0,
+                                a.has("strict") && a.get("strict").getAsBoolean()))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(task(
-                "drop_items",
-                "Drop items from the companion's inventory on the ground at its feet.",
-                SchemaBuilder.object()
-                        .string("item", "Item id like minecraft:cobblestone, or a tag like #minecraft:planks")
-                        .integer("count", "How many items to drop", 1, 64)
-                        .required("item", "count")
-                        .build(),
-                (c, a) -> new DropItemsTask(
-                        matcher(a.get("item").getAsString()), a.get("count").getAsInt())));
+                        "drop_items",
+                        "Drop items from the companion's inventory on the ground at its feet.",
+                        SchemaBuilder.object()
+                                .string("item", "Item id like minecraft:cobblestone, or a tag like #minecraft:planks")
+                                .integer("count", "How many items to drop", 1, 64)
+                                .required("item", "count")
+                                .build(),
+                        (c, a) -> new DropItemsTask(
+                                matcher(a.get("item").getAsString()),
+                                a.get("count").getAsInt()))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTask(task(
-                "pickup_items",
-                "Pick up dropped items within the given radius. One call collects every matching drop inside that area; widen the radius instead of repeating the call.",
-                SchemaBuilder.object()
-                        .integer("radius", "Search radius in blocks", 1, 16)
-                        .string("item", "Item id like minecraft:egg, or a tag; only these are picked up")
-                        .bool("placed", "Pick up around the nearest block you placed instead of around yourself")
-                        .required("radius")
-                        .build(),
-                (c, a) -> new PickupItemsTask(
-                        a.get("radius").getAsInt(),
-                        a.has("item") && !a.get("item").isJsonNull()
-                                ? matcher(a.get("item").getAsString())
-                                : null,
-                        a.has("placed")
-                                && !a.get("placed").isJsonNull()
-                                && a.get("placed").getAsBoolean())));
+                        "pickup_items",
+                        "Pick up dropped items within the given radius. One call collects every matching drop inside that area; widen the radius instead of repeating the call.",
+                        SchemaBuilder.object()
+                                .integer("radius", "Search radius in blocks", 1, 16)
+                                .string("item", "Item id like minecraft:egg, or a tag; only these are picked up")
+                                .bool(
+                                        "placed",
+                                        "Pick up around the nearest block you placed instead of around yourself")
+                                .required("radius")
+                                .build(),
+                        (c, a) -> new PickupItemsTask(
+                                a.get("radius").getAsInt(),
+                                a.has("item") && !a.get("item").isJsonNull()
+                                        ? matcher(a.get("item").getAsString())
+                                        : null,
+                                a.has("placed")
+                                        && !a.get("placed").isJsonNull()
+                                        && a.get("placed").getAsBoolean()))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(task(
-                "equip_item",
-                "Wear or hold an item from the inventory: armor goes to its slot, other items to the main hand unless a slot is given.",
-                SchemaBuilder.object()
-                        .string("item", "Item id like minecraft:iron_helmet")
-                        .enumeration("slot", "Where to put it", "mainhand", "offhand", "head", "chest", "legs", "feet")
-                        .required("item")
-                        .build(),
-                (c, a) -> new EquipTask(item(a.get("item").getAsString()), slot(a))));
+                        "equip_item",
+                        "Wear or hold an item from the inventory: armor goes to its slot, other items to the main hand unless a slot is given.",
+                        SchemaBuilder.object()
+                                .string("item", "Item id like minecraft:iron_helmet")
+                                .enumeration(
+                                        "slot",
+                                        "Where to put it",
+                                        "mainhand",
+                                        "offhand",
+                                        "head",
+                                        "chest",
+                                        "legs",
+                                        "feet")
+                                .required("item")
+                                .build(),
+                        (c, a) -> new EquipTask(item(a.get("item").getAsString()), slot(a)))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(task(
-                "throw_item",
-                "Toss items toward a target or coordinates, or straight ahead. Use this only for a small number of items; use give_items to hand something to the owner.",
-                SchemaBuilder.object()
-                        .string("item", "Item id or tag to throw")
-                        .integer("count", "How many to throw (1 to 64); default 1", 1, 64)
-                        .string("target", "owner, a player's name, or an animal/mob type such as cow")
-                        .number("x", "Aim at this X coordinate")
-                        .number("y", "Aim at this Y coordinate")
-                        .number("z", "Aim at this Z coordinate")
-                        .required("item")
-                        .build(),
-                InventoryTools::throwItem));
+                        "throw_item",
+                        "Toss items toward a target or coordinates, or straight ahead. Use this only for a small number of items; use give_items to hand something to the owner.",
+                        SchemaBuilder.object()
+                                .string("item", "Item id or tag to throw")
+                                .integer("count", "How many to throw (1 to 64); default 1", 1, 64)
+                                .string("target", "owner, a player's name, or an animal/mob type such as cow")
+                                .number("x", "Aim at this X coordinate")
+                                .number("y", "Aim at this Y coordinate")
+                                .number("z", "Aim at this Z coordinate")
+                                .required("item")
+                                .build(),
+                        InventoryTools::throwItem)
+                // A thrown stack leaves the bag before the attempt records it, so a repeat could toss a second one.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTool(
                 inventoryTool(
                         "get_inventory",

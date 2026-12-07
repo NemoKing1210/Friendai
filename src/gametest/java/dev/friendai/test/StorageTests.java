@@ -1473,6 +1473,67 @@ public class StorageTests {
                 .thenSucceed();
     }
 
+    /**
+     * Withdrawing items spends a container before the run records it, so the declaration on {@code take_items} must
+     * reach the reload path: a save that kept the RUNNING row but no activation stops for the owner instead of
+     * emptying the same chest again.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void aReloadedWithdrawalWithoutRecordedProgressAsksBeforeRepeating(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(5, 2, 5, Blocks.CHEST);
+        containerAt(h, 5, 2, 5).setItem(0, new ItemStack(Items.IRON_INGOT, 10));
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity original = wiredCompanion(h, new BlockPos(2, 2, 2), owner.getUUID());
+        original.executionCoordinator().resume();
+        Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
+        JsonObject args = new JsonObject();
+        args.addProperty("item", "minecraft:iron_ingot");
+        args.addProperty("count", 4);
+        var chest = h.absolutePos(new BlockPos(5, 2, 5));
+        args.addProperty("x", chest.getX());
+        args.addProperty("y", chest.getY());
+        args.addProperty("z", chest.getZ());
+        ToolResult started = GameTestToolRegistry.create(original, () -> 16, MemoryAccess.DISABLED)
+                .bind(original)
+                .execute(
+                        new dev.friendai.agent.llm.model.ToolCall("test", "take_items", args, args.toString(), null),
+                        caller);
+        h.assertTrue(!started.error(), "take_items refused: " + started.content());
+        original.executionCoordinator().tick();
+        var persistence = GameTestSupport.runtime(h).taskPersistence();
+        String stored = persistence.encode(
+                persistence.capture(original.executionCoordinator()).orElseThrow());
+        var captured = persistence.decode(stored).orElseThrow();
+        long jobId = captured.queue().activeJobId();
+        h.assertTrue(jobId > 0, "the withdrawal must be the running job");
+        original.executionCoordinator().stop("simulated restart");
+        original.discard();
+
+        CompanionEntity reloaded = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        reloaded.setOwner(owner.getUUID());
+        var report = persistence.restore(
+                reloaded,
+                new SavedExecution(
+                        SavedExecution.LEGACY_VERSION,
+                        new QueueSave.Decoded(captured.queue().queue(), jobId),
+                        null));
+        var blocked = reloaded.executionCoordinator().queue().job(jobId).orElseThrow();
+        h.assertTrue(
+                blocked.state() == JobState.CANCELLED,
+                "a withdrawal whose progress is unrecorded must not run again: " + blocked.state());
+        h.assertTrue(
+                Job.UNREADABLE_PROGRESS_RESULT.equals(blocked.result()),
+                "the blocker must name the unreadable progress: " + blocked.result());
+        h.assertTrue(
+                report.rejected().stream().anyMatch(line -> line.contains("needs a decision")),
+                "the restore must report the job waiting for a decision: " + report.rejected());
+        reloaded.executionCoordinator().tick();
+        h.assertValueEqual(
+                containerAt(h, 5, 2, 5).getItem(0).getCount(), 10, "an idle restored queue must leave the chest alone");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
     public void restoredMoveItemsStoresWhatWasAlreadyWithdrawnWithoutTakingAgain(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

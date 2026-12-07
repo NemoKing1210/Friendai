@@ -87,6 +87,9 @@ public final class ObtainTools implements FeatureToolContributor {
                         true,
                         true,
                         metadata("obtain_item"))
+                // The task saves its own boundary and replans from the live bag after every step, so starting the
+                // request over cannot double a withdrawal or a craft.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE)
                 .withCheckpoint(
                         ObtainTask.TYPE,
                         (state, context) -> ObtainCheckpoints.obtain(
@@ -117,6 +120,7 @@ public final class ObtainTools implements FeatureToolContributor {
                         true,
                         true,
                         metadata("obtain_items"))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE)
                 .withNormalizer(ObtainTools::normalizeBatchArguments)
                 .withCheckpoint(
                         BatchObtainTask.TYPE,

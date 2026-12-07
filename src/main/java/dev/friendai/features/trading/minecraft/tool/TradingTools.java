@@ -281,17 +281,27 @@ public final class TradingTools implements FeatureToolContributor {
             TaskToolDefinition.QueueTraits queueTraits,
             TaskToolDefinition.CallerFactory callerFactory) {
         return new TaskToolDefinition(
-                name,
-                description,
-                schema,
-                null,
-                callerFactory,
-                true,
-                AccessLevel.OWNER,
-                queueTraits,
-                true,
-                true,
-                metadata(name));
+                        name,
+                        description,
+                        schema,
+                        null,
+                        callerFactory,
+                        true,
+                        AccessLevel.OWNER,
+                        queueTraits,
+                        true,
+                        true,
+                        metadata(name))
+                // A trade, a barter or a levelling pass pays out items before the attempt records it; an inspection or
+                // a restock wait changes nothing and re-reads the live merchant, so only the spending tools ask.
+                .withRestartPolicy(spendingRestartPolicy(name));
+    }
+
+    private static TaskToolDefinition.RestartPolicy spendingRestartPolicy(String name) {
+        return switch (name) {
+            case "trade_item", "barter", "level_trader" -> TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS;
+            default -> TaskToolDefinition.RestartPolicy.REPEATABLE;
+        };
     }
 
     private static Tool<CompanionEntity> callerTool(

@@ -157,6 +157,8 @@ public final class GatheringTools implements FeatureToolContributor {
                         (c, a) -> createFellTask(c, new Caller(null, "", AccessLevel.TRUSTED), a),
                         (c, caller, a) -> createFellTask(c, caller, a),
                         TaskToolDefinition.QueueTraits.DEFAULT)
+                // A felling re-finds the same trunk and skips logs already gone, so a restart cannot fell twice.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE)
                 .withCheckpoint("fell_tree", TreeCheckpoints::fell));
         JsonObject excludeItem = new JsonObject();
         excludeItem.addProperty("type", "string");
@@ -222,30 +224,39 @@ public final class GatheringTools implements FeatureToolContributor {
                         (c, a) -> createMineTask(c, new Caller(null, "", AccessLevel.TRUSTED), a),
                         (c, caller, a) -> createMineTask(c, caller, a),
                         new TaskToolDefinition.QueueTraits(false, "count"))
+                // Blocks may already be broken and drops taken before the save, so a reload asks the owner.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS)
                 .withCheckpoint("mine_blocks", MineBlocksCheckpoints::mine));
         registry.registerTask(task(
-                "mine_block_at",
-                "Mine the block at the given coordinates and collect the drops. When the block is an ore or a log it "
-                        + "continues into the whole connected vein of the same block (by default up to 32 blocks) and reports how "
-                        + "many it mined and what it took. Use mine_blocks instead to collect a number of blocks of a "
-                        + "kind found around you. For an order that means a block the player pointed at, pass expect: its "
-                        + "block id, so a block that changed since the order is refused instead of mined.",
-                SchemaBuilder.object()
-                        .integer("x", "Block X coordinate", -30000000, 30000000)
-                        .integer("y", "Block Y coordinate", -64, 320)
-                        .integer("z", "Block Z coordinate", -30000000, 30000000)
-                        .bool("vein", "Continue into the connected ore or log vein (default true)")
-                        .integer("vein_limit", "How many vein blocks to mine at most, the pointed one included", 1, 64)
-                        .bool("collect", "Whether to pick up the drops afterwards; default follows the server setting")
-                        .string(
-                                "expect",
-                                "The block id the order meant, such as minecraft:oak_log; the job refuses when the "
-                                        + "block there is no longer that id")
-                        .required("x", "y", "z")
-                        .build(),
-                (c, a) -> createMineBlockAt(c, a),
-                null,
-                TaskToolDefinition.QueueTraits.DEFAULT));
+                        "mine_block_at",
+                        "Mine the block at the given coordinates and collect the drops. When the block is an ore or a log it "
+                                + "continues into the whole connected vein of the same block (by default up to 32 blocks) and reports how "
+                                + "many it mined and what it took. Use mine_blocks instead to collect a number of blocks of a "
+                                + "kind found around you. For an order that means a block the player pointed at, pass expect: its "
+                                + "block id, so a block that changed since the order is refused instead of mined.",
+                        SchemaBuilder.object()
+                                .integer("x", "Block X coordinate", -30000000, 30000000)
+                                .integer("y", "Block Y coordinate", -64, 320)
+                                .integer("z", "Block Z coordinate", -30000000, 30000000)
+                                .bool("vein", "Continue into the connected ore or log vein (default true)")
+                                .integer(
+                                        "vein_limit",
+                                        "How many vein blocks to mine at most, the pointed one included",
+                                        1,
+                                        64)
+                                .bool(
+                                        "collect",
+                                        "Whether to pick up the drops afterwards; default follows the server setting")
+                                .string(
+                                        "expect",
+                                        "The block id the order meant, such as minecraft:oak_log; the job refuses when the "
+                                                + "block there is no longer that id")
+                                .required("x", "y", "z")
+                                .build(),
+                        (c, a) -> createMineBlockAt(c, a),
+                        null,
+                        TaskToolDefinition.QueueTraits.DEFAULT)
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
     }
 
     private static TaskToolDefinition task(

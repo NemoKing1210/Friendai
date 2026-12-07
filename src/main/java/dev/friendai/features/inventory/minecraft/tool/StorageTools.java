@@ -47,41 +47,47 @@ public final class StorageTools implements FeatureToolContributor {
     @Override
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(task(
-                "store_items",
-                "Put items from the companion's inventory into a chest, barrel or other storage container. Without item, stores everything. One call stores up to 2304 items: give item and count for two stacks instead of calling once per stack.",
-                SchemaBuilder.object()
-                        .string("item", "Item id like minecraft:cobblestone, or a tag like #minecraft:planks")
-                        .integer("count", "How many items to store", 1, 2304)
-                        .integer("x", "Container X coordinate")
-                        .integer("y", "Container Y coordinate")
-                        .integer("z", "Container Z coordinate")
-                        .bool("placed", "Use the nearest storage container you placed yourself")
-                        .build(),
-                (c, a) -> {
-                    ItemMatcher matcher = a.has("item") && !a.get("item").isJsonNull()
-                            ? matcher(a.get("item").getAsString())
-                            : null;
-                    int count = a.has("count") && !a.get("count").isJsonNull()
-                            ? a.get("count").getAsInt()
-                            : Integer.MAX_VALUE;
-                    boolean placed = a.has("placed")
-                            && !a.get("placed").isJsonNull()
-                            && a.get("placed").getAsBoolean();
-                    return new StoreItemsTask(matcher, count, optionalPos(a), placed);
-                }));
+                        "store_items",
+                        "Put items from the companion's inventory into a chest, barrel or other storage container. Without item, stores everything. One call stores up to 2304 items: give item and count for two stacks instead of calling once per stack.",
+                        SchemaBuilder.object()
+                                .string("item", "Item id like minecraft:cobblestone, or a tag like #minecraft:planks")
+                                .integer("count", "How many items to store", 1, 2304)
+                                .integer("x", "Container X coordinate")
+                                .integer("y", "Container Y coordinate")
+                                .integer("z", "Container Z coordinate")
+                                .bool("placed", "Use the nearest storage container you placed yourself")
+                                .build(),
+                        (c, a) -> {
+                            ItemMatcher matcher =
+                                    a.has("item") && !a.get("item").isJsonNull()
+                                            ? matcher(a.get("item").getAsString())
+                                            : null;
+                            int count = a.has("count") && !a.get("count").isJsonNull()
+                                    ? a.get("count").getAsInt()
+                                    : Integer.MAX_VALUE;
+                            boolean placed = a.has("placed")
+                                    && !a.get("placed").isJsonNull()
+                                    && a.get("placed").getAsBoolean();
+                            return new StoreItemsTask(matcher, count, optionalPos(a), placed);
+                        })
+                // Items may already have left the bag before the save, so a reload asks the owner.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTask(task(
-                "take_items",
-                "Take items from a chest, barrel or other storage container into the companion's inventory.",
-                SchemaBuilder.object()
-                        .string("item", "Item id like minecraft:iron_ingot, or a tag like #minecraft:planks")
-                        .integer("count", "How many items to take", 1, 2304)
-                        .integer("x", "Container X coordinate")
-                        .integer("y", "Container Y coordinate")
-                        .integer("z", "Container Z coordinate")
-                        .required("item", "count")
-                        .build(),
-                (c, a) -> new TakeItemsTask(
-                        matcher(a.get("item").getAsString()), a.get("count").getAsInt(), optionalPos(a))));
+                        "take_items",
+                        "Take items from a chest, barrel or other storage container into the companion's inventory.",
+                        SchemaBuilder.object()
+                                .string("item", "Item id like minecraft:iron_ingot, or a tag like #minecraft:planks")
+                                .integer("count", "How many items to take", 1, 2304)
+                                .integer("x", "Container X coordinate")
+                                .integer("y", "Container Y coordinate")
+                                .integer("z", "Container Z coordinate")
+                                .required("item", "count")
+                                .build(),
+                        (c, a) -> new TakeItemsTask(
+                                matcher(a.get("item").getAsString()),
+                                a.get("count").getAsInt(),
+                                optionalPos(a)))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTask(task(
                         "check_container",
                         "Walk to a chest, barrel or other storage container and report what is inside.",
@@ -91,6 +97,8 @@ public final class StorageTools implements FeatureToolContributor {
                                 .integer("z", "Container Z coordinate")
                                 .build(),
                         (c, a) -> new CheckContainerTask(optionalPos(a)))
+                // Opening a container and reading it changes nothing, so the query may repeat after a reload.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE)
                 .asCreativeSafe());
         registry.registerTask(task(
                         "check_containers",
@@ -105,54 +113,62 @@ public final class StorageTools implements FeatureToolContributor {
                                 a.has("radius") && !a.get("radius").isJsonNull()
                                         ? a.get("radius").getAsInt()
                                         : ContainerTour.RADIUS))
+                // Looking into containers only records what they hold.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE)
                 .asCreativeSafe());
         registry.registerTask(task(
-                "deposit_items",
-                "Unload loot into the chests of a remembered storage place (or home), sorting like with like. Keeps the best tool of each kind, some food and building blocks, and the server's keep list.",
-                SchemaBuilder.object()
-                        .string("place", "Name of the storage place or home; the nearest storage place when omitted")
-                        .build(),
-                (c, a) -> new DepositTask(
-                        a.has("place") && !a.get("place").isJsonNull()
-                                ? a.get("place").getAsString()
-                                : null)));
+                        "deposit_items",
+                        "Unload loot into the chests of a remembered storage place (or home), sorting like with like. Keeps the best tool of each kind, some food and building blocks, and the server's keep list.",
+                        SchemaBuilder.object()
+                                .string(
+                                        "place",
+                                        "Name of the storage place or home; the nearest storage place when omitted")
+                                .build(),
+                        (c, a) -> new DepositTask(
+                                a.has("place") && !a.get("place").isJsonNull()
+                                        ? a.get("place").getAsString()
+                                        : null))
+                // A deposit may already have emptied the bag into a chest before the save, so a reload asks the owner.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         TaskToolDefinition moveItems = new TaskToolDefinition(
-                "move_items",
-                "Move a known quantity of one item from one storage container to another in one call. Only the items "
-                        + "withdrawn from the source reach the target; anything the target cannot hold goes back to "
-                        + "the source and the result says how much did and did not arrive.",
-                SchemaBuilder.object()
-                        .string("item", "Item id like minecraft:iron_ingot, or a tag like #minecraft:planks")
-                        .integer("count", "How many items to move", 1, 2304)
-                        .integer("from_x", "Source container X")
-                        .integer("from_y", "Source container Y")
-                        .integer("from_z", "Source container Z")
-                        .integer("to_x", "Target container X")
-                        .integer("to_y", "Target container Y")
-                        .integer("to_z", "Target container Z")
-                        .required("item", "count", "from_x", "from_y", "from_z", "to_x", "to_y", "to_z")
-                        .build(),
-                (c, a) -> new MoveItemsTask(
-                        matcher(a.get("item").getAsString()),
-                        a.get("count").getAsInt(),
-                        new BlockPos(
-                                a.get("from_x").getAsInt(),
-                                a.get("from_y").getAsInt(),
-                                a.get("from_z").getAsInt()),
-                        new BlockPos(
-                                a.get("to_x").getAsInt(),
-                                a.get("to_y").getAsInt(),
-                                a.get("to_z").getAsInt())),
-                null,
-                true,
-                AccessLevel.TRUSTED,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                true,
-                false,
-                metadata("move_items"),
-                null,
-                null,
-                null);
+                        "move_items",
+                        "Move a known quantity of one item from one storage container to another in one call. Only the items "
+                                + "withdrawn from the source reach the target; anything the target cannot hold goes back to "
+                                + "the source and the result says how much did and did not arrive.",
+                        SchemaBuilder.object()
+                                .string("item", "Item id like minecraft:iron_ingot, or a tag like #minecraft:planks")
+                                .integer("count", "How many items to move", 1, 2304)
+                                .integer("from_x", "Source container X")
+                                .integer("from_y", "Source container Y")
+                                .integer("from_z", "Source container Z")
+                                .integer("to_x", "Target container X")
+                                .integer("to_y", "Target container Y")
+                                .integer("to_z", "Target container Z")
+                                .required("item", "count", "from_x", "from_y", "from_z", "to_x", "to_y", "to_z")
+                                .build(),
+                        (c, a) -> new MoveItemsTask(
+                                matcher(a.get("item").getAsString()),
+                                a.get("count").getAsInt(),
+                                new BlockPos(
+                                        a.get("from_x").getAsInt(),
+                                        a.get("from_y").getAsInt(),
+                                        a.get("from_z").getAsInt()),
+                                new BlockPos(
+                                        a.get("to_x").getAsInt(),
+                                        a.get("to_y").getAsInt(),
+                                        a.get("to_z").getAsInt())),
+                        null,
+                        true,
+                        AccessLevel.TRUSTED,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        false,
+                        metadata("move_items"),
+                        null,
+                        null,
+                        null)
+                // Items may already have left the source before the save, so a reload asks the owner.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS);
         registry.registerTask(moveItems.withCheckpoint("move_items", MoveItemsCheckpoints::move));
         registry.registerTool(findStoredItem(access), metadata("find_stored_item"));
     }

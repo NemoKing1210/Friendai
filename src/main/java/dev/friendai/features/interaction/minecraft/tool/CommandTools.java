@@ -23,20 +23,22 @@ public final class CommandTools implements FeatureToolContributor {
     @Override
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(new TaskToolDefinition(
-                "execute_command",
-                "Run one allowlisted gameplay command using only the online owner's normal command permissions. The companion is the command entity and @s; only teleport, time, weather, give-to-owner, effect-on-self, and enchant-owner forms are accepted. execute/function/schedule and other roots are denied. Feedback is bounded.",
-                SchemaBuilder.object()
-                        .string("command", "One command, with or without one leading slash")
-                        .required("command")
-                        .build(),
-                CommandTools::commandTask,
-                CommandTools::commandTask,
-                false,
-                AccessLevel.OWNER,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                true,
-                true,
-                metadata("execute_command")));
+                        "execute_command",
+                        "Run one allowlisted gameplay command using only the online owner's normal command permissions. The companion is the command entity and @s; only teleport, time, weather, give-to-owner, effect-on-self, and enchant-owner forms are accepted. execute/function/schedule and other roots are denied. Feedback is bounded.",
+                        SchemaBuilder.object()
+                                .string("command", "One command, with or without one leading slash")
+                                .required("command")
+                                .build(),
+                        CommandTools::commandTask,
+                        CommandTools::commandTask,
+                        false,
+                        AccessLevel.OWNER,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("execute_command"))
+                // A command can teleport, give items or change the weather; a repeat could apply it twice.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
     }
 
     private static ExecuteCommandTask commandTask(CompanionEntity companion, Caller caller, JsonObject args) {

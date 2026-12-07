@@ -37,53 +37,62 @@ public final class SurvivalTools implements FeatureToolContributor {
     @Override
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(new TaskToolDefinition(
-                "eat",
-                "Eat food from the inventory to heal. Without item, picks the best safe food. When the owner names a food you normally refuse, eating it is their permission: it is remembered.",
-                SchemaBuilder.object()
-                        .string("item", "Food item id like minecraft:bread")
-                        .build(),
-                (c, a) -> new EatTask(optionalItem(a)),
-                (c, caller, a) -> eatTask(c, caller, a),
-                true,
-                AccessLevel.TRUSTED,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                true,
-                true,
-                metadata("eat")));
+                        "eat",
+                        "Eat food from the inventory to heal. Without item, picks the best safe food. When the owner names a food you normally refuse, eating it is their permission: it is remembered.",
+                        SchemaBuilder.object()
+                                .string("item", "Food item id like minecraft:bread")
+                                .build(),
+                        (c, a) -> new EatTask(optionalItem(a)),
+                        (c, caller, a) -> eatTask(c, caller, a),
+                        true,
+                        AccessLevel.TRUSTED,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("eat"))
+                // A meal is consumed before the attempt records it, so a repeat could eat a second one.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTask(new TaskToolDefinition(
-                "get_food",
-                "Get food the most efficient way: cook what I carry, take it from chests, bake bread, harvest, hunt or fish.",
-                SchemaBuilder.object()
-                        .integer("count", "How many food items to get (default 4)", 1, 16)
-                        .build(),
-                (c, a) -> new GetFoodTask(
-                        a.has("count") && !a.get("count").isJsonNull()
-                                ? a.get("count").getAsInt()
-                                : 4),
-                true,
-                metadata("get_food")));
+                        "get_food",
+                        "Get food the most efficient way: cook what I carry, take it from chests, bake bread, harvest, hunt or fish.",
+                        SchemaBuilder.object()
+                                .integer("count", "How many food items to get (default 4)", 1, 16)
+                                .build(),
+                        (c, a) -> new GetFoodTask(
+                                a.has("count") && !a.get("count").isJsonNull()
+                                        ? a.get("count").getAsInt()
+                                        : 4),
+                        true,
+                        metadata("get_food"))
+                // Cooking what the companion carries spends fuel and inputs before the attempt records it.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTask(new TaskToolDefinition(
-                "sleep",
-                "Walk to a bed and sleep in it. By default you get up in the morning and refuse to sleep in the daytime; pass until_morning=false to sleep until told to get up.",
-                SchemaBuilder.object()
-                        .integer("x", "Bed X coordinate; the nearest bed when omitted")
-                        .integer("y", "Bed Y coordinate")
-                        .integer("z", "Bed Z coordinate")
-                        .bool("until_morning", "Get up when the day comes; default true")
-                        .build(),
-                (c, a) -> new SleepTask(
-                        optionalPos(a),
-                        !a.has("until_morning") || a.get("until_morning").getAsBoolean()),
-                true,
-                metadata("sleep")));
+                        "sleep",
+                        "Walk to a bed and sleep in it. By default you get up in the morning and refuse to sleep in the daytime; pass until_morning=false to sleep until told to get up.",
+                        SchemaBuilder.object()
+                                .integer("x", "Bed X coordinate; the nearest bed when omitted")
+                                .integer("y", "Bed Y coordinate")
+                                .integer("z", "Bed Z coordinate")
+                                .bool("until_morning", "Get up when the day comes; default true")
+                                .build(),
+                        (c, a) -> new SleepTask(
+                                optionalPos(a),
+                                !a.has("until_morning")
+                                        || a.get("until_morning").getAsBoolean()),
+                        true,
+                        metadata("sleep"))
+                // Sleep is refused when it is already daytime, so a repeat after waking does nothing.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
 
         registry.registerTask(new TaskToolDefinition(
-                "recover_drops",
-                "Go back to where I died and pick up what I dropped there. Refused when the owner said to leave it, when the place is dangerous, or when the drops are gone.",
-                SchemaBuilder.object().build(),
-                (c, a) -> new RecoverDropsTask(),
-                true,
-                metadata("recover_drops")));
+                        "recover_drops",
+                        "Go back to where I died and pick up what I dropped there. Refused when the owner said to leave it, when the place is dangerous, or when the drops are gone.",
+                        SchemaBuilder.object().build(),
+                        (c, a) -> new RecoverDropsTask(),
+                        true,
+                        metadata("recover_drops"))
+                // The walk back is a movement task; it re-finds the live drops before collecting them.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registerInstant(
                 registry,
                 "dropped_items",

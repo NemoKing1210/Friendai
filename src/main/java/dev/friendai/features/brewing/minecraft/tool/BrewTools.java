@@ -51,6 +51,8 @@ public final class BrewTools implements FeatureToolContributor {
                         true,
                         new TaskToolDefinition.QueueTraits(false, "count", BrewRecipe.BOTTLES_PER_OPERATION),
                         metadata(BREW, "Use brew_potion only for a stand you can reach; it does not place one."))
+                // Bottles, ingredients and fuel may already be consumed before the save, so a reload asks the owner.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS)
                 .withCheckpoint(BREW, BrewCheckpoints::brew));
         registry.registerTool(
                 new Tool<>() {

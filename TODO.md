@@ -416,7 +416,7 @@ The expedition systems follow-up starts at item 275. Items 275–277 set the can
 
   **Done when.** An already-committed portal activation or dragon victory is recognized after a reload without repeating the effect, while a current-state requirement still detects changed terrain or inventory. Expiry, cancellation, ownership and save-size bounds are covered by tests, and the same XYZ in another dimension can neither prove nor deny the event.
 
-- [ ] **277. Declare restart policy with each tool that changes the world.**
+- [x] **277. Declare restart policy with each tool that changes the world.**
 
   **Problem and files.** `src/main/java/dev/friendai/server/execution/tools/TaskToolDefinition.java:14` declares plannability, restoration and checkpoint decoder. `src/main/java/dev/friendai/server/execution/persistence/TaskRestoreRegistry.java:60` separately lists three committing tool names. `src/main/java/dev/friendai/server/execution/persistence/TaskPersistenceCoordinator.java:205` can recreate another active job from its original arguments when it lacks a checkpoint. Item 239 fixes one instance for mining but new tasks can repeat the design error.
 

@@ -37,13 +37,16 @@ final class ConstructionToolSupport {
             String checkpointType,
             dev.friendai.server.execution.tools.CheckpointRestorer restorer) {
         TaskToolDefinition definition = new TaskToolDefinition(
-                name,
-                description,
-                schema,
-                factory,
-                plannable,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                metadata(group, name));
+                        name,
+                        description,
+                        schema,
+                        factory,
+                        plannable,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        metadata(group, name))
+                // Building places and clears cells: a repeat re-reads every affected cell, so it is safe to start
+                // over from the request rather than guessing what an interrupted attempt already placed.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE);
         registry.registerTask(restorer == null ? definition : definition.withCheckpoint(checkpointType, restorer));
     }
 

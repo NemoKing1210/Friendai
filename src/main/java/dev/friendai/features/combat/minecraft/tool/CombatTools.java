@@ -48,40 +48,47 @@ public final class CombatTools implements FeatureToolContributor {
     @Override
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(new TaskToolDefinition(
-                "attack",
-                ATTACK_DESCRIPTION,
-                SchemaBuilder.object()
-                        .string("target", "Entity type id like minecraft:cow, or a tag like #minecraft:skeletons")
-                        .integer("count", "How many to hunt", 1, 16)
-                        .integer("radius", "Search radius in blocks", 1, 32)
-                        .required("target", "count")
-                        .build(),
-                (c, a) -> huntTask(a, false),
-                (c, caller, a) -> huntTask(a, caller != null && caller.access() == AccessLevel.OWNER),
-                true,
-                AccessLevel.TRUSTED,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                true,
-                true,
-                metadata("attack")));
+                        "attack",
+                        ATTACK_DESCRIPTION,
+                        SchemaBuilder.object()
+                                .string(
+                                        "target",
+                                        "Entity type id like minecraft:cow, or a tag like #minecraft:skeletons")
+                                .integer("count", "How many to hunt", 1, 16)
+                                .integer("radius", "Search radius in blocks", 1, 32)
+                                .required("target", "count")
+                                .build(),
+                        (c, a) -> huntTask(a, false),
+                        (c, caller, a) -> huntTask(a, caller != null && caller.access() == AccessLevel.OWNER),
+                        true,
+                        AccessLevel.TRUSTED,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("attack"))
+                // A hunt is counted by kills the task observes; a repeat continues from the live count, not a guess.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(new TaskToolDefinition(
-                "attack_player",
-                ATTACK_PLAYER_DESCRIPTION,
-                SchemaBuilder.object()
-                        .string("name", "Player name")
-                        .required("name")
-                        .build(),
-                (c, a) -> attackPlayerTask(
-                        c,
-                        new Caller(null, "", AccessLevel.OWNER),
-                        a.get("name").getAsString()),
-                (c, caller, a) -> attackPlayerTask(c, caller, a.get("name").getAsString()),
-                false,
-                AccessLevel.OWNER,
-                TaskToolDefinition.QueueTraits.DEFAULT,
-                true,
-                true,
-                metadata("attack_player")));
+                        "attack_player",
+                        ATTACK_PLAYER_DESCRIPTION,
+                        SchemaBuilder.object()
+                                .string("name", "Player name")
+                                .required("name")
+                                .build(),
+                        (c, a) -> attackPlayerTask(
+                                c,
+                                new Caller(null, "", AccessLevel.OWNER),
+                                a.get("name").getAsString()),
+                        (c, caller, a) ->
+                                attackPlayerTask(c, caller, a.get("name").getAsString()),
+                        false,
+                        AccessLevel.OWNER,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("attack_player"))
+                // The player is re-resolved and a defeated target is already gone.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
 
         registerInstant(
                 registry,

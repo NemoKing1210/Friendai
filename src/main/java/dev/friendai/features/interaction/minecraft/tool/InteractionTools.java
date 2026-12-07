@@ -55,7 +55,8 @@ public final class InteractionTools implements FeatureToolContributor {
                         .required("target")
                         .build(),
                 (c, a) -> new MountTask(named(c, a.get("target").getAsString())),
-                true);
+                true,
+                TaskToolDefinition.RestartPolicy.REPEATABLE);
         registerInstant(registry, "dismount", "Get off whatever you are riding.", (c, a) -> {
             if (!c.isPassenger()) {
                 return ToolResult.error("I'm not riding anything");
@@ -120,8 +121,34 @@ public final class InteractionTools implements FeatureToolContributor {
             JsonObject schema,
             TaskToolDefinition.Factory factory,
             boolean plannable) {
+        registerTask(
+                registry,
+                name,
+                description,
+                schema,
+                factory,
+                plannable,
+                TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS);
+    }
+
+    private static void registerTask(
+            FeatureToolRegistry registry,
+            String name,
+            String description,
+            JsonObject schema,
+            TaskToolDefinition.Factory factory,
+            boolean plannable,
+            TaskToolDefinition.RestartPolicy policy) {
+        // An interaction that toggles or consumes what it touches asks after an unreadable save instead of repeating.
         registry.registerTask(new TaskToolDefinition(
-                name, description, schema, factory, plannable, TaskToolDefinition.QueueTraits.DEFAULT, metadata(name)));
+                        name,
+                        description,
+                        schema,
+                        factory,
+                        plannable,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        metadata(name))
+                .withRestartPolicy(policy));
     }
 
     private static void registerInstant(FeatureToolRegistry registry, String name, String description, Action action) {
