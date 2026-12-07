@@ -158,6 +158,10 @@ public final class RoutineDriver {
         if (companion.executionCoordinator().manualPause()) {
             return;
         }
+        // The owner stopped the work: a due occurrence waits for a new order, like any other automatic work.
+        if (companion.executionCoordinator().stoppedByOrder()) {
+            return;
+        }
         if (!due(routine, now, dayTime)) {
             return;
         }
@@ -400,7 +404,12 @@ public final class RoutineDriver {
                 planArgs(routine),
                 planTools,
                 false,
-                FreeTimeDriver.DENIED);
+                FreeTimeDriver.DENIED,
+                null,
+                null,
+                null,
+                // A routine is the owner's own timetable, not new work given now: it never releases their stop.
+                false);
         Matcher matcher = PLAN_ID.matcher(result.content());
         if (result.error() || !matcher.find()) {
             String reason = Routine.cut(result.content(), Routine.MAX_SUMMARY);

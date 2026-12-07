@@ -475,8 +475,21 @@ final class PlannerFacade {
             // a planner's own wording must not decide whether the plan is measured at all.
             dev.friendai.agent.goal.OrderIntent order =
                     orderOf(subject, board, proposal).orElse(null);
+            // A plan for a live goal the owner has not just ordered is automatic recovery: it must not release the
+            // owner's stop. Only a fresh order, or an owner-turn proposal, is new owner work.
+            boolean ownerOrderPlan = subject instanceof dev.friendai.agent.plan.PlanSubject.OwnerOrder;
             ToolResult result = dev.friendai.server.execution.tools.QueueTools.addPlan(
-                    queueAccess, companion, actor, add, planTools, activeGoal, java.util.Set.of(), null, order);
+                    queueAccess,
+                    companion,
+                    actor,
+                    add,
+                    planTools,
+                    activeGoal,
+                    java.util.Set.of(),
+                    null,
+                    order,
+                    null,
+                    ownerOrderPlan);
             debugLog(owner, result.error() ? "planner disposition=queued refused" : "planner disposition=queued");
             return result;
         }

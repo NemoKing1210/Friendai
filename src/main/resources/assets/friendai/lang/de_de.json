@@ -579,6 +579,7 @@
   "friendai.menu.hold": "Angehalten",
   "friendai.menu.hold.manual_pause": "Von dir pausiert",
   "friendai.menu.hold.owner_away": "Besitzer abwesend",
+  "friendai.menu.hold.stopped": "Von dir gestoppt",
   "friendai.menu.hold.paused": "Arbeit pausiert",
   "friendai.menu.hold.combat": "Im Kampf",
   "friendai.menu.hold.self_care": "Selbstversorgung",

@@ -53,8 +53,10 @@ public final class TaskPersistenceCoordinator {
         JobQueue queue = runner.queue();
         Optional<TaskState> activeTask = runner.persistenceTaskState();
         boolean manualPause = runner.manualPause();
-        // The owner's pause is state of its own: a paused companion with no work still has to come back paused.
+        boolean stoppedByOrder = runner.stoppedByOrder();
+        // The owner's pause and stop are state of their own: a held companion with no work still has to come back held.
         if (!manualPause
+                && !stoppedByOrder
                 && queue.jobCount() == 0
                 && queue.planCount() == 0
                 && queue.archives().isEmpty()
@@ -90,6 +92,7 @@ public final class TaskPersistenceCoordinator {
                 new QueueSave.Decoded(queue, activeJobs),
                 activations,
                 manualPause,
+                stoppedByOrder,
                 runner.retryCheckpoints().snapshot()));
     }
 
@@ -132,6 +135,8 @@ public final class TaskPersistenceCoordinator {
         if (saved.manualPause() && !companion.executionCoordinator().manualPause()) {
             companion.executionCoordinator().setManualPause(true);
         }
+        // The owner's stop outlives it too: an unfinished goal must not start asking for work again on its own.
+        if (saved.stoppedByOrder()) companion.executionCoordinator().markStoppedByOrder();
 
         JobQueue queue = saved.queue().queue();
         List<String> restored = new ArrayList<>();

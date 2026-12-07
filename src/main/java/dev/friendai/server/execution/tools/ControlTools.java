@@ -124,16 +124,21 @@ public final class ControlTools implements FeatureToolContributor {
 
     private static ToolResult stop(CompanionEntity companion, String what) {
         // A stop order holds the goal's own nudges until new work is given, so "stop" is not undone a minute later.
-        companion.executionCoordinator().markStoppedByOrder();
+        // A named stop counts only when it reached the named work; a name that matches nothing stopped nothing.
         return switch (StopScope.parse(what)) {
             case StopScope.Current ignored -> {
+                companion.executionCoordinator().markStoppedByOrder();
                 companion.executionCoordinator().stop(STOP_REASON);
                 yield ToolResult.ok("stopped");
             }
-            case StopScope.All ignored -> stopEverything(companion);
+            case StopScope.All ignored -> {
+                companion.executionCoordinator().markStoppedByOrder();
+                yield stopEverything(companion);
+            }
             case StopScope.Named named -> {
                 String name = named.name().replaceAll("\\s+", "_");
                 Optional<String> stopped = companion.executionCoordinator().stopNamed(name, STOP_REASON);
+                companion.executionCoordinator().noteOwnerNamedStop(stopped.isPresent());
                 if (stopped.isPresent()) {
                     yield ToolResult.ok("stopped " + stopped.get());
                 }

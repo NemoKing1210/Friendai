@@ -30,6 +30,10 @@ public final class SavedExecutionCodec {
         if (saved.manualPause()) {
             root.addProperty("manualPause", true);
         }
+        // Written whenever the stop holds: an idle companion that the owner just stopped has nothing else to save.
+        if (saved.stoppedByOrder()) {
+            root.addProperty("stoppedByOrder", true);
+        }
         if (!saved.activations().isEmpty()) {
             JsonArray activations = new JsonArray();
             for (SavedExecution.Activation activation : saved.activations()) {
@@ -95,12 +99,21 @@ public final class SavedExecutionCodec {
             if (queue.isEmpty()) return Optional.empty();
             boolean manualPause =
                     root.has("manualPause") && root.get("manualPause").getAsBoolean();
+            // An older document predates the stop, so it cannot claim the owner ended the work on purpose.
+            boolean stoppedByOrder = version >= SavedExecution.STOP_VERSION
+                    && root.has("stoppedByOrder")
+                    && root.get("stoppedByOrder").getAsBoolean();
             List<SavedExecution.Activation> activations = readActivations(root);
             if (activations == null) return Optional.empty();
             Map<Long, RetryCheckpoints.Entry> retryProgress = readRetries(root);
             if (retryProgress == null) return Optional.empty();
             return Optional.of(new SavedExecution(
-                    SavedExecution.CURRENT_VERSION, queue.get(), activations, manualPause, retryProgress));
+                    SavedExecution.CURRENT_VERSION,
+                    queue.get(),
+                    activations,
+                    manualPause,
+                    stoppedByOrder,
+                    retryProgress));
         } catch (RuntimeException invalid) {
             return Optional.empty();
         }

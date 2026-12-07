@@ -84,10 +84,70 @@ public class GoalTickTests {
         int intervalTicks = state.config().agent.goalTickSec * 20;
         h.runAfterDelay(intervalTicks + 20, () -> {
             h.assertFalse(recorder.sawNudge(), "a stop order must hold the goal's nudges; saw " + recorder.userLines);
-            // New work released the hold: once it ends, the unfinished goal is nudged again.
-            c.executionCoordinator().start(new dev.friendai.features.interaction.minecraft.task.WaitTask(5), "wait");
+            // New work released the hold: the owner's own order starts the restored work it was holding.
+            c.executionCoordinator()
+                    .start(
+                            new dev.friendai.features.interaction.minecraft.task.WaitTask(5),
+                            "wait",
+                            new Caller(player.getUUID(), "Steve", AccessLevel.OWNER),
+                            false);
             h.succeedWhen(() -> {
                 h.assertTrue(recorder.sawNudge(), "new work must release the hold; saw " + recorder.userLines);
+            });
+        });
+    }
+
+    /**
+     * The done criterion of item 275: the owner stops an active goal, the body is saved and reloaded, and the goal
+     * waits through several nudge intervals instead of restarting the work. The save is the body codec's own
+     * document, so the reload here is the one a world save performs.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2_400, environment = "friendai-gametest:goal_tick_stop")
+    public void a_stop_survives_a_reload_and_holds_goal_nudges(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        state.applyConfig(fastTicks("assistive"));
+        CompanionSessions brains = state.sessions();
+        Recorder recorder = new Recorder();
+        brains.setGatewayOverride(player.getUUID(), recorder);
+        var manager = CompanionManager.get(server);
+        CompanionEntity c = manager.summon(player);
+        brains.post(player.getUUID(), new BrainEvent.WorldNotice("ready"));
+        h.assertFalse(setGoal(c, player).error(), "set_goal failed");
+        ToolCall stop = new ToolCall("2", "stop", JsonParser.parseString("{}").getAsJsonObject(), "{}", null);
+        var stopped = GameTestToolRegistry.create(c, () -> 32)
+                .bind(c)
+                .execute(stop, new Caller(player.getUUID(), "Steve", AccessLevel.OWNER));
+        h.assertFalse(stopped.error(), "stop failed: " + stopped.content());
+
+        var persistence = state.taskPersistence();
+        var saved = persistence.capture(c.executionCoordinator()).orElseThrow();
+        h.assertTrue(saved.stoppedByOrder(), "the stop must travel with the save");
+        manager.dismiss(player);
+        CompanionEntity reopened = manager.summon(player);
+        persistence.restore(reopened, saved);
+        h.assertTrue(
+                reopened.executionCoordinator().stoppedByOrder(),
+                "the reload must bring the owner's stop back before the goal can ask again");
+
+        int intervalTicks = state.config().agent.goalTickSec * 20;
+        h.runAfterDelay(intervalTicks * 2 + 40, () -> {
+            h.assertFalse(
+                    recorder.sawNudge(),
+                    "a reloaded stop must hold the goal's nudges through several intervals; saw " + recorder.userLines);
+            // The owner's own order is what releases the stop; a direct command is that order here.
+            reopened.executionCoordinator()
+                    .start(
+                            new dev.friendai.features.interaction.minecraft.task.WaitTask(5),
+                            "wait",
+                            new Caller(player.getUUID(), "Steve", AccessLevel.OWNER),
+                            false);
+            h.succeedWhen(() -> {
+                h.assertTrue(
+                        recorder.sawNudge(),
+                        "new owner work must release the reloaded stop; saw " + recorder.userLines);
             });
         });
     }

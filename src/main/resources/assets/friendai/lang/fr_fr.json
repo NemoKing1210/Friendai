@@ -579,6 +579,7 @@
   "friendai.menu.hold": "En attente",
   "friendai.menu.hold.manual_pause": "En pause par vous",
   "friendai.menu.hold.owner_away": "Propriétaire absent",
+  "friendai.menu.hold.stopped": "Arrêté par vous",
   "friendai.menu.hold.paused": "Travail en pause",
   "friendai.menu.hold.combat": "En combat",
   "friendai.menu.hold.self_care": "Soins personnels",

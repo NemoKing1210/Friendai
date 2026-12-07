@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Your companion no longer goes back to work on its own after you stop it: a stop holds an unfinished goal, free time, routines and other automatic work across a world reload or a respawn, and the Control tab shows "Stopped by you" until your next order releases it.
 - Walking to an open spot at an angle other than straight along an axis or a diagonal is now one smooth line instead of a stop-and-aim at every block, and your companion goes around a wall beside that line instead of clipping it. Route legs keep the same floor height and head clearance the search checked.
 - Your companion no longer jumps into a ceiling: a step up, a recovery hop or a pillar jump checks for room above its real position, centres itself under the opening when the way is offset, and replans instead of bumping the same block again. A gap leap is cancelled if the block it was going to land on is gone before it leaves the ground.
 - A mining descent no longer pauses to plan at every landing: a run of verified step-downs is walked as one route, while the return-route and safety checks still apply to the whole run.

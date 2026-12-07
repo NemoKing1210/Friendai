@@ -579,6 +579,7 @@
   "friendai.menu.hold": "Удержание",
   "friendai.menu.hold.manual_pause": "Пауза от вас",
   "friendai.menu.hold.owner_away": "Хозяин не в игре",
+  "friendai.menu.hold.stopped": "Остановлено вами",
   "friendai.menu.hold.paused": "Работа приостановлена",
   "friendai.menu.hold.combat": "В бою",
   "friendai.menu.hold.self_care": "Забота о себе",

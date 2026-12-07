@@ -14,8 +14,14 @@ public record SavedExecution(
         QueueSave.Decoded queue,
         java.util.List<Activation> activations,
         boolean manualPause,
+        boolean stoppedByOrder,
         Map<Long, RetryCheckpoints.Entry> retryProgress) {
-    public static final int CURRENT_VERSION = 5;
+    /** The format that carries the owner's own stop beside the pause; older documents read it as not stopped. */
+    public static final int CURRENT_VERSION = 6;
+    /** The first format that writes the stop; a document that predates it cannot claim the owner ended the work. */
+    public static final int STOP_VERSION = 6;
+    /** The format before the stop was saved; the stop reads as absent. */
+    public static final int PRE_STOP_VERSION = 5;
     /** The format before several activations travelled together; it carried one task, budget and timeout. */
     public static final int SINGLE_ACTIVATION_VERSION = 4;
     /** The format before the active clock was saved; such a document starts a fresh activation clock. */
@@ -77,12 +83,13 @@ public record SavedExecution(
         return activations.isEmpty() ? null : activations.getFirst().state();
     }
 
-    /** A document from before the pause was saved: it cannot claim the owner paused the work. */
+    /** A document from before the pause was saved: it cannot claim the owner paused or stopped the work. */
     public SavedExecution(int version, QueueSave.Decoded queue, TaskState activeTask) {
         this(
                 version < LEGACY_VERSION ? LEGACY_VERSION : CURRENT_VERSION,
                 queue,
                 activeTask == null ? java.util.List.of() : java.util.List.of(new Activation(0, activeTask, 0, 0)),
+                false,
                 false,
                 Map.of());
     }
@@ -94,6 +101,18 @@ public record SavedExecution(
                 queue,
                 activeTask == null ? java.util.List.of() : java.util.List.of(new Activation(0, activeTask, 0, 0)),
                 manualPause,
+                false,
+                Map.of());
+    }
+
+    /** The same state at the current format version, carrying the owner's pause and stop. */
+    public SavedExecution(QueueSave.Decoded queue, TaskState activeTask, boolean manualPause, boolean stoppedByOrder) {
+        this(
+                CURRENT_VERSION,
+                queue,
+                activeTask == null ? java.util.List.of() : java.util.List.of(new Activation(0, activeTask, 0, 0)),
+                manualPause,
+                stoppedByOrder,
                 Map.of());
     }
 
@@ -108,6 +127,7 @@ public record SavedExecution(
                 queue,
                 activeTask == null ? java.util.List.of() : java.util.List.of(new Activation(0, activeTask, 0, 0)),
                 manualPause,
+                false,
                 retryProgress);
     }
 
@@ -126,6 +146,7 @@ public record SavedExecution(
                         ? java.util.List.of()
                         : java.util.List.of(new Activation(0, activeTask, activeElapsedTicks, activeTimeoutSec)),
                 manualPause,
+                false,
                 retryProgress);
     }
 }

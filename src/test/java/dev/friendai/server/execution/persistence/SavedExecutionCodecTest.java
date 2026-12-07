@@ -72,6 +72,41 @@ class SavedExecutionCodecTest {
     }
 
     @Test
+    void roundTripsTheOwnersStopAndAPreviousDocumentReadsAsNotStopped() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        String stopped =
+                SavedExecutionCodec.encode(new SavedExecution(new QueueSave.Decoded(queue, 0), null, false, true));
+        assertTrue(stopped.contains("\"stoppedByOrder\":true"));
+        SavedExecution decoded =
+                SavedExecutionCodec.decode(stopped, QueueLimits.DEFAULTS).orElseThrow();
+        assertTrue(decoded.stoppedByOrder(), "the stop survives the round trip");
+        assertFalse(decoded.manualPause(), "a stop is not the owner's pause");
+        assertEquals(SavedExecution.CURRENT_VERSION, decoded.version());
+
+        String unstopped = SavedExecutionCodec.encode(new SavedExecution(new QueueSave.Decoded(queue, 0), null, false));
+        assertFalse(unstopped.contains("stoppedByOrder"), "a companion that was not stopped carries no field");
+
+        // A document written before the stop existed: a field it could not have written is not read from a version
+        // that predates it. The payload is built at the old shape, then given the field to prove the version gate.
+        String previous = unstopped
+                .replace(
+                        "\"version\":" + SavedExecution.CURRENT_VERSION,
+                        "\"version\":" + SavedExecution.PRE_STOP_VERSION)
+                .replaceFirst("\\{", "{\"stoppedByOrder\":true,");
+        SavedExecution preStop =
+                SavedExecutionCodec.decode(previous, QueueLimits.DEFAULTS).orElseThrow();
+        assertFalse(
+                preStop.stoppedByOrder(),
+                "a document written before the stop existed cannot claim the owner ended the work");
+        String legacy = unstopped.replace("\"version\":" + SavedExecution.CURRENT_VERSION, "\"version\":1");
+        assertFalse(
+                SavedExecutionCodec.decode(legacy, QueueLimits.DEFAULTS)
+                        .orElseThrow()
+                        .stoppedByOrder(),
+                "a legacy document reads as not stopped");
+    }
+
+    @Test
     void roundTripsTheProgressARetryResumes() {
         JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
         long plan = queue.addPlan(
@@ -198,6 +233,7 @@ class SavedExecutionCodecTest {
                 List.of(
                         new SavedExecution.Activation(first, new TaskState("mine_blocks", "cell 3"), 30, 120),
                         new SavedExecution.Activation(second, new TaskState("place_block", "x 4"), 5, 60)),
+                false,
                 false,
                 Map.of());
 

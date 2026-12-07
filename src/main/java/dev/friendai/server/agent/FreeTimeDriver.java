@@ -338,6 +338,8 @@ public final class FreeTimeDriver {
         String hint = wish == null ? "" : wish.strip();
         if (origin == FreeTime.Origin.COMMAND) {
             lastOwnerActivity.put(owner, now - config.get().autonomy.resumeAfterSec * 1000L);
+            // The owner asking for free time is new work: it ends the stop their last order began.
+            companion.executionCoordinator().releaseStopForOwnerWork();
         }
         facts.invalidate(owner);
         brains.ensureBrain(owner); // its task listener reports how free-time plans end
@@ -601,7 +603,9 @@ public final class FreeTimeDriver {
         }
         if (!state.on()) {
             // An idle start means the owner left the companion without work: they must have been here this run.
+            // An owner's stop also means "stay idle": free time waits for a new order instead of starting itself.
             if (wasOnlineThisRun(owner, online)
+                    && !runner.stoppedByOrder()
                     && IdleStartPolicy.shouldStart(
                             state,
                             s,
@@ -811,6 +815,8 @@ public final class FreeTimeDriver {
         String reason;
         if (runner.manualPause()) {
             reason = "the owner paused the work";
+        } else if (runner.stoppedByOrder()) {
+            reason = "the owner stopped the work";
         } else if (ownerGoalActive || runner.busyWithOther() || runner.ownerWorkQueued()) {
             reason = "the owner's work comes first";
         } else {
@@ -1020,7 +1026,9 @@ public final class FreeTimeDriver {
                     if (state.shift() == null || state.shift().planId() != 0) return;
                     companion.executionCoordinator().markAutonomousPlan(planId);
                     freeTimeService.linkPlan(owner, planId);
-                });
+                },
+                // Free time is the companion's own work: it never releases the owner's stop.
+                false);
         Matcher matcher = PLAN_ID.matcher(result.content());
         if (result.error() || !matcher.find()) {
             FriendaiMod.LOGGER.debug("Free-time plan refused: {}", result.content());

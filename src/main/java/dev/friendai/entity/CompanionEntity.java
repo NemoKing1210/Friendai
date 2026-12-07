@@ -590,6 +590,8 @@ public class CompanionEntity extends PathfinderMob {
                 || !idle()
                 || executionCoordinator.hasWork()
                 || executionCoordinator.paused()
+                // The owner ended the work: bed rest is automatic work and waits for their next order.
+                || executionCoordinator.stoppedByOrder()
                 || getTarget() != null
                 || isSleeping()) {
             automaticBedSearchTicks = 0;
@@ -611,7 +613,10 @@ public class CompanionEntity extends PathfinderMob {
      * something else is simply forgotten.
      */
     private void fetchBackLeftStations() {
-        if (executionCoordinator.paused() || !idle()) {
+        if (executionCoordinator.paused()
+                // Collecting a left station is automatic work, so it waits for the order that follows a stop.
+                || executionCoordinator.stoppedByOrder()
+                || !idle()) {
             return;
         }
         long now = level().getGameTime();

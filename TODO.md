@@ -384,7 +384,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
 The expedition systems follow-up starts at item 275. Items 275–277 set the cancellation, evidence and replay contracts. Items 278–279 cover readiness and safe recovery. Items 280–282 improve planning guidance, grounding and owner feedback. Use these tasks with the existing goal and execution mechanisms in items 250–260.
 
-- [ ] **275. Preserve owner stop across a restart.**
+- [x] **275. Preserve owner stop across a restart.**
 
   **Problem and files.** `src/main/java/dev/friendai/server/execution/tools/ControlTools.java:125` marks an explicit stop. `src/main/java/dev/friendai/server/agent/AgentIdleTick.java:123` checks that marker before requesting more work. `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:392` reads it from live state. `src/main/java/dev/friendai/server/execution/persistence/TaskPersistenceCoordinator.java:52` saves the owner's manual pause but has no durable stop marker. An active goal can start asking for work again after reload.
 

@@ -160,6 +160,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     /** The owner asked for a hold; a later join must not undo it. */
     private boolean manualPause;
 
+    /** The owner ended the work on purpose; only new owner work releases it, and a save carries it. */
     private boolean stoppedByOrder;
 
     /**
@@ -397,6 +398,28 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         stoppedByOrder = true;
     }
 
+    /**
+     * An owner's named stop is a stop order only when it reached the named work; a name that matches nothing leaves
+     * the goal's own nudges running.
+     */
+    public void noteOwnerNamedStop(boolean matched) {
+        if (matched) markStoppedByOrder();
+    }
+
+    /**
+     * An owner path that begins real work without queueing a step of its own — an owner's free-time wish, for example
+     * — still counts as new owner work and releases the stop. Only the work this call releases starts now: a
+     * restored activation the stop was holding waits for the task this owner work begins to give the body up.
+     */
+    public void releaseStopForOwnerWork() {
+        releaseOwnerStop(true);
+    }
+
+    /** Releases a stop when the owner gives new work; automatic work never calls this. */
+    private void releaseOwnerStop(boolean released) {
+        if (released) stoppedByOrder = false;
+    }
+
     public void suspend() {
         suspended = true;
         holdBody();
@@ -450,17 +473,22 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     /**
      * Starts the restored activations the save carried once the runner may run: the owner is back and the owner's
      * pause — which may have come back with the save — is released. One takes the body; the rest stay queued here and
-     * are started one at a time as the body frees, so every saved checkpoint keeps its own job and budget.
+     * are started one at a time as the body frees, so every saved checkpoint keeps its own job and budget. A restored
+     * activation under the owner's stop waits for the owner's next order, exactly as a paused one waits for its pause
+     * to end.
      */
     private void startPendingRestoredTask() {
         if (suspended) {
             return; // Kept for the next resume: a manual pause must not start what it was holding.
         }
         if (pendingRestored.isEmpty()) return;
+        // The owner's stop holds what the save restored until new owner work releases it.
+        if (stoppedByOrder) return;
         for (RestoredActivation activation : java.util.List.copyOf(pendingRestored)) {
             long jobId = activation.jobId();
             if (jobId == 0) {
-                // A stand-alone task has no queue row of its own and waits for the owner, never for a job.
+                // A stand-alone task has no queue row of its own and waits for the owner, never for a job. The work
+                // the owner's stop ended also restores as a stand-alone task, so a stop holds it until the next order.
                 if (companion.owner().isEmpty()) continue;
                 pendingRestored.remove(activation);
                 restore(activation.task(), activation.elapsedTicks(), activation.timeoutSec());
@@ -512,11 +540,13 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     /**
      * Why no work runs, as a stable token the menu translates: the owner's own pause first, then the owner being
-     * away, the server-wide switch, and finally a temporary hold such as combat. Empty while work may run.
+     * away, the owner's stop, the server-wide switch, and finally a temporary hold such as combat. Empty while work
+     * may run.
      */
     public String holdReason() {
         if (manualPause) return "manual_pause";
         if (companion.owner().isEmpty()) return "owner_away";
+        if (stoppedByOrder) return "stopped";
         if (paused) return "paused";
         HoldReason temporary = holds.first();
         return temporary == null ? "" : temporary.name().toLowerCase(java.util.Locale.ROOT);
@@ -842,7 +872,16 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
      * the failed attempt's progress to the new job, which a synchronous start would otherwise overtake.
      */
     public long enqueue(QueuedStep step, StepFactory factory, java.util.function.LongConsumer prepare) {
-        return inTransition(() -> enqueueActive(step, factory, prepare));
+        return enqueue(step, factory, prepare, true);
+    }
+
+    /**
+     * The same enqueue, with whether this job is the owner's new work. Automatic work — free time, a routine, a reflex
+     * — queues with {@code releaseStop} false, so it neither runs past nor clears the owner's stop.
+     */
+    public long enqueue(
+            QueuedStep step, StepFactory factory, java.util.function.LongConsumer prepare, boolean releaseStop) {
+        return inTransition(() -> enqueueActive(step, factory, prepare, releaseStop));
     }
 
     /** The invocation the runner is inside, so a job queued by a tool call can keep its provenance. */
@@ -865,9 +904,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
     }
 
-    private long enqueueActive(QueuedStep step, StepFactory factory, java.util.function.LongConsumer prepare) {
+    private long enqueueActive(
+            QueuedStep step, StepFactory factory, java.util.function.LongConsumer prepare, boolean releaseStop) {
         syncSettings();
-        stoppedByOrder = false;
+        releaseOwnerStop(releaseStop);
         requireCreativeAuthorization(step.principal(), step.creativeSensitive());
         Job job = queueDriver.enqueue(step);
         if (invocationContext != LogContext.NONE) {
@@ -891,7 +931,18 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             List<StepFactory> stepFactories,
             PlanOptions options,
             java.util.function.LongConsumer prepare) {
-        return inTransition(() -> enqueuePlanActive(goal, steps, stepFactories, options, prepare));
+        return enqueuePlan(goal, steps, stepFactories, options, prepare, true);
+    }
+
+    /** The same enqueue, with whether this plan is the owner's new work or automatic work that cannot release a stop. */
+    public long enqueuePlan(
+            String goal,
+            List<QueuedStep> steps,
+            List<StepFactory> stepFactories,
+            PlanOptions options,
+            java.util.function.LongConsumer prepare,
+            boolean releaseStop) {
+        return inTransition(() -> enqueuePlanActive(goal, steps, stepFactories, options, prepare, releaseStop));
     }
 
     private long enqueuePlanActive(
@@ -899,9 +950,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             List<QueuedStep> steps,
             List<StepFactory> stepFactories,
             PlanOptions options,
-            java.util.function.LongConsumer prepare) {
+            java.util.function.LongConsumer prepare,
+            boolean releaseStop) {
         syncSettings();
-        stoppedByOrder = false;
+        releaseOwnerStop(releaseStop);
         if (steps.size() != stepFactories.size())
             throw new IllegalArgumentException("steps and queueDriver.factories differ");
         for (QueuedStep step : steps) requireCreativeAuthorization(step.principal(), step.creativeSensitive());
@@ -928,7 +980,18 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             PlanOptions options,
             Map<String, PlanStepFactory> stepFactories,
             java.util.function.LongConsumer prepare) {
-        return inTransition(() -> enqueuePlanActive(goal, definition, options, stepFactories, prepare));
+        return enqueuePlan(goal, definition, options, stepFactories, prepare, true);
+    }
+
+    /** The same structured-plan enqueue, with whether this plan is the owner's new work. */
+    public long enqueuePlan(
+            String goal,
+            PlanDefinition definition,
+            PlanOptions options,
+            Map<String, PlanStepFactory> stepFactories,
+            java.util.function.LongConsumer prepare,
+            boolean releaseStop) {
+        return inTransition(() -> enqueuePlanActive(goal, definition, options, stepFactories, prepare, releaseStop));
     }
 
     private long enqueuePlanActive(
@@ -936,9 +999,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             PlanDefinition definition,
             PlanOptions options,
             Map<String, PlanStepFactory> stepFactories,
-            java.util.function.LongConsumer prepare) {
+            java.util.function.LongConsumer prepare,
+            boolean releaseStop) {
         syncSettings();
-        stoppedByOrder = false;
+        releaseOwnerStop(releaseStop);
         for (PlanNode node : definition.nodes()) validateStructuredAuthorization(node);
         facts();
         // The queue clock, not the world clock: every progress guard of this plan measures the same ticks.
@@ -986,15 +1050,23 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     /**
      * The same start, recording who asked for it: a command, the companion's own decision or the owner's menu. The
-     * origin only labels the activation; it never changes what runs.
+     * origin labels the activation and decides whether it is the owner's new work: an autonomous start never releases
+     * an owner's stop, while a command or menu start does.
      */
     public int start(Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
-        return inTransition(() -> startActive(task, toolName, caller, creativeSensitive, origin));
+        return inTransition(() -> startActive(task, toolName, caller, creativeSensitive, origin, releasesStop(origin)));
     }
 
-    private int startActive(Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
-        // New work given after a stop order releases the hold on goal nudges.
-        stoppedByOrder = false;
+    /** Whether a direct activation with this origin is owner work that releases a stop. */
+    static boolean releasesStop(String origin) {
+        return !ORIGIN_AUTONOMY.equals(origin);
+    }
+
+    private int startActive(
+            Task task, String toolName, Caller caller, boolean creativeSensitive, String origin, boolean releaseStop) {
+        // New work given after a stop order releases the hold on goal nudges; automatic work leaves it alone. The
+        // restored activations the stop was holding wait until this task gives the body up.
+        releaseOwnerStop(releaseStop);
         CreativeActionContext actionContext = actionContext(caller, creativeSensitive);
         requireCreativeAuthorization(actionContext == null ? null : actionContext.principal(), creativeSensitive);
         ActiveTask current = activeTask();
@@ -1035,6 +1107,8 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     private void interruptActive(Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
+        // An owner's urgent order is new work; a reflex interrupting its own task is not.
+        releaseOwnerStop(releasesStop(origin));
         CreativeActionContext actionContext = actionContext(caller, creativeSensitive);
         requireCreativeAuthorization(actionContext == null ? null : actionContext.principal(), creativeSensitive);
         ActiveTask current = activeTask();
@@ -1439,7 +1513,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             resumeFrozen();
             return;
         }
-        if (!startNextQueued()) startDefault();
+        // The same order the idle path uses: ready queued work, a restored activation still waiting for the body,
+        // then the follow. Without the restored step a task the owner's stop was holding would wait forever.
+        startNextOrDefault();
     }
 
     int begin(Task task, String name, boolean emit, boolean interrupt) {
@@ -2392,15 +2468,17 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         if (restoredTask == null) return;
         Job activeJob =
                 activeJobId == 0 ? null : queueDriver.queue().job(activeJobId).orElse(null);
+        // The owner's stop is a hold like a suspension: the saved work waits for the owner's next order.
+        boolean held = suspended || stoppedByOrder;
         if (activeJob != null && activeJob.state() == JobState.RUNNING) {
-            if (suspended) {
+            if (held) {
                 pendingRestored.add(
                         new RestoredActivation(restoredTask, activeJob.id(), elapsedActiveTicks, timeoutSec));
             } else {
                 startRestoredTask(restoredTask, activeJob, elapsedActiveTicks, timeoutSec);
             }
         } else if (activeJob == null) {
-            if (suspended) {
+            if (held) {
                 pendingRestored.add(new RestoredActivation(restoredTask, 0, elapsedActiveTicks, timeoutSec));
             } else {
                 restore(restoredTask, elapsedActiveTicks, timeoutSec);
@@ -2420,7 +2498,8 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 if (job == null || job.state() != JobState.RUNNING) continue;
                 StepFactory factory = restoredFactories.get(job.id());
                 if (factory != null) queueDriver.addFactory(job.id(), factory);
-                if (suspended || activeTask() != null) {
+                // Under the owner's stop a restored activation waits with the others, like one held by a suspension.
+                if (suspended || stoppedByOrder || activeTask() != null) {
                     pendingRestored.add(activation);
                 } else {
                     startRestoredTask(activation.task(), job, activation.elapsedTicks(), activation.timeoutSec());

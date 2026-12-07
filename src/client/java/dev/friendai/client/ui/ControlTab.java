@@ -594,6 +594,7 @@ final class ControlTab extends StatefulMenuTab {
                         switch (reason) {
                             case "manual_pause" -> "friendai.menu.hold.manual_pause";
                             case "owner_away" -> "friendai.menu.hold.owner_away";
+                            case "stopped" -> "friendai.menu.hold.stopped";
                             case "paused" -> "friendai.menu.hold.paused";
                             case "combat" -> "friendai.menu.hold.combat";
                             case "self_care" -> "friendai.menu.hold.self_care";

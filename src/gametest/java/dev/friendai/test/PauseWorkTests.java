@@ -18,6 +18,7 @@ import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
 import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
+import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -276,6 +277,77 @@ public class PauseWorkTests {
                 "a restored queue job starts when the owner returns");
         coordinator.stop("test over");
         h.succeed();
+    }
+
+    @GameTest(maxTicks = 40)
+    public void aSavedStopSurvivesRestartAndOnlyOwnerWorkReleasesIt(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "stop-owner", 2, 2, 2, true).player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        CompanionManager.get(h.getLevel().getServer()).register(companion);
+        var persistence = GameTestSupport.runtime(h).taskPersistence();
+        var coordinator = companion.executionCoordinator();
+        coordinator.resume();
+        coordinator.markStoppedByOrder();
+
+        var saved = persistence.capture(coordinator).orElseThrow();
+        h.assertTrue(saved.stoppedByOrder(), "the save must carry the owner's stop");
+        // A fresh body: the runner of a reloaded companion starts unstopped before the save is read.
+        var reloaded = h.spawn(FriendaiEntities.COMPANION, 5, 2, 5);
+        reloaded.setOwner(owner.getUUID());
+        CompanionManager.get(h.getLevel().getServer()).register(reloaded);
+        var again = reloaded.executionCoordinator();
+        again.resume();
+        h.assertFalse(again.stoppedByOrder(), "a fresh body starts without the stop");
+        persistence.restore(reloaded, saved);
+
+        h.assertTrue(again.stoppedByOrder(), "the saved stop must come back with the work");
+        h.assertValueEqual(again.holdReason(), "stopped", "the panel names the owner's stop");
+        again.start(new CountingTask(), "counting", null, false, ExecutionCoordinator.ORIGIN_AUTONOMY);
+        h.assertTrue(again.stoppedByOrder(), "an autonomous start must not release the owner's stop");
+
+        again.start(new CountingTask(), "counting", null, false, ExecutionCoordinator.ORIGIN_COMMAND);
+        h.assertFalse(again.stoppedByOrder(), "an owner's new order releases the stop");
+        h.assertValueEqual(again.holdReason(), "", "a released stop holds nothing");
+        again.stop("test over");
+        h.succeed();
+    }
+
+    @GameTest(maxTicks = 40)
+    public void aStopKeepsARestoredActivationUntilTheOwnerStartsNewWork(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "stop-restored-owner", 2, 2, 2, true)
+                .player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        CompanionManager.get(h.getLevel().getServer()).register(companion);
+        CountingTask task = new CountingTask();
+        var coordinator = companion.executionCoordinator();
+        coordinator.suspend();
+        coordinator.installRestoredState(
+                new QueueSave.Decoded(new JobQueue(QueueLimits.DEFAULTS), 0), Map.of(), Map.of(), task);
+        h.assertTrue(!task.started, "a suspended restore must not start");
+
+        coordinator.markStoppedByOrder();
+        coordinator.resume();
+        h.assertTrue(!task.started, "the owner's stop must hold a restored activation until new work");
+        h.assertTrue(coordinator.current().isEmpty(), "restored work must not take the body under the stop");
+
+        // The owner's order owns the body first; once it ends, the restored work resumes without another nudge.
+        coordinator.start(
+                finishingTask("owner_order", new int[1]),
+                "owner_order",
+                null,
+                false,
+                ExecutionCoordinator.ORIGIN_COMMAND);
+        h.assertTrue(!coordinator.stoppedByOrder(), "the owner's new order releases the stop");
+        h.assertTrue(!task.started, "the restored work waits for the body the owner's order holds");
+        h.succeedWhen(() -> {
+            coordinator.tick();
+            h.assertTrue(task.started, "the restored work must start once the owner's order ends");
+        });
     }
 
     @GameTest(maxTicks = 40)

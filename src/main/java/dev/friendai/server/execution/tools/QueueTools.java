@@ -391,6 +391,26 @@ public final class QueueTools implements FeatureToolContributor {
             Runnable recordStart,
             dev.friendai.agent.goal.OrderIntent order,
             java.util.function.LongConsumer onQueued) {
+        return addPlan(access, c, caller, args, all, linkGoal, denied, recordStart, order, onQueued, true);
+    }
+
+    /**
+     * The same enqueue, with whether this plan is the owner's new work. Automatic work — free time, a routine, a
+     * planner answer for an existing goal — queues with {@code releaseStop} false so it neither runs past nor clears
+     * the owner's stop.
+     */
+    public static ToolResult addPlan(
+            QueueToolAccess access,
+            CompanionEntity c,
+            Caller caller,
+            JsonObject args,
+            Map<String, TaskToolDefinition> all,
+            boolean linkGoal,
+            java.util.Set<String> denied,
+            Runnable recordStart,
+            dev.friendai.agent.goal.OrderIntent order,
+            java.util.function.LongConsumer onQueued,
+            boolean releaseStop) {
         JsonArray input = args.getAsJsonArray("steps");
         String forbidden = findDeniedTool(input, denied);
         if (forbidden != null)
@@ -491,7 +511,11 @@ public final class QueueTools implements FeatureToolContributor {
                         .toList();
                 id = c.executionCoordinator()
                         .enqueuePlan(
-                                goal, steps, factories, new PlanOptions(priority, policy, time, autoRepair), planId -> {
+                                goal,
+                                steps,
+                                factories,
+                                new PlanOptions(priority, policy, time, autoRepair),
+                                planId -> {
                                     QueueOptimizer.apply(
                                             c.executionCoordinator().queue(), planId, mergePolicy(all));
                                     registerFactories(
@@ -502,7 +526,8 @@ public final class QueueTools implements FeatureToolContributor {
                                                     .toList(),
                                             allowed);
                                     attach.accept(planId);
-                                });
+                                },
+                                releaseStop);
             } else {
                 id = c.executionCoordinator()
                         .enqueuePlan(
@@ -513,7 +538,8 @@ public final class QueueTools implements FeatureToolContributor {
                                 // admits later cannot leave the tree with an action it cannot build; each emission
                                 // still re-checks the step's own principal and access before it runs.
                                 planFactories(access, all),
-                                attach);
+                                attach,
+                                releaseStop);
             }
         } catch (IllegalArgumentException e) {
             return ToolResult.error("Invalid plan: " + e.getMessage());
