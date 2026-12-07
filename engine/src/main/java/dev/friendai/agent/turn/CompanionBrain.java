@@ -1508,6 +1508,38 @@ public final class CompanionBrain {
         memory.seed(kept);
     }
 
+    /**
+     * Settles call correlation before anything is remembered or run. An id the provider repeated is made unique with a
+     * {@code #n} suffix, so two calls with distinct ids and equal arguments still run independently and the transcript
+     * stays unambiguous. A call with no id at all is kept for its ordered error result; it carries a placeholder that
+     * no other call can collide with, and it is refused before it can touch the world.
+     */
+    static List<ToolCall> correlationSettled(List<ToolCall> calls) {
+        if (calls.isEmpty()) return List.of();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        List<ToolCall> settled = new ArrayList<>(calls.size());
+        int index = 0;
+        for (ToolCall call : calls) {
+            index++;
+            if (!call.hasId()) {
+                settled.add(call.withId(ToolCall.UNMATCHED_ID_PREFIX + index));
+                continue;
+            }
+            if (seen.add(call.id())) {
+                settled.add(call);
+                continue;
+            }
+            // A repeated id: keep the call, give it a suffix no other call in this response uses.
+            int suffix = 2;
+            String candidate;
+            do {
+                candidate = call.id() + "#" + suffix++;
+            } while (!seen.add(candidate));
+            settled.add(call.withId(candidate));
+        }
+        return List.copyOf(settled);
+    }
+
     /** Whether the tool results belonging to the assistant message at {@code at} are all present below it. */
     private static boolean answeredBelow(java.util.List<Message> snapshot, int at, int calls) {
         int answered = 0;
@@ -1715,12 +1747,15 @@ public final class CompanionBrain {
         // A provider envelope can carry a call with no name (a missing function block or a truncated stream). It is
         // named here, before the assistant message is remembered, so the refusal and every later echo of this turn
         // carry a string: a null name would break the offered-name check and poison the next request.
+        // Correlation is settled in the same pass: a duplicate id is made unique so two calls still run, and a call
+        // with no id at all is refused before it can touch the world, because the provider could not match its
+        // result to the call.
         List<ToolCall> calls = wordsOnly
                 ? List.of()
-                : response.toolCalls().stream()
+                : correlationSettled(response.toolCalls().stream()
                         .filter(java.util.Objects::nonNull)
                         .map(ToolCall::normalized)
-                        .toList();
+                        .toList());
         Message heldAssistant = null;
         if (!raw.isBlank() || !calls.isEmpty()) {
             String remembered = spoken != null ? spoken : (raw.isBlank() ? raw : ReplyGuard.SILENT);
@@ -1744,7 +1779,12 @@ public final class CompanionBrain {
         for (ToolCall call : calls) {
             ToolResult result;
             observe(o -> o.onToolCall(call));
-            if (!offeredTools.contains(call.name())) {
+            if (!call.hasId()) {
+                // The provider sent no id (or a blank one): nothing in a later transcript could say which result is
+                // this call's, so it runs nothing and keeps its ordered place as an error result.
+                result = ToolResult.error("this tool call had no id, so it was not run");
+                LOGGER.debug("Refused an {} call with no id", call.name());
+            } else if (!offeredTools.contains(call.name())) {
                 // The request did not carry this schema, so the call was written from memory or from another turn.
                 // Refusing it without running anything keeps the provider's id and order while nothing changes.
                 result = notOffered(call.name());

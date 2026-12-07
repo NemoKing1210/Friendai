@@ -364,6 +364,45 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aRepeatedProviderIdRunsBothCallsOnceWithDistinctIds() {
+        routedToolbox(false);
+        gateway.enqueue(calls("", call("dup", "mine_blocks"), call("dup", "mine_blocks")));
+        gateway.enqueue(text("Mined twice."));
+
+        brain.post(said("gather some stone"));
+
+        assertEquals(List.of("mine_blocks", "mine_blocks"), tools.executed, "both calls run, exactly once each");
+        FakeGateway.Request next = gateway.requests.get(1);
+        Message assistant = next.messages().stream()
+                .filter(m -> m.role() == Role.ASSISTANT && !m.toolCalls().isEmpty())
+                .findFirst()
+                .orElseThrow();
+        List<String> envelope = assistant.toolCalls().stream().map(c -> c.id()).toList();
+        assertEquals(2, envelope.size(), "the envelope keeps both calls");
+        assertTrue(envelope.get(0).startsWith("dup"), "the first call keeps the provider id: " + envelope);
+        assertEquals(envelope.get(0) + "#2", envelope.get(1), "the repeat gets a unique id: " + envelope);
+        assertEquals(
+                envelope,
+                toolResults(next).stream().map(Message::toolCallId).toList(),
+                "one ordered result per distinct call");
+    }
+
+    @Test
+    void aCallWithoutACorrelationIdNeverRuns() {
+        routedToolbox(false);
+        gateway.enqueue(calls("", call(null, "mine_blocks"), call(" ", "mine_blocks")));
+        gateway.enqueue(text("I could not start that work."));
+
+        brain.post(said("gather some stone"));
+
+        assertEquals(List.of(), tools.executed, "an uncorrelated call cannot touch the world");
+        List<Message> results = toolResults(gateway.requests.get(1));
+        assertEquals(2, results.size(), "each call keeps its ordered refusal: " + results);
+        assertTrue(results.get(0).text().contains("had no id"), results.get(0).text());
+        assertTrue(results.get(1).text().contains("had no id"), results.get(1).text());
+    }
+
+    @Test
     void routingOffRunsEveryCallBecauseEverySchemaWasOffered() {
         routedToolbox(false);
         gateway.enqueue(calls("", call("m1", "mine_blocks")));

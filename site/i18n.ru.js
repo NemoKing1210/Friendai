@@ -654,6 +654,8 @@ const RU = {
   "Become an error result, never an exception.": "Становятся результатом-ошибкой, а не исключением.",
   "Ordered tool calls": "Упорядоченные вызовы",
   "Nameless calls": "Вызовы без имени",
+  "Correlated calls": "Связанные вызовы",
+  "A duplicated tool-call id from a provider is made unique so each call runs once, and a call with no id is refused before it can act.": "Повторяющийся идентификатор вызова инструмента от провайдера делается уникальным, поэтому каждый вызов выполняется один раз, а вызов без идентификатора отклоняется до каких-либо действий.",
   "Malformed arguments": "Некорректные аргументы",
   "Arguments sent as text instead of an object are refused before any default applies, so a garbled call cannot cancel work by accident.": "Аргументы, присланные текстом вместо объекта, отклоняются до подстановки значений по умолчанию, поэтому искажённый вызов не может случайно отменить работу.",
   "A provider tool call with no name is refused with an explanation and never freezes the turn, so the rest of the reply and the next message still work.": "Вызов инструмента без имени отклоняется с пояснением и никогда не подвешивает ход, поэтому остальная часть ответа и следующее сообщение продолжают работать.",
