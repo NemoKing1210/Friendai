@@ -78,6 +78,45 @@ class CompanionBrainPrivacyTest {
     }
 
     @Test
+    void anAudienceChangeSplitsTheOrderedStreamInsteadOfReorderingIt() {
+        CompletableFuture<dev.friendai.agent.llm.model.LlmResponse> pending = gateway.enqueuePending();
+        gateway.enqueue(text("A done."));
+        gateway.enqueue(text("B done."));
+        gateway.enqueue(text("C done."));
+        brain.post(new BrainEvent.WorldNotice("ready"));
+        brain.post(said("A: build the wall", Audience.PUBLIC));
+        brain.post(said("B: no, use sandstone", Audience.PRIVATE));
+        brain.post(said("C: start now", Audience.PUBLIC));
+        pending.complete(text("Noted."));
+
+        assertEquals(4, gateway.requests.size(), "each audience change starts its own turn");
+        assertTrue(
+                newestPlayerLine(gateway.requests.get(1)).contains("A: build the wall"), "the first command ran first");
+        assertTrue(
+                newestPlayerLine(gateway.requests.get(2)).contains("B: no, use sandstone"),
+                "the correction ran after the command it corrects, not before it: "
+                        + newestPlayerLine(gateway.requests.get(2)));
+        assertTrue(newestPlayerLine(gateway.requests.get(3)).contains("C: start now"), "the newest line ran last");
+        assertEquals(
+                List.of(Audience.PUBLIC, Audience.PRIVATE, Audience.PUBLIC),
+                speaker.audiences.subList(1, 4),
+                "each reply kept the audience of its own line");
+        assertEquals(
+                List.of("A done.", "B done.", "C done."),
+                speaker.said.subList(1, 4),
+                "the replies follow the order the owner gave them");
+    }
+
+    /** The newest player line of one request, without the conversation history behind it. */
+    private static String newestPlayerLine(FakeGateway.Request request) {
+        return request.messages().stream()
+                .filter(message -> message.role() == dev.friendai.agent.llm.model.Role.USER)
+                .reduce((first, second) -> second)
+                .map(Message::text)
+                .orElseThrow(() -> new AssertionError("no player line in " + request.messages()));
+    }
+
+    @Test
     void theSeedOfAPublicConversationNeverHoldsAPrivateLine() {
         List<List<Message>> asked = new ArrayList<>();
         brain.setRecentConversationSource(new RecentConversationSource() {

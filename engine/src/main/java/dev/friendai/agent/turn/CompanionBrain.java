@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -835,6 +836,9 @@ public final class CompanionBrain {
         UUID principal = principalOf(queue.peekFirst());
         // A turn never mixes a public line with a private one: a private voice line and a later typed line of the
         // same player start separate turns, so a public request cannot repeat what was whispered to the companion.
+        // The split is at the boundary, not by audience: once the queued lines switch between private and public,
+        // the later ones wait for their own turn. Removing every line of one audience from the whole queue would let
+        // a newer correction run before an older command the owner spoke first.
         boolean privateBatch = queue.stream()
                 .filter(event -> principalOf(event).equals(principal))
                 .filter(event -> event instanceof BrainEvent.PlayerSaid)
@@ -842,16 +846,21 @@ public final class CompanionBrain {
                 .map(event -> !((BrainEvent.PlayerSaid) event).audience().broadcast())
                 .orElse(false);
         List<BrainEvent> batch = new ArrayList<>();
-        queue.removeIf(event -> {
+        // Walk the queue in order: this principal's events join the batch, another principal's events stay for its
+        // own turn, and the first player line of the other audience ends the batch. Everything after that boundary
+        // stays queued, so an older command is never overtaken by a newer line of the other kind.
+        Iterator<BrainEvent> events = queue.iterator();
+        while (events.hasNext()) {
+            BrainEvent event = events.next();
             if (!principalOf(event).equals(principal)) {
-                return false;
+                continue;
             }
             if (event instanceof BrainEvent.PlayerSaid said && !said.audience().broadcast() != privateBatch) {
-                return false;
+                break;
             }
+            events.remove();
             batch.add(event);
-            return true;
-        });
+        }
         String name = "";
         turnPlayerTexts.clear();
         turnReferent = Optional.empty();
