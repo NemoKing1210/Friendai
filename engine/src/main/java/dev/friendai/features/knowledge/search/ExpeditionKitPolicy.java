@@ -1,0 +1,286 @@
+package dev.friendai.features.knowledge.search;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * What one expedition stage needs from the carried and worn gear, decided before departure.
+ *
+ * <p>Pure policy: the adapter reads the live body into {@link Facts} and this class answers one question — may the
+ * companion leave for this stage, and if not, what is missing. Every rule is bounded (a stage asks for a fixed,
+ * small list of things) and ordered, so the refusal names the most fundamental gap first: food and room, then the
+ * tool the stage's own work needs, then ammunition, lighting, effects and the gear itself.
+ *
+ * <p>Readiness is a gate, not a plan: an unmet requirement is a useful reason back to the owner, never an automatic
+ * purchase. The acquisition, brewing, enchanting and equip tasks fill the gap through ordinary orders.
+ */
+public final class ExpeditionKitPolicy {
+    /** What a stage asks the bag for. */
+    public enum Stage {
+        SURFACE(0, false, false, false),
+        CAVE(0, false, false, false),
+        MINE_SHALLOW(24, true, false, false),
+        MINE_DEEP(160, true, false, false),
+        NETHER(0, false, true, false),
+        OCEAN(0, false, false, true),
+        COMBAT(0, false, false, false);
+
+        private final int pickaxeDurability;
+        private final boolean mine;
+        private final boolean fireEffect;
+        private final boolean waterBreathing;
+
+        Stage(int pickaxeDurability, boolean mine, boolean fireEffect, boolean waterBreathing) {
+            this.pickaxeDurability = pickaxeDurability;
+            this.mine = mine;
+            this.fireEffect = fireEffect;
+            this.waterBreathing = waterBreathing;
+        }
+
+        /** Remaining durability the stage's pickaxe must still have; zero when the stage digs nothing. */
+        public int pickaxeDurability() {
+            return pickaxeDurability;
+        }
+
+        public boolean mine() {
+            return mine;
+        }
+
+        /** Whether the stage travels where fire resistance is the difference between leaving and dying. */
+        public boolean fireEffect() {
+            return fireEffect;
+        }
+
+        public boolean waterBreathing() {
+            return waterBreathing;
+        }
+    }
+
+    /** One carried or worn stack, read from the world by the adapter. */
+    public record Stack(
+            String itemId,
+            int count,
+            int remainingDurability,
+            Set<String> tools,
+            String armorSlot,
+            double armorPoints,
+            Map<String, Integer> enchantmentLevels) {
+        public Stack {
+            itemId = itemId == null ? "" : itemId;
+            tools = Set.copyOf(tools == null ? Set.of() : tools);
+            armorSlot = armorSlot == null ? "" : armorSlot;
+            enchantmentLevels = Map.copyOf(enchantmentLevels == null ? Map.of() : enchantmentLevels);
+        }
+
+        public Stack(String itemId, int count) {
+            this(itemId, count, Integer.MAX_VALUE, Set.of(), "", 0.0, Map.of());
+        }
+
+        /** Whether this stack is a tool of the kind the stage's work needs. */
+        public boolean isTool(String kind) {
+            return tools.contains(kind);
+        }
+
+        public int enchantmentLevel(String id) {
+            return enchantmentLevels.getOrDefault(id, 0);
+        }
+
+        /** How many levels of the listed enchantments this stack carries. */
+        public int relevantLevels(Set<String> relevant) {
+            int total = 0;
+            for (String id : relevant) {
+                total += enchantmentLevel(id);
+            }
+            return total;
+        }
+    }
+
+    /**
+     * The live facts one decision reads.
+     *
+     * @param food hunger points
+     * @param freeSlots empty inventory slots
+     * @param carried every stack in the bag, including the held one the adapter adds
+     * @param worn pieces in the main hand and the armor slots, by {@link #SLOT_MAINHAND} and the armor names; empty
+     *     stacks are omitted
+     * @param arrows carried arrows
+     * @param availableEffects effect ids the body has now or that a carried potion would grant
+     * @param torches carried torches
+     * @param hasBow whether a bow is carried or held
+     * @param expedition whether the trip leaves the owner's surroundings, so the stage's hazards are real
+     */
+    public record Facts(
+            int food,
+            int freeSlots,
+            List<Stack> carried,
+            Map<String, Stack> worn,
+            int arrows,
+            Set<String> availableEffects,
+            int torches,
+            boolean hasBow,
+            boolean expedition) {
+        public Facts {
+            carried = List.copyOf(carried == null ? List.of() : carried);
+            worn = Map.copyOf(worn == null ? Map.of() : worn);
+            availableEffects = Set.copyOf(availableEffects == null ? Set.of() : availableEffects);
+        }
+    }
+
+    public static final String SLOT_HEAD = "head";
+    public static final String SLOT_CHEST = "chest";
+    public static final String SLOT_LEGS = "legs";
+    public static final String SLOT_FEET = "feet";
+    public static final String SLOT_OFFHAND = "offhand";
+    public static final String SLOT_MAINHAND = "mainhand";
+    public static final List<String> ARMOR_SLOTS = List.of(SLOT_HEAD, SLOT_CHEST, SLOT_LEGS, SLOT_FEET);
+
+    /**
+     * Food a departure needs; below this a long trip is refused before it starts. A short walk to a visible block
+     * uses {@link #MIN_FOOD_LOCAL} instead, so the smallest errand does not need a full bag.
+     */
+    public static final int MIN_FOOD = 6;
+
+    /** Food a short local search needs; below this even the walk is unsafe. */
+    public static final int MIN_FOOD_LOCAL = 3;
+    /** Room the trip needs for what it picks up. */
+    public static final int MIN_FREE_SLOTS = 2;
+    /** Torches a deeper mining stage carries, because it cannot see without them. */
+    public static final int MIN_TORCHES = 16;
+
+    /** The acquisition tool kind name a pickaxe serves; knowledge names it as text so it does not own acquisition. */
+    public static final String PICKAXE_TOOL = "PICKAXE";
+
+    private static final String FIRE_RESISTANCE = "minecraft:fire_resistance";
+    private static final String WATER_BREATHING = "minecraft:water_breathing";
+
+    /**
+     * Enchantments an expedition stage cares about when choosing the worn piece; anything else is ordinary armor.
+     * Ordinary combat has no stage here: the kernel's equipment selector owns that default.
+     */
+    private static final Map<Stage, Set<String>> RELEVANT_ENCHANTMENTS = Map.of(
+            Stage.NETHER,
+            Set.of(
+                    "minecraft:fire_protection",
+                    "minecraft:feather_falling",
+                    "minecraft:soul_speed",
+                    "minecraft:frost_walker"),
+            Stage.OCEAN,
+            Set.of(
+                    "minecraft:respiration",
+                    "minecraft:aqua_affinity",
+                    "minecraft:depth_strider",
+                    "minecraft:feather_falling"));
+
+    private ExpeditionKitPolicy() {}
+
+    /** Every unmet requirement for the stage, most fundamental first; empty means ready to leave. */
+    public static List<String> problems(Stage stage, Facts facts) {
+        List<String> problems = new ArrayList<>(5);
+        int minFood = facts.expedition() ? MIN_FOOD : MIN_FOOD_LOCAL;
+        if (facts.food() < minFood) {
+            problems.add("need food: leave with at least " + minFood + " hunger points in the bag");
+        }
+        if (facts.freeSlots() < MIN_FREE_SLOTS) {
+            problems.add("need at least two free inventory slots for the trip");
+        }
+        String pickaxe = pickaxeProblem(stage, facts);
+        if (pickaxe != null) {
+            problems.add(pickaxe);
+        }
+        if (stage == Stage.MINE_DEEP && facts.torches() < MIN_TORCHES) {
+            problems.add("need " + MIN_TORCHES + " torches to bring the found blocks back up in the dark");
+        }
+        if (fights(stage) && facts.hasBow() && facts.arrows() <= 0) {
+            problems.add("need arrows: a bow without arrows is dead weight in a fight");
+        }
+        if (stage.fireEffect()
+                && facts.expedition()
+                && !facts.availableEffects().contains(FIRE_RESISTANCE)) {
+            problems.add("need fire resistance for the Nether: a potion in the bag or the effect active");
+        }
+        if (stage.waterBreathing()
+                && facts.expedition()
+                && !facts.availableEffects().contains(WATER_BREATHING)) {
+            problems.add("need water breathing for the ocean: a potion in the bag or the effect active");
+        }
+        return List.copyOf(problems);
+    }
+
+    /** Whether the stage expects a fight, so a carried bow needs its ammunition. */
+    public static boolean fights(Stage stage) {
+        return stage == Stage.COMBAT || stage == Stage.NETHER || stage == Stage.OCEAN;
+    }
+
+    /** Whether one stage's work has a usable tool in the bag. */
+    public static boolean hasPickaxe(Stage stage, Facts facts) {
+        return pickaxeProblem(stage, facts) == null;
+    }
+
+    /**
+     * The pickaxe rule alone, for a caller that asks after departure as the mine deepens. A pickaxe parked in the
+     * offhand is named separately: the tool selector only looks at the main hand and the bag, so the stage would
+     * start without ever using it.
+     */
+    public static String pickaxeProblem(Stage stage, Facts facts) {
+        if (!stage.mine()) {
+            return null;
+        }
+        Stack offhand = facts.worn().get(SLOT_OFFHAND);
+        boolean offhandTool = offhand != null && offhand.count() > 0 && offhand.isTool(PICKAXE_TOOL);
+        for (Stack stack : facts.carried()) {
+            if (!stack.isTool(PICKAXE_TOOL)) {
+                continue;
+            }
+            if (stack.remainingDurability() >= stage.pickaxeDurability()) {
+                return null;
+            }
+        }
+        if (offhandTool) {
+            return "need the pickaxe in the bag or main hand, not the offhand";
+        }
+        return stage == Stage.MINE_SHALLOW
+                ? "need a suitable pickaxe with " + stage.pickaxeDurability() + " durability left"
+                : "need a suitable durable pickaxe (" + stage.pickaxeDurability() + " durability for deep mining)";
+    }
+
+    /**
+     * The enchantments this expedition stage cares about on a worn piece. A piece carrying one of these is a
+     * deliberate choice: a numerically better plain piece does not displace it. Ordinary combat is not an expedition
+     * stage and asks for nothing extra here.
+     */
+    public static Set<String> relevantEnchantments(Stage stage) {
+        return stage == null ? Set.of() : RELEVANT_ENCHANTMENTS.getOrDefault(stage, Set.of());
+    }
+
+    /**
+     * Whether the worn piece keeps its armor slot instead of {@code candidate}. A relevant enchantment on the worn
+     * piece wins over plain armor points; when both carry relevant enchantments, armor points and then the total
+     * relevant level decide, and equal pieces are left where they are.
+     */
+    public static boolean keepWorn(Stack worn, Stack candidate, Set<String> relevant) {
+        if (candidate == null || candidate.count() <= 0) {
+            return true;
+        }
+        Set<String> wanted = relevant == null ? Set.of() : relevant;
+        int wornLevels = worn == null ? 0 : worn.relevantLevels(wanted);
+        int candidateLevels = candidate.relevantLevels(wanted);
+        if (worn != null && wornLevels > 0 && candidateLevels == 0) {
+            return true;
+        }
+        double wornArmor = worn == null ? 0.0 : worn.armorPoints();
+        if (candidate.armorPoints() > wornArmor) {
+            return false;
+        }
+        return candidate.armorPoints() != wornArmor || candidateLevels <= wornLevels;
+    }
+
+    /** A reason from {@link #problems}, joined into one sentence for the task summary. */
+    public static String refusal(List<String> problems) {
+        if (problems == null || problems.isEmpty()) {
+            return "";
+        }
+        return String.join("; ", problems.subList(0, Math.min(problems.size(), 3)));
+    }
+}

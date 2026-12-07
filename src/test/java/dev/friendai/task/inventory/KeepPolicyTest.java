@@ -70,6 +70,20 @@ class KeepPolicyTest {
     }
 
     @Test
+    void aStageReservedReturnItemSurvivesAnUnload() {
+        // An expedition still waiting to leave reserved one dirt for its return; an unload must keep it even
+        // though the base policy would otherwise treat it as an ordinary building block.
+        // Base keep already leaves 32 building blocks, so the reservation only matters when the base share is
+        // smaller: a reserve above it wins, exactly where an unload would otherwise strip the item.
+        Map<Integer, Integer> keep = KeepPolicy.keep(
+                List.of(block(0, "minecraft:torch", 40, 3)), java.util.List.of(), Map.of("minecraft:torch", 40));
+        assertEquals(40, keep.get(0), "the reserved stack was unloaded");
+        Map<Integer, Integer> small = KeepPolicy.keep(
+                List.of(block(0, "minecraft:dirt", 40, 3)), java.util.List.of(), Map.of("minecraft:dirt", 1));
+        assertEquals(32, small.get(0), "the base building share still applies when it is larger");
+    }
+
+    @Test
     void keepsShieldAndTorchesFromKeepItems() {
         Map<Integer, Integer> keep =
                 KeepPolicy.keep(List.of(item(0, "minecraft:shield", 1), item(1, "minecraft:torch", 40)), KEEP);

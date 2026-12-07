@@ -1170,7 +1170,8 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     /**
      * Recomputes what the remaining queued work still needs and hands it to the companion. Transitions and a slow
-     * heartbeat only: composing it every tick would scan the queue and the loot tables sixty times a second.
+     * heartbeat only: composing it every tick would scan the queue and the loot tables sixty times a second. A
+     * parked activation contributes its own needs too, so an intervening job cannot spend what it set aside.
      */
     private void refreshMaterialReserve() {
         int taskId = currentId();
@@ -1212,6 +1213,15 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             taskNeeds = active.task().materialNeeds(context());
             travelNeeds = active.task().travelMaterialNeeds(context());
         }
+        // A stage that gave up the body keeps what it reserved: an intervening routine job or an unload must not
+        // spend the item a parked expedition needs to get home. The claim lasts exactly as long as the parked
+        // activation does, so finishing it (or letting it go) releases the reservation on the next refresh.
+        for (ActiveTaskController.Parked entry : activeTasks.allParked()) {
+            taskNeeds = maximum(taskNeeds, entry.task().task().materialNeeds(context()));
+            travelNeeds = maximum(travelNeeds, entry.task().task().travelMaterialNeeds(context()));
+        }
+        // The gear a claimed stage says it still needs is kept for unloads and routine jobs exactly like a material
+        // need; the stage itself describes it through its own materialNeeds, so nothing extra is invented here.
         dev.friendai.foundation.spatial.MaterialReserve composed =
                 dev.friendai.foundation.spatial.MaterialReserve.compose(planNeeds, taskNeeds, travelNeeds);
         if (!(companion.level() instanceof ServerLevel level) || composed.isEmpty()) {
@@ -1263,6 +1273,16 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         java.util.Map<String, Integer> merged = new java.util.LinkedHashMap<>(planNeeds);
         ingredients.forEach((id, count) -> merged.merge(
                 id, count, (named, ingredient) -> (int) Math.min(Integer.MAX_VALUE, (long) named + ingredient)));
+        return merged;
+    }
+
+    /** The larger need of two maps per item, never allocating when one side is empty. */
+    private static java.util.Map<String, Integer> maximum(
+            java.util.Map<String, Integer> first, java.util.Map<String, Integer> second) {
+        if (second == null || second.isEmpty()) return first;
+        if (first.isEmpty()) return second;
+        java.util.Map<String, Integer> merged = new java.util.HashMap<>(first);
+        second.forEach((id, count) -> merged.merge(id, count, Math::max));
         return merged;
     }
 

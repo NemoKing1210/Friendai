@@ -46,17 +46,18 @@ public final class SelfCarePlanner {
         if (f.onFire()) {
             return Optional.empty();
         }
+        boolean critical = critical(f);
         if (f.fallingToHurt()) {
-            Optional<SelfCareDecision> landing = landing(f);
+            Optional<SelfCareDecision> landing = landing(f, critical);
             if (landing.isPresent()) {
                 return landing;
             }
         }
         if (f.inLava() && f.stock().fireResistancePotions() > 0 && !f.hasEffect(FIRE_RESISTANCE)) {
-            return Optional.of(new SelfCareDecision(SelfCareKind.FIRE_RESISTANCE, SelfCareItem.POTION_FIRE_RESISTANCE));
+            return spend(f, critical, SelfCareKind.FIRE_RESISTANCE, SelfCareItem.POTION_FIRE_RESISTANCE);
         }
         if (f.healthFraction() <= CRITICAL_HEALTH) {
-            Optional<SelfCareDecision> heal = heal(f);
+            Optional<SelfCareDecision> heal = heal(f, critical);
             if (heal.isPresent()) {
                 return heal;
             }
@@ -65,56 +66,73 @@ public final class SelfCarePlanner {
                 && !f.hasEffect(WATER_BREATHING)
                 && f.airSupplyTicks() <= LOW_AIR_TICKS
                 && f.stock().waterBreathingPotions() > 0) {
-            return Optional.of(new SelfCareDecision(SelfCareKind.WATER_BREATHING, SelfCareItem.POTION_WATER_BREATHING));
+            return spend(f, critical, SelfCareKind.WATER_BREATHING, SelfCareItem.POTION_WATER_BREATHING);
         }
         if (f.stock().milkBuckets() > 0 && worthMilk(f)) {
-            return Optional.of(new SelfCareDecision(SelfCareKind.MILK, SelfCareItem.MILK_BUCKET));
+            return spend(f, critical, SelfCareKind.MILK, SelfCareItem.MILK_BUCKET);
         }
         if (f.ownerPresent()
                 && f.ownerDistance() <= OWNER_REACH_BLOCKS
                 && f.ownerHealthFraction() <= OWNER_HURT
                 && !f.ownerThreatNear()
                 && f.stock().splashHealingPotions() > 0) {
-            return Optional.of(
-                    new SelfCareDecision(SelfCareKind.SPLASH_HEAL_OWNER, SelfCareItem.SPLASH_POTION_HEALING));
+            return spend(f, critical, SelfCareKind.SPLASH_HEAL_OWNER, SelfCareItem.SPLASH_POTION_HEALING);
         }
         return Optional.empty();
     }
 
+    /**
+     * One item spend, refused when the planned work protects it: a consumable an order still needs is only worth
+     * spending in a critical emergency. Returning empty lets the planner try the next rule.
+     */
+    private static Optional<SelfCareDecision> spend(
+            SelfCareFacts f, boolean critical, SelfCareKind kind, SelfCareItem item) {
+        if (!critical && f.protectedItem(item.baseId())) {
+            return Optional.empty();
+        }
+        return Optional.of(new SelfCareDecision(kind, item));
+    }
+
+    /** A situation where spending even a protected item is the only way out. */
+    private static boolean critical(SelfCareFacts f) {
+        return f.inLava()
+                || f.submerged()
+                || f.fallingToHurt()
+                || f.healthFraction() <= CRITICAL_HEALTH
+                || f.airSupplyTicks() < 0;
+    }
+
     /** A water bucket on the face below, or slow falling when no bucket can do it. */
-    private static Optional<SelfCareDecision> landing(SelfCareFacts f) {
+    private static Optional<SelfCareDecision> landing(SelfCareFacts f, boolean critical) {
         if (f.stock().waterBuckets() > 0
                 && f.supportDistance() >= 0
                 && f.supportDistance() <= WATER_REACH_BLOCKS
                 && f.supportPlaceable()) {
-            return Optional.of(new SelfCareDecision(SelfCareKind.WATER_DROP, SelfCareItem.WATER_BUCKET));
+            return spend(f, critical, SelfCareKind.WATER_DROP, SelfCareItem.WATER_BUCKET);
         }
         if (f.stock().waterBuckets() == 0 && f.stock().slowFallingPotions() > 0 && !f.hasEffect(SLOW_FALLING)) {
-            return Optional.of(new SelfCareDecision(SelfCareKind.SLOW_FALLING, SelfCareItem.POTION_SLOW_FALLING));
+            return spend(f, critical, SelfCareKind.SLOW_FALLING, SelfCareItem.POTION_SLOW_FALLING);
         }
         return Optional.empty();
     }
 
     /** The apple first, then a potion; the enchanted apple only when the plain one is gone or the situation is lethal. */
-    private static Optional<SelfCareDecision> heal(SelfCareFacts f) {
+    private static Optional<SelfCareDecision> heal(SelfCareFacts f, boolean critical) {
         boolean lethal = f.healthFraction() <= LETHAL_HEALTH;
         if (lethal && f.stock().enchantedGoldenApples() > 0) {
-            return Optional.of(
-                    new SelfCareDecision(SelfCareKind.ENCHANTED_GOLDEN_APPLE, SelfCareItem.ENCHANTED_GOLDEN_APPLE));
+            return spend(f, critical, SelfCareKind.ENCHANTED_GOLDEN_APPLE, SelfCareItem.ENCHANTED_GOLDEN_APPLE);
         }
         if (f.stock().goldenApples() > 0) {
-            return Optional.of(new SelfCareDecision(SelfCareKind.GOLDEN_APPLE, SelfCareItem.GOLDEN_APPLE));
+            return spend(f, critical, SelfCareKind.GOLDEN_APPLE, SelfCareItem.GOLDEN_APPLE);
         }
         if (f.stock().enchantedGoldenApples() > 0) {
-            return Optional.of(
-                    new SelfCareDecision(SelfCareKind.ENCHANTED_GOLDEN_APPLE, SelfCareItem.ENCHANTED_GOLDEN_APPLE));
+            return spend(f, critical, SelfCareKind.ENCHANTED_GOLDEN_APPLE, SelfCareItem.ENCHANTED_GOLDEN_APPLE);
         }
         if (f.stock().healingPotions() > 0) {
-            return Optional.of(new SelfCareDecision(SelfCareKind.HEALING_POTION, SelfCareItem.POTION_HEALING));
+            return spend(f, critical, SelfCareKind.HEALING_POTION, SelfCareItem.POTION_HEALING);
         }
         if (f.stock().regenerationPotions() > 0) {
-            return Optional.of(
-                    new SelfCareDecision(SelfCareKind.REGENERATION_POTION, SelfCareItem.POTION_REGENERATION));
+            return spend(f, critical, SelfCareKind.REGENERATION_POTION, SelfCareItem.POTION_REGENERATION);
         }
         return Optional.empty();
     }

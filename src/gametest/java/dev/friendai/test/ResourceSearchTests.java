@@ -23,6 +23,7 @@ import dev.friendai.server.execution.persistence.SavedExecution;
 import dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import java.util.List;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
@@ -865,13 +866,76 @@ public final class ResourceSearchTests {
         h.succeed();
     }
 
+    /**
+     * A pickaxe in the offhand is not in the bag the tool selector reads, so departure is refused and names where
+     * the pickaxe is instead of starting a mining search that could never dig.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void anOffhandPickaxeDoesNotStartAMiningSearch(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.setItemSlot(
+                net.minecraft.world.entity.EquipmentSlot.OFFHAND, Items.DIAMOND_PICKAXE.getDefaultInstance());
+        companion.inventory().setItem(0, Items.TORCH.getDefaultInstance().copyWithCount(16));
+
+        var result = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
+                .bind(companion)
+                .execute(
+                        searchCall("minecraft:iron_ore", "mine", "local"),
+                        new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
+
+        h.assertTrue(!result.error(), result.content());
+        h.assertTrue(
+                GameTestSupport.runtime(h.getLevel().getServer())
+                        .knowledge()
+                        .book(owner.getUUID())
+                        .searchLedger()
+                        .snapshot()
+                        .isEmpty(),
+                "a departure refused for its gear must not acquire a session");
+        h.assertTrue(
+                companion
+                        .executionCoordinator()
+                        .current()
+                        .map(task -> task.resultSummary().contains("not the offhand"))
+                        .orElse(false),
+                "the refusal names the offhand pickaxe: "
+                        + companion
+                                .executionCoordinator()
+                                .current()
+                                .map(task -> task.resultSummary())
+                                .orElse(""));
+        h.succeed();
+    }
+
+    /** A bow with no arrows is a fight the companion cannot finish, so the stage refuses before it starts. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void aBowWithoutArrowsNamesTheMissingAmmunition(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().setItem(0, Items.BOW.getDefaultInstance());
+
+        dev.friendai.features.acquisition.minecraft.kit.ExpeditionKit kit =
+                new dev.friendai.features.acquisition.minecraft.kit.ExpeditionKit(companion);
+        List<String> problems = kit.problems(dev.friendai.features.knowledge.search.ExpeditionKitPolicy.Stage.COMBAT);
+        h.assertTrue(
+                problems.stream().anyMatch(problem -> problem.contains("need arrows")),
+                "the combat stage must name the missing arrows: " + problems);
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
     public void lowFoodRejectsSearchBeforeAcquiringBudget(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         companion.setOwner(owner.getUUID());
-        companion.hunger().load(5, 0.0F, 0.0F);
+        // Below the short-walk floor, so the refusal comes from hunger and not from another rule.
+        companion.hunger().load(2, 0.0F, 0.0F);
 
         var result = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
                 .bind(companion)

@@ -5,14 +5,17 @@ import com.google.gson.JsonParser;
 import dev.friendai.debug.WorkSet;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.features.acquisition.minecraft.kit.ExpeditionKit;
 import dev.friendai.features.acquisition.minecraft.search.SearchTargets;
 import dev.friendai.features.knowledge.search.AbandonPolicy;
 import dev.friendai.features.knowledge.search.EscortPolicy;
+import dev.friendai.features.knowledge.search.ExpeditionKitPolicy;
 import dev.friendai.features.knowledge.search.ResourceSearchProfile;
 import dev.friendai.features.knowledge.search.SearchHint;
 import dev.friendai.features.knowledge.search.SearchLedger;
 import dev.friendai.features.knowledge.search.SearchPlanner;
 import dev.friendai.features.knowledge.search.SearchSession;
+import dev.friendai.features.knowledge.search.StructurePolicy;
 import dev.friendai.features.knowledge.search.TargetKind;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.perception.resource.CaveEntranceObservation;
@@ -21,16 +24,15 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
+import dev.friendai.world.equipment.Equipment;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.StructureTags;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
 /** Caller-scoped search for one target kind; the engine is shared, only the target data differs. */
 public final class SearchResourceTask implements Task {
@@ -61,6 +63,8 @@ public final class SearchResourceTask implements Task {
     private int radius;
     private boolean ownerWasNear;
     private boolean rememberedStructure;
+    /** Effect supplies the departure counted; they stay reserved while the stage runs, and stop with it. */
+    private Map<String, Integer> kitSupplies = Map.of();
 
     public SearchResourceTask(String resource, String requestedStrategy, String scope, String heading, Caller caller) {
         this(null, resource, requestedStrategy, scope, heading, caller, ExploreTaskFactory.UNAVAILABLE, null);
@@ -170,7 +174,7 @@ public final class SearchResourceTask implements Task {
                 ? chooseStrategy(profile)
                 : ResourceSearchProfile.Strategy.SURFACE;
         if (!profile.allows(dimension, strategy)) {
-            summary = "unsupported search strategy " + strategy.name().toLowerCase(java.util.Locale.ROOT) + " for "
+            summary = "unsupported search strategy " + strategy.name().toLowerCase(Locale.ROOT) + " for "
                     + target.label();
             return;
         }
@@ -184,18 +188,19 @@ public final class SearchResourceTask implements Task {
                 return;
             }
         }
-        if (!ready(context)) {
-            summary = "not ready for resource search: need food and at least two free inventory slots";
-            return;
-        }
         boolean shallow = profile.shallowStone();
-        Set<String> blockIds = target instanceof TargetKind.BlockFamily family ? family.blockIds() : Set.of();
-        if (strategy == ResourceSearchProfile.Strategy.MINE && !miningReady(context, blockIds, shallow)) {
-            summary = shallow
-                    ? "not ready for shallow stone search: need a suitable pickaxe with 24 durability"
-                    : "not ready for mining search: need a suitable durable pickaxe and 16 torches";
+        ExpeditionKitPolicy.Stage kitStage = kitStage(context, target, strategy, shallow);
+        ExpeditionKit kit = new ExpeditionKit(context.companion());
+        if (kit.wouldWearBetter(kitStage)) {
+            // The bag holds armor the stage would wear: put it on before judging the kit, the way a player would.
+            Equipment.equipBestArmor(context.companion(), ExpeditionKitPolicy.relevantEnchantments(kitStage));
+        }
+        List<String> kitProblems = kit.problems(kitStage, expedition);
+        if (!kitProblems.isEmpty()) {
+            summary = "not ready for resource search: " + ExpeditionKitPolicy.refusal(kitProblems);
             return;
         }
+        kitSupplies = kit.suppliesToKeep(kitStage);
         radius = expedition ? policy.expeditionRadius() : policy.localRadius();
         int ticks = expedition ? policy.expeditionTicks() : policy.localTicks();
         int excavationLimit = shallow ? 24 : 128;
@@ -338,6 +343,16 @@ public final class SearchResourceTask implements Task {
     @Override
     public java.util.List<WorkSet> debugWorkSets() {
         return driver == null ? java.util.List.of() : driver.debugWorkSets();
+    }
+
+    /**
+     * The effect supply this departure asked the owner to bring stays reserved while the stage is claimed: a milk
+     * bucket or a potion the checklist counted is not drunk for a lesser reason by a routine job. The reserve
+     * releases itself when this task stops.
+     */
+    @Override
+    public Map<String, Integer> materialNeeds(TaskContext context) {
+        return kitSupplies;
     }
 
     @Override
@@ -529,7 +544,7 @@ public final class SearchResourceTask implements Task {
     private ResourceSearchProfile.Strategy chooseStrategy(ResourceSearchProfile profile) {
         if (!requestedStrategy.equalsIgnoreCase("auto")) {
             try {
-                return ResourceSearchProfile.Strategy.valueOf(requestedStrategy.toUpperCase(java.util.Locale.ROOT));
+                return ResourceSearchProfile.Strategy.valueOf(requestedStrategy.toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException("unknown search strategy: " + requestedStrategy);
             }
@@ -546,36 +561,24 @@ public final class SearchResourceTask implements Task {
         return new Pos(pos.getX(), pos.getY(), pos.getZ());
     }
 
-    private static boolean ready(TaskContext context) {
-        if (context.foodLevel() < 6) return false;
-        int empty = 0;
-        for (int slot = 0; slot < context.companion().inventory().getContainerSize(); slot++)
-            if (context.companion().inventory().getItem(slot).isEmpty()) empty++;
-        return empty >= 2;
-    }
-
-    private static boolean miningReady(TaskContext context, Set<String> blockIds, boolean shallow) {
-        int torches = 0;
-        boolean pickaxe = false;
-        java.util.List<ItemStack> equipment = new java.util.ArrayList<>();
-        equipment.add(context.companion().getMainHandItem());
-        for (int slot = 0; slot < context.companion().inventory().getContainerSize(); slot++) {
-            equipment.add(context.companion().inventory().getItem(slot));
+    /**
+     * The stage the departure is checked for: the strategy's own work plus the dimension's hazards. A Nether
+     * expedition also needs fire resistance, an ocean structure water breathing, and a mine its pickaxe and light.
+     */
+    private static ExpeditionKitPolicy.Stage kitStage(
+            TaskContext context, TargetKind target, ResourceSearchProfile.Strategy strategy, boolean shallow) {
+        if (strategy == ResourceSearchProfile.Strategy.MINE) {
+            return shallow ? ExpeditionKitPolicy.Stage.MINE_SHALLOW : ExpeditionKitPolicy.Stage.MINE_DEEP;
         }
-        for (ItemStack stack : equipment) {
-            if (stack.is(Items.TORCH)) torches += stack.getCount();
-            if (!stack.is(ItemTags.PICKAXES)) continue;
-            int remaining = stack.getMaxDamage() - stack.getDamageValue();
-            boolean speedsTargets = blockIds.stream().anyMatch(blockId -> {
-                Identifier id = Identifier.tryParse(blockId);
-                return id != null
-                        && BuiltInRegistries.BLOCK.containsKey(id)
-                        && stack.getDestroySpeed(
-                                        BuiltInRegistries.BLOCK.getValue(id).defaultBlockState())
-                                > 1.0F;
-            });
-            if (remaining >= (shallow ? 24 : 160) && speedsTargets) pickaxe = true;
+        String dimension = context.level().dimension().identifier().toString();
+        if (dimension.equals(StructurePolicy.NETHER)) {
+            return ExpeditionKitPolicy.Stage.NETHER;
         }
-        return pickaxe && (shallow || torches >= 16);
+        if (target instanceof TargetKind.Structure structure && structure.id().equals("minecraft:ocean_monument")) {
+            return ExpeditionKitPolicy.Stage.OCEAN;
+        }
+        return strategy == ResourceSearchProfile.Strategy.CAVE
+                ? ExpeditionKitPolicy.Stage.CAVE
+                : ExpeditionKitPolicy.Stage.SURFACE;
     }
 }

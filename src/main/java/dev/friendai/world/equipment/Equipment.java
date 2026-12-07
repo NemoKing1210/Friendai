@@ -1,6 +1,7 @@
 package dev.friendai.world.equipment;
 
 import dev.friendai.entity.CompanionEntity;
+import java.util.Set;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
@@ -118,10 +119,29 @@ public final class Equipment {
     }
 
     /**
-     * Wears a strictly better piece in each armor slot. Equal pieces are left alone, and a worn piece with
-     * Curse of Binding is never removed.
+     * The enchantments ordinary combat values on a worn piece. A piece carrying one of them is a deliberate choice;
+     * a caller for another stage passes its own set instead.
      */
+    public static final Set<String> COMBAT_ENCHANTMENTS = Set.of(
+            "minecraft:protection",
+            "minecraft:projectile_protection",
+            "minecraft:blast_protection",
+            "minecraft:thorns",
+            "minecraft:feather_falling");
+
+    /** Wears a strictly better piece in each armor slot, keeping a deliberately chosen combat enchantment. */
     public static void equipBestArmor(CompanionEntity companion) {
+        equipBestArmor(companion, COMBAT_ENCHANTMENTS);
+    }
+
+    /**
+     * Wears a strictly better piece in each armor slot. Equal pieces are left alone, a worn piece with Curse of
+     * Binding is never removed, and when the current stage cares about an enchantment the worn piece carries, a
+     * numerically better plain piece does not displace it.
+     *
+     * @param relevantEnchantmentIds the enchantment ids the current stage deliberately chose, or empty
+     */
+    public static void equipBestArmor(CompanionEntity companion, Set<String> relevantEnchantmentIds) {
         for (EquipmentSlot slot : ARMOR_SLOTS) {
             ItemStack worn = companion.getItemBySlot(slot);
             if (hasBindingCurse(companion, worn)) {
@@ -138,11 +158,14 @@ public final class Equipment {
                 }
                 double candidateArmor = armor(stack, slot);
                 double candidateToughness = toughness(stack, slot);
-                if (candidateArmor > bestArmor || (candidateArmor == bestArmor && candidateToughness > bestToughness)) {
-                    bestArmor = candidateArmor;
-                    bestToughness = candidateToughness;
-                    bestSlot = i;
+                boolean better = candidateArmor > bestArmor
+                        || (candidateArmor == bestArmor && candidateToughness > bestToughness);
+                if (!better || keepsDeliberateChoice(companion, worn, stack, relevantEnchantmentIds)) {
+                    continue;
                 }
+                bestArmor = candidateArmor;
+                bestToughness = candidateToughness;
+                bestSlot = i;
             }
             if (bestSlot >= 0) {
                 ItemStack better = companion.inventory().removeItemNoUpdate(bestSlot);
@@ -155,6 +178,36 @@ public final class Equipment {
                 }
             }
         }
+    }
+
+    /**
+     * Whether {@code worn} carries a stage-relevant enchantment {@code candidate} lacks. The worn piece then keeps
+     * its slot: the choice was about the stage, not raw armor points.
+     */
+    private static boolean keepsDeliberateChoice(
+            CompanionEntity companion, ItemStack worn, ItemStack candidate, Set<String> relevantIds) {
+        if (relevantIds == null || relevantIds.isEmpty() || worn.isEmpty()) {
+            return false;
+        }
+        int wornLevels = relevantLevels(companion, worn, relevantIds);
+        if (wornLevels <= 0) {
+            return false;
+        }
+        return relevantLevels(companion, candidate, relevantIds) < wornLevels;
+    }
+
+    private static int relevantLevels(CompanionEntity companion, ItemStack stack, Set<String> relevantIds) {
+        if (stack.isEmpty() || !(companion.level() instanceof ServerLevel level)) {
+            return 0;
+        }
+        int total = 0;
+        for (var holder : stack.getEnchantments().keySet()) {
+            if (!relevantIds.contains(holder.getRegisteredName())) {
+                continue;
+            }
+            total += EnchantmentHelper.getItemEnchantmentLevel(holder, stack);
+        }
+        return total;
     }
 
     private static boolean hasBindingCurse(CompanionEntity companion, ItemStack stack) {

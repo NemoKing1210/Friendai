@@ -426,7 +426,7 @@ The expedition systems follow-up starts at item 275. Items 275–277 set the can
 
   **Done when.** A resume decision comes from the same definition that registered the task. An unreadable or missing checkpoint cannot replay already-applied effects. A safe read-only search keeps its current recovery path. Test forced reload after an actual side effect.
 
-- [ ] **278. Select a kit for the current expedition stage.**
+- [x] **278. Select a kit for the current expedition stage.**
 
   **Problem and files.** `src/main/java/dev/friendai/server/agent/AutonomyFactsBuilder.java:118` counts a shield in the bag and `:141` summarizes armor as a tier from aggregate points. `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java:464` periodically equips best armor using the general rule. `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:1092` composes item reserves from material needs of current tasks and the remaining live queue. A stage not yet queued contributes no material needs through this path.
 

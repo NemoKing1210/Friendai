@@ -281,6 +281,9 @@ const RU = {
   "Frontier search": "Поиск по границе",
   "Biome edges, water, hazards and trails.": "Границы биомов, вода, опасности и следы.",
   "Search budget": "Бюджет поиска",
+  "Departure check": "Проверка перед выходом",
+  "A trip away is judged by its stage before it starts: food and free room, a pickaxe with enough life in the bag and main hand (never the offhand), torches for a deep mine, arrows for a carried bow, and fire resistance or water breathing for the Nether and the ocean. Missing gear is named in one sentence, and the bag's better armor is put on first. A short local search asks for less food.":
+    "Выход проверяется по цели похода ещё до старта: еда и свободное место, кирка с запасом прочности в сумке и в главной руке (но не в левой), факелы для глубокой шахты, стрелы для лука, огнестойкость для Нижнего мира и подводное дыхание для океана. Чего не хватает, сказано одной фразой, а лучшая броня из сумки надевается заранее. Короткий местный поиск требует меньше еды.",
   "Gives up sensibly; a restart resumes the same trip with the budget it already spent.":
     "Вовремя сдаётся; после перезапуска тот же поход продолжается с уже потраченным бюджетом.",
 

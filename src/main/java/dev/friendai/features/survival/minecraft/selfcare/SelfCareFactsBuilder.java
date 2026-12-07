@@ -4,7 +4,9 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.survival.selfcare.SelfCareFacts;
 import dev.friendai.features.survival.selfcare.SelfCarePlanner;
 import dev.friendai.world.targeting.Threats;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -53,6 +55,13 @@ final class SelfCareFactsBuilder {
                 ownerHealth,
                 ownerThreatNear,
                 SelfCareItems.effects(companion),
-                SelfCareItems.stock(companion.inventory()));
+                SelfCareItems.stock(companion.inventory()),
+                protectedItems());
+    }
+
+    /** The ids of the items the runner says planned work still needs; empty when the runner has none. */
+    private Set<String> protectedItems() {
+        Map<String, Integer> reserve = companion.materialReserve().asMap();
+        return reserve.isEmpty() ? Set.of() : Set.copyOf(reserve.keySet());
     }
 }

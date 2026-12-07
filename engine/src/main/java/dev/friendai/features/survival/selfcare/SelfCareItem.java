@@ -25,6 +25,12 @@ public enum SelfCareItem {
         return id;
     }
 
+    /** The vanilla item id without the potion kind, so it matches a stack or a reserve entry. */
+    public String baseId() {
+        int hash = id.indexOf('#');
+        return hash < 0 ? id : id.substring(0, hash);
+    }
+
     /** "water bucket", "splash potion of healing": English for the prompt, never a translation key. */
     public String display() {
         String base = id.substring(id.indexOf(':') + 1);

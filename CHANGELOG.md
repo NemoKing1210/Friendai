@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Your companion now checks what a trip actually needs before it leaves, and says what is missing in one sentence instead of starting under-equipped: food and free room, a pickaxe with enough life left that is carried or held (a pickaxe left in the offhand is named as such), torches for a deep mine, arrows for a bow it carries, and fire resistance or water breathing for the Nether and the ocean. Armor that is better for the trip is put on from the bag before the check, and armor you deliberately enchanted for the trip (fire protection, respiration and the like) is no longer swapped out for plain gear just because it has more armor points. An item an expedition needs is kept while the trip is planned, and a routine job or an unload no longer spends it. A short search nearby asks for less food than a long expedition.
 - Your companion now checks a build and a live goal only where it really is: the place a structure was meant to stand is remembered together with its dimension, and a goal's block check is bound to the world it was set in. The same coordinates in the Nether or the End no longer prove a build or a finished stage in the Overworld, and a plan's conditional step that names a position in another dimension simply waits instead of choosing a branch.
 
 ### Fixed

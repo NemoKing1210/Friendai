@@ -1,0 +1,217 @@
+package dev.friendai.features.knowledge.search;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+class ExpeditionKitPolicyTest {
+    private static final String PICKAXE = "minecraft:iron_pickaxe";
+
+    private static ExpeditionKitPolicy.Stack stack(String id, int count) {
+        return new ExpeditionKitPolicy.Stack(id, count);
+    }
+
+    private static ExpeditionKitPolicy.Stack tool(String kind, int durability) {
+        return new ExpeditionKitPolicy.Stack(PICKAXE, 1, durability, Set.of(kind), "", 0.0, Map.of());
+    }
+
+    private static ExpeditionKitPolicy.Facts ready() {
+        return new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), 0, false, false);
+    }
+
+    @Test
+    void aSurfacedTripWithFoodAndRoomHasNothingToFix() {
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, ready())
+                .isEmpty());
+    }
+
+    @Test
+    void lowFoodAndAFullBagAreBothNamed() {
+        var facts = new ExpeditionKitPolicy.Facts(5, 1, List.of(), Map.of(), 0, Set.of(), 0, false, true);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, facts);
+        assertEquals(2, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("need food"), problems.toString());
+        assertTrue(problems.get(1).contains("free inventory slots"), problems.toString());
+    }
+
+    @Test
+    void aShortLocalWalkToleratesLessFoodThanAnExpedition() {
+        var local = new ExpeditionKitPolicy.Facts(4, 10, List.of(), Map.of(), 0, Set.of(), 0, false, false);
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, local)
+                .isEmpty());
+        var starving = new ExpeditionKitPolicy.Facts(2, 10, List.of(), Map.of(), 0, Set.of(), 0, false, false);
+        assertFalse(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, starving)
+                .isEmpty());
+        var expedition = new ExpeditionKitPolicy.Facts(4, 10, List.of(), Map.of(), 0, Set.of(), 0, false, true);
+        assertFalse(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, expedition)
+                .isEmpty());
+    }
+
+    @Test
+    void aDeepMineNeedsADurablePickaxeAndTorches() {
+        var facts = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 100)), Map.of(), 0, Set.of(), 5, false, false);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
+        assertEquals(2, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("160 durability"), problems.toString());
+        assertTrue(problems.get(1).contains("16 torches"), problems.toString());
+    }
+
+    @Test
+    void aWornPickaxeCannotDigAndAnOffhandOneIsNamed() {
+        var facts = new ExpeditionKitPolicy.Facts(
+                20,
+                10,
+                List.of(),
+                Map.of(ExpeditionKitPolicy.SLOT_OFFHAND, tool(ExpeditionKitPolicy.PICKAXE_TOOL, 500)),
+                0,
+                Set.of(),
+                16,
+                false,
+                false);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("not the offhand"), problems.toString());
+    }
+
+    @Test
+    void aShallowMineAcceptsAWoodenPickaxeWithoutTorches() {
+        var facts = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 24)), Map.of(), 0, Set.of(), 0, false, false);
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_SHALLOW, facts)
+                .isEmpty());
+    }
+
+    @Test
+    void aBowWithoutArrowsStopsACounter() {
+        var facts = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(stack("minecraft:bow", 1)), Map.of(), 0, Set.of(), 0, true, false);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.COMBAT, facts);
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("need arrows"), problems.toString());
+    }
+
+    @Test
+    void theNetherNeedsFireResistance() {
+        var facts = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), 0, false, true);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.NETHER, facts);
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("fire resistance"), problems.toString());
+    }
+
+    @Test
+    void theOceanNeedsWaterBreathing() {
+        var facts = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), 0, false, true);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.OCEAN, facts);
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("water breathing"), problems.toString());
+    }
+
+    @Test
+    void anAvailableEffectSatisfiesTheEffectRule() {
+        var active = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(), Map.of(), 0, Set.of("minecraft:fire_resistance"), 0, false, true);
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.NETHER, active)
+                .isEmpty());
+        // The adapter turns a carried potion into the effect it would grant, so the pure policy sees one rule.
+        var carriedPotion = new ExpeditionKitPolicy.Facts(
+                20,
+                10,
+                List.of(stack("minecraft:potion", 1)),
+                Map.of(),
+                0,
+                Set.of("minecraft:water_breathing"),
+                0,
+                false,
+                true);
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.OCEAN, carriedPotion)
+                .isEmpty());
+    }
+
+    @Test
+    void aLocalWalkDoesNotDemandTheStagesPotion() {
+        // An owner sending the companion into the nearby Nether for a minute does not have to brew first; the
+        // hazard rules belong to a trip that leaves.
+        var facts = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), 0, false, false);
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.NETHER, facts)
+                .isEmpty());
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.OCEAN, facts)
+                .isEmpty());
+    }
+
+    @Test
+    void anExpeditionMineAlsoAsksForTheHazardsProtection() {
+        // A deep expedition carries the pickaxe and torches and still asks for what the trip itself risks.
+        var facts = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 300)), Map.of(), 0, Set.of(), 20, false, true);
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts)
+                .isEmpty());
+        var hazarding = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), 0, false, true);
+        assertFalse(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.NETHER, hazarding)
+                .isEmpty());
+    }
+
+    @Test
+    void theRefusalNamesAtMostThreeReasons() {
+        var facts = new ExpeditionKitPolicy.Facts(2, 0, List.of(), Map.of(), 0, Set.of(), 0, false, false);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
+        assertEquals(4, problems.size(), problems.toString());
+        String refusal = ExpeditionKitPolicy.refusal(problems);
+        assertFalse(refusal.isBlank());
+        assertEquals(3, refusal.split("; ", -1).length, "the refusal is bounded: " + refusal);
+        assertTrue(refusal.contains("need food"), refusal);
+        assertFalse(refusal.contains("16 torches"), "the fourth reason is beyond the bound: " + refusal);
+    }
+
+    @Test
+    void aRelevantEnchantmentKeepsTheWornPiece() {
+        var plain =
+                new ExpeditionKitPolicy.Stack("minecraft:diamond_chestplate", 1, 500, Set.of(), "chest", 8.0, Map.of());
+        var enchanted = new ExpeditionKitPolicy.Stack(
+                "minecraft:iron_chestplate", 1, 500, Set.of(), "chest", 6.0, Map.of("minecraft:fire_protection", 3));
+        assertTrue(ExpeditionKitPolicy.keepWorn(
+                enchanted, plain, ExpeditionKitPolicy.relevantEnchantments(ExpeditionKitPolicy.Stage.NETHER)));
+    }
+
+    @Test
+    void plainArmorIsStillReplacedByClearlyBetterPlainArmor() {
+        var leather =
+                new ExpeditionKitPolicy.Stack("minecraft:leather_chestplate", 1, 100, Set.of(), "chest", 3.0, Map.of());
+        var diamond =
+                new ExpeditionKitPolicy.Stack("minecraft:diamond_chestplate", 1, 500, Set.of(), "chest", 8.0, Map.of());
+        assertFalse(ExpeditionKitPolicy.keepWorn(leather, diamond, Set.of()));
+    }
+
+    @Test
+    void equalPiecesDoNotFlipFlop() {
+        var worn = new ExpeditionKitPolicy.Stack("minecraft:iron_chestplate", 1, 200, Set.of(), "chest", 6.0, Map.of());
+        var bag = new ExpeditionKitPolicy.Stack("minecraft:iron_chestplate", 1, 300, Set.of(), "chest", 6.0, Map.of());
+        assertTrue(ExpeditionKitPolicy.keepWorn(worn, bag, Set.of()));
+    }
+
+    @Test
+    void aRelevantEnchantmentOutranksAPlainPieceOnlyWhenTheNewOneLacksItToo() {
+        var enchantedWorn = new ExpeditionKitPolicy.Stack(
+                "minecraft:iron_helmet", 1, 200, Set.of(), "head", 2.0, Map.of("minecraft:respiration", 2));
+        var enchantedBetter = new ExpeditionKitPolicy.Stack(
+                "minecraft:diamond_helmet", 1, 300, Set.of(), "head", 3.0, Map.of("minecraft:respiration", 1));
+        assertFalse(ExpeditionKitPolicy.keepWorn(
+                enchantedWorn,
+                enchantedBetter,
+                ExpeditionKitPolicy.relevantEnchantments(ExpeditionKitPolicy.Stage.OCEAN)));
+    }
+
+    @Test
+    void aStageWithoutASpecialRuleAsksForNothingExtra() {
+        assertNull(ExpeditionKitPolicy.pickaxeProblem(ExpeditionKitPolicy.Stage.SURFACE, ready()));
+        assertTrue(ExpeditionKitPolicy.relevantEnchantments(ExpeditionKitPolicy.Stage.SURFACE)
+                .isEmpty());
+        assertTrue(ExpeditionKitPolicy.relevantEnchantments(null).isEmpty());
+    }
+}

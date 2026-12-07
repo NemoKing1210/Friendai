@@ -10,6 +10,8 @@ import java.util.List;
  *     {@code -1} when nothing solid is within reach
  * @param supportPlaceable whether that support is reachable and the cell above it may hold a water source
  * @param working a task is running, so slowness and mining fatigue cost something
+ * @param protectedItems item ids the planned work still needs, so a consumable it protects is not spent for less
+ *     than a critical emergency
  */
 public record SelfCareFacts(
         float healthFraction,
@@ -28,7 +30,16 @@ public record SelfCareFacts(
         float ownerHealthFraction,
         boolean ownerThreatNear,
         List<SelfCareEffect> effects,
-        SelfCareStock stock) {
+        SelfCareStock stock,
+        java.util.Set<String> protectedItems) {
+    public SelfCareFacts {
+        protectedItems = protectedItems == null ? java.util.Set.of() : java.util.Set.copyOf(protectedItems);
+    }
+
+    /** Whether the planned work protects this item, so spending it needs a critical emergency. */
+    public boolean protectedItem(String itemId) {
+        return protectedItems.contains(itemId);
+    }
 
     public boolean hasEffect(String id) {
         return SelfCareEffects.has(effects, id);

@@ -6,6 +6,7 @@ import dev.friendai.features.combat.minecraft.CombatController;
 import dev.friendai.features.combat.minecraft.task.AttackPlayerTask;
 import dev.friendai.features.combat.minecraft.task.HuntTask;
 import dev.friendai.features.inventory.minecraft.task.EquipTask;
+import dev.friendai.features.knowledge.search.ExpeditionKitPolicy;
 import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
 import dev.friendai.features.survival.minecraft.task.EatTask;
 import dev.friendai.foundation.movement.PaceMode;
@@ -13,6 +14,7 @@ import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.world.block.BlockMatcher;
+import dev.friendai.world.equipment.Equipment;
 import dev.friendai.world.food.Food;
 import dev.friendai.world.targeting.Threats;
 import java.util.ArrayList;
@@ -693,6 +695,69 @@ public class CombatTests {
                     "the binding helmet was removed: " + c.getItemBySlot(EquipmentSlot.HEAD));
             h.succeed();
         });
+    }
+
+    /**
+     * The current stage chose a fire-protection chestplate; a plain diamond one is numerically better but gives up
+     * the enchantment the stage selected, so it stays in the bag.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void aDeliberateEnchantmentKeepsTheWornPiece(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ItemStack chosen = new ItemStack(Items.IRON_CHESTPLATE);
+        chosen.enchant(
+                h.getLevel()
+                        .registryAccess()
+                        .lookupOrThrow(Registries.ENCHANTMENT)
+                        .getOrThrow(Enchantments.FIRE_PROTECTION),
+                3);
+        c.setItemSlot(EquipmentSlot.CHEST, chosen);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_CHESTPLATE));
+        Equipment.equipBestArmor(c, ExpeditionKitPolicy.relevantEnchantments(ExpeditionKitPolicy.Stage.NETHER));
+        h.assertTrue(
+                c.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE),
+                "the chosen fire-protection chestplate was displaced: " + c.getItemBySlot(EquipmentSlot.CHEST));
+        h.assertValueEqual(
+                c.inventory().countItem(Items.DIAMOND_CHESTPLATE), 1, "the plain diamond chestplate stays in the bag");
+        // Without a stage choice the plain piece wins, as it always did.
+        Equipment.equipBestArmor(c);
+        h.assertTrue(
+                c.getItemBySlot(EquipmentSlot.CHEST).is(Items.DIAMOND_CHESTPLATE),
+                "ordinary armor selection no longer wears the better piece: " + c.getItemBySlot(EquipmentSlot.CHEST));
+        h.succeed();
+    }
+
+    /**
+     * A stage that only asks for ordinary armor keeps the existing behavior: an equal piece is not swapped and a
+     * better one is worn.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void stageRelevantArmorStillTakesABetterPieceWithTheSameEnchantment(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ItemStack worn = new ItemStack(Items.IRON_HELMET);
+        worn.enchant(
+                h.getLevel()
+                        .registryAccess()
+                        .lookupOrThrow(Registries.ENCHANTMENT)
+                        .getOrThrow(Enchantments.RESPIRATION),
+                1);
+        c.setItemSlot(EquipmentSlot.HEAD, worn);
+        ItemStack better = new ItemStack(Items.DIAMOND_HELMET);
+        better.enchant(
+                h.getLevel()
+                        .registryAccess()
+                        .lookupOrThrow(Registries.ENCHANTMENT)
+                        .getOrThrow(Enchantments.RESPIRATION),
+                1);
+        c.inventory().addItem(better);
+        Equipment.equipBestArmor(c, ExpeditionKitPolicy.relevantEnchantments(ExpeditionKitPolicy.Stage.OCEAN));
+        h.assertTrue(
+                c.getItemBySlot(EquipmentSlot.HEAD).is(Items.DIAMOND_HELMET),
+                "a better piece carrying the same required enchantment was refused: "
+                        + c.getItemBySlot(EquipmentSlot.HEAD));
+        h.succeed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)

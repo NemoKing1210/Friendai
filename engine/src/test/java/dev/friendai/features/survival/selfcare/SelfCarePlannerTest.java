@@ -235,6 +235,39 @@ class SelfCarePlannerTest {
                 .isEmpty());
     }
 
+    @Test
+    void aReservedConsumableIsNotSpentForAWrongReason() {
+        // Poison in the bag is not a critical emergency, so milk set aside for a recipe stays where it is.
+        Facts facts = facts().stock(stock(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0))
+                .effect("minecraft:poison", 600, EffectMark.HARMFUL)
+                .protecting("minecraft:milk_bucket");
+        assertTrue(maybe(facts.build()).isEmpty(), "a protected milk bucket was spent");
+    }
+
+    @Test
+    void aReservedConsumableIsStillSpentWhenTheBodyCannotWait() {
+        // Submerged with low air is critical: the water-breathing potion an order reserved is the only way out.
+        Facts facts = facts().inWater(true)
+                .submerged(true)
+                .air(40)
+                .stock(stock(0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0))
+                .protecting("minecraft:potion");
+        SelfCareDecision decision = decide(facts.build());
+        assertEquals(SelfCareKind.WATER_BREATHING, decision.kind(), decision.toString());
+    }
+
+    @Test
+    void aReservedPotionBlocksOnlyTheRuleThatWouldSpendIt() {
+        // Milk is protected and the only way out of the poison, so nothing is drunk, but a plain golden apple for
+        // critical health is still used: the guard is per item, not a blanket refusal.
+        Facts facts = facts().health(0.2f)
+                .stock(stock(0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0))
+                .effect("minecraft:poison", 600, EffectMark.HARMFUL)
+                .protecting("minecraft:milk_bucket");
+        SelfCareDecision decision = decide(facts.build());
+        assertEquals(SelfCareKind.GOLDEN_APPLE, decision.kind(), decision.toString());
+    }
+
     private static SelfCareDecision decide(SelfCareFacts facts) {
         return SelfCarePlanner.decide(facts).orElseThrow();
     }
@@ -282,6 +315,7 @@ class SelfCarePlannerTest {
         private boolean ownerThreatNear;
         private final java.util.List<SelfCareEffect> effects = new java.util.ArrayList<>();
         private SelfCareStock stock = SelfCareStock.EMPTY;
+        private final java.util.Set<String> protectedItems = new java.util.HashSet<>();
 
         Facts health(float fraction) {
             this.health = fraction;
@@ -346,6 +380,11 @@ class SelfCarePlannerTest {
             return this;
         }
 
+        Facts protecting(String itemId) {
+            this.protectedItems.add(itemId);
+            return this;
+        }
+
         SelfCareFacts build() {
             return new SelfCareFacts(
                     health,
@@ -364,7 +403,8 @@ class SelfCarePlannerTest {
                     ownerHealth,
                     ownerThreatNear,
                     List.copyOf(effects),
-                    stock);
+                    stock,
+                    java.util.Set.copyOf(protectedItems));
         }
     }
 }
