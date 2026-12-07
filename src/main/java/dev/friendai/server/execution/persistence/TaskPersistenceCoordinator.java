@@ -343,16 +343,32 @@ public final class TaskPersistenceCoordinator {
         Optional<String> encoded = join(parts);
         if (encoded.isEmpty()) {
             FriendaiMod.LOGGER.warn("Discarding malformed saved execution for {}", companion.ownerUuid());
+            companion.preserveUnsupportedExecution(null);
             reconcileFreeTimePlan(companion);
             return new RestoreReport(List.of(), List.of("saved execution is malformed"));
         }
         Optional<SavedExecution> saved = decode(encoded.get());
         if (saved.isEmpty()) {
-            FriendaiMod.LOGGER.warn(
-                    "Discarding unsupported or malformed saved execution for {}", companion.ownerUuid());
+            // A well-formed document from a newer build is kept verbatim. Dropping it would let this build's own
+            // autosave overwrite the newer queue and checkpoints before the player goes back to that build.
+            boolean future = SavedExecutionCodec.isFuture(encoded.get());
+            companion.preserveUnsupportedExecution(future ? parts : null);
+            if (future) {
+                FriendaiMod.LOGGER.warn(
+                        "Not reading a saved execution written by a newer build for {}", companion.ownerUuid());
+            } else {
+                FriendaiMod.LOGGER.warn(
+                        "Discarding unsupported or malformed saved execution for {}", companion.ownerUuid());
+            }
             reconcileFreeTimePlan(companion);
-            return new RestoreReport(List.of(), List.of("saved execution format is unsupported"));
+            return new RestoreReport(
+                    List.of(),
+                    List.of(
+                            future
+                                    ? "saved execution was written by a newer build; it is kept until that build loads the world"
+                                    : "saved execution format is unsupported"));
         }
+        companion.preserveUnsupportedExecution(null);
         return restore(companion, saved.get());
     }
 

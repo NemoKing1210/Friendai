@@ -63,6 +63,24 @@ public final class SavedExecutionCodec {
         return encoded;
     }
 
+    /**
+     * Whether this is a well-formed document from a build newer than this one. Such a payload is not acted on — a
+     * version this build does not understand may mean anything — but it is kept verbatim, so a downgrade that loads
+     * the world and autosaves it does not erase the newer build's queue and checkpoints.
+     */
+    public static boolean isFuture(String encoded) {
+        if (encoded == null
+                || encoded.length() > MAX_SAVE_BYTES
+                || encoded.getBytes(StandardCharsets.UTF_8).length > MAX_SAVE_BYTES) return false;
+        try {
+            JsonObject root = JsonParser.parseString(encoded).getAsJsonObject();
+            if (!root.has("version") || !root.get("version").isJsonPrimitive()) return false;
+            return root.get("version").getAsInt() > SavedExecution.CURRENT_VERSION;
+        } catch (RuntimeException invalid) {
+            return false;
+        }
+    }
+
     public static Optional<SavedExecution> decode(String encoded, QueueLimits limits) {
         if (encoded == null
                 || encoded.length() > MAX_SAVE_BYTES

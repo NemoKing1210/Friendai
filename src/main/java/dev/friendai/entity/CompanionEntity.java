@@ -232,6 +232,12 @@ public class CompanionEntity extends PathfinderMob {
     /** How many players have the companion's inventory window open; the runner stands still while it is above zero. */
     private int inventoryViewers;
 
+    /**
+     * The raw execution payload a newer mod build wrote and this one cannot read. It is written back unchanged, so a
+     * downgrade that loads and autosaves the world does not erase the newer build's queue and checkpoints.
+     */
+    private transient java.util.List<String> unsupportedExecution;
+
     private ExecutionHold inventoryHold;
     /** Capture once: a second death path (external setHealth, a command) must not append another death. */
     private transient boolean deathCaptured;
@@ -1680,6 +1686,19 @@ public class CompanionEntity extends PathfinderMob {
     public void restoreCarry(CompoundTag carry) {
         ValueInput input = TagValueInput.create(ProblemReporter.DISCARDING, level().registryAccess(), carry.copy());
         CompanionCarryCodec.read(this, input, taskPersistence());
+    }
+
+    /**
+     * Keeps a payload this build cannot read, so the next save writes it back instead of replacing it with empty
+     * live state. Called only for a well-formed newer document; anything else is discarded as before.
+     */
+    public void preserveUnsupportedExecution(java.util.List<String> parts) {
+        unsupportedExecution = parts == null || parts.isEmpty() ? null : java.util.List.copyOf(parts);
+    }
+
+    /** The raw parts of an execution payload this build does not understand, or null when there are none. */
+    public java.util.List<String> unsupportedExecution() {
+        return unsupportedExecution;
     }
 
     private TaskPersistenceCoordinator taskPersistence() {

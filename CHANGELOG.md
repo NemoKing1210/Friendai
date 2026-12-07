@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Loading a world made by a newer version of the mod in an older version no longer erases the newer version's queued work: the saved queue is kept untouched and reported as unavailable instead of being overwritten by the older version's autosave.
 - A companion that has been tending a farm or another open-ended job for many hours no longer fails to save. Its queued work and the job's progress are kept, and the companion comes back to that job after a reload or a respawn instead of losing the whole queue.
 - When one order both asks for things to be brought to you and asks for other things to be gathered, each item keeps its own share. A resource you only asked your companion to mine is no longer demanded as a hand-over, so a correct plan is no longer refused for not giving you what you never asked to receive.
 - A plan you asked to see before it starts is now checked against your order before it is shown to you. When the plan leaves something out, your companion says what is missing and offers no ready-to-approve plan, instead of presenting an incomplete plan that would be refused the moment you approved it.

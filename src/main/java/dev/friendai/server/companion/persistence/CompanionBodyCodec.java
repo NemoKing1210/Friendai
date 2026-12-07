@@ -33,6 +33,13 @@ public final class CompanionBodyCodec {
             output.putString("DeliveryEvidence", DeliveredLedgerSave.encode(entity.delivered()));
         }
         if (persistence != null) {
+            // An execution payload this build cannot read is written back exactly as it came in: loading a newer
+            // world in an older build and autosaving must not destroy that build's queue and checkpoints.
+            java.util.List<String> unsupported = entity.unsupportedExecution();
+            if (unsupported != null) {
+                output.store("SavedExecution", Codec.STRING.listOf(), unsupported);
+                return;
+            }
             persistence
                     .capture(entity.executionCoordinator())
                     .ifPresent(saved -> output.store(

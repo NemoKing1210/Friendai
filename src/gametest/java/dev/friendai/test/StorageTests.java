@@ -1711,6 +1711,48 @@ public class StorageTests {
         h.succeed();
     }
 
+    /**
+     * A world written by a newer build carries an execution document this one cannot read. Loading it must report
+     * why the work is unavailable and, crucially, autosaving the entity must write that document back untouched
+     * instead of replacing it with an empty queue — otherwise a downgrade erases the newer build's work.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anUnsupportedExecutionPayloadSurvivesTheNextBodySave(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = wiredCompanion(h, new BlockPos(4, 2, 4), owner.getUUID());
+        var persistence = GameTestSupport.runtime(h).taskPersistence();
+        String future = "{\"version\":"
+                + (SavedExecution.CURRENT_VERSION + 1)
+                + ",\"queue\":{\"version\":1},\"futureField\":\"kept\"}";
+        var report = persistence.restoreEncoded(companion, List.of(future));
+        h.assertTrue(
+                report.rejected().stream().anyMatch(line -> line.contains("newer build")),
+                "the report must say why the work is unavailable: " + report.rejected());
+        h.assertTrue(
+                companion.executionCoordinator().queue().jobs().isEmpty(),
+                "a document this build cannot read starts no work");
+        h.assertValueEqual(companion.unsupportedExecution(), List.of(future), "the raw payload is kept on the body");
+
+        net.minecraft.world.level.storage.TagValueOutput output =
+                net.minecraft.world.level.storage.TagValueOutput.createWithContext(
+                        ProblemReporter.DISCARDING, h.getLevel().registryAccess());
+        companion.saveWithoutId(output);
+        var saved = output.buildResult();
+        CompanionEntity copy = h.spawn(FriendaiEntities.COMPANION, 8, 2, 8);
+        copy.load(TagValueInput.create(ProblemReporter.DISCARDING, h.getLevel().registryAccess(), saved.copy()));
+        h.assertValueEqual(
+                copy.unsupportedExecution(), List.of(future), "a reload keeps the newer payload in the body");
+
+        // The payload the entity actually wrote is still the future one, not this build's empty live state.
+        var second = net.minecraft.world.level.storage.TagValueOutput.createWithContext(
+                ProblemReporter.DISCARDING, h.getLevel().registryAccess());
+        copy.saveWithoutId(second);
+        String written = second.buildResult().toString();
+        h.assertTrue(written.contains("futureField"), "the newer document was written back: " + written);
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void anInconsistentMoveItemsCheckpointIsRefused(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

@@ -284,6 +284,22 @@ class SavedExecutionCodecTest {
         assertTrue(SavedExecutionCodec.decode("{}", QueueLimits.DEFAULTS).isEmpty());
     }
 
+    /** A future document is recognized so a downgrade can keep it; a malformed one is not kept. */
+    @Test
+    void aFutureDocumentIsRecognizedAsWorthKeepingButAMalformedOneIsNot() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        String current = SavedExecutionCodec.encode(new SavedExecution(new QueueSave.Decoded(queue, 0), null, false));
+        String future = current.replace(
+                "\"version\":" + SavedExecution.CURRENT_VERSION, "\"version\":" + (SavedExecution.CURRENT_VERSION + 1));
+
+        assertTrue(SavedExecutionCodec.isFuture(future), "a newer build's document is preserved, not erased");
+        assertFalse(SavedExecutionCodec.isFuture(current), "this build's own document is read normally");
+        assertFalse(SavedExecutionCodec.isFuture("{"), "garbage is not a payload worth keeping");
+        assertFalse(
+                SavedExecutionCodec.isFuture("{\"version\":\"x\"}"), "a non-numeric version is malformed, not future");
+        assertTrue(SavedExecutionCodec.decode(future, QueueLimits.DEFAULTS).isEmpty(), "and it is still not acted on");
+    }
+
     @Test
     void boundsTaskStateAndChunkCount() {
         JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
