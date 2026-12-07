@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Fixed
+
+- A delivery your companion made for an order it is still working on is now remembered across a world reload, and stays provable even after many later hand-overs. An older delivery from before the order still proves nothing, and the record is dropped once the order that needed it is finished.
+
 ## [0.237.24] - 2026-12-03
 
 ### Fixed

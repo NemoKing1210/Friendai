@@ -99,6 +99,7 @@
 			"name": "autonomy-goal",
 			"classes": [
 				"GoalTests",
+				"DeliveryEvidenceTests",
 				"GoalTickTests",
 				"FreeTimeTests",
 				"RoutineTests",

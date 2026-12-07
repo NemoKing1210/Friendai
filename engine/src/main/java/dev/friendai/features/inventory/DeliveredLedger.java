@@ -15,8 +15,13 @@ import java.util.function.Predicate;
  * lost stops propping up a criterion that claims the owner has it.
  */
 public final class DeliveredLedger {
-    /** How many hand-overs one companion remembers; older ones say nothing the mission block needs. */
+    /** How many hand-overs one companion remembers as recent history; older ones need a live reference. */
     public static final int MAX_ENTRIES = 32;
+    /**
+     * The most hand-overs one ledger carries in total: the recent window plus the entries a live goal criterion
+     * still names. Bounded so a backlog of referenced deliveries can never grow without limit.
+     */
+    public static final int MAX_REFERENCED_ENTRIES = 128;
     /** How long a hand-over stays evidence: long enough for the owner to pick it up, short enough to expire. */
     public static final long WINDOW_TICKS = 600;
 
@@ -56,15 +61,81 @@ public final class DeliveredLedger {
 
     /** The ledger plus one hand-over; an entry that carries nothing is not recorded, and the oldest falls off. */
     public DeliveredLedger record(Entry entry) {
+        return record(entry, null);
+    }
+
+    /**
+     * The ledger plus one hand-over. The newest {@link #MAX_ENTRIES} always stay, because that recent window is what
+     * a {@code delivered} read answers from. An older entry stays while {@code referenced} accepts it, so a live goal
+     * criterion can still find a hand-over that a later backlog pushed out of the recent window. Entries over
+     * {@link #MAX_REFERENCED_ENTRIES} in total fall off oldest first regardless.
+     */
+    public DeliveredLedger record(Entry entry, Predicate<Entry> referenced) {
         if (entry == null || !entry.carriesAnything()) {
             return this;
         }
         List<Entry> next = new ArrayList<>(entries);
         next.add(entry);
-        while (next.size() > MAX_ENTRIES) {
-            next.remove(0);
+        return new DeliveredLedger(retain(next, referenced));
+    }
+
+    /**
+     * Drops entries that are neither recent nor referenced, so evidence whose last goal ended leaves on the next
+     * write. A look-alike delivery recorded before the goal is not referenced and ages out like any other.
+     */
+    public DeliveredLedger prune(Predicate<Entry> referenced) {
+        if (entries.isEmpty()) {
+            return this;
         }
-        return new DeliveredLedger(List.copyOf(next));
+        List<Entry> next = retain(new ArrayList<>(entries), referenced);
+        return next.size() == entries.size() ? this : new DeliveredLedger(List.copyOf(next));
+    }
+
+    /** Whether any entry would survive {@link #prune} with this predicate. */
+    public boolean hasReferenced(Predicate<Entry> referenced) {
+        if (entries.isEmpty() || referenced == null) return false;
+        for (Entry entry : entries) {
+            if (referenced.test(entry)) return true;
+        }
+        return false;
+    }
+
+    private static List<Entry> retain(List<Entry> oldestFirst, Predicate<Entry> referenced) {
+        if (oldestFirst.size() <= MAX_ENTRIES) {
+            return List.copyOf(oldestFirst);
+        }
+        List<Entry> kept = new ArrayList<>(Math.min(oldestFirst.size(), MAX_REFERENCED_ENTRIES));
+        int recentFrom = oldestFirst.size() - MAX_ENTRIES;
+        for (int i = 0; i < oldestFirst.size(); i++) {
+            Entry entry = oldestFirst.get(i);
+            boolean recent = i >= recentFrom;
+            if (recent || (referenced != null && referenced.test(entry))) {
+                kept.add(entry);
+            }
+        }
+        // The total bound bites only on a referenced backlog; the oldest go first.
+        while (kept.size() > MAX_REFERENCED_ENTRIES) {
+            kept.remove(0);
+        }
+        return List.copyOf(kept);
+    }
+
+    /**
+     * Rebuilds a ledger from saved entries, oldest first. Every entry the record carries is kept — a save already
+     * pruned to its own references — up to the total bound; the caller prunes against live references afterwards.
+     */
+    public static DeliveredLedger restore(List<Entry> saved) {
+        if (saved == null || saved.isEmpty()) return EMPTY;
+        List<Entry> entries = new ArrayList<>();
+        for (Entry entry : saved) {
+            if (entry != null && entry.carriesAnything()) {
+                entries.add(entry);
+            }
+        }
+        while (entries.size() > MAX_REFERENCED_ENTRIES) {
+            entries.remove(0);
+        }
+        return new DeliveredLedger(List.copyOf(entries));
     }
 
     /**

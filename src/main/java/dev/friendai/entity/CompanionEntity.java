@@ -143,7 +143,10 @@ public class CompanionEntity extends PathfinderMob {
 
     private dev.friendai.foundation.social.Traits traits = dev.friendai.foundation.social.Traits.NEUTRAL;
     private boolean traitsLoaded;
-    /** The hand-overs this body performed itself: server-only, not synced and not saved. */
+    /**
+     * The hand-overs this body performed itself: what it dropped for its owner, for delivery evidence. Server-only
+     * and not synced; it is saved with the body so a live goal keeps its proof across a reload.
+     */
     private dev.friendai.features.inventory.DeliveredLedger delivered =
             dev.friendai.features.inventory.DeliveredLedger.EMPTY;
     /** The material the planned work still needs, composed by the runner on transitions; server-only. */
@@ -735,9 +738,56 @@ public class CompanionEntity extends PathfinderMob {
         return delivered;
     }
 
-    /** Records one hand-over; the ledger keeps only its newest entries, so this never grows without bound. */
+    /**
+     * Records one hand-over. The newest window stays regardless; an older entry survives while a live goal criterion
+     * still names it, so an order that is still being worked can prove a delivery a later backlog pushed out of the
+     * recent window. The ledger is saved with the body and pruned when a reference ends.
+     */
     public void recordDelivery(dev.friendai.features.inventory.DeliveredLedger.Entry entry) {
-        delivered = delivered.record(entry);
+        delivered = delivered.record(entry, this::deliveryReferenced);
+    }
+
+    /** Replaces the ledger with one read from a body save; the caller has already bounded it. */
+    public void restoreDeliveries(dev.friendai.features.inventory.DeliveredLedger saved) {
+        delivered = saved == null ? dev.friendai.features.inventory.DeliveredLedger.EMPTY : saved;
+    }
+
+    /**
+     * Drops saved evidence whose last live reference has ended. Called when the body is written, so a goal that
+     * settled does not keep its hand-overs in the save forever.
+     */
+    public void pruneDeliveryEvidence() {
+        if (delivered.isEmpty()) return;
+        delivered = delivered.prune(this::deliveryReferenced);
+    }
+
+    /**
+     * Whether a live goal criterion still asks about this hand-over: the owner's board names the item and the tick
+     * is at or after that criterion's {@code after}. When the board cannot be read nothing is pruned: evidence is
+     * kept rather than destroyed on a guess, and a later pass with the board in reach prunes it for real.
+     */
+    private boolean deliveryReferenced(dev.friendai.features.inventory.DeliveredLedger.Entry entry) {
+        if (!(level() instanceof ServerLevel serverLevel) || ownerUuid == null) return true;
+        var runtime = ServerRuntimeRegistry.find(serverLevel.getServer()).orElse(null);
+        if (runtime == null) return true;
+        var board = runtime.goals().board(ownerUuid);
+        if (board == null) return true;
+        for (var goal : board.all()) {
+            for (var criterion : goal.criteria()) {
+                var guard = criterion.check().orElse(null);
+                if (guard instanceof dev.friendai.execution.queue.Guard.HandedOver handover) {
+                    if (matchesDelivery(entry, handover.item(), handover.afterTick())) return true;
+                } else if (guard instanceof dev.friendai.execution.queue.Guard.PickedUp pickup) {
+                    if (matchesDelivery(entry, pickup.item(), pickup.afterTick())) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesDelivery(
+            dev.friendai.features.inventory.DeliveredLedger.Entry entry, String item, long afterTick) {
+        return entry.itemId().equals(item) && entry.tick() >= Math.max(0L, afterTick);
     }
 
     /** The material the remaining queued work still needs; every block-spending path asks before it takes one. */

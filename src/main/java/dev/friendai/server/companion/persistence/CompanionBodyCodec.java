@@ -3,6 +3,8 @@ package dev.friendai.server.companion.persistence;
 import com.mojang.serialization.Codec;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.combat.CombatSettings;
+import dev.friendai.features.inventory.DeliveredLedger;
+import dev.friendai.features.inventory.DeliveredLedgerSave;
 import dev.friendai.foundation.body.HungerModel;
 import dev.friendai.foundation.movement.PaceMode;
 import dev.friendai.server.execution.persistence.TaskPersistenceCoordinator;
@@ -24,6 +26,12 @@ public final class CompanionBodyCodec {
         output.putFloat("Saturation", entity.hunger().saturation());
         output.putFloat("Exhaustion", entity.hunger().exhaustion());
         output.putInt("XpPoints", entity.experience().points());
+        // Delivery evidence is written bounded and pruned against the goals that still need it, so a settled order
+        // does not keep its hand-overs in the save forever.
+        entity.pruneDeliveryEvidence();
+        if (!entity.delivered().isEmpty()) {
+            output.putString("DeliveryEvidence", DeliveredLedgerSave.encode(entity.delivered()));
+        }
         if (persistence != null) {
             persistence
                     .capture(entity.executionCoordinator())
@@ -45,6 +53,10 @@ public final class CompanionBodyCodec {
                         input.getFloatOr("Exhaustion", 0.0f));
         entity.experience().load(input.getInt("XpPoints").orElse(0));
         entity.syncExperience();
+        // An older body save carries no delivery evidence; it simply starts with none rather than failing to load.
+        entity.restoreDeliveries(input.getString("DeliveryEvidence")
+                .flatMap(DeliveredLedgerSave::decode)
+                .orElse(DeliveredLedger.EMPTY));
         if (persistence != null) {
             input.read("SavedExecution", Codec.STRING.listOf())
                     .ifPresentOrElse(
