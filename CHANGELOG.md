@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- When your companion has already delivered part of an order and still owes the rest, it can now finish the remaining part. A recovery plan for the missing item is accepted instead of being refused for not repeating the delivery you already received, and a plan that falls short of what is still owed is still refused. An item that was requested but not yet verified as handed over is never counted as done.
 - A mining order that was interrupted by a world reload now continues from where it stopped instead of starting over: it mines only the blocks you still asked for, and if the world cannot say what it already broke, it waits for your decision rather than breaking the same blocks again.
 - Commands you give by typing and by voice now keep the order you gave them. Previously a follow-up typed message could be handled before an earlier spoken line, so a correction could run ahead of the command it corrected; each line now gets its own turn in the order you said it.
 - A provider reply that the model cut off at its output limit is no longer treated as a finished answer: the companion runs none of the cut-off actions, does not repeat half a sentence, tells you the reply was cut, and is ready for your next message. A provider that reports a failure inside a successful response is now reported as a provider error instead of ending the turn in silence.

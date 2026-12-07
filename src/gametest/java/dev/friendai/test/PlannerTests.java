@@ -1109,4 +1109,98 @@ public class PlannerTests {
                     "the structured plan continuation for jump was lost: " + remainingPlan);
         });
     }
+
+    /**
+     * An active goal whose order has two items, one already proved handed over, admits a recovery plan for the
+     * other: the bread is not demanded a second time, and the logs it still owes are delivered. Without the
+     * residual the same plan is refused for omitting the bread the world already received.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aPartialDeliveryAdmitsARecoveryPlanForTheRest(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        var state = GameTestSupport.runtime(server);
+        var owner = player.getUUID();
+        var board = state.goals().board(owner);
+        var companion = CompanionManager.get(server).summon(player);
+        long now = h.getLevel().getGameTime();
+        var goal = board.set(
+                        "bread and logs",
+                        List.of(
+                                new dev.friendai.agent.goal.Criterion(
+                                        "two loaves handed over",
+                                        java.util.Optional.of(new dev.friendai.execution.queue.Guard.HandedOver(
+                                                "minecraft:bread", 2, now))),
+                                new dev.friendai.agent.goal.Criterion(
+                                        "four logs handed over",
+                                        java.util.Optional.of(new dev.friendai.execution.queue.Guard.HandedOver(
+                                                "minecraft:oak_log", 4, now)))),
+                        false,
+                        now,
+                        0L,
+                        "give me 2 bread and 4 oak logs")
+                .value();
+        // The bread half is proved; the logs are still owed and sit in the companion's bag for the hand-over.
+        companion.recordDelivery(new dev.friendai.features.inventory.DeliveredLedger.Entry(
+                "minecraft:bread", 2, now, java.util.UUID.randomUUID(), 0));
+        companion.inventory().addItem(new ItemStack(Items.OAK_LOG, 4));
+
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        state.sessions().setPlannerOverride(owner, input -> {
+            asked.incrementAndGet();
+            return CompletableFuture.completedFuture(logsProposal());
+        });
+        java.util.List<String> prompts = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        state.sessions().setGatewayOverride(owner, (system, messages, tools) -> {
+            prompts.add(system + " --USER-- " + messages);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        state.sessions().post(owner, new BrainEvent.GoalTick(goal.text(), List.of("four logs handed over")));
+        h.succeedWhen(() -> {
+            String all = String.join(" || ", prompts);
+            h.assertTrue(
+                    !all.contains("does not cover the order"),
+                    "the residual admission refused the proposal: " + all.contains("does not cover the order"));
+            h.assertTrue(
+                    !all.contains("unmet work changed"),
+                    "the snapshot refused the proposal: " + all.contains("unmet work changed"));
+            h.assertTrue(
+                    !all.contains("nothing left to queue"),
+                    "the residual was read as empty: " + all.contains("nothing left to queue"));
+            boolean admitted = !companion.executionCoordinator().queue().plans().isEmpty()
+                    || companion.executionCoordinator().queue().archives().stream()
+                            .anyMatch(a -> a.success());
+            h.assertTrue(
+                    asked.get() == 1,
+                    "the planner is asked once, asked=" + asked.get() + " admitted=" + admitted + " board="
+                            + board.find(goal.id()).map(g -> "plan=" + g.planId() + " order=" + g.order())
+                            + " plans="
+                            + companion.executionCoordinator().queue().plans());
+            var queue = companion.executionCoordinator().queue();
+            h.assertTrue(
+                    queue.archives().stream().anyMatch(a -> a.success())
+                            || !queue.plans().isEmpty(),
+                    "the recovery plan was admitted and ran: plans=" + queue.plans() + " archives=" + queue.archives());
+        });
+    }
+
+    /** A plan that hands over the one item the residual still owes. */
+    private static PlanProposal logsProposal() {
+        JsonArray steps = new JsonArray();
+        JsonObject step = new JsonObject();
+        step.addProperty("tool", "give_items");
+        step.addProperty("args", "{\"item\":\"minecraft:oak_log\",\"count\":4}");
+        steps.add(step);
+        var plan = dev.friendai.execution.tool.QueueParser.parsePlan(
+                        steps,
+                        java.util.Map.of("give_items", new JsonObject()),
+                        java.util.Set.of("give_items"),
+                        16,
+                        8192,
+                        49152)
+                .plan();
+        return new PlanProposal(plan, steps, "hand the logs over", "the logs are delivered", 0, "", null);
+    }
 }

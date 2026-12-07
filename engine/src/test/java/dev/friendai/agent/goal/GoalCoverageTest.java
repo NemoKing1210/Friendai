@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.friendai.execution.queue.Guard;
+import dev.friendai.execution.queue.GuardFacts;
 import dev.friendai.execution.queue.PlanDefinition;
 import dev.friendai.execution.queue.PlanNode;
 import dev.friendai.execution.queue.QueuedStep;
@@ -324,5 +325,141 @@ class GoalCoverageTest {
         assertTrue(
                 GoalCoverage.checkPlan(intent, plan).describeMissing().contains("retained share"),
                 GoalCoverage.checkPlan(intent, plan).describeMissing());
+    }
+
+    // ---- the residual order of a partially met request (TODO 240) ----
+
+    /**
+     * A recovery plan answers what is still owed. With bread already proved handed over, the residual is the logs,
+     * and a plan that delivers exactly those is admitted; the same plan is refused against the whole order.
+     */
+    @Test
+    void aProvenDeliveryShrinksTheOrderToTheRemainingItem() {
+        OrderIntent order = OrderIntent.parse("give me 2 bread and 4 oak logs");
+        List<Criterion> criteria =
+                List.of(criterion("two loaves handed over", new Guard.HandedOver("minecraft:bread", 2, 10)));
+        var plan = plan(step("give_items", "{\"item\":\"minecraft:oak_log\",\"count\":4}"));
+
+        assertFalse(GoalCoverage.checkPlan(order, plan).covered(), "the whole order still owes its bread and logs");
+        OrderIntent residual = GoalCoverage.residual(order, criteria);
+        assertEquals(1, residual.items().size(), residual.items().toString());
+        assertEquals("minecraft:oak_log", residual.items().getFirst().item());
+        assertTrue(
+                GoalCoverage.checkPlan(residual, plan).covered(),
+                GoalCoverage.checkPlan(residual, plan).describeMissing());
+    }
+
+    /** A partial residual is still refused: proving one loaf does not cover an order for two. */
+    @Test
+    void aPartialResidualStillRejectsAnIncompletePlan() {
+        OrderIntent order = OrderIntent.parse("give me 5 bread");
+        List<Criterion> criteria =
+                List.of(criterion("two loaves handed over", new Guard.HandedOver("minecraft:bread", 2, 10)));
+        OrderIntent residual = GoalCoverage.residual(order, criteria);
+
+        assertEquals(3, residual.items().getFirst().ownerCount());
+        assertFalse(
+                GoalCoverage.checkPlan(residual, plan(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":2}")))
+                        .covered());
+        assertTrue(
+                GoalCoverage.checkPlan(residual, plan(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":3}")))
+                        .covered());
+    }
+
+    /** Stock the owner already held is not a delivery, so it never shrinks the residual. */
+    @Test
+    void existingStockIsNotAResidualDelivery() {
+        OrderIntent order = OrderIntent.parse("give me 2 bread");
+        List<Criterion> criteria =
+                List.of(criterion("owner holds two loaves", new Guard.Possesses("minecraft:bread", 2)));
+
+        assertEquals(
+                2, GoalCoverage.residual(order, criteria).items().getFirst().ownerCount());
+    }
+
+    /** What remains is one item with no delivery left: nothing to admit, and the order reads as fully answered. */
+    @Test
+    void anAnsweredOrderLeavesNoResidualWork() {
+        OrderIntent order = OrderIntent.parse("give me 2 bread");
+        List<Criterion> criteria =
+                List.of(criterion("two loaves handed over", new Guard.HandedOver("minecraft:bread", 2, 10)));
+        OrderIntent residual = GoalCoverage.residual(order, criteria);
+
+        assertTrue(residual.items().isEmpty());
+        assertTrue(residual.builds().isEmpty());
+        assertFalse(residual.recognised(), "nothing measurable is left to plan");
+    }
+
+    /**
+     * A criterion declares what the goal will prove, not what it has proved: the oak-log guard is unmet, so the
+     * residual keeps the logs and shrinks only the bread. Reading a declared count as evidence would empty the order
+     * and then admit a plan for work that is not done.
+     */
+    @Test
+    void anUnmetCriterionDoesNotShrinkTheOrder() {
+        OrderIntent order = OrderIntent.parse("give me 2 bread and 4 oak logs");
+        List<Criterion> criteria = List.of(
+                criterion("two loaves handed over", new Guard.HandedOver("minecraft:bread", 2, 10)),
+                criterion("four logs handed over", new Guard.HandedOver("minecraft:oak_log", 4, 10)));
+        GuardFacts facts = new GuardFacts() {
+            @Override
+            public int countItems(String idOrTag) {
+                return 0;
+            }
+
+            @Override
+            public int emptySlots() {
+                return 0;
+            }
+
+            @Override
+            public float healthFraction() {
+                return 1f;
+            }
+
+            @Override
+            public int ownerDistance() {
+                return 0;
+            }
+
+            @Override
+            public int countBlocks(String idOrTag, int radius) {
+                return 0;
+            }
+
+            @Override
+            public String dimension() {
+                return "minecraft:overworld";
+            }
+
+            @Override
+            public int handedOverItems(String idOrTag, long afterTick) {
+                return idOrTag.equals("minecraft:bread") ? 2 : 0;
+            }
+        };
+
+        List<Criterion> proven = GoalCoverage.proven(criteria, facts);
+
+        assertEquals(1, proven.size(), proven.toString());
+        OrderIntent residual = GoalCoverage.residual(order, proven);
+        assertEquals(1, residual.items().size(), residual.items().toString());
+        assertEquals("minecraft:oak_log", residual.items().getFirst().item());
+        assertEquals(4, residual.items().getFirst().ownerCount());
+    }
+
+    /** A build the order names survives a proven item delivery: the residual still needs its build step. */
+    @Test
+    void aBuildStaysInTheResidualAfterADeliveryIsProven() {
+        OrderIntent order = OrderIntent.parse("build a house and give me 2 bread");
+        List<Criterion> criteria =
+                List.of(criterion("two loaves handed over", new Guard.HandedOver("minecraft:bread", 2, 10)));
+
+        OrderIntent residual = GoalCoverage.residual(order, criteria);
+
+        assertTrue(residual.items().isEmpty(), "the bread is answered");
+        assertEquals(1, residual.builds().size(), "the house is still owed");
+        assertFalse(
+                GoalCoverage.checkPlan(residual, plan(step("jump", "{}"))).covered(),
+                "a plan without the build step does not answer the residual");
     }
 }

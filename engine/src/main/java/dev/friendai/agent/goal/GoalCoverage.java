@@ -3,6 +3,7 @@ package dev.friendai.agent.goal;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.friendai.execution.queue.Guard;
+import dev.friendai.execution.queue.GuardFacts;
 import dev.friendai.execution.queue.PlanDefinition;
 import dev.friendai.execution.queue.PlanNode;
 import dev.friendai.execution.queue.QueuedStep;
@@ -209,6 +210,63 @@ public final class GoalCoverage {
         }
         unresolved.addAll(intent.unresolved());
         return new Result(missing, unresolved);
+    }
+
+    /**
+     * The order with the owner's deliveries the world already proves removed. A recovery plan answers the work that
+     * is still owed, so admitting it against the whole order would refuse a correct plan for the one item left (or
+     * force it to repeat a delivery that already happened). The residual keeps the request's own text, builds and
+     * possession question; only the counted deliveries shrink, and only by what a criterion proves.
+     *
+     * <p>Only recorded hand-overs and pickups count, exactly as {@link #checkProof} reads them. Existing stock is not
+     * a delivery and never shrinks the order.
+     */
+    public static OrderIntent residual(OrderIntent intent, List<Criterion> criteria) {
+        if (intent == null || !intent.recognised() || intent.possession()) return intent;
+        List<OrderIntent.ItemNeed> remaining = new ArrayList<>(intent.items().size());
+        boolean changed = false;
+        for (OrderIntent.ItemNeed need : intent.items()) {
+            int proven = need.ownerCount() == 0 ? 0 : provenDelivery(need.item(), criteria);
+            int ownerLeft = Math.max(0, need.ownerCount() - proven);
+            if (ownerLeft == 0 && need.companionCount() == 0) {
+                changed = true;
+                continue;
+            }
+            if (ownerLeft != need.ownerCount()) changed = true;
+            remaining.add(
+                    ownerLeft == need.ownerCount()
+                            ? need
+                            : new OrderIntent.ItemNeed(need.item(), ownerLeft, need.companionCount()));
+        }
+        return changed ? intent.withItems(remaining) : intent;
+    }
+
+    /**
+     * The criteria whose checks the world already satisfies. A {@link #residual} built from these shrinks the order
+     * only by what actually happened: a declared count is what the goal will prove, not what it has proved. A
+     * criterion without a check, or one whose guard cannot be judged from these facts, is not delivered.
+     */
+    public static List<Criterion> proven(List<Criterion> criteria, GuardFacts facts) {
+        if (criteria == null || facts == null) return List.of();
+        return criteria.stream()
+                .filter(criterion ->
+                        criterion.check().isPresent() && criterion.check().get().holds(facts))
+                .toList();
+    }
+
+    /** What a recorded hand-over or pickup of this item proves the owner has received. */
+    private static int provenDelivery(String item, List<Criterion> criteria) {
+        int proven = 0;
+        if (criteria == null) return proven;
+        for (Criterion criterion : criteria) {
+            Guard guard = criterion.check().orElse(null);
+            if (guard instanceof Guard.HandedOver handover && handover.item().equals(item)) {
+                proven = Math.max(proven, handover.count());
+            } else if (guard instanceof Guard.PickedUp pickup && pickup.item().equals(item)) {
+                proven = Math.max(proven, pickup.count());
+            }
+        }
+        return proven;
     }
 
     /**

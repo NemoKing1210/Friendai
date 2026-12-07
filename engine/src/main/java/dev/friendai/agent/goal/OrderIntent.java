@@ -158,6 +158,14 @@ public final class OrderIntent {
         return new OrderIntent(text, items, placed, unresolved, possession);
     }
 
+    /**
+     * This order's items replaced by the given list, keeping its text, builds and possession question. A recovery
+     * order is the same request with less still owed, not a different request.
+     */
+    public OrderIntent withItems(List<ItemNeed> remaining) {
+        return new OrderIntent(text, remaining == null ? List.of() : remaining, builds, unresolved, possession);
+    }
+
     /** Whether two order words name the same structure: the parser keeps them in lower case, a plan may not. */
     public static boolean sameStructure(String a, String b) {
         return a != null && b != null && a.toLowerCase(Locale.ROOT).equals(b.toLowerCase(Locale.ROOT));

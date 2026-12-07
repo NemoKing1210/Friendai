@@ -486,6 +486,8 @@ final class PlannerFacade {
                         .withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(proposal.plan())));
             }
             if (subject instanceof dev.friendai.agent.plan.PlanSubject.ActiveGoal goal) {
+                // The whole stored order is passed as the contract; queue admission shrinks it by the goal's own met
+                // criteria, so the shrink happens exactly once and a partially proved order is not counted twice.
                 return board.find(goal.goalId())
                         .map(dev.friendai.agent.goal.Goal::intent)
                         .map(intent ->

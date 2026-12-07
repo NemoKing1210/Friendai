@@ -315,6 +315,24 @@ public final class QueueTools implements FeatureToolContributor {
     }
 
     /**
+     * The linked goal's criteria the world has already met: only those shrink the order a new plan is admitted
+     * against. A fresh owner line has no goal record, so nothing is proved yet, and a goal whose own order differs
+     * from the resolved one does not lend its criteria to a different request.
+     */
+    private static java.util.List<dev.friendai.agent.goal.Criterion> provedCriteria(
+            java.util.Optional<dev.friendai.agent.goal.Goal> selected,
+            dev.friendai.agent.goal.OrderIntent order,
+            CompanionEntity companion) {
+        if (selected.isEmpty() || companion == null) return java.util.List.of();
+        if (!selected.get().order().strip().equalsIgnoreCase(order.text().strip())) {
+            return java.util.List.of();
+        }
+        CompanionGuardFacts facts = new CompanionGuardFacts(companion);
+        facts.refresh();
+        return dev.friendai.agent.goal.GoalCoverage.proven(selected.get().criteria(), facts);
+    }
+
+    /**
      * The same enqueue under an order the caller already resolved. A non-empty {@code order} is the one measurable
      * order this plan is admitted against, so a path that does not resolve it from a goal (the planner answering a
      * spoken order) applies exactly the rule {@code queue_add} applies.
@@ -418,13 +436,21 @@ public final class QueueTools implements FeatureToolContributor {
             orderIntent = access.orderForNewPlan(c, caller, selected, goal, bound);
         }
         // Whatever order this plan was resolved against is the only one it is admitted against; a path that resolves
-        // none queues work already accounted for, such as a repair or an existing goal's residual steps.
+        // none queues work already accounted for, such as a repair or an existing goal's residual steps. The linked
+        // goal's already-met criteria shrink that order once, here: a recovery plan answers the remaining work, and
+        // demanding a delivery the world already proved would refuse it or force a second hand-over. An order with
+        // nothing measurable left is accounted for the same way as no order at all.
         if (orderIntent.isPresent() && orderIntent.get().recognised()) {
-            var coverage = dev.friendai.agent.goal.GoalCoverage.checkPlan(orderIntent.get(), bound);
-            if (!coverage.covered()) {
-                return ToolResult.error("Invalid plan: it does not cover the order — "
-                        + coverage.describeMissing()
-                        + ". Add the step that delivers each requested item and keeps the requested share.");
+            dev.friendai.agent.goal.OrderIntent owed = dev.friendai.agent.goal.GoalCoverage.residual(
+                    orderIntent.get(), provedCriteria(selected, orderIntent.get(), c));
+            // Every measurable part is already proved: the plan answers work the world has recorded, not new demand.
+            if (owed.recognised()) {
+                var coverage = dev.friendai.agent.goal.GoalCoverage.checkPlan(owed, bound);
+                if (!coverage.covered()) {
+                    return ToolResult.error("Invalid plan: it does not cover the order — "
+                            + coverage.describeMissing()
+                            + ". Add the step that delivers each requested item and keeps the requested share.");
+                }
             }
         }
         java.util.function.LongConsumer attach = planId -> {
