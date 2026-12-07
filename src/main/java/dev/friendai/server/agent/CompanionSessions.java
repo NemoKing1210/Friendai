@@ -842,7 +842,14 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         if (board.find(snapshot.id()).filter(snapshot::equals).isEmpty()) {
             throw new IllegalArgumentException("the goal changed before the plan could be linked");
         }
-        board.linkPlan(snapshot.id(), planId);
+        // The places this plan will build at become the goal's own evidence scope, kept after the plan ends.
+        var definition = companion
+                .executionCoordinator()
+                .queue()
+                .plan(planId)
+                .map(dev.friendai.execution.queue.PlanRecord::definition)
+                .orElse(null);
+        board.linkPlan(snapshot.id(), planId, dev.friendai.agent.goal.GoalCoverage.sitesOf(definition));
         goals.save(owner);
     }
 

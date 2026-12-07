@@ -247,6 +247,20 @@ public final class GoalBoard {
     }
 
     /**
+     * Links a goal to the plan that serves it and records the places that plan will build at. A later plan replaces
+     * them, because it is the current contract; a plan that builds nothing leaves the earlier places alone. The places
+     * outlive the link: {@link #releasePlan} zeroes the plan id and keeps them, so completion is still proved where the
+     * build was meant to happen after the plan has ended.
+     */
+    public void linkPlan(long goalId, long planId, List<OrderIntent.BuildNeed> sites) {
+        find(goalId)
+                .ifPresent(goal -> replace(
+                        sites == null || sites.isEmpty()
+                                ? goal.withPlan(planId)
+                                : goal.withPlan(planId).withSites(sites)));
+    }
+
+    /**
      * Forgets a plan that has ended, so the goal it served can accept the next one. Only a live goal whose link is
      * that exact plan is touched; a goal that already moved to another plan keeps it, and the goal's own status,
      * criteria and spent replan budget stay as they were.

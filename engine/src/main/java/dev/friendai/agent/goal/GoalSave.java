@@ -34,6 +34,21 @@ public final class GoalSave {
             g.addProperty("background", goal.background());
             g.addProperty("deadline", goal.deadlineTick());
             if (!goal.order().isEmpty()) g.addProperty("order", goal.order());
+            if (!goal.sites().isEmpty()) {
+                JsonArray sites = new JsonArray();
+                for (OrderIntent.BuildNeed site : goal.sites()) {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("structure", site.structure());
+                    JsonArray parts = new JsonArray();
+                    site.parts().forEach(parts::add);
+                    o.add("parts", parts);
+                    o.addProperty("x", site.x());
+                    o.addProperty("y", site.y());
+                    o.addProperty("z", site.z());
+                    sites.add(o);
+                }
+                g.add("sites", sites);
+            }
             JsonArray lessons = new JsonArray();
             goal.lessons().forEach(lessons::add);
             g.add("lessons", lessons);
@@ -49,6 +64,25 @@ public final class GoalSave {
         }
         root.add("goals", array);
         return root.toString();
+    }
+
+    private static List<OrderIntent.BuildNeed> readSites(JsonObject goal) {
+        if (!goal.has("sites") || !goal.get("sites").isJsonArray()) return List.of();
+        List<OrderIntent.BuildNeed> sites = new ArrayList<>();
+        for (JsonElement element : goal.getAsJsonArray("sites")) {
+            JsonObject o = element.getAsJsonObject();
+            java.util.Set<String> parts = new java.util.LinkedHashSet<>();
+            if (o.has("parts") && o.get("parts").isJsonArray()) {
+                for (JsonElement part : o.getAsJsonArray("parts")) parts.add(part.getAsString());
+            }
+            sites.add(new OrderIntent.BuildNeed(
+                    o.has("structure") ? o.get("structure").getAsString() : "",
+                    parts,
+                    o.get("x").getAsInt(),
+                    o.get("y").getAsInt(),
+                    o.get("z").getAsInt()));
+        }
+        return sites;
     }
 
     /** The board, or empty when the text is missing, from another version, oversized or broken. */
@@ -86,7 +120,9 @@ public final class GoalSave {
                         // Files written before the deadline existed simply have no deadline.
                         g.has("deadline") ? g.get("deadline").getAsLong() : 0L,
                         // Files written before the original order was kept are treated as having no contract.
-                        g.has("order") ? g.get("order").getAsString() : ""));
+                        g.has("order") ? g.get("order").getAsString() : "",
+                        // A goal saved before build places were recorded simply has none yet.
+                        readSites(g)));
             }
             long nextId = root.has("nextId") ? root.get("nextId").getAsLong() : 1;
             return Optional.of(GoalBoard.restore(maxBackground, maxReplans, nextId, goals));

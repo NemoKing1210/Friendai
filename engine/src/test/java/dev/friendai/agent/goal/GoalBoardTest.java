@@ -120,6 +120,43 @@ class GoalBoardTest {
         assertEquals(8, board.find(background).orElseThrow().planId(), "another goal keeps its own plan");
     }
 
+    /**
+     * A build's place is the goal's evidence, not the plan's: the plan ends and is released, but a later completion
+     * claim must still be checked where the build was meant to stand.
+     */
+    @Test
+    void aReleasedPlanKeepsTheBuildSitesItRecorded() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("build a house", List.of(), false, 1).value().id();
+        var site = new OrderIntent.BuildNeed("house", java.util.Set.of(), 10, 64, -3);
+
+        board.linkPlan(id, 7, List.of(site));
+
+        assertEquals(List.of(site), board.find(id).orElseThrow().sites());
+        board.releasePlan(7);
+        Goal released = board.find(id).orElseThrow();
+        assertEquals(0, released.planId(), "the ended plan no longer pins the goal");
+        assertEquals(List.of(site), released.sites(), "the place outlives the plan that named it");
+    }
+
+    @Test
+    void aLaterPlanReplacesTheRecordedSitesAndAPlanlessLinkKeepsThem() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("build a house", List.of(), false, 1).value().id();
+        board.linkPlan(id, 7, List.of(new OrderIntent.BuildNeed("house", java.util.Set.of(), 10, 64, -3)));
+
+        board.linkPlan(id, 8, List.of(new OrderIntent.BuildNeed("house", java.util.Set.of(), 20, 70, 4)));
+        assertEquals(
+                List.of(new OrderIntent.BuildNeed("house", java.util.Set.of(), 20, 70, 4)),
+                board.find(id).orElseThrow().sites(),
+                "the newest plan is the current contract");
+        board.linkPlan(id, 9);
+        assertEquals(
+                List.of(new OrderIntent.BuildNeed("house", java.util.Set.of(), 20, 70, 4)),
+                board.find(id).orElseThrow().sites(),
+                "a link that names no place leaves the recorded one alone");
+    }
+
     @Test
     void releasingAPlanNothingFollowsLeavesTheBoardAlone() {
         GoalBoard board = new GoalBoard(3, 3);

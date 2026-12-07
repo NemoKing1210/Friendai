@@ -110,6 +110,31 @@ class GoalSaveTest {
     }
 
     @Test
+    void buildSitesRoundTripAndOlderSavesHaveNone() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("build a house", List.of(), false, 7, 0, "build a house")
+                .value()
+                .id();
+        var site = new OrderIntent.BuildNeed("house", java.util.Set.of("floor", "walls"), 10, 64, -3);
+        board.linkPlan(id, 42, List.of(site));
+
+        GoalBoard back = GoalSave.decode(GoalSave.encode(board), 3, 3).orElseThrow();
+        assertEquals(List.of(site), back.primary().orElseThrow().sites());
+
+        String old = "{\"nextId\":2,\"goals\":["
+                + "{\"id\":1,\"text\":\"wood\",\"status\":\"ACTIVE\",\"plan\":0,\"replans\":0,"
+                + "\"created\":7,\"background\":false,\"lessons\":[],\"criteria\":[{\"text\":\"12 logs\"}]}]}";
+        assertTrue(
+                GoalSave.decode(old, 3, 3)
+                        .orElseThrow()
+                        .primary()
+                        .orElseThrow()
+                        .sites()
+                        .isEmpty(),
+                "a goal saved before build sites were kept has none");
+    }
+
+    @Test
     void aFinishedGoalIsSavedAndReadBackAsKeptEvidence() {
         GoalBoard board = new GoalBoard(3, 3);
         long id = board.set("wood", List.of(), false, 7).value().id();

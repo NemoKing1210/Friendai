@@ -7,6 +7,8 @@ import java.util.List;
  * @param background true for the up-to-three side goals, false for the one primary goal
  * @param deadlineTick the absolute game tick the goal is due at, or zero when it has no deadline
  * @param order the owner phrase this goal answers, or empty when the goal did not come from one order
+ * @param sites the places the goal's builds will happen, learned from the plan it follows and kept after that plan
+ *     ends: completion is proved at those places, not at any block that happens to match
  */
 public record Goal(
         long id,
@@ -19,12 +21,33 @@ public record Goal(
         long createdTick,
         boolean background,
         long deadlineTick,
-        String order) {
+        String order,
+        List<OrderIntent.BuildNeed> sites) {
     public Goal {
         criteria = List.copyOf(criteria);
         lessons = List.copyOf(lessons);
         deadlineTick = Math.max(0L, deadlineTick);
         order = order == null ? "" : order.strip();
+        sites = sites == null
+                ? List.of()
+                : List.copyOf(
+                        sites.stream().filter(OrderIntent.BuildNeed::hasSite).toList());
+    }
+
+    /** A goal that has not learned a build site yet. */
+    public Goal(
+            long id,
+            String text,
+            List<Criterion> criteria,
+            GoalStatus status,
+            long planId,
+            int replans,
+            List<String> lessons,
+            long createdTick,
+            boolean background,
+            long deadlineTick,
+            String order) {
+        this(id, text, criteria, status, planId, replans, lessons, createdTick, background, deadlineTick, order, null);
     }
 
     /**
@@ -46,7 +69,7 @@ public record Goal(
             List<String> lessons,
             long createdTick,
             boolean background) {
-        this(id, text, criteria, status, planId, replans, lessons, createdTick, background, 0L, "");
+        this(id, text, criteria, status, planId, replans, lessons, createdTick, background, 0L, "", null);
     }
 
     /** A goal recorded before the original order was carried. */
@@ -61,35 +84,58 @@ public record Goal(
             long createdTick,
             boolean background,
             long deadlineTick) {
-        this(id, text, criteria, status, planId, replans, lessons, createdTick, background, deadlineTick, "");
+        this(id, text, criteria, status, planId, replans, lessons, createdTick, background, deadlineTick, "", null);
     }
 
     Goal withText(String t) {
         return new Goal(
-                id, t, criteria, status, planId, replans, lessons, createdTick, background, deadlineTick, order);
+                id, t, criteria, status, planId, replans, lessons, createdTick, background, deadlineTick, order, sites);
     }
 
     Goal withCriteria(List<Criterion> c) {
-        return new Goal(id, text, c, status, planId, replans, lessons, createdTick, background, deadlineTick, order);
+        return new Goal(
+                id, text, c, status, planId, replans, lessons, createdTick, background, deadlineTick, order, sites);
     }
 
     Goal withStatus(GoalStatus s) {
-        return new Goal(id, text, criteria, s, planId, replans, lessons, createdTick, background, deadlineTick, order);
+        return new Goal(
+                id, text, criteria, s, planId, replans, lessons, createdTick, background, deadlineTick, order, sites);
     }
 
     Goal withPlan(long p) {
-        return new Goal(id, text, criteria, status, p, replans, lessons, createdTick, background, deadlineTick, order);
+        return new Goal(
+                id, text, criteria, status, p, replans, lessons, createdTick, background, deadlineTick, order, sites);
     }
 
     Goal withReplans(int r) {
-        return new Goal(id, text, criteria, status, planId, r, lessons, createdTick, background, deadlineTick, order);
+        return new Goal(
+                id, text, criteria, status, planId, r, lessons, createdTick, background, deadlineTick, order, sites);
     }
 
     Goal withLessons(List<String> l) {
-        return new Goal(id, text, criteria, status, planId, replans, l, createdTick, background, deadlineTick, order);
+        return new Goal(
+                id, text, criteria, status, planId, replans, l, createdTick, background, deadlineTick, order, sites);
+    }
+
+    /** The same goal with the build places its current plan will place, replacing any earlier ones. */
+    public Goal withSites(List<OrderIntent.BuildNeed> places) {
+        return new Goal(
+                id,
+                text,
+                criteria,
+                status,
+                planId,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                places);
     }
 
     Goal withDeadline(long tick) {
-        return new Goal(id, text, criteria, status, planId, replans, lessons, createdTick, background, tick, order);
+        return new Goal(
+                id, text, criteria, status, planId, replans, lessons, createdTick, background, tick, order, sites);
     }
 }

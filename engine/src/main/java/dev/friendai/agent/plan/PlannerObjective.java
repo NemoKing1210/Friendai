@@ -43,7 +43,8 @@ public final class PlannerObjective {
                 goal.createdTick(),
                 goal.background(),
                 goal.deadlineTick(),
-                goal.order());
+                goal.order(),
+                goal.sites());
     }
 
     /** A queued plan: the goal that owns it when there is one, otherwise the plan's own bounded text. */
@@ -61,7 +62,8 @@ public final class PlannerObjective {
                     goal.createdTick(),
                     goal.background(),
                     goal.deadlineTick(),
-                    goal.order());
+                    goal.order(),
+                    goal.sites());
         }
         return new Goal(
                 plan.id(), bounded(plan.goal()), List.of(), GoalStatus.ACTIVE, plan.id(), 0, List.of(), 0L, false);

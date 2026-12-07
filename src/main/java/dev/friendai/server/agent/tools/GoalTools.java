@@ -115,9 +115,18 @@ public final class GoalTools implements FeatureToolContributor {
                             return ToolResult.ok("goal #" + goal.id() + " set; plan #" + planId
                                     + " is not queued, so the goal stays planless: " + goal.text());
                         }
-                        board.linkPlan(goal.id(), planId);
+                        var definition = companion
+                                .executionCoordinator()
+                                .queue()
+                                .plan(planId)
+                                .map(dev.friendai.execution.queue.PlanRecord::definition)
+                                .orElse(null);
+                        board.linkPlan(goal.id(), planId, GoalCoverage.sitesOf(definition));
+                        goal = board.find(goal.id()).orElse(goal);
                     }
-                    OrderIntent intent = goal.intent();
+                    // The order is proved where the goal's plan builds, and that place stays with the goal after the
+                    // plan ends: a block that happens to match somewhere else is not the structure.
+                    OrderIntent intent = goal.intent().withBuildSites(goal.sites());
                     GoalCoverage.Result coverage = GoalCoverage.checkProof(intent, goal.criteria());
                     if (intent.recognised() && !coverage.covered()) {
                         // The goal is recorded and its plan is linked; the warning only says completion will be
@@ -186,18 +195,11 @@ public final class GoalTools implements FeatureToolContributor {
                         long id = args.get("id").getAsLong();
                         Optional<Goal> found = board.find(id);
                         if (found.isPresent()) {
-                            OrderIntent intent = found.get().intent();
-                            if (found.get().planId() > 0) {
-                                // The place the goal's own plan builds at; a planless goal keeps its older reading.
-                                var definition = companion
-                                        .executionCoordinator()
-                                        .queue()
-                                        .plan(found.get().planId())
-                                        .map(dev.friendai.execution.queue.PlanRecord::definition)
-                                        .orElse(null);
-                                intent =
-                                        intent.withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(definition));
-                            }
+                            // The places the goal's builds were meant to happen, recorded when its plan linked and kept
+                            // after that plan ended, so a released plan still proves the build where it stood.
+                            OrderIntent intent = found.get()
+                                    .intent()
+                                    .withBuildSites(found.get().sites());
                             if (intent.recognised()) {
                                 var coverage = GoalCoverage.checkProof(
                                         intent, found.get().criteria());

@@ -468,6 +468,80 @@ public class GoalTests {
         h.succeed();
     }
 
+    /**
+     * The place a build was meant to stand stays with the goal after its plan ends: releasing the link must not turn a
+     * criterion that checks some other block into proof of this build.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aBuildSiteSurvivesTheEndOfItsPlan(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        CompanionEntity c = CompanionManager.get(h.getLevel().getServer()).summon(player);
+        Caller owner = owner(player);
+        var oldWall = h.absolutePos(new net.minecraft.core.BlockPos(6, 2, 6));
+        var site = h.absolutePos(new net.minecraft.core.BlockPos(10, 2, 10));
+        h.getLevel().setBlock(oldWall, net.minecraft.world.level.block.Blocks.OAK_PLANKS.defaultBlockState(), 3);
+        String build = "{\"goal\":\"build a house\",\"steps\":[{\"tool\":\"build_structure\",\"args\":\""
+                + "{\\\"generator\\\":\\\"{\\\\\\\"type\\\\\\\":\\\\\\\"house\\\\\\\"}\\\","
+                + "\\\"x\\\":" + site.getX() + ",\\\"y\\\":" + site.getY() + ",\\\"z\\\":" + site.getZ()
+                + "}\"}]}";
+        ToolResult queued = call(c, owner, "queue_add", build);
+        h.assertFalse(queued.error(), "the build plan is admitted: " + queued.content());
+        long plan = planIdIn(queued.content());
+        h.assertFalse(
+                call(
+                                c,
+                                owner,
+                                "set_goal",
+                                "{\"text\":\"build a house\",\"order\":\"build a house\",\"plan\":" + plan
+                                        + ",\"criteria\":[{\"text\":\"a plank at the old wall\","
+                                        + "\"type\":\"block_at\",\"block\":\"minecraft:oak_planks\",\"x\":"
+                                        + oldWall.getX() + ",\"y\":" + oldWall.getY() + ",\"z\":" + oldWall.getZ()
+                                        + "}]}")
+                        .error(),
+                "the goal is set");
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var board = runtime.goals().board(player.getUUID());
+        long id = board.primary().orElseThrow().id();
+
+        // The plan ends without building: the queue archives it and the goal's link is released, exactly as
+        // CompanionSessions does at settlement, and the recorded site must remain.
+        c.executionCoordinator().queue().archivePlan(plan, false, "ended without building");
+        board.releasePlan(plan);
+        h.assertTrue(
+                board.find(id).orElseThrow().planId() == 0,
+                "the ended plan no longer pins the goal: " + board.find(id).orElseThrow());
+        h.assertFalse(
+                board.find(id).orElseThrow().sites().isEmpty(),
+                "the goal keeps the place its build was meant to stand");
+
+        var refused = call(c, owner, "finish_goal", "{\"id\":" + id + ",\"done\":true,\"reason\":\"built\"}");
+        h.assertTrue(
+                refused.error()
+                        && (refused.content().contains("build site")
+                                || refused.content().contains("the world does not confirm")),
+                "a block elsewhere cannot close a released build: " + refused.content());
+
+        // The real place still proves it once the goal checks it: a criterion at the recorded site, and the block
+        // actually placed there, finish the build after the plan ended.
+        h.assertFalse(
+                call(
+                                c,
+                                owner,
+                                "update_goal",
+                                "{\"id\":" + id + ",\"criteria\":[{\"text\":\"a plank at the build site\","
+                                        + "\"type\":\"block_at\",\"block\":\"minecraft:oak_planks\",\"x\":"
+                                        + site.getX() + ",\"y\":" + site.getY() + ",\"z\":" + site.getZ()
+                                        + "}]}")
+                        .error(),
+                "the goal is edited to check the real place");
+        h.getLevel().setBlock(site, net.minecraft.world.level.block.Blocks.OAK_PLANKS.defaultBlockState(), 3);
+        ToolResult finished = call(c, owner, "finish_goal", "{\"id\":" + id + ",\"done\":true,\"reason\":\"built\"}");
+        h.assertFalse(
+                finished.error(), "the recorded site proves the build after the plan ended: " + finished.content());
+        h.succeed();
+    }
+
     /** A set is four tools; a goal that records one of them must not finish the order. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void finishRefusesAFourToolOrderCoveredByOneItem(GameTestHelper h) {
