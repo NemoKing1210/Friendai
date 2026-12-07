@@ -505,17 +505,26 @@ final class PlannerFacade {
             if (subject instanceof dev.friendai.agent.plan.PlanSubject.OwnerOrder order) {
                 // The proposal's own steps name the place it will build, so the order it answers is measured there.
                 return java.util.Optional.of(dev.friendai.agent.goal.OrderIntent.parse(order.text())
-                        .withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(proposal.plan())));
+                        .withBuildSites(sitesOf(proposal.plan())));
             }
             if (subject instanceof dev.friendai.agent.plan.PlanSubject.ActiveGoal goal) {
                 // The whole stored order is passed as the contract; queue admission shrinks it by the goal's own met
                 // criteria, so the shrink happens exactly once and a partially proved order is not counted twice.
                 return board.find(goal.goalId())
                         .map(dev.friendai.agent.goal.Goal::intent)
-                        .map(intent ->
-                                intent.withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(proposal.plan())));
+                        .map(intent -> intent.withBuildSites(sitesOf(proposal.plan())));
             }
             return java.util.Optional.empty();
+        }
+
+        /**
+         * The places a proposal builds at, with the companion's own world filled in for a build step that names none:
+         * the companion builds where it stands, and completion is proved in that world.
+         */
+        private java.util.List<dev.friendai.agent.goal.OrderIntent.BuildNeed> sitesOf(
+                dev.friendai.execution.queue.PlanDefinition plan) {
+            return dev.friendai.agent.goal.GoalCoverage.sitesInWorld(
+                    plan, companion.level().dimension().identifier().toString());
         }
 
         /** The bounded goal text of a new plan, or null for a subject only a shift may queue. */

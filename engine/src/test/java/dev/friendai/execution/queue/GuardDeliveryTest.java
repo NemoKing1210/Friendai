@@ -87,6 +87,28 @@ class GuardDeliveryTest {
     }
 
     @Test
+    void blockAtKeepsItsWorldThroughTheDocument() {
+        Guard guard = Guard.parse(json("{\"type\":\"block_at\",\"block\":\"minecraft:oak_planks\","
+                        + "\"x\":10,\"y\":64,\"z\":-3,\"dimension\":\"minecraft:the_nether\"}"))
+                .orElseThrow();
+
+        assertEquals("minecraft:oak_planks at 10 64 -3 in minecraft:the_nether", guard.describe());
+        assertEquals(guard, Guard.parse(guard.toJson()).orElseThrow(), "the world survives the round trip");
+        assertTrue(guard.toJson().has("dimension"), "a bound position writes its world");
+        assertFalse(
+                Guard.parse(json("{\"type\":\"block_at\",\"block\":\"minecraft:oak_planks\",\"x\":1,\"y\":2,\"z\":3}"))
+                        .orElseThrow()
+                        .toJson()
+                        .has("dimension"),
+                "a position with no world writes no field");
+        assertTrue(
+                Guard.parse(json("{\"type\":\"block_at\",\"block\":\"minecraft:oak_planks\",\"x\":1,\"y\":2,"
+                                + "\"z\":3,\"dimension\":7}"))
+                        .isEmpty(),
+                "a world that is not a string is not a place");
+    }
+
+    @Test
     void malformedPositionsAndCountsAreRejectedWithoutThrowing() {
         for (String invalid : List.of(
                 "{\"type\":\"delivered\",\"item\":\"minecraft:oak_log\"}",

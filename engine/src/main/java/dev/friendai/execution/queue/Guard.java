@@ -178,12 +178,24 @@ public sealed interface Guard
                     if (!onlyKeys(json, "type", "item", "count")) yield Optional.empty();
                     yield Optional.of(new Possesses(strictString(json, "item"), strictInteger(json, "count")));
                 }
-                case "block_at" ->
-                    Optional.of(new BlockAt(
-                            strictString(json, "block"),
-                            strictInteger(json, "x"),
-                            strictInteger(json, "y"),
-                            strictInteger(json, "z")));
+                case "block_at" -> {
+                    // The world is optional so every document written before it existed still parses.
+                    if (!onlyKeys(json, "type", "block", "x", "y", "z")
+                            && !onlyKeys(json, "type", "block", "x", "y", "z", "dimension")) yield Optional.empty();
+                    yield Optional.of(
+                            json.has("dimension")
+                                    ? new BlockAt(
+                                            strictString(json, "block"),
+                                            strictInteger(json, "x"),
+                                            strictInteger(json, "y"),
+                                            strictInteger(json, "z"),
+                                            strictString(json, "dimension"))
+                                    : new BlockAt(
+                                            strictString(json, "block"),
+                                            strictInteger(json, "x"),
+                                            strictInteger(json, "y"),
+                                            strictInteger(json, "z")));
+                }
                 case "owner_online" -> onlyKeys(json, "type") ? Optional.of(new OwnerOnline()) : Optional.empty();
                 case "owner_offline" -> onlyKeys(json, "type") ? Optional.of(new OwnerOffline()) : Optional.empty();
                 case "daytime" -> onlyKeys(json, "type") ? Optional.of(new Daytime()) : Optional.empty();
@@ -884,26 +896,49 @@ public sealed interface Guard
         }
     }
 
-    record BlockAt(String block, int x, int y, int z) implements Guard {
+    /**
+     * One exact position. The optional {@code dimension} names the world the block must be in: the same coordinates
+     * in another dimension are a different place, so a guard that names a world can never be proved from outside it.
+     * A guard without a dimension keeps the older meaning — the place in whatever world the companion is in.
+     */
+    record BlockAt(String block, int x, int y, int z, String dimension) implements Guard {
         public BlockAt {
             block = id(block);
             coordinates(x, y, z);
+            // Empty means no world was ever named; a non-empty name is normalized like every other id.
+            dimension = dimension == null || dimension.isBlank() ? "" : id(dimension.strip());
+        }
+
+        /** A position with no world attached; every document written before the dimension existed reads this way. */
+        public BlockAt(String block, int x, int y, int z) {
+            this(block, x, y, z, "");
+        }
+
+        /** Whether this guard names the world it checks, so a caller can require that the worlds match. */
+        public boolean bindsDimension() {
+            return !dimension.isBlank();
         }
 
         @Override
         public boolean holds(GuardFacts facts) {
-            return facts.blockAt(block, x, y, z);
+            return bindsDimension() && !worldMatches(facts) ? false : facts.blockAt(block, x, y, z);
         }
 
         @Override
         public Truth evaluate(GuardFacts facts) {
+            // A block in another world is not visible from here: unknown, never a confirmed absence.
+            if (bindsDimension() && !worldMatches(facts)) return Truth.UNKNOWN;
             Boolean known = facts.blockAtOrNull(block, x, y, z);
             return known == null ? Truth.UNKNOWN : known ? Truth.TRUE : Truth.FALSE;
         }
 
+        private boolean worldMatches(GuardFacts facts) {
+            return dimension.equals(facts.dimension());
+        }
+
         @Override
         public String describe() {
-            return block + " at " + x + " " + y + " " + z;
+            return block + " at " + x + " " + y + " " + z + (bindsDimension() ? " in " + dimension : "");
         }
 
         @Override
@@ -913,6 +948,7 @@ public sealed interface Guard
             j.addProperty("x", x);
             j.addProperty("y", y);
             j.addProperty("z", z);
+            if (bindsDimension()) j.addProperty("dimension", dimension);
             return j;
         }
     }

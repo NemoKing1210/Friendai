@@ -95,7 +95,7 @@ public final class GoalTools implements FeatureToolContributor {
                     }
                     GoalResult<Goal> result = board.set(
                             args.get("text").getAsString(),
-                            criteria(args, companion.level().getGameTime()),
+                            criteria(args, companion.level().getGameTime(), currentDimension(companion)),
                             args.has("background") && args.get("background").getAsBoolean(),
                             now,
                             due.value(),
@@ -121,7 +121,8 @@ public final class GoalTools implements FeatureToolContributor {
                                 .plan(planId)
                                 .map(dev.friendai.execution.queue.PlanRecord::definition)
                                 .orElse(null);
-                        board.linkPlan(goal.id(), planId, GoalCoverage.sitesOf(definition));
+                        board.linkPlan(
+                                goal.id(), planId, GoalCoverage.sitesInWorld(definition, currentDimension(companion)));
                         goal = board.find(goal.id()).orElse(goal);
                     }
                     // The order is proved where the goal's plan builds, and that place stays with the goal after the
@@ -156,7 +157,7 @@ public final class GoalTools implements FeatureToolContributor {
                         .build(),
                 (companion, args) -> withBoard(companion, (owner, goals, board) -> {
                     Optional<List<Criterion>> criteria = args.has("criteria")
-                            ? Optional.of(criteria(args, companion.level().getGameTime()))
+                            ? Optional.of(criteria(args, companion.level().getGameTime(), currentDimension(companion)))
                             : Optional.empty();
                     Optional<GoalStatus> status = args.has("status")
                             ? Optional.of(GoalStatus.valueOf(
@@ -333,16 +334,21 @@ public final class GoalTools implements FeatureToolContributor {
         return currentOrder.apply(companion);
     }
 
-    private static List<Criterion> criteria(JsonObject args, long nowTick) {
+    private static List<Criterion> criteria(JsonObject args, long nowTick, String dimension) {
         List<Criterion> list = new ArrayList<>();
         if (args.has("criteria") && args.get("criteria").isJsonArray()) {
             for (JsonElement element : args.getAsJsonArray("criteria")) {
                 if (element.isJsonObject()) {
-                    list.add(parseCriterion(element.getAsJsonObject(), nowTick));
+                    list.add(parseCriterion(element.getAsJsonObject(), nowTick, dimension));
                 }
             }
         }
         return list;
+    }
+
+    /** The world the companion acts in, the one a block criterion belongs to; empty when the level cannot name it. */
+    private static String currentDimension(CompanionEntity companion) {
+        return companion.level().dimension().identifier().toString();
     }
 
     /**
@@ -370,6 +376,15 @@ public final class GoalTools implements FeatureToolContributor {
 
     /** As above, filling the "after" tick of a delivery criterion with the goal's creation tick. */
     static Criterion parseCriterion(JsonObject object, long nowTick) {
+        return parseCriterion(object, nowTick, null);
+    }
+
+    /**
+     * As above, with the world the goal is being set in. A {@code block_at} criterion belongs to one world: the model
+     * may name it, but a name that is not the companion's world is refused, and one it leaves out takes the
+     * companion's world, so a goal can never wait on a position it could not inspect.
+     */
+    static Criterion parseCriterion(JsonObject object, long nowTick, String dimension) {
         String text = object.has("text") && object.get("text").isJsonPrimitive()
                 ? object.get("text").getAsString().strip()
                 : "";
@@ -382,6 +397,20 @@ public final class GoalTools implements FeatureToolContributor {
                         || "picked_up".equals(object.get("type").getAsString()))
                 && !object.has("after")) {
             object.addProperty("after", nowTick);
+        }
+        if (dimension != null
+                && !dimension.isBlank()
+                && object.has("type")
+                && object.get("type").isJsonPrimitive()
+                && "block_at".equals(object.get("type").getAsString())) {
+            String named = object.has("dimension") && object.get("dimension").isJsonPrimitive()
+                    ? object.get("dimension").getAsString().strip()
+                    : "";
+            if (!named.isEmpty() && !named.equals(dimension)) {
+                throw new IllegalArgumentException("a block criterion must be in " + dimension
+                        + ", the world the companion is in; " + named + " cannot be checked from here");
+            }
+            object.addProperty("dimension", dimension);
         }
         Optional<Guard> guard = object.has("type") ? Guard.parse(object) : Optional.empty();
         if (text.isEmpty() && guard.isPresent()) {

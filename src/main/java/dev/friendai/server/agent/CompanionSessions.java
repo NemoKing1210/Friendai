@@ -849,8 +849,18 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 .plan(planId)
                 .map(dev.friendai.execution.queue.PlanRecord::definition)
                 .orElse(null);
-        board.linkPlan(snapshot.id(), planId, dev.friendai.agent.goal.GoalCoverage.sitesOf(definition));
+        board.linkPlan(snapshot.id(), planId, sitesInCompanionWorld(companion, definition));
         goals.save(owner);
+    }
+
+    /**
+     * The places a goal's plan will build at, with the companion's own world filled in for a build step that names
+     * none: completion is proved where the companion builds, and the same XYZ in another dimension is another place.
+     */
+    private static java.util.List<OrderIntent.BuildNeed> sitesInCompanionWorld(
+            CompanionEntity companion, dev.friendai.execution.queue.PlanDefinition plan) {
+        return dev.friendai.agent.goal.GoalCoverage.sitesInWorld(
+                plan, companion.level().dimension().identifier().toString());
     }
 
     @Override
@@ -862,8 +872,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             dev.friendai.execution.queue.PlanDefinition plan) {
         // A linked goal's own stored order is the contract; a goal that carried none measures nothing.
         if (linked.isPresent())
-            return java.util.Optional.of(
-                    linked.get().intent().withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(plan)));
+            return java.util.Optional.of(linked.get().intent().withBuildSites(sitesInCompanionWorld(companion, plan)));
         // Without a goal the order is the line the owner just spoke, or - when no player turn is live, as for a menu
         // request or a restored session - the plan's own objective. A trusted guest's plan answers somebody else's
         // order, so it is measured against nothing.
@@ -874,8 +883,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         if (text.isBlank()) text = objective;
         return text == null || text.isBlank()
                 ? java.util.Optional.empty()
-                : java.util.Optional.of(
-                        OrderIntent.parse(text).withBuildSites(dev.friendai.agent.goal.GoalCoverage.sitesOf(plan)));
+                : java.util.Optional.of(OrderIntent.parse(text).withBuildSites(sitesInCompanionWorld(companion, plan)));
     }
 
     /**

@@ -1,6 +1,7 @@
 package dev.friendai.agent.goal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.execution.queue.Guard;
@@ -132,6 +133,34 @@ class GoalSaveTest {
                         .sites()
                         .isEmpty(),
                 "a goal saved before build sites were kept has none");
+    }
+
+    @Test
+    void aBuildSiteKeepsTheWorldItWasMeasuredIn() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("build a house", List.of(), false, 7, 0, "build a house")
+                .value()
+                .id();
+        var site = new OrderIntent.BuildNeed("house", java.util.Set.of("floor"), 10, 64, -3, "minecraft:the_nether");
+        board.linkPlan(id, 42, List.of(site));
+
+        GoalBoard back = GoalSave.decode(GoalSave.encode(board), 3, 3).orElseThrow();
+        assertEquals(
+                List.of(site),
+                back.primary().orElseThrow().sites(),
+                "the world travels with the build site, so the same XYZ elsewhere proves nothing");
+        assertTrue(GoalSave.encode(board).contains("\"dimension\":\"minecraft:the_nether\""));
+        // A site written before the world was kept loads with no world and keeps the coordinate-only rule.
+        String legacy = GoalSave.encode(board).replace(",\"dimension\":\"minecraft:the_nether\"", "");
+        assertFalse(
+                GoalSave.decode(legacy, 3, 3)
+                        .orElseThrow()
+                        .primary()
+                        .orElseThrow()
+                        .sites()
+                        .getFirst()
+                        .bindsDimension(),
+                "a site saved before worlds were recorded reads as unbound");
     }
 
     @Test

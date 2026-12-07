@@ -196,8 +196,7 @@ public final class GoalCoverage {
                 // A build the queue has no record of cannot name its place; admission with a build step is all the
                 // plan can promise, and the block criterion is required once the site is known.
                 continue;
-            } else if (blockChecks.stream()
-                    .noneMatch(block -> block.x() == build.x() && block.y() == build.y() && block.z() == build.z())) {
+            } else if (blockChecks.stream().noneMatch(block -> checksSite(block, build))) {
                 reason = "no block criterion checks the build site";
             }
             if (reason != null) {
@@ -210,6 +209,19 @@ public final class GoalCoverage {
         }
         unresolved.addAll(intent.unresolved());
         return new Result(missing, unresolved);
+    }
+
+    /**
+     * Whether a block criterion proves this build site. The coordinates must match, and so must the world when the
+     * site names one: the same XYZ in another dimension is a different place. A site with no recorded world keeps the
+     * older coordinate-only rule, as every goal and plan written before sites carried a world does.
+     */
+    private static boolean checksSite(Guard.BlockAt block, OrderIntent.BuildNeed build) {
+        return block.x() == build.x()
+                && block.y() == build.y()
+                && block.z() == build.z()
+                && (!build.bindsDimension()
+                        || (block.bindsDimension() && block.dimension().equals(build.dimension())));
     }
 
     /**
@@ -284,6 +296,24 @@ public final class GoalCoverage {
                     ? args.get("blueprint").getAsString()
                     : "";
             sites.add(OrderIntent.siteOf(structure, args));
+        }
+        return sites;
+    }
+
+    /**
+     * The sites a plan builds at, each bound to the given world unless the step already names one. A build step with
+     * no explicit world builds in the companion's world, and completion is proved there: the same coordinates in
+     * another dimension are another place.
+     */
+    public static List<OrderIntent.BuildNeed> sitesInWorld(PlanDefinition plan, String dimension) {
+        if (dimension == null || dimension.isBlank()) return sitesOf(plan);
+        List<OrderIntent.BuildNeed> sites = new ArrayList<>();
+        for (OrderIntent.BuildNeed site : sitesOf(plan)) {
+            sites.add(
+                    site.hasSite() && !site.bindsDimension()
+                            ? new OrderIntent.BuildNeed(
+                                    site.structure(), site.parts(), site.x(), site.y(), site.z(), dimension)
+                            : site);
         }
         return sites;
     }

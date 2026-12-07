@@ -542,6 +542,97 @@ public class GoalTests {
         h.succeed();
     }
 
+    /**
+     * A block criterion proves only the world it names: the same XYZ in the overhead of another dimension is a
+     * different place, so the goal stays open until its own world really holds the block.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void a_block_criterion_only_proves_its_own_dimension(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        CompanionEntity c = CompanionManager.get(h.getLevel().getServer()).summon(player);
+        Caller owner = owner(player);
+        String world = c.level().dimension().identifier().toString();
+        var here = h.absolutePos(new net.minecraft.core.BlockPos(8, 2, 8));
+        var elsewhere = h.absolutePos(new net.minecraft.core.BlockPos(9, 2, 9));
+        h.getLevel().setBlock(here, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3);
+
+        // The model may not point a criterion at a place it cannot inspect.
+        ToolResult refused = call(
+                c,
+                owner,
+                "set_goal",
+                "{\"text\":\"check the nether\",\"criteria\":[{\"text\":\"stone there\",\"type\":\"block_at\","
+                        + "\"block\":\"minecraft:stone\",\"x\":" + here.getX() + ",\"y\":" + here.getY() + ",\"z\":"
+                        + here.getZ() + ",\"dimension\":\"minecraft:the_nether\"}]}");
+        h.assertTrue(refused.error(), "a criterion in another dimension is refused: " + refused.content());
+        h.assertTrue(
+                refused.content().contains(world),
+                "the refusal names the world the companion is in: " + refused.content());
+
+        // A criterion set here is bound to this world, and the block here proves it.
+        h.assertFalse(
+                call(
+                                c,
+                                owner,
+                                "set_goal",
+                                "{\"text\":\"check the stone\",\"criteria\":[{\"text\":\"stone here\","
+                                        + "\"type\":\"block_at\",\"block\":\"minecraft:stone\",\"x\":" + here.getX()
+                                        + ",\"y\":" + here.getY() + ",\"z\":" + here.getZ() + "}]}")
+                        .error(),
+                "a criterion set in the companion's world is admitted");
+        var board = GameTestSupport.runtime(h.getLevel().getServer()).goals().board(player.getUUID());
+        var goal = board.primary().orElseThrow();
+        var bound = (dev.friendai.execution.queue.Guard.BlockAt)
+                goal.criteria().getFirst().check().orElseThrow();
+        h.assertValueEqual(bound.dimension(), world, "the criterion took the companion's world");
+        var facts = new dev.friendai.task.queue.CompanionGuardFacts(c);
+        facts.refresh();
+        h.assertTrue(board.unmet(goal.id(), facts).isEmpty(), "the block here proves the criterion here");
+
+        // The same XYZ is not a place in another world: the bound guard is unknown from there, never satisfied.
+        h.assertValueEqual(
+                new dev.friendai.execution.queue.Guard.BlockAt(
+                                "minecraft:stone", here.getX(), here.getY(), here.getZ(), "minecraft:the_nether")
+                        .evaluate(facts),
+                dev.friendai.execution.queue.Guard.Truth.UNKNOWN,
+                "a position in another world cannot be inspected from here");
+        h.assertFalse(
+                new dev.friendai.execution.queue.Guard.BlockAt(
+                                "minecraft:stone", here.getX(), here.getY(), here.getZ(), "minecraft:the_nether")
+                        .holds(facts),
+                "an unreadable position never proves the goal");
+
+        // A build goal records its site in the companion's world, and a criterion at the same coordinates bound to
+        // another world cannot close it.
+        String build = "{\"goal\":\"build a house\",\"steps\":[{\"tool\":\"build_structure\",\"args\":\""
+                + "{\\\"generator\\\":\\\"{\\\\\\\"type\\\\\\\":\\\\\\\"house\\\\\\\"}\\\",\\\"x\\\":"
+                + elsewhere.getX()
+                + ",\\\"y\\\":" + elsewhere.getY() + ",\\\"z\\\":" + elsewhere.getZ() + "}\"}]}";
+        ToolResult queued = call(c, owner, "queue_add", build);
+        h.assertFalse(queued.error(), "the build plan is admitted: " + queued.content());
+        long plan = planIdIn(queued.content());
+        h.assertFalse(
+                call(c, owner, "finish_goal", "{\"id\":" + goal.id() + ",\"done\":false,\"reason\":\"superseded\"}")
+                        .error(),
+                "the first goal ends before the build goal takes its place");
+        h.assertFalse(
+                call(
+                                c,
+                                owner,
+                                "set_goal",
+                                "{\"text\":\"build a house\",\"order\":\"build a house\",\"plan\":" + plan
+                                        + ",\"criteria\":[{\"text\":\"a wall\",\"type\":\"block_at\","
+                                        + "\"block\":\"minecraft:oak_planks\",\"x\":" + elsewhere.getX() + ",\"y\":"
+                                        + elsewhere.getY() + ",\"z\":" + elsewhere.getZ() + "}]}")
+                        .error(),
+                "the build goal is set");
+        var built = board.primary().orElseThrow();
+        h.assertValueEqual(
+                built.sites().getFirst().dimension(), world, "the build site is recorded in the companion's world");
+        h.succeed();
+    }
+
     /** A set is four tools; a goal that records one of them must not finish the order. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void finishRefusesAFourToolOrderCoveredByOneItem(GameTestHelper h) {

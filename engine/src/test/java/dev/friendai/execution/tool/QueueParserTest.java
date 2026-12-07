@@ -77,6 +77,34 @@ class QueueParserTest {
     }
 
     @Test
+    void aConditionMayBindItsPositionToAWorld() {
+        JsonArray input = JsonParser.parseString("""
+                [
+                  {"when":{"type":"block_at","block":"minecraft:stone","x":1,"y":2,"z":3,
+                           "dimension":"minecraft:the_nether"},
+                   "then":[{"tool":"go_to","args":"{}"}]}
+                ]
+                """).getAsJsonArray();
+
+        var parsed = QueueParser.parsePlan(input, SCHEMAS, Set.of("go_to"), 8, 8192, 49152);
+        assertTrue(parsed.ok(), parsed.errors().toString());
+        var branch = (PlanNode.Conditional) parsed.plan().nodes().getFirst();
+        var guard = (Guard.BlockAt) branch.condition();
+        assertEquals("minecraft:the_nether", guard.dimension(), "the plan's own world is kept");
+
+        JsonArray wrongWorld = JsonParser.parseString("""
+                [
+                  {"when":{"type":"block_at","block":"minecraft:stone","x":1,"y":2,"z":3,"dimension":7},
+                   "then":[{"tool":"go_to","args":"{}"}]}
+                ]
+                """).getAsJsonArray();
+        assertFalse(
+                QueueParser.parsePlan(wrongWorld, SCHEMAS, Set.of("go_to"), 8, 8192, 49152)
+                        .ok(),
+                "a world that is not a string is refused");
+    }
+
+    @Test
     void parsesConditionalAndCappedRepeatNodesWithinWorstCaseBudget() {
         JsonArray input = JsonParser.parseString("""
                 [

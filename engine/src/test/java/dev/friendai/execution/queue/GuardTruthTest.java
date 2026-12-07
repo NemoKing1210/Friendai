@@ -69,6 +69,11 @@ class GuardTruthTest {
         }
 
         @Override
+        public boolean blockAt(String idOrTag, int x, int y, int z) {
+            return Boolean.TRUE.equals(blockHere);
+        }
+
+        @Override
         public Boolean ownerOnline() {
             return ownerOnline;
         }
@@ -164,6 +169,34 @@ class GuardTruthTest {
                 Guard.Truth.TRUE,
                 new Guard.AnyOf(List.of(blockAt(), new Guard.OwnerOffline())).evaluate(facts),
                 "a known alternative settles the group even when another child is unknown");
+    }
+
+    @Test
+    void aBlockInAnotherWorldIsUnknownHereAndNormalInItsOwnWorld() {
+        Facts facts = new Facts();
+        facts.dimension = "minecraft:overworld";
+        facts.blockHere = true;
+        Guard.BlockAt nether = new Guard.BlockAt("minecraft:stone", 4, 64, 4, "minecraft:the_nether");
+
+        assertEquals(
+                Guard.Truth.UNKNOWN,
+                nether.evaluate(facts),
+                "the same XYZ in another dimension is not this place and not a confirmed absence");
+        assertFalse(nether.holds(facts), "unknown is never confirmed true");
+        assertEquals(
+                Guard.Truth.UNKNOWN,
+                new Guard.Not(nether).evaluate(facts),
+                "not of a block in another world is still not evidence");
+
+        facts.dimension = "minecraft:the_nether";
+        assertEquals(Guard.Truth.TRUE, nether.evaluate(facts), "in its own world the position reads normally");
+        assertTrue(nether.holds(facts));
+
+        facts.dimension = "minecraft:overworld";
+        Guard.BlockAt unbounded = blockAt();
+        assertEquals(Guard.Truth.TRUE, unbounded.evaluate(facts), "a guard with no world keeps the older meaning");
+        assertTrue(unbounded.holds(facts));
+        assertFalse(unbounded.bindsDimension());
     }
 
     @Test

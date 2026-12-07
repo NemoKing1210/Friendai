@@ -142,6 +142,61 @@ class GoalCoverageTest {
         assertTrue(rightPlace.covered(), rightPlace.describeMissing());
     }
 
+    /** The same place in another dimension is a different place: a criterion there cannot prove this build. */
+    @Test
+    void aBuildSiteNamesItsWorld() {
+        OrderIntent order = OrderIntent.parse("build a house")
+                .withBuildSites(List.of(
+                        new OrderIntent.BuildNeed("house", java.util.Set.of(), 10, 64, -3, "minecraft:overworld")));
+        Criterion elsewhere = criterion(
+                "a plank in the nether", new Guard.BlockAt("minecraft:oak_planks", 10, 64, -3, "minecraft:the_nether"));
+        Criterion atSite = criterion(
+                "a plank at the build's origin",
+                new Guard.BlockAt("minecraft:oak_planks", 10, 64, -3, "minecraft:overworld"));
+        Criterion unbounded =
+                criterion("a plank at the same coordinates", new Guard.BlockAt("minecraft:oak_planks", 10, 64, -3));
+
+        var wrongWorld = GoalCoverage.checkProof(order, List.of(elsewhere));
+        assertFalse(wrongWorld.covered(), "matching XYZ in another dimension is not the structure");
+        assertTrue(wrongWorld.describeMissing().contains("checks the build site"), wrongWorld.describeMissing());
+        assertFalse(
+                GoalCoverage.checkProof(order, List.of(unbounded)).covered(),
+                "a position with no world says nothing about a site that names one");
+        assertTrue(
+                GoalCoverage.checkProof(order, List.of(atSite)).covered(),
+                "the same coordinates in the site's own world prove it");
+    }
+
+    /**
+     * A build step that names no world builds where the companion stands, so the site is bound to that world; a step
+     * that names one keeps it, and the older unbound entry point stays unbound.
+     */
+    @Test
+    void aBuildStepWithNoWorldTakesTheCompanionsWorld() {
+        PlanDefinition build = plan(
+                step("build_structure", "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\",\"x\":5,\"y\":6,\"z\":7}"));
+        PlanDefinition elsewhere =
+                plan(step("build_structure", "{\"x\":5,\"y\":6,\"z\":7,\"dimension\":\"minecraft:the_nether\"}"));
+
+        var filled = GoalCoverage.sitesInWorld(build, "minecraft:overworld");
+        assertEquals("minecraft:overworld", filled.getFirst().dimension());
+        assertTrue(filled.getFirst().bindsDimension(), "the site is proved in the companion's world");
+        assertEquals(5, filled.getFirst().x(), "the coordinates the step already named are untouched");
+
+        assertEquals(
+                "minecraft:the_nether",
+                GoalCoverage.sitesInWorld(elsewhere, "minecraft:overworld")
+                        .getFirst()
+                        .dimension(),
+                "a step that names its world keeps it");
+        assertFalse(
+                GoalCoverage.sitesOf(build).getFirst().bindsDimension(),
+                "the plain entry point still reads a step with no world as unbound");
+        assertFalse(
+                GoalCoverage.sitesInWorld(build, "").getFirst().bindsDimension(),
+                "an unknown companion world leaves the site unbound rather than inventing one");
+    }
+
     /** A generator step names no structure, so the one build an order names takes the one site the plan has. */
     @Test
     void anUnnamedBuildStepPlacesTheOrdersOneStructure() {

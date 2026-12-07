@@ -2,6 +2,7 @@ package dev.friendai.server.agent.tools;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
@@ -98,6 +99,40 @@ class GoalToolsTest {
         assertEquals(
                 new dev.friendai.execution.queue.Guard.HandedOver("minecraft:stone_axe", 1, 500),
                 parsed.check().orElseThrow());
+    }
+
+    @Test
+    void aBlockCriterionTakesTheCompanionsWorldAndRefusesAnother() {
+        JsonObject object = JsonParser.parseString("{\"text\":\"a plank\",\"type\":\"block_at\","
+                        + "\"block\":\"minecraft:oak_planks\",\"x\":10,\"y\":64,\"z\":-3}")
+                .getAsJsonObject();
+
+        var bound = GoalTools.parseCriterion(object, 0L, "minecraft:overworld");
+        assertEquals(
+                new dev.friendai.execution.queue.Guard.BlockAt(
+                        "minecraft:oak_planks", 10, 64, -3, "minecraft:overworld"),
+                bound.check().orElseThrow(),
+                "a criterion without a world is proved in the companion's own");
+
+        var named = GoalTools.parseCriterion(
+                JsonParser.parseString("{\"text\":\"a plank\",\"type\":\"block_at\","
+                                + "\"block\":\"minecraft:oak_planks\",\"x\":10,\"y\":64,\"z\":-3,"
+                                + "\"dimension\":\"minecraft:overworld\"}")
+                        .getAsJsonObject(),
+                0L,
+                "minecraft:overworld");
+        assertEquals(bound.check(), named.check(), "naming the companion's world is admitted");
+
+        var refused = assertThrows(
+                IllegalArgumentException.class,
+                () -> GoalTools.parseCriterion(
+                        JsonParser.parseString("{\"text\":\"a plank\",\"type\":\"block_at\","
+                                        + "\"block\":\"minecraft:oak_planks\",\"x\":10,\"y\":64,\"z\":-3,"
+                                        + "\"dimension\":\"minecraft:the_nether\"}")
+                                .getAsJsonObject(),
+                        0L,
+                        "minecraft:overworld"));
+        assertTrue(refused.getMessage().contains("minecraft:overworld"), refused.getMessage());
     }
 
     @Test

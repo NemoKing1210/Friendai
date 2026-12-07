@@ -113,9 +113,15 @@ public final class OrderIntent {
      * build step will place it at. The site is the plan's own fact, not the owner's wording: the order says what to
      * build, the plan decides where, and completion is proved at that place.
      */
-    public record BuildNeed(String structure, Set<String> parts, int x, int y, int z) {
+    public record BuildNeed(String structure, Set<String> parts, int x, int y, int z, String dimension) {
         public BuildNeed {
             parts = Set.copyOf(parts == null ? Set.of() : parts);
+            dimension = dimension == null ? "" : dimension.strip();
+        }
+
+        /** A site in the world the plan was measured in; the dimension is filled when one is known. */
+        public BuildNeed(String structure, Set<String> parts, int x, int y, int z) {
+            this(structure, parts, x, y, z, "");
         }
 
         /** A structure with no site yet, from the order text alone. */
@@ -126,6 +132,11 @@ public final class OrderIntent {
         /** Whether a plan step named the place this build is going to happen. */
         public boolean hasSite() {
             return x != 0 || y != 0 || z != 0;
+        }
+
+        /** The world the site is in; empty when the plan named none, as every document written before it did. */
+        public boolean bindsDimension() {
+            return !dimension.isBlank();
         }
     }
 
@@ -153,7 +164,8 @@ public final class OrderIntent {
             placed.add(
                     site == null || !site.hasSite()
                             ? build
-                            : new BuildNeed(build.structure(), build.parts(), site.x(), site.y(), site.z()));
+                            : new BuildNeed(
+                                    build.structure(), build.parts(), site.x(), site.y(), site.z(), site.dimension()));
         }
         return new OrderIntent(text, items, placed, unresolved, possession);
     }
@@ -179,11 +191,24 @@ public final class OrderIntent {
             if (args.has(name) && !args.get(name).isJsonNull()) present++;
         }
         if (present != 3) return new BuildNeed(structure, Set.of());
-        return new BuildNeed(structure, Set.of(), coordinate(args, "x"), coordinate(args, "y"), coordinate(args, "z"));
+        return new BuildNeed(
+                structure,
+                Set.of(),
+                coordinate(args, "x"),
+                coordinate(args, "y"),
+                coordinate(args, "z"),
+                dimensionOf(args));
     }
 
     private static int coordinate(com.google.gson.JsonObject args, String name) {
         return args.get(name).getAsInt();
+    }
+
+    /** The world a build step names, when its arguments carry one; empty means the plan left it to the builder. */
+    private static String dimensionOf(com.google.gson.JsonObject args) {
+        return args.has("dimension") && args.get("dimension").isJsonPrimitive()
+                ? args.get("dimension").getAsString()
+                : "";
     }
 
     private final String text;

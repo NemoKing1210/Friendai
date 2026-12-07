@@ -472,7 +472,11 @@ public final class QueueParser {
             case "distance_travelled" -> new String[] {"type", "blocks"};
             case "time_elapsed" -> new String[] {"type", "ticks"};
             case "delivered" -> new String[] {"type", "item", "count"};
-            case "block_at" -> new String[] {"type", "block", "x", "y", "z"};
+            case "block_at" ->
+                // The world is optional: a plan may bind a position to the dimension it was measured in.
+                json.has("dimension")
+                        ? new String[] {"type", "block", "x", "y", "z", "dimension"}
+                        : new String[] {"type", "block", "x", "y", "z"};
             default -> null;
         };
         if (keys == null || !onlyKeys(json, keys)) return false;
@@ -487,6 +491,8 @@ public final class QueueParser {
             default -> null;
         };
         if (requiredString != null && strictString(json, requiredString) == null) return false;
+        // A block may name its world; a value that is not a plain string is not a place this plan can check.
+        if (type.equals("block_at") && json.has("dimension") && strictString(json, "dimension") == null) return false;
         String[] requiredIntegers = switch (type) {
             case "distance_travelled" -> new String[] {"blocks"};
             case "time_elapsed" -> new String[] {"ticks"};

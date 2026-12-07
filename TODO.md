@@ -394,7 +394,7 @@ The expedition systems follow-up starts at item 275. Items 275–277 set the can
 
   **Done when.** Stop an active goal, reload and wait through multiple nudge intervals. No planner request or new task occurs until a valid owner instruction resumes work. Manual pause and routine cancellation retain their own behavior.
 
-- [ ] **276. Bind live checks to a dimension and persist facts that prove committed stages.**
+- [x] **276. Bind live checks to a dimension and persist facts that prove committed stages.**
 
   **Problem and files.** `engine/src/main/java/dev/friendai/execution/queue/Guard.java:863` describes a block with XYZ alone. `src/main/java/dev/friendai/task/queue/CompanionGuardFacts.java:309` reads the companion's current level. The same coordinates in another dimension can satisfy the wrong stage. `src/main/java/dev/friendai/server/agent/CompanionSession.java:42` keeps only a small transient set of verified receipts. `engine/src/main/java/dev/friendai/execution/TaskWorkResult.java:71` captures counts of verified items but has no typed portal or boss outcome. This is part of the implementation contract for items 251 and 260. Keep item 241's build-site proof and item 235's delivery proof in scope.
 
@@ -403,6 +403,18 @@ The expedition systems follow-up starts at item 275. Items 275–277 set the can
   **Dependencies.** Implements the proof contract for items 251 and 260. Items 256–258 supply portal and fight outcomes. Coordinate with items 235 and 241 to reuse their delivery and site evidence.
 
   **Done when.** Matching XYZ in two dimensions cannot complete the wrong criterion. An already-committed portal activation or encounter is recognized after reload without repeating the effect, while a current-state requirement still detects changed terrain or inventory. Verify expiry, cancellation, ownership and save size bounds.
+
+- [ ] **310. Persist typed evidence for irreversible expedition events.** `Guard.BlockAt` is now bound to a world and a build site keeps the world it was measured in (item 276). What is still missing is the second half of the 276 contract: a typed, durable outcome for an event that cannot be re-observed — a Nether or End portal actually activated, the dragon actually defeated — so an approved stage is recognized after a reload without repeating the effect. Today the evidence is current world state only: `engine/src/main/java/dev/friendai/execution/TaskWorkResult.java:71` carries verified item counts and no typed portal or boss outcome, and `src/main/java/dev/friendai/server/agent/CompanionSession.java:42` keeps only a small transient receipt set.
+
+  **Mini-plan.**
+  1. Wait for items 256–258 to exist, because they own the real activation and fight flows and decide whether an outcome can be observed from the task itself or must be recorded at the moment the world changes.
+  2. Define a typed, bounded result next to `TaskWorkResult` (portal id and side, boss outcome) rather than a copied sentence, and record it once when the world accepts the action.
+  3. Persist only the evidence a live objective must survive a reload, in the existing goal or execution save (`goal/GoalSave.java` or the execution document), with a bound on how many records are kept; expire or cancel it with the goal or stage that names it.
+  4. Keep current-state criteria current: a requirement that can still change (terrain, inventory) is read again at activation, while a committed irreversible event is read from the record.
+
+  **Dependencies.** Follows items 251, 260 and 276; needs 256 (End portal), 257 (entry and return) and 258 (dragon victory) for the producers. Coordinate with items 235 and 241 for delivery and site evidence.
+
+  **Done when.** An already-committed portal activation or dragon victory is recognized after a reload without repeating the effect, while a current-state requirement still detects changed terrain or inventory. Expiry, cancellation, ownership and save-size bounds are covered by tests, and the same XYZ in another dimension can neither prove nor deny the event.
 
 - [ ] **277. Declare restart policy with each tool that changes the world.**
 

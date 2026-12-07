@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Added
+
+- Your companion now checks a build and a live goal only where it really is: the place a structure was meant to stand is remembered together with its dimension, and a goal's block check is bound to the world it was set in. The same coordinates in the Nether or the End no longer prove a build or a finished stage in the Overworld, and a plan's conditional step that names a position in another dimension simply waits instead of choosing a branch.
+
 ### Fixed
 
 - Your companion no longer goes back to work on its own after you stop it: a stop holds an unfinished goal, free time, routines and other automatic work across a world reload or a respawn, and the Control tab shows "Stopped by you" until your next order releases it.

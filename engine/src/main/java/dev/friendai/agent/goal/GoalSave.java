@@ -45,6 +45,7 @@ public final class GoalSave {
                     o.addProperty("x", site.x());
                     o.addProperty("y", site.y());
                     o.addProperty("z", site.z());
+                    if (site.bindsDimension()) o.addProperty("dimension", site.dimension());
                     sites.add(o);
                 }
                 g.add("sites", sites);
@@ -80,7 +81,11 @@ public final class GoalSave {
                     parts,
                     o.get("x").getAsInt(),
                     o.get("y").getAsInt(),
-                    o.get("z").getAsInt()));
+                    o.get("z").getAsInt(),
+                    // A goal saved before sites carried their world simply has no dimension.
+                    o.has("dimension") && o.get("dimension").isJsonPrimitive()
+                            ? o.get("dimension").getAsString()
+                            : ""));
         }
         return sites;
     }
