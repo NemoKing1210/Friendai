@@ -64,6 +64,78 @@ public class ExcavationTests {
         return c;
     }
 
+    /**
+     * A tall stone column to one side: a solid block under every stance of a descending run, so a mined stair lands
+     * on fresh stone and the route never has to drop onto an unsupported cell.
+     */
+    private static void deepStone(GameTestHelper h, int x0, int z0, int x1, int z1, int y0, int y1) {
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                for (int y = y0; y <= y1; y++) {
+                    h.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+                }
+            }
+        }
+    }
+
+    /**
+     * One open dry descent into fresh stone. The round plans from a stance four blocks above the hint and digs its way
+     * down; the check runs once the drop has crossed a landing and sees how many ticks the pass spent walking.
+     */
+    private static void descendingRound(GameTestHelper h, java.util.function.LongConsumer walked) {
+        deepStone(h, 0, 0, 20, 20, 0, 8);
+        CompanionEntity c = companion(h);
+        c.setPos(
+                h.absolutePos(new BlockPos(10, 8, 10)).getX() + 0.5,
+                h.absolutePos(new BlockPos(10, 8, 10)).getY(),
+                h.absolutePos(new BlockPos(10, 8, 10)).getZ() + 0.5);
+        BlockPos start = c.blockPosition();
+        MiningSession session =
+                new MiningSession(c, new MiningBounds(new Node(start.getX(), start.getY(), start.getZ()), 12), 8, 400);
+        session.explore(start.getY() - 4, 0);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        h.succeedWhen(() -> {
+            MiningSession.State state = session.tick(context);
+            h.assertTrue(state != MiningSession.State.FAILED, "a dry descent was refused: " + session.debugReason());
+            // Three blocks of drop is enough to cross a landing and keep going; the old path needed a plan per edge.
+            int dropped = start.getY() - c.blockPosition().getY();
+            h.assertTrue(
+                    dropped >= 3 || session.completedExplorationSteps() >= 4,
+                    "the descent stalled after " + dropped + " blocks: " + session.debugReason());
+            walked.accept(session.walkTicks());
+            session.stop(context);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 800)
+    public void aDryDescentChainsLandingsWithinTheSearchBudget(GameTestHelper h) {
+        descendingRound(h, walk -> h.assertTrue(walk > 0, "the descent never walked: " + walk));
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 800)
+    public void aDiagonalStepDownIntoAnOpenRouteIsWalked(GameTestHelper h) {
+        deepStone(h, 0, 0, 20, 20, 0, 8);
+        CompanionEntity c = companion(h);
+        BlockPos start = h.absolutePos(new BlockPos(10, 8, 10));
+        // Open the cell the diagonal stair lands in: the route must use the existing dry step down, not dig it.
+        h.setBlock(new BlockPos(11, 7, 11), Blocks.AIR);
+        h.setBlock(new BlockPos(11, 8, 11), Blocks.AIR);
+        c.setPos(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);
+        MiningSession session =
+                new MiningSession(c, new MiningBounds(new Node(start.getX(), start.getY(), start.getZ()), 12), 8, 400);
+        session.explore(start.getY() - 4, 0);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        h.succeedWhen(() -> {
+            MiningSession.State state = session.tick(context);
+            h.assertTrue(
+                    state != MiningSession.State.FAILED, "the diagonal descent was refused: " + session.debugReason());
+            h.assertTrue(
+                    start.getY() - c.blockPosition().getY() >= 2 || session.completedExplorationSteps() >= 3,
+                    "the diagonal descent did not move down: " + session.debugReason());
+            session.stop(context);
+        });
+    }
+
     private static void observe(GameTestHelper h, CompanionEntity c, BlockPos... positions) {
         for (BlockPos pos : positions) {
             h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(pos)), "cell should be visible at " + pos);

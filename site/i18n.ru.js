@@ -90,6 +90,12 @@ const RU = {
     "Ломает и ставит блоки, когда путь перекрыт, и проходит только целиком построенную лестницу или мост: на полпути оно не останавливается.",
   "Stuck recovery": "Выход из застревания",
   "Re-plans when the world disagrees with the path.": "Перепланирует, если мир не совпал с маршрутом.",
+  "Smooth straight lines": "Плавные прямые линии",
+  "A plain run walks the fewest straight legs the body's width and head clearance allow, at any angle on open ground, so an off-axis walk no longer stops to aim at every block. A line that is not clear falls back to the searched steps.":
+    "Обычный участок проходится за минимальное число прямых отрезков, которые допускают ширина тела и запас над головой, под любым углом на открытом месте: ходьба под углом больше не останавливается, чтобы прицелиться к каждому блоку. Если линия не свободна, используются шаги поиска.",
+  "Clearance before a jump": "Запас места перед прыжком",
+  "An ascent, a step-up nudge or a pillar jump is refused or centred under the opening when an overhang would hit the head, and a gap leap is cancelled if its landing block is gone before take-off.":
+    "Подъём, толчок на ступеньку или прыжок столбом отменяется или выравнивается под проёмом, если нависающий блок заденет голову; прыжок через провал отменяется, если блок приземления исчез до отрыва.",
   "Movement hand-off": "Передача движения",
   "An interrupted walk, jump or swim stops where it is and resumes from that spot.":
     "Прерванная ходьба, прыжок или заплыв останавливается на месте и продолжается оттуда же.",
@@ -114,6 +120,9 @@ const RU = {
   "Picks the best tool from the stack's tool component.": "Берёт лучший инструмент по компоненту предмета.",
   "Safe digging": "Безопасное копание",
   "Checks support and hazards before approaching.": "Проверяет опору и опасности перед подходом.",
+  "Smooth descent": "Плавный спуск",
+  "A mining descent walks the run of consecutive step-downs its look-ahead already verified as one route, instead of stopping to plan again at every landing.":
+    "Спуск при добыче проходит серию последовательных шагов вниз, уже проверенных заглядыванием вперёд, как один маршрут, а не останавливается, чтобы планировать заново на каждой посадке.",
   "Catch platform": "Ловящая площадка",
   "Builds a block under a valuable drop over lava, a hole or the void, mines, then takes it back.":
     "Ставит блок под ценной добычей над лавой, ямой или пустотой, добывает и затем убирает его.",

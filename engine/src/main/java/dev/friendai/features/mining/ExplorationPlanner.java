@@ -29,7 +29,14 @@ public final class ExplorationPlanner {
     private static final int[][] HEADINGS = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
 
     private record Branch(
-            Node node, Set<Pos> removed, Set<Long> visited, PathStep first, int firstHeading, int depth, double cost) {}
+            Node node,
+            Set<Pos> removed,
+            Set<Long> visited,
+            PathStep first,
+            List<PathStep> steps,
+            int firstHeading,
+            int depth,
+            double cost) {}
 
     private final CellView source;
     private final Node start;
@@ -44,6 +51,7 @@ public final class ExplorationPlanner {
     private int expanded;
     private Status status = Status.RUNNING;
     private PathStep nextStep;
+    private List<PathStep> plannedPath = List.of();
     private double bestScore = Double.POSITIVE_INFINITY;
     private int bestHeadingRank = Integer.MAX_VALUE;
 
@@ -94,7 +102,7 @@ public final class ExplorationPlanner {
             return Status.RUNNING;
         }
         if (pending.isEmpty() && expanded == 0) {
-            pending.add(new Branch(start, Set.of(), Set.of(start.pack()), null, -1, 0, 0));
+            pending.add(new Branch(start, Set.of(), Set.of(start.pack()), null, List.of(), -1, 0, 0));
         }
         while (!pending.isEmpty() && expanded < maxNodes) {
             if (clock.getAsLong() - begin >= budgetNanos) {
@@ -116,6 +124,14 @@ public final class ExplorationPlanner {
 
     public Optional<PathStep> nextStep() {
         return status == Status.READY ? Optional.of(nextStep) : Optional.empty();
+    }
+
+    /**
+     * The scored branch's whole step chain from the start, not only its first edge: consecutive verified descents can
+     * be walked as one run instead of stopping to plan at every landing. Empty until {@link Status#READY}.
+     */
+    public List<PathStep> plannedPath() {
+        return status == Status.READY ? plannedPath : List.of();
     }
 
     public int expanded() {
@@ -167,6 +183,8 @@ public final class ExplorationPlanner {
             }
             int firstHeading = branch.first() == null ? edgeHeading : branch.firstHeading();
             PathStep first = branch.first() == null ? accepted : branch.first();
+            List<PathStep> chain = new ArrayList<>(branch.steps());
+            chain.add(accepted);
             Set<Pos> removed = new HashSet<>(branch.removed());
             removed.addAll(accepted.breaks());
             Set<Long> visited = new HashSet<>(branch.visited());
@@ -176,6 +194,7 @@ public final class ExplorationPlanner {
                     Set.copyOf(removed),
                     Set.copyOf(visited),
                     first,
+                    List.copyOf(chain),
                     firstHeading,
                     branch.depth() + 1,
                     branch.cost() + accepted.cost());
@@ -204,6 +223,7 @@ public final class ExplorationPlanner {
             bestScore = score;
             bestHeadingRank = rank;
             nextStep = branch.first();
+            plannedPath = branch.steps();
         }
     }
 

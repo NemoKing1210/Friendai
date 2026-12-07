@@ -160,6 +160,8 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Toggle the overlay while the world is still loading or the server is busy: the row says **Waiting for the server…** until data arrives, and a rejected switch does not turn the row on.
 - [ ] Run an excavation order: the region's cells, the current cell and any catch platform appear while it digs.
 - [ ] Run an excavation into a deep shaft where the next cell cannot be reached by walking: after a stall it digs safely down one cell, at most three times per task, and then fails with a clear reason instead of waiting out the timeout.
+- [ ] Ask the companion to walk to an open spot at an angle that is not straight along an axis or a diagonal (for example 8 blocks along X and 3 along Z): it crosses in one smooth line without stopping to re-aim at each block, and next to a wall it goes around it instead of clipping the corner.
+- [ ] Under a ceiling one block above its head, order a short walk: it never jumps into the ceiling, and it stops and says so if the way needs a jump it has no room for.
 - [ ] Disconnect and reconnect as an operator; the saved preference should restore after support/operator state arrives. Verify a non-operator receives no debug stream.
 
 ## Voice

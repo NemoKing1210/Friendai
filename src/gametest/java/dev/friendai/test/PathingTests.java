@@ -2548,4 +2548,249 @@ public class PathingTests {
         h.assertTrue(found != null && found.equals(near), "the nearer of two portals must win, got " + found);
         h.succeed();
     }
+
+    /** Walks a straight line at an angle the eight-connected grid cannot draw and records how it went. */
+    private static final class SlantRun {
+        final double startX;
+        final double startZ;
+        final double targetX;
+        final double targetZ;
+        double travelled;
+        double lastX;
+        double lastZ;
+        int stationary;
+        float lastTravel = Float.NaN;
+        float maxTurn;
+        int sharpTurns;
+
+        SlantRun(GameTestHelper h, CompanionEntity c, Vec3 target) {
+            startX = c.getX();
+            startZ = c.getZ();
+            targetX = target.x;
+            targetZ = target.z;
+            lastX = startX;
+            lastZ = startZ;
+            h.onEachTick(() -> {
+                if (c.isRemoved()) return;
+                double dx = c.getX() - lastX;
+                double dz = c.getZ() - lastZ;
+                double step = Math.hypot(dx, dz);
+                travelled += step;
+                if (lastX != startX || lastZ != startZ) {
+                    if (step <= 0.01) stationary++;
+                }
+                if (step > 0.02) {
+                    float travel = Facing.yawToward(dx, dz);
+                    if (!Float.isNaN(lastTravel)) {
+                        float turn = Math.abs(net.minecraft.util.Mth.wrapDegrees(travel - lastTravel));
+                        if (turn > 12.0f) sharpTurns++;
+                        maxTurn = Math.max(maxTurn, turn);
+                    }
+                    lastTravel = travel;
+                }
+                lastX = c.getX();
+                lastZ = c.getZ();
+            });
+        }
+
+        double straightLine() {
+            return Math.hypot(targetX - startX, targetZ - startZ);
+        }
+    }
+
+    @GameTest(structure = WIDE_ARENA, maxTicks = 900, environment = "friendai-gametest:pathing_smooth_slant")
+    public void anOffCentreWalkAtAShallAngleStaysOnTheDirectLine(GameTestHelper h) {
+        int base = 310;
+        GameTestSupport.platformAt(h, base, 48);
+        // Unequal displacement and an off-centre start: the line is about 19 degrees off east.
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2.18f, base + 1, 2.37f);
+        c.setPathBounds(
+                new AABB(h.absoluteVec(new Vec3(-1, base - 1, -1)), h.absoluteVec(new Vec3(50, base + 12, 50))));
+        Vec3 target = h.absoluteVec(new Vec3(40.5, base + 1, 16.5));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        Navigator navigator = new Navigator(context);
+        navigator.setGoal(new GoalPoint(target.x, target.y, target.z, 0.5, 0.5));
+        Navigator.State[] state = {Navigator.State.SEARCHING};
+        SlantRun run = new SlantRun(h, c, target);
+        h.onEachTick(() -> state[0] = navigator.tick(context));
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    state[0] == Navigator.State.ARRIVED, "not arrived: " + state[0] + " " + navigator.lastSearch());
+            h.assertTrue(
+                    run.travelled <= 1.05 * run.straightLine(),
+                    "walked " + run.travelled + " blocks for a " + run.straightLine() + "-block line");
+            h.assertTrue(run.stationary <= 8, "stopped " + run.stationary + " ticks after setting off");
+            h.assertTrue(run.sharpTurns <= 2, "changed heading sharply " + run.sharpTurns + " times");
+        });
+    }
+
+    @GameTest(structure = WIDE_ARENA, maxTicks = 900, environment = "friendai-gametest:pathing_slant_wall")
+    public void aWallAcrossTheSlantLineIsWalkedAroundWithoutClippingIt(GameTestHelper h) {
+        int base = 265;
+        GameTestSupport.platformAt(h, base, 48);
+        // A two-block wall standing across the direct line: the straight shortcut is refused and the body must go
+        // around it without its box ever entering the wall's cells.
+        for (int x = 19; x <= 21; x++) {
+            for (int z = 9; z <= 11; z++) {
+                for (int y = base + 1; y <= base + 2; y++) {
+                    h.setBlock(new BlockPos(x, y, z), Blocks.BEDROCK);
+                }
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2.5f, base + 1, 2.5f);
+        c.setPathBounds(
+                new AABB(h.absoluteVec(new Vec3(-1, base - 1, -1)), h.absoluteVec(new Vec3(50, base + 12, 50))));
+        Vec3 target = h.absoluteVec(new Vec3(36.5, base + 1, 18.5));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        Navigator navigator = new Navigator(context);
+        navigator.setGoal(new GoalPoint(target.x, target.y, target.z, 0.5, 0.5));
+        Navigator.State[] state = {Navigator.State.SEARCHING};
+        int[] clipped = {0};
+        h.onEachTick(() -> {
+            state[0] = navigator.tick(context);
+            if (overlapsWall(c, base)) clipped[0]++;
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    state[0] == Navigator.State.ARRIVED, "not arrived: " + state[0] + " " + navigator.lastSearch());
+            h.assertTrue(clipped[0] == 0, "the body entered the wall " + clipped[0] + " ticks");
+        });
+    }
+
+    /** Whether the 0.3-block body box overlaps one of the wall cells at (19..21, 9..11) between base+1 and base+2. */
+    private static boolean overlapsWall(CompanionEntity c, int base) {
+        if (c.getY() > base + 2.0 || c.getY() + 1.8 < base + 1.0) {
+            return false;
+        }
+        double x = c.getX();
+        double z = c.getZ();
+        return x + 0.3 > 19.0 && x - 0.3 < 22.0 && z + 0.3 > 9.0 && z - 0.3 < 12.0;
+    }
+
+    @GameTest(structure = WIDE_ARENA, maxTicks = 900, environment = "friendai-gametest:pathing_l_shape")
+    public void aNarrowLBendIsWalkedThroughWithoutStalling(GameTestHelper h) {
+        int base = 275;
+        GameTestSupport.platformAt(h, base, 40);
+        // A four-wide corridor along z=18..21 turns at x=32,33 into a corridor along x=32..35: a tight L.
+        for (int x = 0; x < 40; x++) {
+            for (int z = 0; z < 40; z++) {
+                boolean corridor = (z >= 18 && z <= 21) || (x >= 32 && x <= 35);
+                if (!corridor) {
+                    for (int level = base + 1; level <= base + 4; level++) {
+                        h.setBlock(x, level, z, Blocks.STONE);
+                    }
+                }
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, base + 1, 19);
+        c.setPathBounds(
+                new AABB(h.absoluteVec(new Vec3(-1, base - 1, -1)), h.absoluteVec(new Vec3(42, base + 12, 42))));
+        Vec3 target = h.absoluteVec(new Vec3(33.5, base + 1, 36.5));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        Navigator navigator = new Navigator(context);
+        navigator.setGoal(new GoalPoint(target.x, target.y, target.z, 0.5, 0.5));
+        Navigator.State[] state = {Navigator.State.SEARCHING};
+        long[] ticks = {0};
+        h.onEachTick(() -> {
+            state[0] = navigator.tick(context);
+            ticks[0]++;
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    state[0] == Navigator.State.ARRIVED, "not arrived: " + state[0] + " " + navigator.lastSearch());
+            h.assertTrue(ticks[0] < 800, "took " + ticks[0] + " ticks through the L");
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 400, environment = "friendai-gametest:pathing_low_corridor")
+    public void aLowCorridorIsWalkedWithoutHeadBumps(GameTestHelper h) {
+        int base = 280;
+        GameTestSupport.platformAt(h, base, 16);
+        // A ceiling one block above the head: the body's 1.8-block height fits, a jump into it would not.
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                h.setBlock(new BlockPos(x, base + 3, z), Blocks.STONE);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, base + 1, 8);
+        c.setPathBounds(
+                new AABB(h.absoluteVec(new Vec3(-1, base - 1, -1)), h.absoluteVec(new Vec3(17, base + 12, 17))));
+        Vec3 target = h.absoluteVec(new Vec3(14.5, base + 1, 8.5));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        Navigator navigator = new Navigator(context);
+        navigator.setGoal(new GoalPoint(target.x, target.y, target.z, 0.5, 0.5));
+        Navigator.State[] state = {Navigator.State.SEARCHING};
+        double standing = h.absoluteVec(new Vec3(0, base + 1, 0)).y;
+        int[] bumped = {0};
+        h.onEachTick(() -> {
+            state[0] = navigator.tick(context);
+            if (c.getY() > standing + 0.2) bumped[0]++;
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    state[0] == Navigator.State.ARRIVED, "not arrived: " + state[0] + " " + navigator.lastSearch());
+            h.assertTrue(bumped[0] == 0, "left the ground under the ceiling " + bumped[0] + " ticks");
+        });
+    }
+
+    @GameTest(structure = WIDE_ARENA, maxTicks = 900, environment = "friendai-gametest:pathing_ledge_turn")
+    public void aLowerLandingFollowedByATurnArrivesOnItsSupport(GameTestHelper h) {
+        int base = 285;
+        GameTestSupport.platformAt(h, base, 40);
+        // A one-block step down at x=16, then an immediate turn: the body must land on the lower floor and turn there.
+        for (int x = 16; x < 40; x++) {
+            for (int z = 0; z < 40; z++) {
+                h.setBlock(new BlockPos(x, base, z), Blocks.AIR);
+                h.setBlock(new BlockPos(x, base - 1, z), Blocks.STONE);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, base + 1, 20);
+        c.setPathBounds(
+                new AABB(h.absoluteVec(new Vec3(-1, base - 2, -1)), h.absoluteVec(new Vec3(42, base + 12, 42))));
+        Vec3 target = h.absoluteVec(new Vec3(20.5, base, 30.5));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        Navigator navigator = new Navigator(context);
+        navigator.setGoal(new GoalPoint(target.x, target.y, target.z, 0.5, 0.5));
+        Navigator.State[] state = {Navigator.State.SEARCHING};
+        h.onEachTick(() -> state[0] = navigator.tick(context));
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    state[0] == Navigator.State.ARRIVED, "not arrived: " + state[0] + " " + navigator.lastSearch());
+            double lower = h.absoluteVec(new Vec3(0, base, 0)).y;
+            h.assertTrue(Math.abs(c.getY() - lower) < 0.2, "did not stay on the lower floor: " + c.position());
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 200, environment = "friendai-gametest:pathing_late_block")
+    public void aLandingRemovedJustBeforeTheTakeOffIsRefused(GameTestHelper h) {
+        int base = 300;
+        GameTestSupport.platformAt(h, base, 16);
+        trench(h, base, 8, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7.2f, base + 1, 8.5f);
+        BlockPos from = h.absolutePos(new BlockPos(7, base + 1, 8));
+        BlockPos to = h.absolutePos(new BlockPos(10, base + 1, 8));
+        PathStep step = new PathStep(
+                new Node(from.getX(), from.getY(), from.getZ()),
+                new Node(to.getX(), to.getY(), to.getZ()),
+                Move.JUMP_GAP,
+                List.of(),
+                List.of(),
+                12.0,
+                0);
+        PathExecutor executor = new PathExecutor(
+                new Path(List.of(step), step.cost(), 0, 0, false),
+                new MaterialPicker(PathingConfig.DEFAULTS),
+                PathingConfig.DEFAULTS);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        executor.tick(context);
+        // The landing cell vanishes after planning and just before the leap would commit.
+        h.setBlock(new BlockPos(10, base, 8), Blocks.AIR);
+        PathExecutor.State result = executor.tick(context);
+        h.assertTrue(
+                result == PathExecutor.State.FAILED, "a vanished landing must be refused before take-off: " + result);
+        h.assertTrue(
+                Math.abs(c.getY() - from.getY()) < 0.2,
+                "the body left the ground for a missing landing: " + c.position() + " result " + result);
+        h.succeed();
+    }
 }

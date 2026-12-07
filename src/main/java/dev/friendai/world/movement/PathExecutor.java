@@ -5,6 +5,7 @@ import dev.friendai.foundation.movement.ArrivalPolicy;
 import dev.friendai.foundation.movement.PathSteering;
 import dev.friendai.foundation.movement.StepProgress;
 import dev.friendai.foundation.spatial.BlockList;
+import dev.friendai.foundation.spatial.BodyClearance;
 import dev.friendai.foundation.spatial.CellView;
 import dev.friendai.foundation.spatial.CostModel;
 import dev.friendai.foundation.spatial.LeapPhysics;
@@ -62,6 +63,8 @@ public final class PathExecutor {
     private static final double LOOSE_TOLERANCE = 0.7;
     /** A pillar's jump stays inside its clear cell, even when the previous walk ended near an overhang. */
     private static final double PILLAR_CENTER = 0.1;
+    /** The lift a pillar checks its own column for: one block up and the body's own height above that. */
+    private static final double PILLAR_CLEAR_RISE = 1.0;
 
     /**
      * How far into the source cell a gap jump waits before it leaves the ground, in blocks from the cell centre. The
@@ -72,9 +75,13 @@ public final class PathExecutor {
     private static final double GAP_LINE_TOLERANCE = 0.3;
     /** How far into the source cell the body is at the edge, where it must jump whatever its alignment. */
     private static final double GAP_EDGE = 0.5;
+    /** How many ticks an off-line body may still correct its approach before the leap commits anyway. */
+    private static final int GAP_ALIGN_WAIT = 4;
 
     /** How many blocks before a leap the sprint starts, so the run-up looks like one without running a whole leg. */
     private static final double RUN_UP_DISTANCE = 3.0;
+    /** The lift of a stall-recovery jump, enough to clear a one-block lip. */
+    private static final double NUDGE_RISE = 0.6;
 
     private record FeetTarget(double y, double tolerance) {}
     /** How close a drop must be to be picked up at the feet after a dug cell; a bridge material block is one. */
@@ -127,6 +134,9 @@ public final class PathExecutor {
     private int leapTicks;
 
     private boolean leaping;
+    /** Ticks an off-line leap approach has been held while the body corrects; bounded by {@link #GAP_ALIGN_WAIT}. */
+    private int gapAlignTicks;
+
     private double stepStartY;
     private int lowestY;
     private StepProgress progress;
@@ -271,6 +281,7 @@ public final class PathExecutor {
         action = null;
         jumped = false;
         leaping = false;
+        gapAlignTicks = 0;
         doorOpened = false;
         stepTicks = 0;
         placeTicks = 0;
@@ -515,7 +526,13 @@ public final class PathExecutor {
             companion.setDeltaMovement(climbing ? 0.0 : velocity.x, vertical, climbing ? 0.0 : velocity.z);
         }
         switch (progress.sample(companion.getX(), companion.getY(), companion.getZ())) {
-            case NUDGE -> companion.getJumpControl().jump();
+            case NUDGE -> {
+                // A nudge is a jump: under an overhang it is the head collision itself. Skip it when the body has
+                // no room to rise, so the next window reports the stall and the route is replanned once.
+                if (BodyClearance.rise(liveView, companion.getX(), companion.getY(), companion.getZ(), NUDGE_RISE)) {
+                    companion.getJumpControl().jump();
+                }
+            }
             case STALLED -> {
                 return fail(c);
             }
@@ -523,12 +540,33 @@ public final class PathExecutor {
         }
         if (step.move() == Move.ASCEND || step.move() == Move.DIG_ASCEND || (step.move() == Move.PILLAR && !jumped)) {
             if (companion.onGround() && needsJump(companion, step, target)) {
-                companion.getJumpControl().jump();
+                if (!ascentClear(c, companion, step)) {
+                    if (!centerUnderOpening(c, companion, step)) {
+                        // Even the destination column has no room to rise into: replan instead of jumping into the
+                        // same ceiling every tick.
+                        return fail(c);
+                    }
+                } else {
+                    companion.getJumpControl().jump();
+                }
             }
         }
         if (leaping) {
             holdLeap(companion);
         } else if (step.move() == Move.JUMP_GAP && companion.onGround() && gapRunUpSpent(companion, step)) {
+            if (!landingStillClear(step)) {
+                // The landing was taken away after the route was planned: stop on the edge rather than leap into
+                // whatever replaced it.
+                return fail(c);
+            }
+            if (gapAcross(companion, step) > GAP_LINE_TOLERANCE
+                    && gapAlong(companion, step) < GAP_EDGE
+                    && gapAlignTicks < GAP_ALIGN_WAIT) {
+                // The body is still off the leap's line and has ground left to correct on: a leap from here lands
+                // beside the target support. Keep steering; at the very edge it commits regardless.
+                gapAlignTicks++;
+                return State.RUNNING;
+            }
             leap(companion, step);
         }
         if (climbing && !companion.onClimbable() && companion.getY() < target.y() - target.tolerance()) {
@@ -582,6 +620,35 @@ public final class PathExecutor {
     }
 
     /**
+     * Whether the body has room to leave the ground where it stands now. A pillar rises from its own cell, so it is
+     * checked there; every ascent is checked against the body's current column at its real position, because the grid
+     * only knows cell centres and the head is what hits an overhang that overlaps an off-centre body.
+     */
+    private boolean ascentClear(TaskContext c, CompanionEntity companion, PathStep step) {
+        double rise = step.move() == Move.PILLAR ? PILLAR_CLEAR_RISE : 1.0;
+        return BodyClearance.rise(liveView, companion.getX(), companion.getY(), companion.getZ(), rise);
+    }
+
+    /**
+     * Walks an off-centre body back to the middle of its source cell, where the planned rise was checked, and reports
+     * whether that aligned position can rise at all. A body already centred and still unable to rise has nowhere to go
+     * on this leg, so the step fails and the navigator replans rather than jumping into the same ceiling.
+     */
+    private boolean centerUnderOpening(TaskContext c, CompanionEntity companion, PathStep step) {
+        double x = step.from().x() + 0.5;
+        double z = step.from().z() + 0.5;
+        double rise = step.move() == Move.PILLAR ? PILLAR_CLEAR_RISE : 1.0;
+        if (!BodyClearance.rise(liveView, x, step.from().y(), z, rise)) {
+            return false;
+        }
+        if (Math.hypot(companion.getX() - x, companion.getZ() - z) < PILLAR_CENTER) {
+            return false;
+        }
+        companion.getMoveControl().setWantedPosition(x, companion.getY(), z, MOVE_SPEED * 0.5);
+        return true;
+    }
+
+    /**
      * Whether the companion has walked far enough into the source cell to make a gap jump as short as it gets. It
      * waits instead of leaping from the cell centre, which needs a whole extra block of flight.
      */
@@ -590,6 +657,22 @@ public final class PathExecutor {
         // A body that is still sliding sideways keeps steering onto the line rather than leaping off it; only at the
         // very edge does it jump regardless, because walking on would be a fall.
         return along >= GAP_RUN_UP && (gapAcross(companion, step) <= GAP_LINE_TOLERANCE || along >= GAP_EDGE);
+    }
+
+    /** Whether the leap's landing cell and the flight column above it are still what the route planned for. */
+    private boolean landingStillClear(PathStep step) {
+        Node landing = step.to();
+        if (!MoveGenerator.standable(liveView, landing)) {
+            return false;
+        }
+        // The body flies in at the take-off level, so everything up to that height over the landing must be free.
+        int top = Math.max(step.from().y(), landing.y()) + 1;
+        for (int y = landing.y() + 1; y <= top; y++) {
+            if (!liveView.at(landing.x(), y, landing.z()).free()) {
+                return false;
+            }
+        }
+        return BodyClearance.rise(liveView, landing.x() + 0.5, landing.y(), landing.z() + 0.5, 0.0);
     }
 
     /** How many blocks higher (negative: lower) the leap lands than it starts. */

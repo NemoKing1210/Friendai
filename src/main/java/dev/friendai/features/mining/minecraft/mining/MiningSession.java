@@ -101,6 +101,11 @@ public final class MiningSession {
     private int targetY;
     private int heading;
     private int ticks;
+    /** Ticks spent before a route exists, walking one, and waiting for a landing, for the benchmark and a trace. */
+    private long searchTicks;
+
+    private long walkTicks;
+    private long settleTicks;
     private int brokenBlocks;
     private int completedExplorationSteps;
     private int noProgressPlans;
@@ -233,18 +238,34 @@ public final class MiningSession {
             return exhaust(context);
         }
         if (executor != null) {
+            walkTicks++;
             return tickExecutor(context);
         }
         if (extraction != null) {
             return tickExtraction(context);
         }
         if (waitForGround()) {
+            settleTicks++;
             return State.WORKING;
         }
         if (mode == Mode.EXPLORE) {
+            searchTicks++;
             return tickExplore(context);
         }
         return tickTargets(context);
+    }
+
+    /** Ticks spent planning the route, walking it, and waiting for a landing; for a failing trace and a benchmark. */
+    public long searchTicks() {
+        return searchTicks;
+    }
+
+    public long walkTicks() {
+        return walkTicks;
+    }
+
+    public long settleTicks() {
+        return settleTicks;
     }
 
     public BlockPos target() {
@@ -633,7 +654,14 @@ public final class MiningSession {
             return retryPlan(context, "friendai.mining.unreachable");
         }
         PathStep next = exploration.nextStep().orElseThrow();
-        if (next.to().y() < next.from().y() && !assessReturnBeforeDescent(context, next)) {
+        // The look-ahead already validated a short run of consecutive edges. Walking the whole run as one route
+        // avoids pausing to plan again at every landing, which was what made a descent onto lower blocks slow.
+        List<PathStep> chain = exploration.plannedPath();
+        if (chain.isEmpty() || !chain.getFirst().equals(next) || chain.size() > MAX_CHAIN) {
+            chain = List.of(next);
+        }
+        if (chain.stream().anyMatch(step -> step.to().y() < step.from().y())
+                && !assessReturnBeforeDescent(context, chain)) {
             explorationRetryFrom = next.from();
             refusedExplorationSteps.add(next.to());
             exploration = null;
@@ -641,7 +669,7 @@ public final class MiningSession {
         }
         setPhase(phaseFor(next.move()));
         exploration = null;
-        return executeEdge(context, next);
+        return executeSteps(context, chain);
     }
 
     private State tickExecutor(TaskContext context) {
@@ -700,6 +728,11 @@ public final class MiningSession {
 
     /** Checks every inverse edge in the current excavation route against the live, loaded terrain. */
     private boolean assessReturnBeforeDescent(TaskContext context, PathStep next) {
+        return assessReturnBeforeDescent(context, List.of(next));
+    }
+
+    /** The same check for a chain of consecutive edges: every new cell counts as broken once the chain is walked. */
+    private boolean assessReturnBeforeDescent(TaskContext context, List<PathStep> chain) {
         Node current = node();
         returnRefusal = "";
         returnLeg = "";
@@ -713,7 +746,7 @@ public final class MiningSession {
             requiredReturnSupports = 0;
             return false;
         }
-        if (verifiedReturnRoute.size() >= 64) {
+        if (verifiedReturnRoute.size() + chain.size() >= 64) {
             diagnostic = "return-route-stale-long";
             requiredReturnSupports = 0;
             return false;
@@ -726,15 +759,23 @@ public final class MiningSession {
             return false;
         }
         List<Node> forward = new ArrayList<>(verifiedReturnRoute);
-        if (!forward.get(forward.size() - 1).equals(next.from())) {
+        if (!forward.get(forward.size() - 1).equals(chain.getFirst().from())) {
             diagnostic = "return-route-stale-chain";
             requiredReturnSupports = 0;
             return false;
         }
-        forward.add(next.to());
+        Set<Pos> newlyBroken = new HashSet<>();
+        for (PathStep step : chain) {
+            if (!step.from().equals(forward.getLast())) {
+                diagnostic = "return-route-stale-chain";
+                requiredReturnSupports = 0;
+                return false;
+            }
+            forward.add(step.to());
+            newlyBroken.addAll(step.breaks());
+        }
 
         CellView live = ExcavationGuard.planningView(context, context.pathingConfig());
-        Set<Pos> newlyBroken = Set.copyOf(next.breaks());
         CellView afterDescent = (x, y, z) -> {
             Pos pos = new Pos(x, y, z);
             return newlyBroken.contains(pos) ? Cell.AIR : live.at(x, y, z);
@@ -752,7 +793,7 @@ public final class MiningSession {
                 explorationDimension,
                 context.level().dimension().identifier().toString(),
                 anchor,
-                next.to(),
+                chain.getLast().to(),
                 returnLegs,
                 anchorLoaded,
                 true);
@@ -986,10 +1027,6 @@ public final class MiningSession {
 
     private static String coords(BlockPos pos) {
         return pos.getX() + " " + pos.getY() + " " + pos.getZ();
-    }
-
-    private State executeEdge(TaskContext context, PathStep step) {
-        return executeSteps(context, List.of(step));
     }
 
     /**
