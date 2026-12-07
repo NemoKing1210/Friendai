@@ -67,12 +67,18 @@ public final class TaskPersistenceCoordinator {
         java.util.List<SavedExecution.Activation> activations = new java.util.ArrayList<>();
         for (ExecutionCoordinator.PersistedActivation activation : runner.persistenceActivations()) {
             activations.add(new SavedExecution.Activation(
-                    activation.jobId(), activation.state(), activation.elapsedTicks(), activation.timeoutSec()));
+                    activation.jobId(),
+                    activation.state(),
+                    boundedElapsed(activation.elapsedTicks()),
+                    activation.timeoutSec()));
         }
         long activeJob = runner.persistenceActiveJobId();
         if (activeJob == 0 && activations.isEmpty()) {
             activeTask.ifPresent(state -> activations.add(new SavedExecution.Activation(
-                    0, state, runner.persistenceActiveElapsedTicks(), runner.persistenceActiveTimeoutSec())));
+                    0,
+                    state,
+                    boundedElapsed(runner.persistenceActiveElapsedTicks()),
+                    runner.persistenceActiveTimeoutSec())));
         }
         java.util.List<Long> activeJobs = new java.util.ArrayList<>();
         for (SavedExecution.Activation activation : activations) {
@@ -89,6 +95,16 @@ public final class TaskPersistenceCoordinator {
 
     public String encode(SavedExecution saved) {
         return SavedExecutionCodec.encode(saved);
+    }
+
+    /**
+     * The elapsed count a save may carry, clamped to the format's bound. A timed task can never exceed it (the
+     * configured timeout is capped far below), so only an open-ended task's diagnostic counter is affected; failing
+     * the save over it would lose the whole body's queue because a farm ran overnight.
+     */
+    static int boundedElapsed(int elapsedTicks) {
+        if (elapsedTicks <= 0) return 0;
+        return Math.min(elapsedTicks, SavedExecution.MAX_ACTIVE_ELAPSED_TICKS);
     }
 
     public Optional<SavedExecution> decode(String encoded) {

@@ -1657,6 +1657,60 @@ public class StorageTests {
         h.succeed();
     }
 
+    /**
+     * A farm tended past the save format's elapsed-tick cap still saves and comes back. An indefinite task keeps
+     * counting its active time; the saved document may not carry a count beyond its bound, but the body must not fail
+     * to save because of it, and a death still hands the running work to the respawned body.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void anIndefiniteCheckpointedTaskSavesAndSurvivesDeathPastTheElapsedCap(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        BlockPos farm = h.absolutePos(new BlockPos(5, 2, 5));
+        CompanionEntity original = wiredCompanion(h, new BlockPos(4, 2, 4), owner.getUUID());
+        // The same restored budget a save would carry: an open-ended farm that has been tended for longer than the
+        // format may claim. The body's save must saturate it instead of throwing.
+        original.executionCoordinator()
+                .restore(new dev.friendai.features.farming.minecraft.task.TendFarmTask(farm, 8, 100), 1_500_000, 0);
+        var persistence = GameTestSupport.runtime(h).taskPersistence();
+        var saved = persistence.capture(original.executionCoordinator()).orElseThrow();
+        h.assertValueEqual(
+                saved.activeElapsedTicks(),
+                SavedExecution.MAX_ACTIVE_ELAPSED_TICKS,
+                "a live counter past the cap is saturated, not written out of range");
+        String encoded = persistence.encode(saved);
+        var decoded = persistence.decode(encoded).orElseThrow();
+        h.assertValueEqual(
+                decoded.activeElapsedTicks(), SavedExecution.MAX_ACTIVE_ELAPSED_TICKS, "the save round-trips");
+        h.assertValueEqual(decoded.firstCheckpoint().type(), "tend_farm", "the farm's checkpoint is the active work");
+
+        // The whole body through the real entity save: the capped activation must not make the write fail.
+        net.minecraft.world.level.storage.TagValueOutput output =
+                net.minecraft.world.level.storage.TagValueOutput.createWithContext(
+                        ProblemReporter.DISCARDING, h.getLevel().registryAccess());
+        original.saveWithoutId(output);
+        CompanionEntity copy = h.spawn(FriendaiEntities.COMPANION, 8, 2, 8);
+        copy.load(
+                TagValueInput.create(ProblemReporter.DISCARDING, h.getLevel().registryAccess(), output.buildResult()));
+        h.assertTrue(
+                copy.executionCoordinator().current().isPresent(),
+                "the saved body's running farm comes back after a reload");
+
+        // The death carry is the same body codec through the other entry point: a respawned body keeps the farm.
+        net.minecraft.nbt.CompoundTag carry = original.captureCarry();
+        CompanionEntity revived = h.spawn(FriendaiEntities.COMPANION, 8, 2, 8);
+        revived.setOwner(owner.getUUID());
+        revived.restoreCarry(carry);
+        h.assertTrue(
+                revived.executionCoordinator().current().isPresent(),
+                "the death carry resumes the farm on the respawned body");
+        h.assertValueEqual(
+                revived.executionCoordinator().current().orElseThrow().type(),
+                "tend_farm",
+                "the respawned body tends the same farm");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void anInconsistentMoveItemsCheckpointIsRefused(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
