@@ -154,6 +154,106 @@ class QueueHoldTest {
         assertTrue(QueuePolicy.ready(queue, job, facts), "the delay elapsed");
     }
 
+    /**
+     * A deferral waits on its condition after the held work is archived: the prerequisite archive must outlive the
+     * history bound while the hold names it, or the held job waits on an answer nothing can give.
+     */
+    @Test
+    void aDeferralsPrerequisiteArchiveOutlivesTheHistoryBound() {
+        JobQueue queue = new JobQueue(new QueueLimits(64, 8, 32, 8192, 2));
+        long prerequisite = queue.addPlan(
+                        "gather",
+                        List.of(new QueuedStep(
+                                "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                        PlanOptions.DEFAULT)
+                .planId();
+        queue.archivePlan(prerequisite, true, "finished");
+        Job held = queue.addDirect(
+                new QueuedStep("wait", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()));
+        queue.setHold(
+                HoldKey.job(held.id()),
+                QueueHold.defer("after the gathering", queue.clock() + 40, new Guard.PlanDone(prerequisite)));
+
+        // Newer plans settle while the deferral waits; they are ordinary history and must not evict the prerequisite.
+        for (int i = 0; i < 5; i++) {
+            long later = queue.addPlan(
+                            "later" + i,
+                            List.of(new QueuedStep(
+                                    "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                            PlanOptions.DEFAULT)
+                    .planId();
+            queue.archivePlan(later, true, "finished");
+        }
+
+        assertTrue(
+                queue.archives().stream().anyMatch(archive -> archive.id() == prerequisite),
+                "the archive answering the deferral's condition is kept: " + queue.archives());
+
+        queue.release(HoldKey.job(held.id()));
+        long newest = queue.addPlan(
+                        "newest",
+                        List.of(new QueuedStep(
+                                "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                        PlanOptions.DEFAULT)
+                .planId();
+        queue.archivePlan(newest, true, "finished");
+        assertTrue(
+                queue.archives().stream().noneMatch(archive -> archive.id() == prerequisite),
+                "releasing the hold releases the archive: " + queue.archives());
+    }
+
+    /** A save keeps the same reference: the archives saved deferrals name survive the load and the bound. */
+    @Test
+    void aSavedDeferralKeepsItsPrerequisiteArchiveLoadable() {
+        // Two deferrals each wait on their own prerequisite. The queue is written while both archives are live, and
+        // the load is limited to one unreferenced archive, so it can keep both only by reading the holds as references.
+        JobQueue queue = new JobQueue(new QueueLimits(64, 8, 32, 8192, 8));
+        long firstPrerequisite = queue.addPlan(
+                        "gather",
+                        List.of(new QueuedStep(
+                                "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                        PlanOptions.DEFAULT)
+                .planId();
+        long secondPrerequisite = queue.addPlan(
+                        "cook",
+                        List.of(new QueuedStep(
+                                "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                        PlanOptions.DEFAULT)
+                .planId();
+        queue.archivePlan(firstPrerequisite, true, "finished");
+        queue.archivePlan(secondPrerequisite, true, "finished");
+        Job firstWaiting = queue.addDirect(
+                new QueuedStep("wait", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()));
+        Job secondWaiting = queue.addDirect(
+                new QueuedStep("wait", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()));
+        queue.setHold(
+                HoldKey.job(firstWaiting.id()),
+                QueueHold.defer("after the gathering", queue.clock() + 40, new Guard.PlanDone(firstPrerequisite)));
+        queue.setHold(
+                HoldKey.job(secondWaiting.id()),
+                QueueHold.defer("after the cooking", queue.clock() + 40, new Guard.PlanDone(secondPrerequisite)));
+
+        JobQueue loaded = QueueSave.decode(QueueSave.encode(queue, 0), new QueueLimits(64, 4, 32, 8192, 1))
+                .orElseThrow()
+                .queue();
+
+        assertTrue(
+                loaded.archives().stream().anyMatch(archive -> archive.id() == firstPrerequisite)
+                        && loaded.archives().stream().anyMatch(archive -> archive.id() == secondPrerequisite),
+                "both deferrals still name an archive the load kept: " + loaded.archives());
+        assertTrue(loaded.hold(HoldKey.job(firstWaiting.id())).isPresent(), "the first deferral survives");
+        assertTrue(loaded.hold(HoldKey.job(secondWaiting.id())).isPresent(), "the second deferral survives");
+    }
+
+    @Test
+    void aHoldWithoutAConditionReferencesNoArchive() {
+        assertTrue(QueueHold.pause("owner asked").referencedPlanIds().isEmpty());
+        assertTrue(QueueHold.defer("later", 50, null).referencedPlanIds().isEmpty());
+        assertEquals(
+                java.util.Set.of(7L),
+                QueueHold.defer("later", 50, new Guard.PlanDone(7)).referencedPlanIds());
+    }
+
     @Test
     void aJobHoldDoesNotHoldItsOwnPlanOrAnotherJob() {
         JobQueue queue = queueWithTwoIndependentJobs();

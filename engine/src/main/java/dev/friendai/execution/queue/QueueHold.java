@@ -1,5 +1,7 @@
 package dev.friendai.execution.queue;
 
+import java.util.Set;
+
 /**
  * A local pause or deferral on one job or one plan, additive to the six {@link JobState}s so every existing switch
  * keeps its meaning. A pause never wakes on its own; a defer is eligible when the queue clock reaches its wake tick
@@ -62,6 +64,14 @@ public record QueueHold(Kind kind, String reason, long wakeTick, Guard until) {
     /** Remaining simulation ticks, clamped at zero. */
     public long remaining(long clock) {
         return Math.max(0, wakeTick - clock);
+    }
+
+    /**
+     * Plan ids this hold's condition asks about. The archive that answers it must outlive its own history bound while
+     * the hold waits, exactly as a guard on a live job or plan does; a hold without a condition references nothing.
+     */
+    public Set<Long> referencedPlanIds() {
+        return until == null ? Set.of() : until.referencedPlanIds();
     }
 
     /** One bounded line for the queue text and the menu. */

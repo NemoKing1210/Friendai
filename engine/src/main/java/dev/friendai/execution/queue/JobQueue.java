@@ -1179,6 +1179,9 @@ public final class JobQueue {
         for (PlanRecord plan : plans.values()) {
             if (plan.definition() != null) ids.addAll(plan.definition().referencedPlanIds());
         }
+        // A live deferral waits on its condition, not on the held work: an archive it asks about must outlive the
+        // history bound exactly as a live guard's must, or the held job waits on an answer nothing can give.
+        for (QueueHold hold : holds.values()) ids.addAll(hold.referencedPlanIds());
         return ids;
     }
 
