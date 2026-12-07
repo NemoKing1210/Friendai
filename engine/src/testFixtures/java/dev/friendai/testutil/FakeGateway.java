@@ -82,6 +82,11 @@ public final class FakeGateway implements LlmGateway {
         return new LlmResponse(text, List.of(calls), StopReason.TOOL_USE, new Usage(0, 0));
     }
 
+    /** A reply the provider cut at its output limit, possibly with a decoded prefix of its tool calls. */
+    public static LlmResponse truncated(String text, ToolCall... calls) {
+        return new LlmResponse(text, List.of(calls), StopReason.MAX_TOKENS, new Usage(0, 0));
+    }
+
     public static ToolCall call(String id, String name) {
         return new ToolCall(id, name, new com.google.gson.JsonObject(), "{}", null);
     }

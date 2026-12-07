@@ -91,4 +91,20 @@ class StreamAccumulatorTest {
         accumulator.accept(new StreamDelta.Done());
         assertNull(accumulator.response(StopReason.END).usage());
     }
+
+    @Test
+    void aTruncatedFallbackWinsOverAssembledCalls() {
+        StreamAccumulator accumulator = new StreamAccumulator();
+        accumulator.accept(new StreamDelta.ToolCall(0, "c1", "mine", "{}"));
+        accumulator.accept(new StreamDelta.Done());
+
+        assertEquals(
+                StopReason.MAX_TOKENS,
+                accumulator.response(StopReason.MAX_TOKENS).stopReason(),
+                "a cut-off batch is not ordinary tool use");
+        assertEquals(
+                StopReason.TOOL_USE,
+                accumulator.response(StopReason.END).stopReason(),
+                "a complete batch still reports tool use");
+    }
 }

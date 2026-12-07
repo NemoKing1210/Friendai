@@ -3,6 +3,7 @@ package dev.friendai.agent.turn;
 import static dev.friendai.testutil.FakeGateway.call;
 import static dev.friendai.testutil.FakeGateway.calls;
 import static dev.friendai.testutil.FakeGateway.text;
+import static dev.friendai.testutil.FakeGateway.truncated;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1421,6 +1422,53 @@ class CompanionBrainTest {
         gateway.enqueue(text("back"));
         brain.post(said("again"));
         assertEquals(List.of("back"), speaker.said);
+    }
+
+    @Test
+    void aTruncatedBatchRunsNoCallAndLetsTheNextTurnStart() {
+        routedToolbox(false);
+        List<String> ends = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onTurnEnd(long turn, String outcome) {
+                ends.add(outcome);
+            }
+        });
+        gateway.enqueue(truncated("", call("m1", "mine_blocks")));
+        gateway.enqueue(text("Ready when you are."));
+
+        brain.post(said("gather some stone"));
+        assertEquals(List.of(), tools.executed, "the decoded prefix of a cut-off batch never touches the world");
+        assertEquals(List.of("truncated"), ends, "truncation is the turn's one terminal record");
+        assertEquals(List.of(UserMessage.of("friendai.agent.reply_truncated")), speaker.errors);
+        assertTrue(speaker.said.isEmpty(), "a cut reply is not spoken as an answer");
+        assertEquals(1, gateway.requests.size(), "no second request is spent on the cut reply");
+
+        brain.post(said("where are you?"));
+        assertEquals(List.of("Ready when you are."), speaker.said, "the next owner line starts cleanly");
+        assertEquals(2, gateway.requests.size());
+        assertTrue(
+                gateway.requests.get(1).messages().stream()
+                        .noneMatch(message -> message.role() == Role.ASSISTANT
+                                && !message.toolCalls().isEmpty()),
+                "a call from the cut reply is not remembered: "
+                        + gateway.requests.get(1).messages());
+    }
+
+    @Test
+    void aTruncatedTextReplyIsNotSpokenAndIsNotRememberedAsAnAnswer() {
+        gateway.enqueue(truncated("I started by breaking the"));
+        gateway.enqueue(text("Right here."));
+
+        brain.post(said("where are you?"));
+        assertTrue(speaker.said.isEmpty(), "half a sentence is not an answer: " + speaker.said);
+        assertEquals(List.of(UserMessage.of("friendai.agent.reply_truncated")), speaker.errors);
+
+        brain.post(said("where are you?"));
+        assertEquals(List.of("Right here."), speaker.said);
+        assertTrue(
+                gateway.requests.get(1).messages().stream().noneMatch(message -> message.role() == Role.ASSISTANT),
+                "the cut text never enters the transcript");
     }
 
     @Test

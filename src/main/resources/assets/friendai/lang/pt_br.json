@@ -36,6 +36,7 @@
   "friendai.agent.plan_queued": "Certo: o plano está na fila e eu conto como foi.",
   "friendai.agent.request_too_large": "O pedido é grande demais para o modelo (%s tokens acima de um limite de %s). Encurte a mensagem ou limpe o chat.",
   "friendai.agent.step_limit": "Usei todos os meus passos deste turno e ainda não terminei. Diga para eu continuar e sigo daqui.",
+  "friendai.agent.reply_truncated": "A resposta foi cortada no limite de saída do modelo, então não agi com base nela. Peça de novo ou divida a ordem em passos menores.",
 
   "friendai.command.stopped": "Parado.",
   "friendai.local_order.follow": "Seguindo você.",

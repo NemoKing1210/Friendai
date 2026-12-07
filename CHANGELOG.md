@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A provider reply that the model cut off at its output limit is no longer treated as a finished answer: the companion runs none of the cut-off actions, does not repeat half a sentence, tells you the reply was cut, and is ready for your next message. A provider that reports a failure inside a successful response is now reported as a provider error instead of ending the turn in silence.
 - A provider reply that numbers two tool calls the same way can no longer run one of them twice or leave the conversation in a state the next request rejects; a call the provider sent without an identifier is refused instead of running unrecognized.
 - A delivery your companion made for an order it is still working on is now remembered across a world reload, and stays provable even after many later hand-overs. An older delivery from before the order still proves nothing, and the record is dropped once the order that needed it is finished.
 

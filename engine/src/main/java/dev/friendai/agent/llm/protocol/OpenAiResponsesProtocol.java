@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.llm.JsonHttpTransport;
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -141,12 +143,25 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
                 index++;
             }
         }
+        // An HTTP 200 is not the same as a successful reply: the provider can report a failure inside the body.
+        // Decoding that as an ordinary empty answer would let the turn end silently as if the model had nothing to say.
+        String status = ProtocolSupport.str(o, "status");
+        if ("failed".equals(status) || "cancelled".equals(status)) {
+            throw new LlmException(
+                    LlmErrorKind.SERVER, "the provider reported a " + status + " response: " + providerCode(o));
+        }
         StopReason stop;
         JsonObject incomplete = ProtocolSupport.obj(o, "incomplete_details");
-        if ("incomplete".equals(ProtocolSupport.str(o, "status"))
-                && incomplete != null
-                && "max_output_tokens".equals(ProtocolSupport.str(incomplete, "reason"))) {
-            stop = StopReason.MAX_TOKENS;
+        if ("incomplete".equals(status)) {
+            String reason = incomplete == null ? null : ProtocolSupport.str(incomplete, "reason");
+            if ("max_output_tokens".equals(reason)) {
+                stop = StopReason.MAX_TOKENS;
+            } else {
+                // The reply stopped for a reason that is not a token limit (a filter, an expired turn and so on):
+                // the partial body is not an answer, so it is reported as a failed call rather than used.
+                throw new LlmException(
+                        LlmErrorKind.SERVER, "the provider stopped before finishing the reply: " + safeToken(reason));
+            }
         } else if (!calls.isEmpty()) {
             stop = StopReason.TOOL_USE;
         } else {
@@ -162,5 +177,30 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
                         ProtocolSupport.intOr(usage, "output_tokens", 0),
                         ProtocolSupport.intOr(ProtocolSupport.obj(usage, "input_tokens_details"), "cached_tokens", 0),
                         0));
+    }
+
+    /** The provider's machine-readable error code from a failed body, never its prose. */
+    private static String providerCode(JsonObject o) {
+        JsonObject error = ProtocolSupport.obj(o, "error");
+        String code = error == null ? null : ProtocolSupport.str(error, "code");
+        return safeToken(code);
+    }
+
+    /** A short reason token safe to log: letters, digits and {@code _-.} only; anything else reads as unknown. */
+    private static String safeToken(String value) {
+        if (value == null || value.isBlank()) {
+            return "unknown";
+        }
+        String token = value.strip();
+        if (token.length() > 48) {
+            token = token.substring(0, 48);
+        }
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '_' && c != '-' && c != '.') {
+                return "unknown";
+            }
+        }
+        return token;
     }
 }

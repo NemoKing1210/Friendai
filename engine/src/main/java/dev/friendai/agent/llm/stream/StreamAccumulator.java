@@ -78,10 +78,15 @@ public final class StreamAccumulator {
         return List.copyOf(assembled);
     }
 
-    /** The complete response; a tool call wins over the caller's fallback stop reason. */
+    /**
+     * The complete response; a tool call wins over the caller's fallback stop reason, except for a truncated reply. A
+     * cut-off batch can carry a decoded prefix of calls, and reporting that prefix as ordinary tool use would let the
+     * brain run half an order as though the model had finished asking for it.
+     */
     public synchronized LlmResponse response(StopReason fallback) {
         List<ToolCall> toolCalls = toolCalls();
-        StopReason reason = toolCalls.isEmpty() ? fallback : StopReason.TOOL_USE;
+        StopReason reason =
+                fallback == StopReason.MAX_TOKENS ? fallback : toolCalls.isEmpty() ? fallback : StopReason.TOOL_USE;
         Usage usage = inputTokens < 0 && outputTokens < 0
                 ? null
                 : new Usage(Math.max(0, inputTokens), Math.max(0, outputTokens));

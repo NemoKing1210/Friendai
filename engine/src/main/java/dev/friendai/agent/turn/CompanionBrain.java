@@ -7,6 +7,7 @@ import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
+import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.stream.StreamAccumulator;
@@ -1713,6 +1714,20 @@ public final class CompanionBrain {
             reportTurnEnd("error");
             UserMessage message = ErrorMessages.forUser(failure);
             speakSafely("error", () -> speaker.error(message));
+            observe(o -> o.onDirectLine(message.key()));
+            endTurn();
+            return;
+        }
+        if (response.stopReason() == StopReason.MAX_TOKENS) {
+            // A reply cut at the output limit is not an answer and not a batch: running its decoded prefix would
+            // commit half an order, and remembering it would leave a call no later step can honestly finish. The
+            // turn ends here with its own outcome, and the next owner line starts from the world as it really is.
+            LOGGER.debug("Provider reply was cut at the output token limit");
+            observe(o -> o.onReplySuppressed("truncated"));
+            reportTurnEnd("truncated");
+            if (streamedTurn && earlySequence > 0) closeStreamQuietly();
+            UserMessage message = UserMessage.of("friendai.agent.reply_truncated");
+            speakSafely("truncated reply", () -> speaker.error(message));
             observe(o -> o.onDirectLine(message.key()));
             endTurn();
             return;

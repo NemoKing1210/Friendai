@@ -2,9 +2,13 @@ package dev.friendai.agent.llm.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -107,5 +111,30 @@ class OpenAiResponsesProtocolTest {
         LlmResponse r = protocol.fromWire(json("""
                 {"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}"""));
         assertEquals(StopReason.MAX_TOKENS, r.stopReason());
+    }
+
+    @Test
+    void aFailedBodyIsATypedFailureNotAnEmptyEnd() {
+        LlmException failure = assertThrows(LlmException.class, () -> protocol.fromWire(json("""
+                        {"status":"failed","error":{"code":"server_error","message":"boom"},
+                         "output":[{"type":"message","content":[{"type":"output_text","text":"half"}]}]}""")));
+
+        assertEquals(LlmErrorKind.SERVER, failure.kind());
+        assertTrue(failure.getMessage().contains("server_error"), failure.getMessage());
+        assertFalse(failure.getMessage().contains("boom"), "provider prose does not reach the failure message");
+    }
+
+    @Test
+    void aCancelledBodyIsATypedFailure() {
+        LlmException failure = assertThrows(
+                LlmException.class, () -> protocol.fromWire(json("{\"status\":\"cancelled\",\"output\":[]}")));
+        assertEquals(LlmErrorKind.SERVER, failure.kind());
+    }
+
+    @Test
+    void anIncompleteReplyForAnyOtherReasonIsNotAnAnswer() {
+        LlmException failure = assertThrows(LlmException.class, () -> protocol.fromWire(json("""
+                        {"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}""")));
+        assertEquals(LlmErrorKind.SERVER, failure.kind());
     }
 }

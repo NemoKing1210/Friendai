@@ -36,6 +36,7 @@
   "friendai.agent.plan_queued": "I'm on it: the plan is queued and I'll report how it goes.",
   "friendai.agent.request_too_large": "That request is too large for the model (%s tokens over a %s token limit). Shorten the message or clear the chat.",
   "friendai.agent.step_limit": "I used all my steps for this turn and haven't finished. Tell me to continue and I'll pick it up from here.",
+  "friendai.agent.reply_truncated": "The reply was cut off at the model's output limit, so I didn't act on it. Ask me again, or break the order into smaller steps.",
 
   "friendai.command.stopped": "Stopped.",
   "friendai.local_order.follow": "Following you.",
