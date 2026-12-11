@@ -1,5 +1,6 @@
 package dev.friendai.features.knowledge.search;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,5 +69,39 @@ class ResourceSearchProfileTest {
             var profile = ResourceSearchProfile.builtin(family, "minecraft:overworld");
             assertTrue(profile.allows("minecraft:overworld", ResourceSearchProfile.Strategy.SURFACE), family);
         }
+    }
+
+    @Test
+    void anOreWellBelowTheBodyIsMinedRatherThanSweptFromTheSurface() {
+        // The live session: "give me iron" walked the meadow for minutes above a vein at Y 16.
+        var iron = ResourceSearchProfile.builtin("minecraft:raw_iron", "minecraft:overworld");
+        int depth = iron.targetY().orElseThrow();
+
+        assertEquals(
+                ResourceSearchProfile.Strategy.MINE,
+                iron.autoStrategy(depth + 40),
+                "a body forty blocks over the ore cannot see it by walking");
+        assertEquals(
+                ResourceSearchProfile.Strategy.SURFACE,
+                iron.autoStrategy(depth + 1),
+                "an ore just underfoot is still cheapest to walk over");
+    }
+
+    @Test
+    void theAutomaticChoiceKeepsEachResourcesOwnReach() {
+        var coal = ResourceSearchProfile.builtin("minecraft:coal", "minecraft:overworld");
+        assertEquals(
+                ResourceSearchProfile.Strategy.SURFACE,
+                coal.autoStrategy(70),
+                "coal at Y 96 is reachable from the surface, so no shaft is dug for it");
+
+        var stone = ResourceSearchProfile.builtin("minecraft:stone", "minecraft:overworld");
+        assertEquals(ResourceSearchProfile.Strategy.MINE, stone.autoStrategy(4), "stone is only ever quarried");
+
+        var logs = ResourceSearchProfile.builtin("#minecraft:logs", "minecraft:overworld");
+        assertEquals(
+                ResourceSearchProfile.Strategy.SURFACE,
+                logs.autoStrategy(-50),
+                "a profile without mining never digs, however far below the body it is");
     }
 }

@@ -3,9 +3,11 @@ package dev.friendai.features.mining;
 import dev.friendai.foundation.spatial.Cell;
 import dev.friendai.foundation.spatial.CellView;
 import dev.friendai.foundation.spatial.Move;
+import dev.friendai.foundation.spatial.MoveGenerator;
 import dev.friendai.foundation.spatial.Node;
 import dev.friendai.foundation.spatial.PathStep;
 import dev.friendai.foundation.spatial.Pos;
+import dev.friendai.foundation.spatial.Standable;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -157,10 +159,10 @@ public final class MiningSafety {
         if (!standable(projected, step.from()) || !safeNode(projected, step.to())) {
             return false;
         }
-        // A one-block descent is reversible only if its inverse ascent has clear feet and head cells.
-        if (dy < 0
-                && (!projected.at(step.from().pos()).free()
-                        || !projected.at(step.from().head()).free())) {
+        // A descent is only reversible when the landing can be climbed back to the stance it left. The planner must
+        // prove the same one-block ascent the live return assessment probes, or it offers a step down the session
+        // refuses at the landing, and the leg spends its retries on routes it can never walk back.
+        if (dy < 0 && !canAscendBack(projected, step.to(), step.from())) {
             return false;
         }
         for (Pos block : step.breaks()) {
@@ -171,6 +173,32 @@ public final class MiningSafety {
             }
         }
         return step.places().isEmpty();
+    }
+
+    /**
+     * The one-block cardinal ascent {@link MoveGenerator} would emit from {@code from} to {@code to}, reproduced so a
+     * planned descent always has a walk-only way back. Every condition here is one the generator itself applies: a
+     * climbable column gets a straight CLIMB instead of this ascent, the cell above the lower head must be open for
+     * the jump, the upper stance must hold the body, and the rise must fit a walking jump.
+     */
+    private static boolean canAscendBack(CellView view, Node from, Node to) {
+        if (onLadderOrVine(view, from)) {
+            return false;
+        }
+        if (!Standable.enterable(view.at(from.pos().offset(0, 2, 0)))) {
+            return false;
+        }
+        if (!MoveGenerator.standable(view, to) || view.at(to.pos()).kind() == Cell.Kind.WATER) {
+            return false;
+        }
+        return MoveGenerator.feetHeight(view, to) - MoveGenerator.feetHeight(view, from)
+                <= MoveGenerator.MAX_JUMP_RISE + 1e-9;
+    }
+
+    private static boolean onLadderOrVine(CellView view, Node node) {
+        return view.at(node.pos()).kind() == Cell.Kind.CLIMBABLE
+                || view.at(node.head()).kind() == Cell.Kind.CLIMBABLE
+                || view.at(node.support()).kind() == Cell.Kind.CLIMBABLE;
     }
 
     private static boolean allowedMove(Move move, int dy) {

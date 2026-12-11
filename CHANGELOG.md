@@ -31,6 +31,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A provider reply that the model cut off at its output limit is no longer treated as a finished answer: the companion runs none of the cut-off actions, does not repeat half a sentence, tells you the reply was cut, and is ready for your next message. A provider that reports a failure inside a successful response is now reported as a provider error instead of ending the turn in silence.
 - A provider reply that numbers two tool calls the same way can no longer run one of them twice or leave the conversation in a state the next request rejects; a call the provider sent without an identifier is refused instead of running unrecognized.
 - A delivery your companion made for an order it is still working on is now remembered across a world reload, and stays provable even after many later hand-overs. An older delivery from before the order still proves nothing, and the record is dropped once the order that needed it is finished.
+- Asking for iron no longer turns into a walk around the meadow: a resource whose known depth is far below your companion is now dug for, and a search step that says "down" starts a shaft instead of a surface sweep.
+- A search no longer puts its target in the sky or inside a hill. Every candidate is brought down to the ground of its own column before anything is measured, so the search looks at the terrain your companion can actually stand on.
+- A stair your companion digs now keeps the direction it started and never cuts out the floor beneath a step it has already left. The tunnel comes out straight, and the way back stays walkable.
+- A mining search now counts the blocks it has already broken while it is still walking to the next target, so a run that dug through rock no longer reports nothing broken and gives up for lack of progress.
+- A step down that the planner offered but your companion could not climb back out of no longer ends a mining leg in retries: a descent onto a ladder or into a shaft with no walkable return is refused before the first block is broken.
 
 ## [0.237.24] - 2026-12-03
 

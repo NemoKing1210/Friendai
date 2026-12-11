@@ -52,7 +52,9 @@ public final class ExplorationPlanner {
     private Status status = Status.RUNNING;
     private PathStep nextStep;
     private List<PathStep> plannedPath = List.of();
-    private double bestScore = Double.POSITIVE_INFINITY;
+    private double bestProgress = Double.POSITIVE_INFINITY;
+    private boolean bestFollowsHeading;
+    private double bestCost = Double.POSITIVE_INFINITY;
     private int bestHeadingRank = Integer.MAX_VALUE;
 
     public ExplorationPlanner(
@@ -173,6 +175,9 @@ public final class ExplorationPlanner {
                 continue;
             }
             PathStep accepted = prepared.get();
+            if (breaksRouteFloor(accepted, branch)) {
+                continue;
+            }
             long key = accepted.to().pack();
             if (branch.visited().contains(key)) {
                 continue;
@@ -205,9 +210,38 @@ public final class ExplorationPlanner {
         }
     }
 
+    /**
+     * Whether this edge digs out the floor under a stance the run already stood on.
+     *
+     * <p>Each edge on its own is reversible, but a run of them need not be: a descent that reverses direction lands
+     * directly under the stance it left, and digging that landing's head removes the block the earlier stance stands
+     * on. The walk down is fine; the walk back is not, so the live return probe refuses the whole descent before a
+     * single block is broken. A straight stair keeps every earlier floor, and reversing is what the run may not do.
+     */
+    private static boolean breaksRouteFloor(PathStep step, Branch branch) {
+        if (step.breaks().isEmpty()) {
+            return false;
+        }
+        if (step.breaks().contains(branch.node().support())) {
+            return true;
+        }
+        for (PathStep walked : branch.steps()) {
+            if (step.breaks().contains(walked.from().support())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Ranks one branch: the heading the caller chose first, then depth, then how cheaply the run gets there.
+     *
+     * <p>The heading used to be a flat discount on the branch's first edge, so a run that started the way the caller
+     * asked and then turned toward open air beside the stone body beat the tunnel through the ore, and the whole run
+     * is walked as one stroke. A staircase dig is an instruction about direction: a run that keeps to the heading is
+     * tried before one that leaves it, and only when no run can keep to it do depth and cost decide.
+     */
     private void consider(Branch branch) {
-        int changedHeading = branch.firstHeading() == heading ? 0 : 1;
-        double headingCost = changedHeading == 0 ? 0 : costs.walk() * 2;
         double progressCost;
         if (start.y() > targetY) {
             int remaining = Math.max(0, branch.node().y() - targetY);
@@ -217,14 +251,26 @@ public final class ExplorationPlanner {
             // At or below the hint, prefer a longer safe tunnel before comparing movement costs.
             progressCost = -branch.depth() * 100.0;
         }
-        double score = progressCost + branch.cost() + headingCost;
-        int rank = branch.firstHeading() == heading ? 0 : branch.firstHeading() + 1;
-        if (score < bestScore || (Double.compare(score, bestScore) == 0 && rank < bestHeadingRank)) {
-            bestScore = score;
-            bestHeadingRank = rank;
+        boolean followsHeading = branch.steps().stream().allMatch(step -> direction(step) == heading);
+        boolean better = (followsHeading && !bestFollowsHeading)
+                || (followsHeading == bestFollowsHeading
+                        && (progressCost < bestProgress
+                                || (Double.compare(progressCost, bestProgress) == 0
+                                        && (branch.cost() < bestCost
+                                                || (Double.compare(branch.cost(), bestCost) == 0
+                                                        && rank(branch) < bestHeadingRank)))));
+        if (better) {
+            bestProgress = progressCost;
+            bestFollowsHeading = followsHeading;
+            bestCost = branch.cost();
+            bestHeadingRank = rank(branch);
             nextStep = branch.first();
             plannedPath = branch.steps();
         }
+    }
+
+    private int rank(Branch branch) {
+        return branch.firstHeading() == heading ? 0 : branch.firstHeading() + 1;
     }
 
     private CellView projected(Set<Pos> removed) {

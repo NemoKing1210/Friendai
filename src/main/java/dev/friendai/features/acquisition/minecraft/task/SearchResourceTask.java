@@ -171,7 +171,7 @@ public final class SearchResourceTask implements Task {
             return;
         }
         ResourceSearchProfile.Strategy strategy = target instanceof TargetKind.BlockFamily
-                ? chooseStrategy(profile)
+                ? chooseStrategy(profile, context.companion().blockPosition().getY())
                 : ResourceSearchProfile.Strategy.SURFACE;
         if (!profile.allows(dimension, strategy)) {
             summary = "unsupported search strategy " + strategy.name().toLowerCase(Locale.ROOT) + " for "
@@ -541,7 +541,7 @@ public final class SearchResourceTask implements Task {
                 Set.of(ResourceSearchProfile.Strategy.SURFACE));
     }
 
-    private ResourceSearchProfile.Strategy chooseStrategy(ResourceSearchProfile profile) {
+    private ResourceSearchProfile.Strategy chooseStrategy(ResourceSearchProfile profile, int bodyY) {
         if (!requestedStrategy.equalsIgnoreCase("auto")) {
             try {
                 return ResourceSearchProfile.Strategy.valueOf(requestedStrategy.toUpperCase(Locale.ROOT));
@@ -549,11 +549,7 @@ public final class SearchResourceTask implements Task {
                 throw new IllegalArgumentException("unknown search strategy: " + requestedStrategy);
             }
         }
-        if (profile.strategies().contains(ResourceSearchProfile.Strategy.SURFACE))
-            return ResourceSearchProfile.Strategy.SURFACE;
-        if (profile.strategies().contains(ResourceSearchProfile.Strategy.MINE))
-            return ResourceSearchProfile.Strategy.MINE;
-        return ResourceSearchProfile.Strategy.CAVE;
+        return profile.autoStrategy(bodyY);
     }
 
     private static Pos position(TaskContext context) {

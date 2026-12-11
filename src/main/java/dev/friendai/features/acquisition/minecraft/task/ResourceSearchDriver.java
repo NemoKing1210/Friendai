@@ -841,7 +841,8 @@ public final class ResourceSearchDriver implements Task {
 
     private SearchPlanner.Frontier frontier(
             TaskContext context, dev.friendai.features.knowledge.travel.TrailGraph trails, int x, int y, int z) {
-        Pos point = new Pos(x, y, z);
+        // The frontier starts at the origin's height, which is only the walking surface directly under the body.
+        Pos point = SearchFrontierFacts.ground(context.companion(), new Pos(x, y, z));
         var terrain = SearchFrontierFacts.sample(context.companion(), origin, point, trails);
         return new SearchPlanner.Frontier(
                 point, point, strategy(), 1, Math.max(1, Math.round(distance(origin, point) * 2)), terrain);
