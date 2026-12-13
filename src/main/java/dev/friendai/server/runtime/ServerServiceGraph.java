@@ -2,6 +2,7 @@ package dev.friendai.server.runtime;
 
 import dev.friendai.FriendaiMod;
 import dev.friendai.agent.goal.GoalService;
+import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionChunkLoader;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
@@ -251,6 +252,7 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
         CompanionManager manager = CompanionManager.get(server);
         CompanionManager.Listener listener = sessions::onCompanionRemoved;
         manager.addListener(listener);
+        CompanionCarryData.get(server).primaryIndex(owner -> manager.primaryId(owner));
         resources.onClose(() -> manager.removeListener(listener));
     }
 

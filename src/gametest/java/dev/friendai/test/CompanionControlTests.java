@@ -10,12 +10,15 @@ import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.LlmGateway;
+import dev.friendai.entity.CompanionControlResult;
+import dev.friendai.entity.CompanionCreateResult;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.navigation.minecraft.task.GoToTask;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.limits.RateLimiter;
@@ -696,11 +699,83 @@ public class CompanionControlTests {
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         var server = h.getLevel().getServer();
         ServerRuntime state = GameTestSupport.runtime(server);
-        CompanionManager.get(server).summon(player);
+        CompanionEntity companion = CompanionManager.get(server).summon(player);
         var prompt = state.sessions().currentPrompt(player.getUUID());
         h.assertTrue(prompt.isPresent(), "prompt should exist for a companion");
-        h.assertTrue(prompt.get().contains(state.config().companion.name), "prompt: " + prompt.get());
+        // A new companion is given its own roster name, so the prompt names it rather than the configured default.
+        h.assertTrue(
+                prompt.get().contains(companion.getName().getString()),
+                "prompt should name " + companion.getName().getString() + ": " + prompt.get());
         h.assertTrue(state.sessions().currentPrompt(java.util.UUID.randomUUID()).isEmpty(), "no companion, no prompt");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aTargetedDismissRemovesOnlyTheNamedCompanion(GameTestHelper h) {
+        int floor = 10;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, floor + 1, 2);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        var first = manager.create(owner, "Ada");
+        h.assertTrue(
+                first.created(),
+                "first create should be admitted: " + first.reason().orElse("ok"));
+        var second = manager.create(owner, "Beck");
+        h.assertTrue(
+                second.created(),
+                "second create should be admitted: " + second.reason().orElse("ok"));
+        CompanionId firstId =
+                ((CompanionCreateResult.Created) first).spawned().companionId().orElseThrow();
+        CompanionEntity firstBody = first.body().orElseThrow();
+        CompanionEntity secondBody = second.body().orElseThrow();
+
+        var result = manager.dismissTarget(owner.getUUID(), firstId);
+
+        h.assertTrue(result instanceof CompanionControlResult.Ok, "dismiss should succeed: " + result);
+        h.assertTrue(firstBody.isRemoved(), "the named body is gone");
+        h.assertTrue(manager.findById(firstId).isEmpty(), "its identity is not loaded any more");
+        h.assertTrue(!secondBody.isRemoved(), "the sibling must not be touched");
+        h.assertTrue(manager.findById(secondBody.companionId().orElseThrow()).isPresent(), "the sibling stays indexed");
+        h.assertTrue(manager.primaryId(owner.getUUID()).isPresent(), "the remaining sibling becomes the primary");
+        h.assertTrue(
+                manager.roster().roster().entry(firstId).orElseThrow().state()
+                        == dev.friendai.foundation.companion.CompanionRoster.State.RETIRED,
+                "the dismissed slot is retired");
+        // A second dismiss of the same identity reports the identity is gone, not that a sibling was removed.
+        h.assertTrue(
+                manager.dismissTarget(owner.getUUID(), firstId) instanceof CompanionControlResult.Missing,
+                "a retired identity stays missing");
+        // The remaining slot can still be dismissed, and then the owner has nothing.
+        CompanionId secondId = secondBody.companionId().orElseThrow();
+        h.assertTrue(
+                manager.dismissTarget(owner.getUUID(), secondId) instanceof CompanionControlResult.Ok,
+                "the second slot dismisses too");
+        h.assertTrue(manager.primaryId(owner.getUUID()).isEmpty(), "no live slot stays primary");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aRefusedCreateTakesNoQuotaSlot(GameTestHelper h) {
+        int floor = 0;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, floor + 1, 2);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        // Fill the default quota of ten, then prove the eleventh is refused and the roster is untouched.
+        for (int i = 0; i < 10; i++) {
+            var created = manager.create(owner, "Member " + i);
+            h.assertTrue(
+                    created.created(),
+                    "create " + i + " should be admitted: " + created.reason().orElse("ok"));
+        }
+        int counted = manager.countedFor(owner.getUUID());
+        h.assertTrue(counted == 10, "ten slots are counted, got " + counted);
+        var eleventh = manager.create(owner, "Eleventh");
+        h.assertTrue(eleventh instanceof CompanionCreateResult.Refused, "eleventh must be refused");
+        h.assertTrue(
+                ((CompanionCreateResult.Refused) eleventh).kind() == CompanionCreateResult.Refused.Kind.LIMIT,
+                "the refusal is the quota");
+        h.assertTrue(manager.countedFor(owner.getUUID()) == 10, "a refusal must not consume a slot");
+        h.assertTrue(manager.resolveName(owner.getUUID(), "Eleventh").isEmpty(), "a refusal must not reserve the name");
         h.succeed();
     }
 

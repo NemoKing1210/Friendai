@@ -39,14 +39,17 @@ public final class CompanionRoster {
         NONE,
         LIMIT,
         NAME_TAKEN,
-        ID_EXISTS
+        ID_EXISTS,
+        INVALID_NAME,
+        READ_ONLY
     }
 
     /**
      * One registered companion.
      *
      * @param creationOrder the owner's stable ordering, so paging and primary promotion never depend on a clock
-     * @param body the last admitted vanilla body, absent until the body is published
+     * @param body the last admitted vanilla body; for a {@link State#RESERVED} entry it is the body the creation
+     *     intends to insert, recorded before insertion so a callback from any other body is refused
      */
     public record Entry(
             CompanionId id, UUID owner, String name, State state, long creationOrder, Optional<UUID> body) {}
@@ -116,8 +119,22 @@ public final class CompanionRoster {
 
     /** Marks a reservation as having an admitted body; the first published entry becomes primary. */
     public void publish(CompanionId id, UUID body) {
+        publish(id, body, false);
+    }
+
+    /**
+     * Publishes a reservation, optionally only when the admitted body is the one the creation intended. The roster
+     * records that expected body in the reservation, so a load callback from an unrelated body cannot complete a
+     * half-finished creation; the regular path accepts any admitted body.
+     */
+    public void publish(CompanionId id, UUID body, boolean requireExpectedBody) {
         Entry current = entries.get(id);
         if (current == null || current.state() == State.RETIRED) {
+            return;
+        }
+        if (requireExpectedBody
+                && current.body().isPresent()
+                && !current.body().get().equals(body)) {
             return;
         }
         Optional<UUID> bound = Optional.ofNullable(body);
@@ -171,6 +188,21 @@ public final class CompanionRoster {
             Optional<CompanionId> promoted = oldestPublished(owner);
             promoted.ifPresentOrElse(promotedId -> primary.put(owner, promotedId), () -> primary.remove(owner));
         }
+    }
+
+    /**
+     * Records the vanilla body a reservation intends to insert, before insertion runs.
+     *
+     * <p>Creation knows the body's identity before the world accepts it, so the roster can hold that expectation
+     * from the start: a load callback from any other body is then refused by {@link #publish(CompanionId, UUID,
+     * boolean)} instead of completing the creation by coincidence.
+     */
+    public void expectBody(CompanionId id, UUID body) {
+        Entry current = entries.get(id);
+        if (current == null || current.state() != State.RESERVED) {
+            return;
+        }
+        entries.put(id, withBody(current, Optional.ofNullable(body)));
     }
 
     /** Rolls back a reservation whose spawn was refused; the slot and the name become free again. */
@@ -246,6 +278,17 @@ public final class CompanionRoster {
 
     public Optional<Entry> entry(CompanionId id) {
         return Optional.ofNullable(entries.get(id));
+    }
+
+    /** Whether the owner's roster already dispatches the normalized address to a slot. */
+    public boolean holdsName(UUID owner, String name) {
+        return names.getOrDefault(owner, Map.of()).containsKey(normalize(name));
+    }
+
+    /** The entry that holds one owner's normalized address, for targeted commands and chat routing. */
+    public Optional<Entry> findByName(UUID owner, String name) {
+        CompanionId id = names.getOrDefault(owner, Map.of()).get(normalize(name));
+        return Optional.ofNullable(id).map(entries::get).filter(entry -> entry.state() != State.RETIRED);
     }
 
     /** Whether the identity is registered and not retired. */

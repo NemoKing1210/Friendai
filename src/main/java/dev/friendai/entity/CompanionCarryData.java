@@ -188,21 +188,25 @@ public final class CompanionCarryData extends SavedData {
         }
         UUID key = companion.value();
         OwnerCarry current = companions.get(key);
-        companions.put(key, withDeath(current, body, death));
+        OwnerCarry updated = withDeath(current, body, death);
+        companions.put(key, updated);
+        // The legacy owner row still mirrors the primary companion, so an older build and the owner-keyed prompt
+        // keep finding this death.
+        syncLegacyRow(key, updated);
         setDirty();
     }
 
     /**
-     * Legacy owner-keyed record. The owner's one companion is their deterministic legacy identity, so this writes
-     * that companion's row and the legacy owner row together.
+     * Legacy owner-keyed record: it writes the row the legacy reads mean — the owner's primary once the roster knows
+     * it, and the deterministic legacy identity before that — and mirrors the pre-roster owner row.
      */
     public void record(UUID owner, CompoundTag body, DeathRecord death) {
         if (owner == null || readOnly) {
             return;
         }
-        OwnerCarry current = owners.get(owner);
-        owners.put(owner, withDeath(current, body, death));
-        companions.put(CompanionId.legacy(owner).value(), owners.get(owner));
+        OwnerCarry updated = withDeath(legacyRow(owner), body, death);
+        companions.put(legacyKey(owner).value(), updated);
+        owners.put(owner, updated);
         setDirty();
     }
 
@@ -223,12 +227,9 @@ public final class CompanionCarryData extends SavedData {
         return current != null && current.hasBody() ? Optional.of(current.body().copy()) : Optional.empty();
     }
 
-    /** Legacy owner-keyed read of the owner's deterministic legacy companion. */
+    /** Legacy owner-keyed read of the owner's primary companion. */
     public Optional<CompoundTag> carry(UUID owner) {
-        OwnerCarry current = companions.get(CompanionId.legacy(owner).value());
-        if (current == null) {
-            current = owners.get(owner);
-        }
+        OwnerCarry current = legacyRow(owner);
         return current != null && current.hasBody() ? Optional.of(current.body().copy()) : Optional.empty();
     }
 
@@ -248,9 +249,9 @@ public final class CompanionCarryData extends SavedData {
         setDirty();
     }
 
-    /** Legacy owner-keyed clear of the owner's deterministic legacy companion. */
+    /** Legacy owner-keyed clear: the row the legacy reads mean, plus the pre-roster owner row. */
     public void clearCarry(UUID owner) {
-        clearCarry(CompanionId.legacy(owner));
+        clearCarry(legacyKey(owner));
         if (readOnly) {
             return;
         }
@@ -261,15 +262,50 @@ public final class CompanionCarryData extends SavedData {
         }
     }
 
+    /**
+     * Which logical identity an owner's legacy owner-keyed read means.
+     *
+     * <p>A pre-roster world keyed everything by the owner and had exactly one companion, so the legacy read meant
+     * that body. Once an owner has several, the legacy read means their stable primary: the same companion the
+     * owner-keyed command, menu and prompt already resolve. The index is filled by the roster adapter, so this store
+     * stays free of world classes.
+     */
+    public interface PrimaryIndex {
+        java.util.Optional<CompanionId> primaryOf(UUID owner);
+    }
+
+    private PrimaryIndex primaryIndex = owner -> java.util.Optional.empty();
+
+    /** Installs the roster-backed primary lookup the legacy owner-keyed reads resolve through. */
+    public void primaryIndex(PrimaryIndex index) {
+        this.primaryIndex = index == null ? owner -> java.util.Optional.empty() : index;
+    }
+
+    /** The row a legacy owner-keyed read means: the owner's primary once the roster knows it, else the legacy id. */
+    private OwnerCarry legacyRow(UUID owner) {
+        CompanionId primary = legacyKey(owner);
+        OwnerCarry current = companions.get(primary.value());
+        if (current != null) {
+            return current;
+        }
+        return owners.get(owner);
+    }
+
+    /** The identity a legacy owner-keyed write goes to: the roster's primary, or the deterministic legacy id. */
+    private CompanionId legacyKey(UUID owner) {
+        return primaryIndex.primaryOf(owner).orElseGet(() -> CompanionId.legacy(owner));
+    }
+
     /** How many deaths this build has recorded for a companion, capped at {@link #MAX_DEATHS}. */
     public int deathCount(CompanionId companion) {
         OwnerCarry current = companions.get(companion.value());
         return current == null ? 0 : current.deaths().size();
     }
 
-    /** Legacy owner-keyed death count. */
+    /** Legacy owner-keyed death count: the owner's primary as the roster sees it. */
     public int deathCount(UUID owner) {
-        return deathCount(CompanionId.legacy(owner));
+        OwnerCarry current = legacyRow(owner);
+        return current == null ? 0 : current.deaths().size();
     }
 
     /** The newest recorded death of a companion, empty when it has never died in this world. */
@@ -281,9 +317,13 @@ public final class CompanionCarryData extends SavedData {
         return Optional.of(current.deaths().getLast());
     }
 
-    /** Legacy owner-keyed last death. */
+    /** Legacy owner-keyed last death: the owner's primary as the roster sees it. */
     public Optional<DeathRecord> lastDeath(UUID owner) {
-        return lastDeath(CompanionId.legacy(owner));
+        OwnerCarry current = legacyRow(owner);
+        if (current == null || current.deaths().isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(current.deaths().getLast());
     }
 
     /** The newest death of a companion that still has drops to fetch. */
@@ -291,9 +331,9 @@ public final class CompanionCarryData extends SavedData {
         return lastDeath(companion).filter(death -> !death.drops().empty());
     }
 
-    /** Legacy owner-keyed open drops. */
+    /** Legacy owner-keyed open drops: the owner's primary as the roster sees it. */
     public Optional<DeathRecord> openDrops(UUID owner) {
-        return openDrops(CompanionId.legacy(owner));
+        return lastDeath(owner).filter(death -> !death.drops().empty());
     }
 
     /** Marks a companion's drops as dealt with (collected, gone or forbidden) and keeps the death itself. */
@@ -312,9 +352,9 @@ public final class CompanionCarryData extends SavedData {
         setDirty();
     }
 
-    /** Legacy owner-keyed drop clear. */
+    /** Legacy owner-keyed drop clear: the row the legacy reads mean, plus the pre-roster owner row. */
     public void clearDrops(UUID owner) {
-        clearDrops(CompanionId.legacy(owner));
+        clearDrops(legacyKey(owner));
         if (readOnly) {
             return;
         }
@@ -364,9 +404,10 @@ public final class CompanionCarryData extends SavedData {
         return null;
     }
 
-    /** Legacy owner-keyed refusal read. */
+    /** Legacy owner-keyed refusal read: the owner's primary as the roster sees it. */
     public boolean refusedRecovery(UUID owner) {
-        return refusedRecovery(CompanionId.legacy(owner));
+        OwnerCarry current = legacyRow(owner);
+        return current != null && current.refusedRecovery();
     }
 
     /** Sets or clears a companion's refusal; a later death clears it by itself. */
@@ -389,24 +430,25 @@ public final class CompanionCarryData extends SavedData {
         setDirty();
     }
 
-    /** Legacy owner-keyed refusal write; it updates the deterministic legacy companion's row too. */
+    /**
+     * Legacy owner-keyed refusal write: it updates the row the legacy reads mean — the owner's primary once the
+     * roster knows it — and the pre-roster owner row, so both readings agree.
+     */
     public void setRefuseRecovery(UUID owner, boolean refused) {
         if (readOnly) {
             return;
         }
-        OwnerCarry current = owners.get(owner);
-        OwnerCarry updated;
+        CompanionId key = legacyKey(owner);
+        OwnerCarry current = companions.get(key);
         if (current == null) {
-            updated = new OwnerCarry(new CompoundTag(), List.of(), refused);
-        } else if (current.refusedRecovery() != refused) {
-            updated = new OwnerCarry(current.body(), current.deaths(), refused);
-        } else {
-            // Already in the requested state on the owner row, but a companion row may disagree; keep them equal.
-            companions.put(CompanionId.legacy(owner).value(), current);
-            return;
+            current = owners.get(owner);
         }
+        OwnerCarry updated = current == null ? new OwnerCarry(new CompoundTag(), List.of(), refused) : current;
+        if (updated.refusedRecovery() != refused) {
+            updated = new OwnerCarry(updated.body(), updated.deaths(), refused);
+        }
+        companions.put(key.value(), updated);
         owners.put(owner, updated);
-        companions.put(CompanionId.legacy(owner).value(), updated);
         setDirty();
     }
 
@@ -417,9 +459,11 @@ public final class CompanionCarryData extends SavedData {
                 .orElse("");
     }
 
-    /** Legacy owner-keyed prompt line. */
+    /** Legacy owner-keyed prompt line: the owner's primary as the roster sees it. */
     public String lastDeathLine(UUID owner) {
-        return lastDeathLine(CompanionId.legacy(owner));
+        return lastDeath(owner)
+                .map(death -> "Last death: " + death.describe() + ".")
+                .orElse("");
     }
 
     /** Mirrors a companion row into the legacy owner row when that companion is the owner's deterministic legacy one. */

@@ -607,11 +607,14 @@ public class CompanionDeathTests {
                         System.currentTimeMillis(),
                         MemoryLimits.DEFAULTS);
         var profile = state.profiles().profile(ownerId);
-        state.profiles()
-                .save(
-                        ownerId,
-                        new dev.friendai.features.memory.CompanionProfile(
-                                "Mira", profile.description(), profile.ownerProfile()));
+        // Naming goes through the product path: the roster is the authority for a companion's address, and the
+        // owner's book follows it.
+        var renamed = dev.friendai.entity.CompanionRenamer.rename(state.profiles(), companion, "Mira");
+        h.assertTrue(
+                renamed.outcome() == dev.friendai.entity.CompanionRenamer.Outcome.RENAMED,
+                "the rename should be admitted, got " + renamed.outcome());
+        h.assertValueEqual(
+                profile.description(), state.profiles().profile(ownerId).description(), "the description");
         state.goals().board(ownerId).set("gather oak", List.of(), false, tick);
         state.places()
                 .book(ownerId)

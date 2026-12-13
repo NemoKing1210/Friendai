@@ -17,7 +17,8 @@ public record ServerSettings(
         AutonomySettings autonomy,
         TradingRuntimeSettings trading,
         int autoMineMinBlocks,
-        MiningRuntimeSettings mining) {
+        MiningRuntimeSettings mining,
+        int maxCompanionsPerOwner) {
 
     public static final ServerSettings DEFAULTS = defaults();
 
@@ -30,6 +31,19 @@ public record ServerSettings(
         trading = trading == null ? TradingRuntimeSettings.DEFAULTS : trading;
         autoMineMinBlocks = autoMineMinBlocks < 1 ? 16 : autoMineMinBlocks;
         mining = mining == null ? MiningRuntimeSettings.DEFAULTS : mining;
+        maxCompanionsPerOwner = maxCompanionsPerOwner < 0 ? 10 : maxCompanionsPerOwner;
+    }
+
+    public ServerSettings(
+            TaskRuntimeSettings tasks,
+            PathingConfig pathing,
+            BlockList breakList,
+            BlockList placeList,
+            AutonomySettings autonomy,
+            TradingRuntimeSettings trading,
+            int autoMineMinBlocks,
+            MiningRuntimeSettings mining) {
+        this(tasks, pathing, breakList, placeList, autonomy, trading, autoMineMinBlocks, mining, 10);
     }
 
     public ServerSettings(

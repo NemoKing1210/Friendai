@@ -149,6 +149,24 @@ public final class CompanionRosterData extends SavedData {
         setDirty();
     }
 
+    /** Publishes only when the admitted body is the one the creation recorded, so a stale callback cannot finish it. */
+    public void publishExpected(CompanionId id, UUID body) {
+        if (readOnly) {
+            return;
+        }
+        roster.publish(id, body, true);
+        setDirty();
+    }
+
+    /** Records the body a reservation intends to insert, before the world accepts it. */
+    public void expectBody(CompanionId id, UUID body) {
+        if (readOnly) {
+            return;
+        }
+        roster.expectBody(id, body);
+        setDirty();
+    }
+
     /** Records the current body after a respawn or dimension change. */
     public void bindBody(CompanionId id, UUID body) {
         if (readOnly) {

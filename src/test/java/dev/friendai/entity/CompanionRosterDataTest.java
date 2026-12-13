@@ -144,4 +144,48 @@ class CompanionRosterDataTest {
         CompanionId again = CompanionId.legacy(OWNER);
         assertEquals(legacy, again, "the import key is deterministic across restarts");
     }
+
+    @Test
+    void aRenameRoundTripsAndRefusesTheNameOfASibling() {
+        CompanionRosterData data = new CompanionRosterData();
+        CompanionId first = CompanionId.create();
+        CompanionId second = CompanionId.create();
+        data.reserve(OWNER, first, "Ada", CompanionId.create(), 0);
+        data.publish(first, UUID.randomUUID());
+        data.reserve(OWNER, second, "Beck", CompanionId.create(), 0);
+        data.publish(second, UUID.randomUUID());
+
+        assertTrue(data.rename(first, "Ada Prime").admitted());
+        CompanionRoster.Admission clash = data.rename(second, "ada prime");
+        assertFalse(clash.admitted(), "addresses are compared case-insensitively");
+        assertEquals(CompanionRoster.Refusal.NAME_TAKEN, clash.refusal());
+
+        CompanionRosterData decoded = decode(encode(data));
+        assertEquals("Ada Prime", decoded.roster().entry(first).orElseThrow().name());
+        assertTrue(decoded.roster().holdsName(OWNER, "ada prime"));
+        assertEquals(
+                Optional.of(first),
+                decoded.roster().findByName(OWNER, "ADA PRIME").map(CompanionRoster.Entry::id));
+    }
+
+    @Test
+    void publishingExpectedRefusesAnUnrelatedBody() {
+        CompanionRosterData data = new CompanionRosterData();
+        CompanionId id = CompanionId.create();
+        UUID intended = UUID.randomUUID();
+        data.reserve(OWNER, id, "Ada", id, 0);
+        // Creation records the body it is about to insert, so a callback from another body cannot publish it.
+        data.expectBody(id, intended);
+        data.publishExpected(id, UUID.randomUUID());
+        assertEquals(
+                CompanionRoster.State.RESERVED,
+                data.roster().entry(id).orElseThrow().state(),
+                "a stale callback must not complete the creation");
+        data.publishExpected(id, intended);
+        assertEquals(
+                CompanionRoster.State.PUBLISHED,
+                data.roster().entry(id).orElseThrow().state());
+        assertEquals(
+                Optional.of(intended), data.roster().entry(id).orElseThrow().body());
+    }
 }

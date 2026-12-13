@@ -244,6 +244,24 @@ class ServerConfigTest {
     }
 
     @Test
+    void companionQuotaDefaultsToTenAndZeroMeansUnlimited() {
+        var c = ServerConfig.defaults();
+        assertEquals(10, c.companion.maxPerOwner);
+        c.companion.maxPerOwner = 0;
+        assertTrue(c.validate().isEmpty(), "0 is a valid unlimited value");
+        assertEquals(0, c.companion.maxPerOwner);
+    }
+
+    @Test
+    void aNegativeCompanionQuotaIsRepairedToTheDefault() {
+        var c = ServerConfig.defaults();
+        c.companion.maxPerOwner = -4;
+        var problems = c.validate();
+        assertEquals(10, c.companion.maxPerOwner);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("companion.maxPerOwner")));
+    }
+
+    @Test
     void pathingRangesClamped() {
         var c = ServerConfig.defaults();
         c.pathing.searchBudgetMs = 50;

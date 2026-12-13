@@ -190,6 +190,7 @@ public final class ControlTools implements FeatureToolContributor {
         return switch (result.outcome()) {
             case INVALID_NAME -> ToolResult.error("Invalid name. " + CompanionName.PROBLEM);
             case NO_OWNER -> ToolResult.error("I don't have an owner.");
+            case NAME_TAKEN -> ToolResult.error("That name is already used by another companion of yours.");
             case RENAMED -> ToolResult.ok("my name is now " + result.name());
         };
     }

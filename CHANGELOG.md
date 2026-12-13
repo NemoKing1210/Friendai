@@ -8,6 +8,19 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Your companion now has a stable identity of its own, separate from its body. You can ask for it by name and keep talking to the same companion after it dies, is replaced or reappears, instead of a fresh one appearing under the old name. A world keeps a list of your companions, and `/friendai list` shows it with who is present and what each one is doing; `/friendai summon <name>`, `/friendai stop <name>` and `/friendai dismiss <name>` act on the one you named and never on a sibling. Dismissing drops what that companion carried, exactly once.
+- The server can cap how many companions one owner may register. `companion.maxPerOwner` in `config/friendai-server.json` is 10 by default, `0` means no cap, and a negative value falls back to 10. A companion that is unloaded or waiting for a respawn still counts, and lowering the cap never removes a companion that already exists — it only blocks new ones until there is room.
+- Your companion now chooses its own name from a large pool of readable names when you do not give one, and two companions of yours can never share a name.
+
+### Changed
+
+- Renaming a companion now goes through the same name list chat and commands use, so a name another of your companions already has is refused with a clear message instead of silently creating a second one under the same address. The name tag and the saved name always follow the same value.
+
+### Fixed
+
+- After your companion dies and comes back, it now finds its own dropped items again and clears the recovery record once the trip ends. A recovery the owner refused stays refused, and the last death still reaches the prompt.
+- A companion brought back by a summon, a respawn or a return from another dimension keeps the name, inventory and follow behaviour of the companion that left, instead of appearing as a stranger with a saved bag.
+
 - Your companion now checks what a trip actually needs before it leaves, and says what is missing in one sentence instead of starting under-equipped: food and free room, a pickaxe with enough life left that is carried or held (a pickaxe left in the offhand is named as such), torches for a deep mine, arrows for a bow it carries, and fire resistance or water breathing for the Nether and the ocean. Armor that is better for the trip is put on from the bag before the check, and armor you deliberately enchanted for the trip (fire protection, respiration and the like) is no longer swapped out for plain gear just because it has more armor points. An item an expedition needs is kept while the trip is planned, and a routine job or an unload no longer spends it. A short search nearby asks for less food than a long expedition.
 - Your companion now checks a build and a live goal only where it really is: the place a structure was meant to stand is remembered together with its dimension, and a goal's block check is bound to the world it was set in. The same coordinates in the Nether or the End no longer prove a build or a finished stage in the Overworld, and a plan's conditional step that names a position in another dimension simply waits instead of choosing a branch.
 
