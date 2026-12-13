@@ -1,8 +1,10 @@
 package dev.friendai.protocol.control;
 
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.protocol.ClientRequest;
 import dev.friendai.protocol.ProtocolFamily;
 import java.util.Locale;
+import java.util.Optional;
 
 public sealed interface ControlRequest extends ClientRequest
         permits ControlRequest.Subscribe,
@@ -23,7 +25,14 @@ public sealed interface ControlRequest extends ClientRequest
                 ControlRequest.RetryLast,
                 ControlRequest.RetryJob,
                 ControlRequest.UpdateGoal,
-                ControlRequest.QueueEdit {
+                ControlRequest.QueueEdit,
+                ControlRequest.Roster,
+                ControlRequest.Create,
+                ControlRequest.Call,
+                ControlRequest.DismissNamed,
+                ControlRequest.RenameNamed,
+                ControlRequest.StopNamed,
+                ControlRequest.TeleportNamed {
     @Override
     default ProtocolFamily family() {
         return ProtocolFamily.CONTROL;
@@ -192,6 +201,97 @@ public sealed interface ControlRequest extends ClientRequest
         @Override
         public int operationId() {
             return 19;
+        }
+    }
+
+    /** One page of the owner's roster; an empty cursor asks for the first page. */
+    record Roster(Optional<CompanionId> after, int limit) implements ControlRequest {
+        public Roster {
+            after = after == null ? Optional.empty() : after;
+            if (limit < 1 || limit > RosterPageView.MAX_ENTRIES) throw new IllegalArgumentException("limit");
+        }
+
+        @Override
+        public int operationId() {
+            return 20;
+        }
+    }
+
+    /** Asks for a new companion; empty means the server picks the next address from its name pool. */
+    record Create(String name) implements ControlRequest {
+        public static final int MAX_NAME_CHARS = 64;
+
+        public Create {
+            name = name == null ? "" : name.strip();
+            if (name.length() > MAX_NAME_CHARS) throw new IllegalArgumentException("name is too long");
+        }
+
+        @Override
+        public int operationId() {
+            return 21;
+        }
+    }
+
+    /** Calls one named companion; the caller's connection supplies the owner. */
+    record Call(CompanionId target) implements ControlRequest {
+        public Call {
+            if (target == null) throw new IllegalArgumentException("target");
+        }
+
+        @Override
+        public int operationId() {
+            return 22;
+        }
+    }
+
+    /** Dismisses one named companion. */
+    record DismissNamed(CompanionId target) implements ControlRequest {
+        public DismissNamed {
+            if (target == null) throw new IllegalArgumentException("target");
+        }
+
+        @Override
+        public int operationId() {
+            return 23;
+        }
+    }
+
+    /** Renames one named companion. */
+    record RenameNamed(CompanionId target, String name) implements ControlRequest {
+        public RenameNamed {
+            if (target == null) throw new IllegalArgumentException("target");
+            name = name == null ? "" : name.strip();
+            if (name.isEmpty() || name.length() > Create.MAX_NAME_CHARS)
+                throw new IllegalArgumentException("name is empty or too long");
+        }
+
+        @Override
+        public int operationId() {
+            return 24;
+        }
+    }
+
+    /** Stops the current work of one named companion. */
+    record StopNamed(CompanionId target) implements ControlRequest {
+        public StopNamed {
+            if (target == null) throw new IllegalArgumentException("target");
+        }
+
+        @Override
+        public int operationId() {
+            return 25;
+        }
+    }
+
+    /** Teleports one named companion to its owner, the explicit menu shortcut for that action. */
+    record TeleportNamed(CompanionId target) implements ControlRequest {
+        public TeleportNamed {
+            if (target == null) throw new IllegalArgumentException("target");
+        }
+
+        @Override
+        public int operationId() {
+            return 26;
         }
     }
 }

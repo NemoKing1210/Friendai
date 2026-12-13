@@ -34,6 +34,7 @@ final class ProtocolHandshakeTest {
                 List.of(
                         "friendai:control",
                         "friendai:control.retry",
+                        "friendai:control.roster",
                         "friendai:memory",
                         "friendai:places",
                         "friendai:instructions",

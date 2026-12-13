@@ -15,6 +15,7 @@ public final class ProtocolCapabilities {
     private static final Set<String> KNOWN = Set.of(
             "friendai:control",
             "friendai:control.retry",
+            "friendai:control.roster",
             "friendai:memory",
             "friendai:places",
             "friendai:instructions",
@@ -49,6 +50,7 @@ public final class ProtocolCapabilities {
         return of(
                 "friendai:control",
                 "friendai:control.retry",
+                "friendai:control.roster",
                 "friendai:memory",
                 "friendai:places",
                 "friendai:instructions",

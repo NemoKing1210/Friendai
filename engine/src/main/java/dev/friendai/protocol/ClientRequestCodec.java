@@ -2,6 +2,7 @@ package dev.friendai.protocol;
 
 import dev.friendai.features.instructions.InstructionSkill;
 import dev.friendai.features.instructions.SkillDraft;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.protocol.control.ControlRequest;
 import dev.friendai.protocol.debug.DebugRequest;
 import dev.friendai.protocol.instructions.InstructionRequest;
@@ -14,6 +15,7 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 public final class ClientRequestCodec {
@@ -469,7 +471,23 @@ public final class ClientRequestCodec {
         } else if (request instanceof ControlRequest.RetryJob retry) {
             out.writeLong(retry.jobId());
             out.writeString(retry.expectedStatus(), ControlRequest.RetryJob.MAX_STATUS_CHARS);
-        } else if (!(request instanceof ControlRequest.Subscribe
+        } else if (request instanceof ControlRequest.Roster roster) {
+            out.writeBoolean(roster.after().isPresent());
+            roster.after().ifPresent(after -> out.writeUuid(after.value()));
+            out.writeUnsignedShort(roster.limit());
+        } else if (request instanceof ControlRequest.Create create) out.writeString(create.name(), 256);
+        else if (request instanceof ControlRequest.Call call)
+            out.writeUuid(call.target().value());
+        else if (request instanceof ControlRequest.DismissNamed dismiss)
+            out.writeUuid(dismiss.target().value());
+        else if (request instanceof ControlRequest.RenameNamed rename) {
+            out.writeUuid(rename.target().value());
+            out.writeString(rename.name(), 256);
+        } else if (request instanceof ControlRequest.StopNamed stop)
+            out.writeUuid(stop.target().value());
+        else if (request instanceof ControlRequest.TeleportNamed teleport)
+            out.writeUuid(teleport.target().value());
+        else if (!(request instanceof ControlRequest.Subscribe
                 || request instanceof ControlRequest.Unsubscribe
                 || request instanceof ControlRequest.Summon
                 || request instanceof ControlRequest.Dismiss
@@ -509,9 +527,22 @@ public final class ClientRequestCodec {
             case 18 -> new ControlRequest.ToggleOutline();
             case 19 ->
                 new ControlRequest.RetryJob(in.readLong(), in.readString(ControlRequest.RetryJob.MAX_STATUS_CHARS));
+            case 20 -> readRoster(in);
+            case 21 -> new ControlRequest.Create(in.readString(256));
+            case 22 -> new ControlRequest.Call(new CompanionId(in.readUuid()));
+            case 23 -> new ControlRequest.DismissNamed(new CompanionId(in.readUuid()));
+            case 24 -> new ControlRequest.RenameNamed(new CompanionId(in.readUuid()), in.readString(256));
+            case 25 -> new ControlRequest.StopNamed(new CompanionId(in.readUuid()));
+            case 26 -> new ControlRequest.TeleportNamed(new CompanionId(in.readUuid()));
             default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         };
         in.requireEnd();
         return request;
+    }
+
+    private static ControlRequest.Roster readRoster(ProtocolBodyReader in) {
+        Optional<CompanionId> after =
+                in.readBoolean() ? Optional.of(new CompanionId(in.readUuid())) : Optional.<CompanionId>empty();
+        return new ControlRequest.Roster(after, in.readUnsignedShort());
     }
 }
