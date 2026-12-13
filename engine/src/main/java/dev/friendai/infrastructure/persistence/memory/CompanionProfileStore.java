@@ -3,7 +3,7 @@ package dev.friendai.infrastructure.persistence.memory;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.friendai.features.memory.CompanionDescription;
-import dev.friendai.features.memory.CompanionName;
+import dev.friendai.foundation.companion.CompanionName;
 import dev.friendai.features.memory.CompanionProfile;
 import dev.friendai.features.memory.CompanionProfileRepository;
 import dev.friendai.features.memory.OwnerProfile;

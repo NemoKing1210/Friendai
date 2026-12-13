@@ -6,6 +6,7 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,11 +18,22 @@ public final class LocalOrderExecutor {
     private LocalOrderExecutor() {}
 
     public static boolean tryRun(ServerRuntime runtime, ServerPlayer sender, UUID owner, String text) {
+        return tryRun(runtime, sender, owner, text, null);
+    }
+
+    /**
+     * Runs an exact local order against one explicitly named companion, or the owner's primary when {@code target}
+     * is null. A named order never falls through to a sibling because the named body is merely far away.
+     */
+    public static boolean tryRun(
+            ServerRuntime runtime, ServerPlayer sender, UUID owner, String text, CompanionId target) {
         Optional<ToolCall> parsed = LocalOrders.parse(text);
         if (parsed.isEmpty()) {
             return false;
         }
-        Optional<CompanionEntity> companion = runtime.companions().find(owner);
+        Optional<CompanionEntity> companion = target == null
+                ? runtime.companions().find(owner)
+                : runtime.companions().findById(target);
         if (companion.isEmpty()) {
             return false;
         }
@@ -32,7 +44,7 @@ public final class LocalOrderExecutor {
             runtime.sessions().stopByOwner(companion.get(), "stopped by owner order");
             result = ToolResult.ok("stopped");
         } else {
-            result = runtime.sessions().runTool(owner, call, caller);
+            result = runtime.sessions().runTool(companion.get(), call, caller);
         }
         sender.sendSystemMessage(message(call.name(), result, caller));
         return true;

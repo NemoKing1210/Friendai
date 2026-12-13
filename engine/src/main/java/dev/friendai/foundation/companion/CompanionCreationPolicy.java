@@ -81,7 +81,7 @@ public final class CompanionCreationPolicy {
     /** The free address a new companion gets: a random curated name, then a suffix once the pool is used up. */
     public static String pickFreeName(CompanionRoster roster, UUID owner, Random random) {
         Predicate<String> taken = name -> roster.holdsName(owner, name);
-        return dev.friendai.features.companion.CompanionNamePool.next(taken, random);
+        return dev.friendai.foundation.companion.CompanionNamePool.next(taken, random);
     }
 
     /** The typed reason a reservation was refused, keeping the policy's vocabulary in one place. */

@@ -1,6 +1,6 @@
 package dev.friendai.entity;
 
-import dev.friendai.features.memory.CompanionName;
+import dev.friendai.foundation.companion.CompanionName;
 import dev.friendai.features.memory.CompanionProfile;
 import dev.friendai.features.memory.CompanionProfileRepository;
 import dev.friendai.foundation.companion.CompanionId;

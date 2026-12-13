@@ -1,6 +1,6 @@
 package dev.friendai.entity;
 
-import dev.friendai.features.memory.CompanionName;
+import dev.friendai.foundation.companion.CompanionName;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
@@ -49,7 +49,17 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class CompanionManager {
     public interface Listener {
-        void onRemoved(UUID owner);
+        /**
+         * One body left the world. {@code id} names the logical companion that went away; owner-wide listeners that
+         * do not care about siblings may ignore it, while a per-companion session uses it to drop exactly its own
+         * brain and keep its siblings' work.
+         */
+        void onRemoved(UUID owner, CompanionId id);
+
+        /** Compatibility for an owner-wide listener; the default forwards to the identity-aware form. */
+        default void onRemoved(UUID owner) {
+            onRemoved(owner, null);
+        }
     }
 
     private static final Map<MinecraftServer, CompanionManager> INSTANCES = new WeakHashMap<>();
@@ -221,7 +231,7 @@ public final class CompanionManager {
             }
         }
         runtime().skinHandler().onRemoved(entity);
-        new ArrayList<>(listeners).forEach(l -> l.onRemoved(owner));
+        new ArrayList<>(listeners).forEach(l -> l.onRemoved(owner, id));
     }
 
     /** The roster store this manager reads and writes through; the world save is its durable record. */
@@ -408,7 +418,7 @@ public final class CompanionManager {
             return false;
         }
         register(companion);
-        runtime().sessions().onEntityReplaced(owner);
+        runtime().sessions().onEntityReplaced(owner, identity);
         restoreCarry(companion, owner);
         return true;
     }
@@ -554,7 +564,7 @@ public final class CompanionManager {
         }
         register(companion);
         roster().bindBody(id, companion.getUUID());
-        runtime().sessions().onEntityReplaced(owner.getUUID());
+        runtime().sessions().onEntityReplaced(owner.getUUID(), id);
         restoreCarry(companion, owner.getUUID());
         return companion;
     }
@@ -619,7 +629,7 @@ public final class CompanionManager {
         // Only a known body may complete the reservation it was created for, so a coincidental load callback
         // cannot publish the slot first.
         store.publishExpected(id, companion.getUUID());
-        runtime().sessions().onEntityReplaced(ownerId);
+        runtime().sessions().onEntityReplaced(ownerId, id);
         if (CompanionCarryData.get(server).carry(id).isPresent()) {
             restoreCarry(companion, ownerId);
         }

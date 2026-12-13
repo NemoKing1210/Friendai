@@ -1,4 +1,4 @@
-package dev.friendai.features.companion;
+package dev.friendai.foundation.companion;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

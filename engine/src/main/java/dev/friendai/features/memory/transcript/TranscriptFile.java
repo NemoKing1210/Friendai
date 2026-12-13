@@ -2,6 +2,7 @@ package dev.friendai.features.memory.transcript;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
 import java.util.ArrayList;
@@ -16,7 +17,7 @@ import java.util.UUID;
  * it untouched and read-only). The newest entries win when the file exceeds the count cap.
  */
 public final class TranscriptFile {
-    public static final int CURRENT_VERSION = 2;
+    public static final int CURRENT_VERSION = 3;
 
     private static final Gson GSON =
             new GsonBuilder().setPrettyPrinting().serializeNulls().create();
@@ -40,6 +41,7 @@ public final class TranscriptFile {
             record.speaker = entry.speaker().name();
             record.text = entry.text();
             record.audience = entry.audience().name();
+            record.companion = entry.companion() == null ? null : entry.companion().toString();
             file.entries.add(record);
         }
         return file;
@@ -131,6 +133,7 @@ public final class TranscriptFile {
         if (text.length() > limits.maxTextChars()) {
             text = text.substring(0, Math.max(0, limits.maxTextChars() - 1)) + "…";
         }
+        CompanionId companion = companion(record.companion);
         return new TranscriptEntry(
                 record.id,
                 record.atMillis,
@@ -138,7 +141,20 @@ public final class TranscriptFile {
                 record.playerName == null ? "" : record.playerName.strip(),
                 speaker,
                 text,
-                audience(record.audience, version));
+                audience(record.audience, version),
+                companion);
+    }
+
+    /** A stored companion id this build cannot parse is not a line it may guess at; a version-2 line has none. */
+    private static CompanionId companion(String stored) {
+        if (stored == null || stored.isBlank()) {
+            return null;
+        }
+        try {
+            return CompanionId.parse(stored).orElse(null);
+        } catch (RuntimeException unknown) {
+            return null;
+        }
     }
 
     /** One stored line; field names and order mirror the file format. */
@@ -150,5 +166,6 @@ public final class TranscriptFile {
         public String speaker;
         public String text;
         public String audience;
+        public String companion;
     }
 }

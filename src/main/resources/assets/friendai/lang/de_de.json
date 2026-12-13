@@ -50,6 +50,7 @@
   "friendai.inventory.unavailable": "Das Inventar des Gefährten kann gerade nicht geöffnet werden.",
   "friendai.companion.died": "%s ist gestorben. Erneut beschwören: /friendai summon",
   "friendai.companion.too_far": "Dein Gefährte ist zu weit weg, um dich zu hören.",
+  "friendai.companion.ambiguous": "Mehrere deiner Begleiter hören auf diesen Namen. Nenne den vollen Namen oder nutze /friendai summon <name>.",
   "friendai.companion.goal_blocked": "Ich hänge bei \"%s\" fest: Es ist nichts eingeplant und ich brauche deine Entscheidung.",
   "friendai.companion.recovery_blocked": "Ich komme hier nicht weiter: %s. Sag mir, was ich ändern soll.",
   "friendai.agent.plan_queued": "In Ordnung – der Plan ist eingereiht, ich melde das Ergebnis.",

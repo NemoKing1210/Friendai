@@ -9,6 +9,8 @@ import dev.friendai.features.memory.transcript.Speaker;
 import dev.friendai.features.memory.transcript.TranscriptBook;
 import dev.friendai.features.memory.transcript.TranscriptEntry;
 import dev.friendai.features.memory.transcript.TranscriptLimits;
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.persistence.StoreFailureKind;
 import dev.friendai.foundation.persistence.StoreReadOnlyReason;
 import java.io.IOException;
@@ -167,6 +169,43 @@ class TranscriptStoreTest {
             assertEquals(StoreFailureKind.WRITE_FAILED, store.status(owner).failure());
             assertTrue(store.dirty(owner), "the unwritten revision stays dirty");
             assertEquals("hello", store.book(owner).snapshot().getFirst().text());
+        }
+    }
+
+    @Test
+    void aSiblingsPrivateLineReloadsWithoutBecomingSharedHistory() {
+        Path dir = temp.resolve("transcript");
+        UUID owner = UUID.randomUUID();
+        CompanionId first = CompanionId.create();
+        CompanionId second = CompanionId.create();
+        // Fixture lines are stamped at 1_000; the clock keeps them inside the default seven-day window.
+        try (TranscriptStore store = new TranscriptStore(dir, () -> TranscriptLimits.DEFAULTS, () -> 2_000)) {
+            store.book(owner).add(owner, "Alex", Speaker.PLAYER, "shared order", 1_000);
+            store.book(owner).add(owner, "Alex", Speaker.PLAYER, "first's private line", 1_000, Audience.NEARBY, first);
+            store.book(owner)
+                    .add(owner, "Alex", Speaker.PLAYER, "second's private line", 1_000, Audience.NEARBY, second);
+            store.flushAll();
+        }
+        try (TranscriptStore store = new TranscriptStore(dir, () -> TranscriptLimits.DEFAULTS, () -> 2_000)) {
+            TranscriptBook reloaded = store.book(owner);
+            assertEquals(
+                    // A companion reads its own lines plus the owner-wide history; it never reads a sibling's.
+                    List.of("shared order", "first's private line"),
+                    reloaded.query(owner, Long.MIN_VALUE, 0, 10, false, first).stream()
+                            .map(TranscriptEntry::text)
+                            .toList(),
+                    "the first companion reads its own line and never its sibling's");
+            assertEquals(
+                    List.of("shared order", "first's private line", "second's private line"),
+                    reloaded.query(owner, Long.MIN_VALUE, 0, 10, false, null).stream()
+                            .map(TranscriptEntry::text)
+                            .toList(),
+                    "the owner's overview still reads every line, tagged or not");
+            assertEquals(
+                    List.of("shared order", "second's private line"),
+                    reloaded.query(owner, Long.MIN_VALUE, 0, 10, false, second).stream()
+                            .map(TranscriptEntry::text)
+                            .toList());
         }
     }
 

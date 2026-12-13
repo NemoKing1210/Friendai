@@ -13,7 +13,7 @@ import dev.friendai.execution.tool.StopScope;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.combat.minecraft.CombatController;
-import dev.friendai.features.memory.CompanionName;
+import dev.friendai.foundation.companion.CompanionName;
 import dev.friendai.features.memory.CompanionProfileRepository;
 import dev.friendai.menu.FriendaiMenus;
 import dev.friendai.task.Task;

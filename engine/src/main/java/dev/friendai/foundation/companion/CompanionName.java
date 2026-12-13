@@ -1,4 +1,4 @@
-package dev.friendai.features.memory;
+package dev.friendai.foundation.companion;
 
 import java.util.Optional;
 

@@ -131,6 +131,7 @@
 				"CompanionDeathTests",
 				"CompanionChunkLoadingTests",
 				"CompanionControlTests",
+				"CompanionSiblingTests",
 				"ConfigurationApplyTests",
 				"CreativeModeTests",
 				"CreativeSurvivalTests",

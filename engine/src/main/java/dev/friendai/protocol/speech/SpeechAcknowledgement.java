@@ -18,7 +18,9 @@ public record SpeechAcknowledgement(Outcome outcome) {
         /** The speaker owns no companion on this server. */
         NO_COMPANION(4),
         /** The speaker's companion exists but is out of hearing range. */
-        TOO_FAR(5);
+        TOO_FAR(5),
+        /** More than one reachable companion shares the name the line used, so the speaker must say which one. */
+        AMBIGUOUS(6);
 
         private final int id;
 

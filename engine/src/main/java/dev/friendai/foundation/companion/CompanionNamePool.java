@@ -1,4 +1,4 @@
-package dev.friendai.features.companion;
+package dev.friendai.foundation.companion;
 
 import java.util.List;
 import java.util.Locale;
@@ -702,6 +702,6 @@ public final class CompanionNamePool {
 
     /** Validates a name with the same rules the roster and the name tag use, empty when it cannot be shown. */
     public static Optional<String> parse(String raw) {
-        return dev.friendai.features.memory.CompanionName.parse(raw);
+        return CompanionName.parse(raw);
     }
 }

@@ -50,6 +50,7 @@
   "friendai.inventory.unavailable": "Інвентар компаньйона зараз відкрити неможливо.",
   "friendai.companion.died": "%s загинув. Викличте знову: /friendai summon",
   "friendai.companion.too_far": "Ваш компаньйон надто далеко, щоб вас почути.",
+  "friendai.companion.ambiguous": "На це ім'я відгукуються кілька твоїх супутників. Назви повне ім'я або скористайся /friendai summon <name>.",
   "friendai.companion.goal_blocked": "Я застряг на «%s»: у черзі нічого немає, потрібне твоє рішення.",
   "friendai.companion.recovery_blocked": "Я не можу це подолати: %s. Скажи, що мені змінити.",
   "friendai.agent.plan_queued": "Гаразд, план у черзі — розповім, як усе мине.",

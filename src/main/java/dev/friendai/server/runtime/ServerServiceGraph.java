@@ -250,7 +250,7 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
         resources.onClose(chunkLoader::stop);
         this.trust = new TrustConfirmations(server, memory, sessions, () -> this.config);
         CompanionManager manager = CompanionManager.get(server);
-        CompanionManager.Listener listener = sessions::onCompanionRemoved;
+        CompanionManager.Listener listener = (owner, id) -> sessions.onCompanionRemoved(owner, id);
         manager.addListener(listener);
         CompanionCarryData.get(server).primaryIndex(owner -> manager.primaryId(owner));
         resources.onClose(() -> manager.removeListener(listener));

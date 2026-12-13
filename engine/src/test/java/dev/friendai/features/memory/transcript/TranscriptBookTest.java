@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.conversation.Audience;
 import java.util.List;
 import java.util.UUID;
@@ -262,5 +263,43 @@ class TranscriptBookTest {
                 Audience.PRIVATE,
                 old.snapshot().getFirst().audience(),
                 "text whose audience was never recorded must not re-enter a public request");
+    }
+
+    @Test
+    void aCompanionsConversationIsNeverRestoredIntoItsSibling() {
+        TranscriptBook book = new TranscriptBook(LIMITS);
+        CompanionId first = CompanionId.create();
+        CompanionId second = CompanionId.create();
+        book.add(ALEX, "Alex", Speaker.PLAYER, "for the first", 1_000, Audience.PUBLIC, first);
+        book.add(ALEX, "Alex", Speaker.PLAYER, "for the second", 2_000, Audience.PUBLIC, second);
+        book.add(ALEX, "Alex", Speaker.PLAYER, "before either existed", 3_000);
+
+        assertEquals(
+                List.of("for the first", "before either existed"), texts(book.query(ALEX, 0, 0, 10, false, first)));
+        assertEquals(
+                List.of("for the second", "before either existed"), texts(book.query(ALEX, 0, 0, 10, false, second)));
+        assertEquals(
+                List.of("for the first", "for the second", "before either existed"),
+                texts(book.query(ALEX, 0, 0, 10, false, null)),
+                "an overview reads every companion's rows");
+    }
+
+    @Test
+    void aCompanionTagSurvivesTheFileAndAnUntaggedOlderLineStaysShared() {
+        TranscriptBook book = new TranscriptBook(LIMITS);
+        CompanionId first = CompanionId.create();
+        book.add(ALEX, "Alex", Speaker.PLAYER, "mine", 1_000, Audience.PUBLIC, first);
+        book.add(ALEX, "Alex", Speaker.PLAYER, "ours", 2_000);
+
+        TranscriptBook loaded =
+                TranscriptFile.decode(TranscriptFile.encode(book).toJson(), LIMITS, 2_500);
+        assertEquals(first, loaded.snapshot().get(0).companion());
+        assertNull(loaded.snapshot().get(1).companion(), "a line from before per-companion transcripts is shared");
+
+        String versionTwo = "{\"version\":2,\"nextId\":2,\"entries\":[{\"id\":1,\"atMillis\":1000,"
+                + "\"playerUuid\":\"" + ALEX + "\",\"playerName\":\"Alex\",\"speaker\":\"PLAYER\","
+                + "\"text\":\"an old line\",\"audience\":\"PUBLIC\"}]}";
+        TranscriptBook old = TranscriptFile.decode(versionTwo, LIMITS, 2_500);
+        assertNull(old.snapshot().getFirst().companion(), "a version-2 line belongs to every companion");
     }
 }
