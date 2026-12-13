@@ -46,11 +46,13 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
     private final Entry map = new Entry("friendai.menu.tab.map", new MapTab());
     private final Entry appearance = new Entry("friendai.menu.tab.appearance", new AppearanceTab());
     private final Entry traders = new Entry("friendai.menu.tab.traders", new TradersTab());
+    /** Written by the constructor: its tab needs the roster source. */
+    private final Entry roster;
+
     private final Entry log = new Entry("friendai.menu.tab.log", new LogTab());
     private final Entry debug = new Entry("friendai.menu.tab.debug", new DebugTab());
 
-    private final List<Entry> ownerTabs =
-            List.of(overview, feeling, tasks, memory, skills, places, map, appearance, traders);
+    private final List<Entry> ownerTabs;
     private final List<Entry> operatorTabs = List.of(log, debug);
     private final List<Entry> lastTabs = List.of(settings);
     private final List<FlatButton> railButtons = new ArrayList<>();
@@ -63,10 +65,22 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
     private int railScroll;
 
     public CompanionControlScreen(Screen parent, CompanionClientSession session) {
+        this(parent, session, RosterSource.unsupported());
+    }
+
+    /**
+     * @param roster the paged roster the menu reads and writes; {@link RosterSource#unsupported()} keeps the tab off
+     *     the rail, so a connection without a roster behaves exactly as it did before the tab existed
+     */
+    public CompanionControlScreen(Screen parent, CompanionClientSession session, RosterSource roster) {
         super(Component.translatable("friendai.menu.title"));
         this.parent = parent;
         this.session = Objects.requireNonNull(session, "session");
         this.viewState = session.viewState();
+        this.roster =
+                new Entry("friendai.menu.tab.roster", new CompanionRosterTab(Objects.requireNonNull(roster, "roster")));
+        this.ownerTabs =
+                List.of(overview, feeling, tasks, memory, skills, places, map, appearance, traders, this.roster);
         for (Entry entry : ownerTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
         for (Entry entry : operatorTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
         for (Entry entry : lastTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
@@ -140,11 +154,18 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
     /** What the built widgets depend on; a change means the layout has to be rebuilt. */
     private String layoutKey() {
         return operator() + "|"
+                + rosterSupported() + "|"
                 + viewState.snapshot().map(s -> String.valueOf(s.toolNames())).orElse("");
     }
 
     private List<Entry> visibleTabs() {
-        List<Entry> tabs = new ArrayList<>(ownerTabs);
+        List<Entry> tabs = new ArrayList<>();
+        for (Entry entry : ownerTabs) {
+            // The roster tab exists only on a connection that can page a roster; every other owner tab is always shown.
+            if (entry != roster || rosterSupported()) {
+                tabs.add(entry);
+            }
+        }
         if (operator()) {
             tabs.addAll(operatorTabs);
         }
@@ -152,9 +173,13 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         return tabs;
     }
 
+    private boolean rosterSupported() {
+        return ((CompanionRosterTab) roster.tab()).supported();
+    }
+
     /** The first operator entry's index on the rail, or -1 when the operator group is hidden. */
-    private int operatorStart() {
-        return operator() ? ownerTabs.size() : -1;
+    private static int operatorStart(List<Entry> shownTabs, List<Entry> operatorTabs) {
+        return shownTabs.indexOf(operatorTabs.getFirst());
     }
 
     private void select(Entry entry) {
@@ -190,6 +215,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
             CompanionRequests.send(new PlaceRequest.Open());
         }
         if (entry == traders) ((TradersTab) entry.tab()).open();
+        if (entry == roster) ((CompanionRosterTab) entry.tab()).open();
         rebuildWidgets();
     }
 
@@ -200,7 +226,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         if (!shownTabs.contains(selected)) {
             selected = overview;
         }
-        int operatorStart = operatorStart();
+        int operatorStart = operatorStart(shownTabs, operatorTabs);
         layout = SideNavLayout.arrange(width, height, shownTabs.size(), operatorStart);
         SideNavLayout.Rail rail = layout.rail();
 
