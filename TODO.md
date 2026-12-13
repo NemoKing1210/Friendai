@@ -456,7 +456,7 @@ The expedition systems follow-up starts at item 275. Items 275–277 set the can
 
   **Done when.** A captured planner request for a blocked stage includes the appropriate recovery instruction, an owner chat instruction reaches only the proper owner turn, and a guest request cannot pull in owner guidance. A stage requiring unknown information does not prompt the model to invent the future result.
 
-- [ ] **281. Resolve references against matching evidence before buying a plan.**
+- [x] **281. Resolve references against matching evidence before buying a plan.**
 
   **Problem and files.** `src/main/java/dev/friendai/server/agent/perception/OwnerFocusBuilder.java:96` captures a NONE referent for no hit. `src/main/java/dev/friendai/server/agent/PlannerFacade.java:296` counts any place and passes any non-null referent to `engine/src/main/java/dev/friendai/agent/plan/PlanReferencePolicy.java:60`. A look into the sky or unrelated remembered home can clear an ambiguity gate. This is a grounding defect, independent of adding more memory.
 

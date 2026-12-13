@@ -294,18 +294,28 @@ final class PlannerFacade {
                 dev.friendai.agent.plan.PlanSubject.OwnerOrder order,
                 Caller caller,
                 dev.friendai.agent.turn.UtteranceReferent referent) {
-            boolean hasPlaces = config.get().places.enabled
+            String dimension = companion.level() instanceof net.minecraft.server.level.ServerLevel level
+                    ? level.dimension().identifier().toString()
+                    : "";
+            // A place in another dimension is not somewhere the order can mean "there" today.
+            boolean matchingPlace = config.get().places.enabled
                     && caller.access().allows(AccessLevel.TRUSTED)
-                    && !places.book(owner).all().isEmpty();
+                    && places.book(owner).all().stream()
+                            .anyMatch(place -> place.dimension().equals(dimension));
+            // A look into the sky, or an aim taken in another dimension, is not a target.
+            boolean pointedTarget = referent != null
+                    && referent.hasTarget()
+                    && referent.speaker().equals(caller.uuid())
+                    && referent.dimension().equals(dimension);
             CompanionSession.Dialogue evidence = session.dialogueFor(caller, order.text());
             return dev.friendai.agent.plan.PlanReferencePolicy.unresolved(
                     order.text(),
-                    !evidence.dialogue().isEmpty(),
+                    String.join("\n", evidence.dialogue()),
                     // Only a retrieval hit proves memory speaks to this line; a block that merely exists (the
                     // learned language, a player's nickname) settles nothing about "the second version".
                     evidence.memoryGrounds(),
-                    hasPlaces,
-                    referent != null);
+                    matchingPlace,
+                    pointedTarget);
         }
 
         /**
