@@ -10,6 +10,7 @@ import dev.friendai.protocol.speech.SpeechAcknowledgement;
 import dev.friendai.protocol.speech.SpeechAcknowledgementProtocolViewCodec;
 import dev.friendai.server.agent.chat.CompanionRouting;
 import dev.friendai.server.agent.chat.LocalOrderExecutor;
+import dev.friendai.server.agent.chat.TeamOrdersHandler;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.Optional;
 import java.util.UUID;
@@ -52,6 +53,11 @@ public final class VoiceTranscriptHandler {
         }
         if (!runtime.protocolConnections().voiceLimiter().tryAcquire(player.getUUID())) {
             acknowledge(context, SpeechAcknowledgement.Outcome.RATE_LIMITED);
+            return;
+        }
+        // A spoken line may address the whole crew; an explicit companion name inside it still wins.
+        if (TeamOrdersHandler.intercept(runtime, player, clean, BrainEvent.Source.VOICE)) {
+            acknowledge(context, SpeechAcknowledgement.Outcome.ACCEPTED);
             return;
         }
         // A spoken line may name one companion, exactly like a typed one: the name is stripped before the order is

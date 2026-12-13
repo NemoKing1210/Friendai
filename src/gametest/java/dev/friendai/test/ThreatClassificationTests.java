@@ -79,6 +79,33 @@ public class ThreatClassificationTests {
         h.succeed();
     }
 
+    /**
+     * A sibling is never a target or a danger, even when it stands in the way and is hit back: the owner's own bodies
+     * are teammates, and a fight between them would be an accident the owner cannot undo.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void aSiblingIsNeverAFriendlyTarget(GameTestHelper h) {
+        int floor = 88;
+        GameTestSupport.platformAt(h, floor, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "threat-sibling", 2, floor + 1, 2, true)
+                .player();
+        var manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity observer = manager.summon(owner);
+        CompanionEntity sibling = manager.create(owner, null).body().orElseThrow();
+        sibling.snapTo(observer.getX() + 1.5, observer.getY(), observer.getZ(), 0, 0);
+        sibling.setLastHurtByMob(observer);
+        // assess() is the decision the controller actually reads; a sibling is protected there regardless of list
+        // membership, so the fight path cannot pick it as a target through the prefilter either.
+        var assessment = Threats.assess(sibling, observer, false);
+        h.assertTrue(!assessment.attackable(), "an owner's other body is never attackable: " + assessment);
+        h.assertTrue(!assessment.danger(), "an owner's other body is never a danger: " + assessment);
+        h.assertTrue(assessment.protectedEntity(), "a sibling is a protected teammate");
+        h.assertTrue(Threats.isProtected(sibling, observer), "a sibling is a protected teammate");
+        h.assertTrue(
+                Threats.isProtected(sibling, observer, true), "even the owner's order never makes a sibling a target");
+        h.succeed();
+    }
+
     private static CompanionEntity setup(GameTestHelper h, int floor) {
         GameTestSupport.platformAt(h, floor, 16);
         var player = GameTestSupport.mockPlayerAt(h, 2, floor + 1, 2);

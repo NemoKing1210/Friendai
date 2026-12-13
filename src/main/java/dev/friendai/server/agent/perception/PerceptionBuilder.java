@@ -4,6 +4,7 @@ import dev.friendai.agent.autonomy.FreeTimeText;
 import dev.friendai.agent.perception.OwnerFocus;
 import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.agent.perception.SelfStatus;
+import dev.friendai.agent.perception.TeammateView;
 import dev.friendai.agent.turn.UtteranceReferent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.combat.Threat;
@@ -133,7 +134,18 @@ public final class PerceptionBuilder {
                 LandmarkScanner.scan(c, resources),
                 trees(c, resources, pos, context.settings()),
                 c.experience().level(),
-                c.creativeMode());
+                c.creativeMode(),
+                teammates(c, context));
+    }
+
+    /**
+     * The owner's other loaded companions in this dimension, bounded to the nearest few. The source caches its
+     * observation for a short tick window, so the menu and the {@code perceive} tool asking in the same second pay
+     * for one owner-index lookup, not one per call and never a world scan.
+     */
+    private static List<TeammateView> teammates(CompanionEntity c, PerceptionContext context) {
+        TeammateSource source = context.teammates();
+        return TeammateView.visible(source == null ? List.of() : source.near(c));
     }
 
     private static String equipmentText(CompanionEntity c) {

@@ -32,7 +32,8 @@ public record PerceptionSnapshot(
         List<Landmark> landmarks,
         List<TreeSummary> trees,
         int experienceLevel,
-        boolean creativeMode) {
+        boolean creativeMode,
+        List<TeammateView> teammates) {
 
     /** Constructor retained for snapshots created before the mode field was added. */
     public PerceptionSnapshot(
@@ -77,7 +78,8 @@ public record PerceptionSnapshot(
                 landmarks,
                 trees,
                 experienceLevel,
-                false);
+                false,
+                List.of());
     }
 
     /** A snapshot of a companion with no experience levels. */
@@ -122,7 +124,56 @@ public record PerceptionSnapshot(
                 landmarks,
                 trees,
                 0,
-                false);
+                false,
+                List.of());
+    }
+
+    /** Constructor retained for snapshots created before the mode and teammate fields were added. */
+    public PerceptionSnapshot(
+            String position,
+            String dimension,
+            float health,
+            float maxHealth,
+            int food,
+            String timeOfDay,
+            String biome,
+            String weather,
+            Double ownerDistance,
+            Map<String, Integer> nearbyBlocks,
+            Map<String, Integer> nearbyEntities,
+            Map<String, Integer> inventory,
+            String equipment,
+            String currentTask,
+            OwnerFocus ownerFocus,
+            SelfStatus self,
+            List<Threat> threats,
+            List<Landmark> landmarks,
+            List<TreeSummary> trees,
+            int experienceLevel,
+            boolean creativeMode) {
+        this(
+                position,
+                dimension,
+                health,
+                maxHealth,
+                food,
+                timeOfDay,
+                biome,
+                weather,
+                ownerDistance,
+                nearbyBlocks,
+                nearbyEntities,
+                inventory,
+                equipment,
+                currentTask,
+                ownerFocus,
+                self,
+                threats,
+                landmarks,
+                trees,
+                experienceLevel,
+                creativeMode,
+                List.of());
     }
 
     public String toPromptText() {
@@ -163,6 +214,11 @@ public record PerceptionSnapshot(
                             ownerDistance == null
                                     ? "not nearby"
                                     : String.format(Locale.ROOT, "%.1f blocks away", ownerDistance))
+                    .append('\n');
+        }
+        if (teammates != null && !teammates.isEmpty()) {
+            sb.append("Teammates: ")
+                    .append(teammates.stream().map(TeammateView::toPromptText).collect(Collectors.joining("; ")))
                     .append('\n');
         }
         if (threats != null) {

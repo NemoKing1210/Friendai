@@ -13,15 +13,18 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Your companion now chooses its own name from a large pool of readable names when you do not give one, and two companions of yours can never share a name.
 - A microphone badge now floats above a companion while its voice is playing, so you can tell at a glance which one is speaking. It fades in and out with the reply, breathes gently, and never overlaps the thought bubble or the mood mark.
 - A companion that is not busy with a job now turns toward the player or companion it is answering while it speaks, so a reply is aimed at the person it is meant for. A companion at work keeps its eyes on the job, and one that is walking turns as soon as it stops.
+- Your companion now knows who its teammates are: while several of your companions are loaded nearby, each one's prompt lists the others in the same world, nearest first and at most eight, with name, distance and whether each is idle, working, paused or down. A teammate's own order and conversation are never shown to another companion, and another player's companion is never listed.
 
 ### Changed
 
+- A typed or spoken line addressed to the whole crew ("everyone", "team", "all of you", "ребята") now reaches your companions as one order instead of being read as chatter. If exactly one companion can hear it, that companion takes it as its own. If several can hear it, you are told in one line that team work is not available yet and nothing is started, rather than one companion quietly doing whatever it picked. A name inside the line still takes priority.
 - Asking where something is stored now separates what your companion re-read for that question from containers it only remembers, so the two totals are never added together. Remembered stock is described as a lead rather than a promise, and looking inside the container updates the answer.
 - Renaming a companion now goes through the same name list chat and commands use, so a name another of your companions already has is refused with a clear message instead of silently creating a second one under the same address. The name tag and the saved name always follow the same value.
 - Talking to one of several companions now stays with that one. A typed or spoken line that opens with a companion's name reaches only that companion, even when a sibling stands nearer, and the name is stripped before the order is read. A name two of your companions share, or one that cannot hear you, gets a message instead of falling through to whoever happens to be closest, and each companion keeps its own conversation: a private line to one never shows up in another's history.
 
 ### Fixed
 
+- Saving the server settings no longer renames your companions: a companion whose name you never changed now keeps the name the game gave it instead of every companion of one owner taking the default name, which made each of them answer to a name nobody could tell apart.
 - After your companion dies and comes back, it now finds its own dropped items again and clears the recovery record once the trip ends. A recovery the owner refused stays refused, and the last death still reaches the prompt.
 - A companion brought back by a summon, a respawn or a return from another dimension keeps the name, inventory and follow behaviour of the companion that left, instead of appearing as a stranger with a saved bag.
 

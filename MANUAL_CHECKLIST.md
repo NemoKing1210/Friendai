@@ -992,3 +992,29 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       reason instead of staying open.
 - [ ] Turn offline work off, start free time, and logout while the companion is choosing: nothing is queued or run
       while you are away, and the shift is closed when you look again.
+
+## Two companions know who their teammates are
+
+- [ ] Create two companions with the owner menu or `/friendai create`, stand them together, and ask one `perceive`:
+      its answer lists the other by name with a distance and an activity word, and it names nobody else's companion.
+- [ ] Send the second body to work (`/friendai stop <name>` then an order), keep the first idle, and `perceive` with
+      the first: the line reads "working" for the sibling and never repeats the sibling's order text.
+- [ ] Walk one body into another dimension and `perceive` with the body left behind: the far sibling is no longer in
+      the list.
+
+## A crew address is answered by one body or refused
+
+- [ ] With two companions in earshot, type "everyone come here": neither moves, and one chat line says that team
+      work is not available yet. Say the same by voice: the HUD reports the line was accepted and the same chat line
+      appears once.
+- [ ] Send one companion far away (or into another dimension) and repeat "everyone come here": the companion still in
+      earshot walks over, and no refusal appears.
+- [ ] With nobody in earshot, "everyone come here" is answered with the ordinary too-far or no-companion line, not
+      silence.
+- [ ] Name one companion first ("Ember, everyone come here" is not a crew line; "Everyone, Ember, come here" is
+      Ember's order): the named companion takes it and no refusal appears.
+
+## Saving settings keeps companion names
+
+- [ ] Create two companions whose names differ, open the settings screen, change one unrelated field and save: open
+      the companion menu and check both name tags and `/friendai list`; each still shows its own name.

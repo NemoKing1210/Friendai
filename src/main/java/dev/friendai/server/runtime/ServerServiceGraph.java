@@ -596,11 +596,29 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
         return problems;
     }
 
-    /** A config name reaches companions that still use the default; a name the owner chose wins. */
+    /**
+     * The roster name wins on every body; the configured default only reaches an identity the roster has no name for.
+     *
+     * <p>Task 2 made the roster the authority for an address: one name per owner, never shared, drawn or chosen per
+     * companion. Keying this on the owner's profile alone treated every sibling the owner had not renamed through the
+     * menu as unnamed and collapsed them onto one configured name, which then matched no address and made every
+     * spoken name ambiguous. Re-applying the roster name also heals a body left behind by an apply that already did.
+     */
     private void syncCompanionNames(ServerConfig cfg) {
+        dev.friendai.foundation.companion.CompanionRoster roster =
+                CompanionManager.get(server).roster().roster();
         for (CompanionEntity companion : CompanionManager.get(server).all()) {
             UUID owner = companion.ownerUuid();
-            if (owner != null && profiles.profile(owner).name() == null) {
+            if (owner == null) continue;
+            String rosterName = companion
+                    .companionId()
+                    .flatMap(roster::entry)
+                    .map(dev.friendai.foundation.companion.CompanionRoster.Entry::name)
+                    .filter(name -> !name.isBlank())
+                    .orElse(null);
+            if (rosterName != null) {
+                companion.applyName(rosterName);
+            } else if (profiles.profile(owner).name() == null) {
                 companion.applyName(cfg.companion.name);
             }
         }

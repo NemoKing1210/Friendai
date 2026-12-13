@@ -124,6 +124,20 @@ public final class CompanionRouting {
                 .min(java.util.Comparator.comparingDouble(Candidate::distance));
     }
 
+    /**
+     * Every one of the sender's own loaded bodies that can hear the line now: same dimension, inside the hearing
+     * radius. Nearest first, so a caller bounded to one receiver (a single body, the primary) and a caller that
+     * addresses the crew read the same order of candidates.
+     */
+    public static List<Candidate> ownCrewInHearing(ServerRuntime runtime, ServerPlayer sender) {
+        ServerConfig cfg = runtime.config();
+        return candidates(runtime, sender).stream()
+                .filter(candidate -> candidate.owner().equals(sender.getUUID()))
+                .filter(candidate -> candidate.sameDimension() && candidate.distance() <= cfg.chat.hearingRadius)
+                .sorted(java.util.Comparator.comparingDouble(Candidate::distance))
+                .toList();
+    }
+
     /** True when the sender's own companion is loaded, in the same dimension and within hearing. */
     public static boolean ownWithinHearing(ServerRuntime runtime, ServerPlayer sender) {
         return ownBody(runtime, sender).isPresent();

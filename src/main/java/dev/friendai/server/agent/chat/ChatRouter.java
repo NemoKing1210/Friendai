@@ -44,6 +44,10 @@ public final class ChatRouter {
         ServerConfig cfg = runtime.config();
         AddressDetector detector = new AddressDetector(cfg.chat.prefix, cfg.chat.prefix, false, false);
         Optional<String> prefixed = detector.match(text);
+        // A line addressed to the whole crew takes its own path; an explicit companion name inside it still wins.
+        if (prefixed.isEmpty() && TeamOrdersHandler.intercept(runtime, player, text, BrainEvent.Source.CHAT)) {
+            return;
+        }
         String named = prefixed.isPresent() ? "" : leadingName(runtime, player, text);
         // The configured default name is how a player addresses their crew as a whole: it routes like an
         // unaddressed line, by proximity, and still reaches nobody when no companion is in hearing.
@@ -102,7 +106,7 @@ public final class ChatRouter {
     }
 
     /** The leading word of the line when it names a loaded companion or the configured default name, else empty. */
-    private static String leadingName(ServerRuntime runtime, ServerPlayer player, String text) {
+    static String leadingName(ServerRuntime runtime, ServerPlayer player, String text) {
         String stripped = text.strip();
         int end = 0;
         while (end < stripped.length()) {

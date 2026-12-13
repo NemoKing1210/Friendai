@@ -1,0 +1,73 @@
+package dev.friendai.server.agent.chat;
+
+import dev.friendai.agent.chat.TeamOrders;
+import dev.friendai.agent.turn.BrainEvent;
+import dev.friendai.common.Components;
+import dev.friendai.features.conversation.AudienceOrigin;
+import dev.friendai.foundation.text.UserMessage;
+import dev.friendai.server.runtime.ServerRuntime;
+import java.util.List;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+
+/**
+ * One authenticated input the owner addresses to the whole crew.
+ *
+ * <p>A team order is claimed only by an explicit crew address ("everyone", "team", "all of you"), runs under the
+ * original caller's authority, and reaches only the owner's own loaded bodies that can hear the speaker - never
+ * another owner's companion and never a body standing in another dimension. A line naming one companion inside the
+ * crew address still reaches that companion.
+ *
+ * <p>One body is not a crew: when hearing leaves exactly one companion the order is that companion's ordinary line
+ * and nothing team-shaped happens. When several can hear it, this build has no adapter that can divide real work
+ * between them yet (plan Task 6 introduces it after the restore and budget contracts), so the caller gets a typed
+ * refusal naming the audience size and no body starts anything. That is deliberate: a team order quietly answered
+ * by one body and acted on by that body alone looks like cooperation and is not.
+ */
+public final class TeamOrdersHandler {
+
+    private TeamOrdersHandler() {}
+
+    /**
+     * Handles one line before ordinary routing.
+     *
+     * @return true when the line addressed the crew and this method consumed it
+     */
+    public static boolean intercept(ServerRuntime runtime, ServerPlayer sender, String text, BrainEvent.Source source) {
+        if (text == null || !TeamOrders.isTeamAddress(text)) {
+            return false;
+        }
+        String order = TeamOrders.parse(text).orElse(null);
+        if (order == null) {
+            // "everyone!" names the crew but asks for nothing; let an ordinary picker read it as a sentence.
+            return false;
+        }
+        if (!ChatRouter.leadingName(runtime, sender, text).isEmpty()) {
+            // "Everyone, Ada, come here" addresses a member; the name wins and the crew form is not claimed.
+            return false;
+        }
+        List<CompanionRouting.Candidate> crew = CompanionRouting.ownCrewInHearing(runtime, sender);
+        if (crew.isEmpty()) {
+            boolean owns = CompanionRouting.candidates(runtime, sender).stream()
+                    .anyMatch(candidate -> candidate.owner().equals(sender.getUUID()));
+            sender.sendSystemMessage(
+                    Component.translatable(owns ? "friendai.companion.too_far" : "friendai.voice.need_companion"));
+            return true;
+        }
+        if (crew.size() == 1) {
+            // One body hearing the crew address is simply that body's order.
+            CompanionRouting.deliver(
+                    runtime,
+                    sender,
+                    sender.getUUID(),
+                    crew.getFirst().id(),
+                    order,
+                    source,
+                    AudienceOrigin.of(source == BrainEvent.Source.VOICE));
+            return true;
+        }
+        sender.sendSystemMessage(
+                Components.of(UserMessage.of("friendai.team.unsupported", Integer.toString(crew.size()))));
+        return true;
+    }
+}

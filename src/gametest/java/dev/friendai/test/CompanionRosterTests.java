@@ -197,6 +197,31 @@ public class CompanionRosterTests {
         h.succeed();
     }
 
+    /**
+     * A live config apply must never erase a roster name: the configured default reaches a body whose owner never
+     * named it, not a companion the roster already addresses. Before this test, an apply renamed every body to the
+     * configured default, so two siblings both answered to one name and a spoken name reached neither.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void applyingConfigKeepsEveryRosterName(GameTestHelper h) {
+        int floor = 50;
+        GameTestSupport.platformAt(h, floor, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "roster-name-sync", 2, floor + 1, 2, true);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        var first = created(manager, owner.player(), "Ada");
+        var second = created(manager, owner.player(), "Beck");
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.agent.plannerMode = config.agent.plannerMode.equals("off") ? "auto" : "off";
+        runtime.applyConfig(config);
+
+        h.assertValueEqual(
+                first.body().orElseThrow().getName().getString(), "Ada", "the first body keeps its roster name");
+        h.assertValueEqual(
+                second.body().orElseThrow().getName().getString(), "Beck", "the second body keeps its roster name");
+        h.succeed();
+    }
+
     private static CompanionCreateResult created(CompanionManager manager, ServerPlayer owner, String name) {
         CompanionCreateResult result = manager.create(owner, name);
         if (!result.created()) {

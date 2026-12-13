@@ -459,6 +459,8 @@ const RU = {
   "When more detail is needed.": "Когда нужно больше деталей.",
   "Owner focus": "Фокус владельца",
   "Where the owner stands and looks, what both hands hold and which armor they wear.": "Где владелец стоит и куда смотрит, что держит в обеих руках и какую броню носит.",
+  "Teammates": "Напарники",
+  "Your other loaded companions in the same dimension, nearest first and at most eight: name, distance and whether each is idle, working, paused or down. A sibling's own order and conversation never appear; another owner's companion, a slot with no body and a body in another dimension are not listed.": "Твои прочие загруженные спутники в том же измерении, сначала ближайшие, не больше восьми: имя, расстояние и занят ли каждый — без дела, в работе, на паузе или выведен из строя. Собственный приказ и беседа напарника не показываются; спутник чужого владельца, слот без тела и тело в другом измерении в список не входят.",
   "Landmarks and area map": "Ориентиры и карта района",
   "Relative directions and a compact map.": "Относительные направления и компактная карта.",
 
@@ -470,6 +472,8 @@ const RU = {
   "Chosen audience": "Выбранная аудитория",
   "Typed chat is public in chat; speech is spoken nearby; push-to-talk is private to the speaker; a companion-initiated line is public chat spoken nearby. Private and public lines from one speaker never share a turn, and a public turn never sees a private line.":
     "Печатный чат публичен в чате; речь звучит рядом; push-to-talk личен для говорящего; реплика по инициативе компаньона — публичный чат, озвученный рядом. Личные и публичные реплики одного говорящего никогда не попадают в один ход, и публичный ход не видит личную реплику.",
+  "Team address": "Обращение ко всей команде",
+  "A typed or spoken line that opens with a crew address (\"everyone\", \"team\", \"all of you\", \"ребята\") is one team input: it reaches only your own companions in earshot, one body hearing it gets the order as its own, and with several in earshot you are told that team work is not available yet and nothing starts. A name inside the line still wins.": "Напечатанная или произнесённая фраза, которая начинается с обращения ко всей команде (\"everyone\", \"team\", \"all of you\", \"ребята\"), считается единым командным вводом: она доходит только до твоих спутников в пределах слышимости, единственное тело, которое её слышит, получает приказ как свой собственный, а если слышат несколько, ты получаешь сообщение, что командная работа пока недоступна, и ничего не начинается. Имя внутри фразы по-прежнему важнее.",
   "Companion picker": "Выбор компаньона",
   "Own within hearing range, else nearest other.": "Свой в зоне слышимости, иначе ближайший чужой.",
   "Reply splitter": "Разбиение ответа",
