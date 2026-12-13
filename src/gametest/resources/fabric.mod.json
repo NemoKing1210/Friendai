@@ -56,6 +56,7 @@
     "dev.friendai.test.SessionLifecycleTests",
 			"dev.friendai.test.VoiceTests",
 			"dev.friendai.test.CompanionControlTests",
+			"dev.friendai.test.CompanionRosterTests",
 			"dev.friendai.test.LocalOrderTests",
 			"dev.friendai.test.CraftingTests",
 			"dev.friendai.test.CookingTests",
