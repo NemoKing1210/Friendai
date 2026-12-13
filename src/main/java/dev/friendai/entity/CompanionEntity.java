@@ -189,6 +189,9 @@ public class CompanionEntity extends PathfinderMob {
 
     private static final double STATION_RECOVERY_RADIUS = 32.0;
     private UUID ownerUuid;
+    /** The permanent logical identity, absent until a body written before the roster imports it deterministically. */
+    private dev.friendai.foundation.companion.CompanionId companionId;
+
     private long creativeModeRevision;
     private final SimpleContainer inventory = new SimpleContainer(27);
     private final HungerModel hunger = new HungerModel();
@@ -876,6 +879,32 @@ public class CompanionEntity extends PathfinderMob {
 
     public UUID ownerUuid() {
         return ownerUuid;
+    }
+
+    /**
+     * The permanent logical identity of this companion, which survives respawn, dimension change and replacement.
+     *
+     * <p>It is read from the body's own save when present. A body written before the roster existed has no such
+     * field; its identity is derived deterministically from the owner, so every legacy body, anchor, carry and
+     * profile resolves the same companion no matter which one loads first. A body with no owner has no identity.
+     */
+    public Optional<dev.friendai.foundation.companion.CompanionId> companionId() {
+        if (companionId != null) {
+            return Optional.of(companionId);
+        }
+        return ownerUuid == null
+                ? Optional.empty()
+                : Optional.of(dev.friendai.foundation.companion.CompanionId.legacy(ownerUuid));
+    }
+
+    /** Assigns the logical identity a registry admitted for this body; a body may only be admitted once. */
+    public void bindCompanionId(dev.friendai.foundation.companion.CompanionId id) {
+        this.companionId = id;
+    }
+
+    /** The identity this body carried in its own save, before a registry decided whether to admit it. */
+    public Optional<dev.friendai.foundation.companion.CompanionId> savedCompanionId() {
+        return Optional.ofNullable(companionId);
     }
 
     /** The owner's UUID as the client sees it; empty when the body has no owner. */
@@ -1655,6 +1684,7 @@ public class CompanionEntity extends PathfinderMob {
         if (ownerUuid != null) {
             output.store("Owner", UUID_CODEC, ownerUuid);
         }
+        companionId().ifPresent(id -> output.store("CompanionId", UUID_CODEC, id.value()));
         CompanionBodyCodec.write(this, output, taskPersistence());
     }
 
@@ -1675,6 +1705,11 @@ public class CompanionEntity extends PathfinderMob {
             this.ownerUuid = id;
             entityData.set(DATA_OWNER, id.toString());
         });
+        // Identity is read before anything that consults owner-scoped state: a body from a newer roster build keeps
+        // the id it was admitted under, so a restarted server can match it to its roster entry exactly.
+        input.read("CompanionId", UUID_CODEC)
+                .map(dev.friendai.foundation.companion.CompanionId::new)
+                .ifPresent(id -> this.companionId = id);
         syncCreativeModePreference();
         syncOutlinePreference();
         CompanionBodyCodec.read(this, input, taskPersistence());

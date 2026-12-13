@@ -4,6 +4,7 @@ import dev.friendai.entity.CompanionAnchors;
 import dev.friendai.entity.CompanionChunkLoader;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.infrastructure.config.ServerConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -110,12 +111,16 @@ public class CompanionChunkLoadingTests {
             h.runAfterDelay(5, () -> {
                 requireTicket(h, level, secondChunk);
                 h.runAfterDelay(120, () -> {
+                    // The owner-keyed write stores the deterministic legacy companion row too; check the identity
+                    // the loader actually sees, not just the legacy owner mirror.
                     h.assertTrue(
-                            loader.anchorFor(first).isEmpty(),
-                            "an anchor with no companion should be dropped after the grace period");
+                            loader.anchorFor(CompanionId.legacy(first)).isEmpty(),
+                            "an anchor with no companion should be dropped after the grace period; held "
+                                    + loader.anchorFor(CompanionId.legacy(first)));
                     h.assertTrue(
-                            loader.anchorFor(second).isEmpty(),
-                            "an anchor with no companion should be dropped after the grace period");
+                            loader.anchorFor(CompanionId.legacy(second)).isEmpty(),
+                            "an anchor with no companion should be dropped after the grace period; held "
+                                    + loader.anchorFor(CompanionId.legacy(second)));
                     h.succeed();
                 });
             });

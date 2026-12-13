@@ -3,6 +3,7 @@ package dev.friendai.entity;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
@@ -35,7 +36,14 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-/** Keeps track of loaded companions and guarantees one per owner. */
+/**
+ * Keeps track of loaded companions.
+ *
+ * <p>A world may hold several companions per owner. Every loaded body is indexed by its logical
+ * {@link CompanionId}; the owner-keyed lookup stays as a compatibility adapter that always resolves the owner's
+ * stable primary, so the legacy commands, packets and services keep their meaning while the roster is the
+ * authority for who exists.
+ */
 public final class CompanionManager {
     public interface Listener {
         void onRemoved(UUID owner);
@@ -49,9 +57,13 @@ public final class CompanionManager {
 
     private final MinecraftServer server;
     private ServerRuntime runtime;
-    private final Map<UUID, CompanionEntity> byOwner = new HashMap<>();
+    /** Every loaded body, by its permanent logical identity. */
+    private final Map<CompanionId, CompanionEntity> byId = new HashMap<>();
+    /** Owner to the bodies currently loaded for them, for the owner-wide and primary lookups. */
+    private final Map<UUID, java.util.Set<CompanionId>> loadedByOwner = new HashMap<>();
+
     private final Map<UUID, UUID> pendingDeaths = new HashMap<>();
-    private final Map<UUID, TransientCarry> transientCarry = new HashMap<>();
+    private final Map<CompanionId, TransientCarry> transientCarry = new HashMap<>();
     private final List<Listener> listeners = new ArrayList<>();
 
     private CompanionManager(MinecraftServer server) {
@@ -82,20 +94,60 @@ public final class CompanionManager {
         return runtime;
     }
 
+    /**
+     * Legacy owner-keyed lookup: the owner's stable primary body, when it is loaded. A sibling is never substituted
+     * for it, and a caller that names a specific companion must resolve it by {@link CompanionId}.
+     */
     public Optional<CompanionEntity> find(UUID owner) {
-        return Optional.ofNullable(byOwner.get(owner)).filter(e -> !e.isRemoved());
+        return primaryId(owner).flatMap(this::findById).filter(e -> !e.isRemoved());
     }
+
+    /** The loaded body of one logical companion, when it exists and has not been removed. */
+    public Optional<CompanionEntity> findById(CompanionId id) {
+        return Optional.ofNullable(byId.get(id)).filter(e -> !e.isRemoved());
+    }
+
+    /** Every loaded body of one owner, including siblings, in creation order when the roster knows them. */
+    public List<CompanionEntity> loadedForOwner(UUID owner) {
+        java.util.Set<CompanionId> ids = loadedByOwner.get(owner);
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<CompanionEntity> bodies = new ArrayList<>(ids.size());
+        for (CompanionId id : ids) {
+            CompanionEntity body = byId.get(id);
+            if (body != null && !body.isRemoved()) {
+                bodies.add(body);
+            }
+        }
+        bodies.sort(java.util.Comparator.comparingLong(this::creationOrderOf));
+        return bodies;
+    }
+
+    /** The owner's stable primary identity from the roster; empty when the owner has no live slot. */
+    public Optional<CompanionId> primaryId(UUID owner) {
+        return roster().roster().primaryId(owner);
+    }
+
     /** Loaded companions that have not been removed. */
     public List<CompanionEntity> all() {
-        return byOwner.values().stream().filter(e -> !e.isRemoved()).toList();
+        return byId.values().stream().filter(e -> !e.isRemoved()).toList();
     }
-    /** Indexes a loaded companion. A second companion of the same owner is discarded. */
+
+    /**
+     * Indexes a loaded companion under its logical identity.
+     *
+     * <p>The same body may be registered twice (a chunk reload, a duplicate load notification); that is idempotent.
+     * A second <em>different</em> body claiming an identity that already has a live one is refused and discarded:
+     * only the body a registry admitted may be bound to that identity.
+     */
     public void register(CompanionEntity entity) {
         UUID owner = entity.ownerUuid();
-        if (owner == null) {
+        CompanionId id = entity.companionId().orElse(null);
+        if (owner == null || id == null) {
             return;
         }
-        CompanionEntity existing = byOwner.get(owner);
+        CompanionEntity existing = byId.get(id);
         UUID dyingEntity = pendingDeaths.get(owner);
         if (dyingEntity != null && !dyingEntity.equals(entity.getUUID())) {
             pendingDeaths.remove(owner);
@@ -106,12 +158,19 @@ public final class CompanionManager {
         }
         entity.syncCreativeModePreference();
         entity.syncOutlinePreference();
-        byOwner.put(owner, entity);
+        byId.put(id, entity);
+        loadedByOwner
+                .computeIfAbsent(owner, ignored -> new java.util.LinkedHashSet<>())
+                .add(id);
+        // A body's own save may predate the roster: publish it so the identity has a roster row and can be found.
+        roster().ensurePublished(owner, id, entity.getUUID(), displayNameOf(entity));
         if (existing != entity) runtime().skinHandler().restore(entity);
         if (entity.hasCustomName()) {
             // Saves made before the name tag was shown carry a name but not the visible flag.
             entity.setCustomNameVisible(true);
         }
+        // The execution pause is per owner: an offline owner suspends every body, but one body going away must not
+        // suspend its siblings.
         if (server.getPlayerList().getPlayer(owner) == null)
             entity.executionCoordinator().suspend();
         else entity.executionCoordinator().resume();
@@ -119,11 +178,40 @@ public final class CompanionManager {
 
     public void unregister(CompanionEntity entity) {
         UUID owner = entity.ownerUuid();
-        if (owner != null && byOwner.get(owner) == entity) {
-            byOwner.remove(owner);
-            runtime().skinHandler().onRemoved(entity);
-            new ArrayList<>(listeners).forEach(l -> l.onRemoved(owner));
+        CompanionId id = entity.companionId().orElse(null);
+        if (id == null || byId.get(id) != entity) {
+            return;
         }
+        byId.remove(id);
+        java.util.Set<CompanionId> siblings = loadedByOwner.get(owner);
+        if (siblings != null) {
+            siblings.remove(id);
+            if (siblings.isEmpty()) {
+                loadedByOwner.remove(owner);
+            }
+        }
+        runtime().skinHandler().onRemoved(entity);
+        new ArrayList<>(listeners).forEach(l -> l.onRemoved(owner));
+    }
+
+    /** The roster store this manager reads and writes through; the world save is its durable record. */
+    public dev.friendai.entity.CompanionRosterData roster() {
+        return CompanionRosterData.get(server);
+    }
+
+    private long creationOrderOf(CompanionEntity body) {
+        CompanionId id = body.companionId().orElse(null);
+        if (id == null) {
+            return Long.MAX_VALUE;
+        }
+        return roster().roster()
+                .entry(id)
+                .map(dev.friendai.foundation.companion.CompanionRoster.Entry::creationOrder)
+                .orElse(Long.MAX_VALUE);
+    }
+
+    private static String displayNameOf(CompanionEntity entity) {
+        return entity.hasCustomName() ? entity.getCustomName().getString() : "";
     }
 
     public void addListener(Listener listener) {
@@ -140,13 +228,13 @@ public final class CompanionManager {
             DamageSource source,
             List<CompanionEntity.DeathDrop> dropped) {
         UUID owner = companion.ownerUuid();
-        if (owner == null) {
+        CompanionId id = companion.companionId().orElse(null);
+        if (owner == null || id == null) {
             return;
         }
-        CompanionCarryData.get(server)
-                .record(owner, companion.captureCarry(), deathOf(companion, level, source, dropped));
+        CompanionCarryData.get(server).record(id, companion.captureCarry(), deathOf(companion, level, source, dropped));
         transientCarry.put(
-                owner,
+                id,
                 new TransientCarry(
                         companion.furnaceJobs().all(), companion.stationLease().snapshot()));
         pendingDeaths.put(owner, companion.getUUID());
@@ -213,7 +301,15 @@ public final class CompanionManager {
         CompanionLifeData life = runtime().companionLife();
         for (Map.Entry<UUID, UUID> entry : new ArrayList<>(pendingDeaths.entrySet())) {
             UUID owner = entry.getKey();
-            CompanionEntity indexed = byOwner.get(owner);
+            // Look the dead body up by its vanilla entity id across every loaded body of the owner, so a sibling that
+            // is still alive does not cancel the respawn of the one that died.
+            CompanionEntity indexed = null;
+            for (CompanionEntity body : loadedForOwner(owner)) {
+                if (body.getUUID().equals(entry.getValue())) {
+                    indexed = body;
+                    break;
+                }
+            }
             if (indexed != null && !indexed.isRemoved()) {
                 if (!indexed.getUUID().equals(entry.getValue())) {
                     pendingDeaths.remove(owner);
@@ -258,6 +354,8 @@ public final class CompanionManager {
             return false;
         }
         companion.setOwner(owner);
+        // The replacement keeps the identity the dead body carried, so its carry, anchor and roster row still match.
+        companion.bindCompanionId(roster().roster().primaryId(owner).orElseGet(() -> CompanionId.legacy(owner)));
         companion.applyName(runtime().companionName(owner));
         companion.snapTo(spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
         if (!level.addFreshEntity(companion)) {
@@ -272,13 +370,14 @@ public final class CompanionManager {
 
     /** Applies the pending body, furnaces and leases to a freshly created companion and clears the record. */
     private void restoreCarry(CompanionEntity companion, UUID owner) {
-        CompanionCarryData.get(server).carry(owner).ifPresent(companion::restoreCarry);
-        TransientCarry carried = transientCarry.remove(owner);
+        CompanionId id = companion.companionId().orElse(CompanionId.legacy(owner));
+        CompanionCarryData.get(server).carry(id).ifPresent(companion::restoreCarry);
+        TransientCarry carried = transientCarry.remove(id);
         if (carried != null) {
             companion.furnaceJobs().restore(carried.furnaces());
             companion.stationLease().restore(carried.leases());
         }
-        CompanionCarryData.get(server).clearCarry(owner);
+        CompanionCarryData.get(server).clearCarry(id);
     }
 
     @Nullable
@@ -376,6 +475,9 @@ public final class CompanionManager {
         }
         CompanionEntity companion = FriendaiEntities.COMPANION.create(level, EntitySpawnReason.COMMAND);
         companion.setOwner(owner.getUUID());
+        // The legacy summon keeps the owner's one companion: a world that already has one (retired by a dismiss, or
+        // loaded under an older build) reuses that identity, and a brand-new world starts a fresh one.
+        companion.bindCompanionId(roster().roster().primaryId(owner.getUUID()).orElseGet(CompanionId::create));
         companion.applyName(runtime().companionName(owner.getUUID()));
         BlockPos spot = spawnSpot(level, owner);
         companion.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, owner.getYRot() + 180.0F, 0.0F);
@@ -384,17 +486,28 @@ public final class CompanionManager {
             return companion;
         }
         register(companion);
-        // Auto-respawn may be off, or the server restarted between the death and this summon.
-        if (CompanionCarryData.get(level.getServer()).carry(owner.getUUID()).isPresent()) {
-            runtime().sessions().onEntityReplaced(owner.getUUID());
+        // Auto-respawn may be off, or the server restarted between the death and this summon. A summon that built
+        // the body's identity is the replacement the sessions must rebind to as well.
+        runtime().sessions().onEntityReplaced(owner.getUUID());
+        if (CompanionCarryData.get(level.getServer())
+                .carry(companion.companionId().orElseThrow())
+                .isPresent()) {
             restoreCarry(companion, owner.getUUID());
         }
         return companion;
     }
 
-    /** Explicitly moves a loaded companion to its owner, preserving the index across dimension changes. */
+    /**
+     * Explicitly moves a companion to its owner, preserving the index across dimension changes. With no identity the
+     * owner's stable primary moves; an explicit target moves that body and never a sibling.
+     */
     public boolean teleportToOwner(ServerPlayer owner) {
-        Optional<CompanionEntity> found = find(owner.getUUID());
+        return primaryId(owner.getUUID()).map(id -> teleportTo(owner, id)).orElse(false);
+    }
+
+    /** Moves one loaded companion to its owner; false when it is not loaded or could not be moved. */
+    public boolean teleportTo(ServerPlayer owner, CompanionId id) {
+        Optional<CompanionEntity> found = findById(id);
         if (found.isEmpty()) {
             return false;
         }
@@ -405,17 +518,20 @@ public final class CompanionManager {
         companion.getNavigation().stop();
         if (companion.level() == level) {
             companion.teleportTo(target.x, target.y, target.z);
+            roster().bindBody(id, companion.getUUID());
             return true;
         }
         // Detach without notifying removal listeners: the replacement may load before the old entity unloads.
-        byOwner.remove(owner.getUUID());
+        byId.remove(id);
         Entity moved = companion.teleport(
                 new TeleportTransition(level, target, Vec3.ZERO, owner.getYRot(), 0.0F, TeleportTransition.DO_NOTHING));
         if (moved instanceof CompanionEntity next) {
+            next.bindCompanionId(id);
             register(next);
+            roster().bindBody(id, next.getUUID());
             return true;
         }
-        byOwner.put(owner.getUUID(), companion);
+        byId.put(id, companion);
         return false;
     }
 
@@ -451,9 +567,17 @@ public final class CompanionManager {
         companion.applyName(runtime().companionName(companion.ownerUuid()));
     }
 
-    /** Removes the owner's companion, dropping what it carries. Returns false if there was none. */
+    /** Removes the owner's primary companion, dropping what it carries. Returns false if there was none. */
     public boolean dismiss(ServerPlayer owner) {
-        Optional<CompanionEntity> existing = find(owner.getUUID());
+        return primaryId(owner.getUUID()).map(id -> dismiss(owner, id)).orElse(false);
+    }
+
+    /**
+     * Removes one loaded companion and retires its roster slot once, dropping what its body carries. A body that is
+     * not loaded keeps its inventory in the world and is not dismissed here; false says nothing was removed.
+     */
+    public boolean dismiss(ServerPlayer owner, CompanionId id) {
+        Optional<CompanionEntity> existing = findById(id);
         if (existing.isEmpty()) {
             return false;
         }
@@ -461,8 +585,9 @@ public final class CompanionManager {
         companion.dropInventory();
         companion.discard();
         unregister(companion);
-        CompanionCarryData.get(server).clearCarry(owner.getUUID());
-        transientCarry.remove(owner.getUUID());
+        roster().retire(id);
+        CompanionCarryData.get(server).clearCarry(id);
+        transientCarry.remove(id);
         return true;
     }
 }

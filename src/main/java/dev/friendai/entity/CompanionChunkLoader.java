@@ -2,6 +2,7 @@ package dev.friendai.entity;
 
 import dev.friendai.FriendaiMod;
 import dev.friendai.features.companion.BoundedRotation;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.infrastructure.config.ServerConfig;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -55,25 +56,31 @@ public final class CompanionChunkLoader {
     private final CompanionTicketSet tickets = new CompanionTicketSet();
     private final ExpeditionChunkHorizon expeditionHorizon;
     /** Armed anchors that still wait for their companion, whether or not their ticket has been issued yet. */
-    private final Map<UUID, Pending> pending = new HashMap<>();
+    private final Map<CompanionId, Pending> pending = new HashMap<>();
     /** The ticket issued for each visited anchor; kept between passes so a waiting anchor does not lose its ticket. */
-    private final Map<UUID, CompanionTicketSet.Key> ticketByOwner = new HashMap<>();
+    private final Map<CompanionId, CompanionTicketSet.Key> ticketByCompanion = new HashMap<>();
     /** The runtime tickets that follow loaded companions; small (one per loaded companion) and rebuilt every tick. */
-    private final Map<UUID, CompanionTicketSet.Key> loadedTickets = new HashMap<>();
+    private final Map<CompanionId, CompanionTicketSet.Key> loadedTickets = new HashMap<>();
     /** The exact set of tickets this loader wants, with a reference count per key; it is updated by deltas only. */
     private final Map<CompanionTicketSet.Key, Integer> desired = new HashMap<>();
 
     private final List<CompanionTicketSet.Key> addQueue = new ArrayList<>();
     private final List<CompanionTicketSet.Key> removeQueue = new ArrayList<>();
     /** The stable rotation that bounds how many owners each tick visits. */
-    private final BoundedRotation rotation = new BoundedRotation(ANCHORS_PER_TICK);
+    private final BoundedRotation<CompanionId> rotation = new BoundedRotation<>(ANCHORS_PER_TICK);
     /**
      * The live union of saved anchors and armed pending entries, used as the rotation's input. It is rebuilt only when
      * that membership changes; a loaded companion is removed, so it never consumes a rotation slot.
      */
-    private final Set<UUID> sweepKeys = new HashSet<>();
+    private final Set<CompanionId> sweepKeys = new HashSet<>();
     /** The saved anchor revision the last sweep saw, so a change triggers exactly one rebuild, never a per-tick copy. */
     private long knownRevision = -1;
+    /**
+     * A pre-roster anchor keyed by owner, migrated to its deterministic companion identity on the first tick. The
+     * legacy owner row is migrated too, so a re-ticked world does not resurrect the old key and an older build still
+     * finds its anchor; {@link #normalizeLegacyRows} is the only writer of this migration.
+     */
+    private boolean legacyRowsMigrated;
 
     private long ticks;
     private boolean stopped;
@@ -104,11 +111,12 @@ public final class CompanionChunkLoader {
         int armed = 0;
         for (Map.Entry<UUID, CompanionAnchors.Anchor> entry : anchors.all().entrySet()) {
             CompanionAnchors.Anchor anchor = entry.getValue();
+            CompanionId companion = new CompanionId(entry.getKey());
             if (server.getLevel(anchor.dimension()) == null) {
-                anchors.remove(entry.getKey());
+                anchors.remove(companion);
                 continue;
             }
-            if (arm(entry.getKey(), anchor)) {
+            if (arm(companion, anchor)) {
                 armed++;
             }
         }
@@ -126,6 +134,7 @@ public final class CompanionChunkLoader {
         CompanionAnchors anchors = anchors();
         try {
             if (enabled()) {
+                normalizeLegacyRows(anchors);
                 CompanionManager manager = CompanionManager.get(server);
                 followLoaded(manager, anchors);
                 sweep(manager, anchors);
@@ -140,9 +149,19 @@ public final class CompanionChunkLoader {
         }
     }
 
-    /** Drops the owner's anchor; called when the companion is killed or dismissed. */
+    /** Drops a companion's anchor; called when the companion is killed or dismissed. */
+    public void forget(CompanionId companion) {
+        resolve(companion);
+        anchors().remove(companion);
+    }
+
+    /**
+     * Legacy owner-keyed forget. The expedition lease is owner-scoped and released with the owner; the anchor is the
+     * companion's. A caller still holding only an owner drops the legacy owner row and the deterministic legacy
+     * companion's anchor.
+     */
     public void forget(UUID owner) {
-        resolve(owner);
+        forget(CompanionId.legacy(owner));
         expeditionHorizon.release(owner);
         anchors().remove(owner);
     }
@@ -156,7 +175,7 @@ public final class CompanionChunkLoader {
         if (stopped) return;
         stopped = true;
         pending.clear();
-        ticketByOwner.clear();
+        ticketByCompanion.clear();
         loadedTickets.clear();
         // Every reference must be released through the delta queues, or stop() would underflow the counts and leak
         // the vanilla tickets it is supposed to drop.
@@ -186,7 +205,7 @@ public final class CompanionChunkLoader {
 
     /** How many owners whose saved anchor already holds its ticket. */
     public int ticketedAnchorCount() {
-        return ticketByOwner.size();
+        return ticketByCompanion.size();
     }
 
     /** How many owners the sweep still has to admit or re-check. */
@@ -204,19 +223,62 @@ public final class CompanionChunkLoader {
         return lastTickNanos;
     }
 
-    /** The anchor recorded for an owner, for diagnostics and tests. */
+    /** The anchor recorded for a companion, for diagnostics and tests. */
+    public Optional<CompanionAnchors.Anchor> anchorFor(CompanionId companion) {
+        return anchors().get(companion);
+    }
+
+    /** Whether the tick loop still waits for a companion and holds its ticket. */
+    public boolean awaitingChunk(CompanionId companion) {
+        return pending.containsKey(companion);
+    }
+
+    /** Whether the bounded pass already issued the companion's anchor ticket. */
+    public boolean hasAnchorTicket(CompanionId companion) {
+        return ticketByCompanion.containsKey(companion);
+    }
+
+    /** Legacy owner-keyed diagnostics: reads the owner row of a pre-roster file, then the legacy identity. */
     public Optional<CompanionAnchors.Anchor> anchorFor(UUID owner) {
         return anchors().get(owner);
     }
 
-    /** Whether the tick loop still waits for an owner's companion and holds its ticket. */
+    /** Legacy owner-keyed diagnostics, resolved through the deterministic legacy identity. */
     public boolean awaitingChunk(UUID owner) {
-        return pending.containsKey(owner);
+        return pending.containsKey(CompanionId.legacy(owner));
     }
 
-    /** Whether the bounded pass already issued the owner's anchor ticket. */
+    /** Legacy owner-keyed diagnostics, resolved through the deterministic legacy identity. */
     public boolean hasAnchorTicket(UUID owner) {
-        return ticketByOwner.containsKey(owner);
+        return ticketByCompanion.containsKey(CompanionId.legacy(owner));
+    }
+
+    /**
+     * Moves a pre-roster anchor from the owner key to the deterministic legacy companion identity once, and keeps the
+     * owner row in step so an older build can still read it. Idempotent: after the first tick there is nothing left.
+     */
+    private void normalizeLegacyRows(CompanionAnchors anchors) {
+        if (legacyRowsMigrated) {
+            return;
+        }
+        legacyRowsMigrated = true;
+        for (Map.Entry<UUID, CompanionAnchors.Anchor> entry :
+                anchors.allOwners().entrySet()) {
+            CompanionId legacy = CompanionId.legacy(entry.getKey());
+            if (anchors.get(legacy).isEmpty()) {
+                anchors.put(legacy, entry.getValue());
+            }
+        }
+        for (Map.Entry<UUID, CompanionAnchors.Anchor> entry : anchors.all().entrySet()) {
+            CompanionId companion = new CompanionId(entry.getKey());
+            // A companion row that is exactly some owner's legacy identity gets that owner row back, so the old build
+            // still finds its anchor after this build has run.
+            for (UUID owner : anchors.allOwners().keySet()) {
+                if (CompanionId.legacy(owner).equals(companion)) {
+                    anchors.put(owner, entry.getValue());
+                }
+            }
+        }
     }
 
     /** Keeps the ticket of every loaded companion and records its current anchor. */
@@ -228,23 +290,29 @@ public final class CompanionChunkLoader {
         }
         loadedTickets.clear();
         for (CompanionEntity companion : manager.all()) {
-            UUID owner = companion.ownerUuid();
-            if (owner == null || !(companion.level() instanceof ServerLevel level)) {
+            CompanionId id = companion.companionId().orElse(null);
+            if (id == null || !(companion.level() instanceof ServerLevel level)) {
                 continue;
             }
             CompanionTicketSet.Key ticket = key(level, companion.chunkPosition(), radius());
-            loadedTickets.put(owner, ticket);
-            anchors.put(owner, new CompanionAnchors.Anchor(level.dimension(), companion.chunkPosition()));
-            resolve(owner);
+            loadedTickets.put(id, ticket);
+            CompanionAnchors.Anchor anchor = new CompanionAnchors.Anchor(level.dimension(), companion.chunkPosition());
+            anchors.put(id, anchor);
+            // The primary keeps the legacy owner row in step so an older build can still restore it.
+            UUID owner = companion.ownerUuid();
+            if (owner != null && id.equals(manager.primaryId(owner).orElse(null))) {
+                anchors.put(owner, anchor);
+            }
+            resolve(id);
         }
-        for (Map.Entry<UUID, CompanionTicketSet.Key> entry : loadedTickets.entrySet()) {
+        for (Map.Entry<CompanionId, CompanionTicketSet.Key> entry : loadedTickets.entrySet()) {
             acquire(entry.getValue());
         }
     }
 
     /**
-     * Visits at most {@link #ANCHORS_PER_TICK} owners in a stable order, continuing after the last one visited. The
-     * owner set itself is rebuilt only when the saved anchors change.
+     * Visits at most {@link #ANCHORS_PER_TICK} companions in a stable order, continuing after the last one visited.
+     * The companion set itself is rebuilt only when the saved anchors change.
      */
     private void sweep(CompanionManager manager, CompanionAnchors anchors) {
         // A revision, not a map copy: a steady tick must not walk every saved anchor just to learn nothing changed.
@@ -252,48 +320,48 @@ public final class CompanionChunkLoader {
             knownRevision = anchors.revision();
             rebuildSweepKeys();
         }
-        for (UUID owner : rotation.next(sweepKeys)) {
+        for (CompanionId companion : rotation.next(sweepKeys)) {
             lastTickAdmitted++;
-            visit(owner, manager, anchors);
+            visit(companion, manager, anchors);
         }
     }
 
-    /** Rebuilds the rotation input from the saved anchors and pending entries, skipping loaded owners. */
+    /** Rebuilds the rotation input from the saved anchors and pending entries, skipping loaded companions. */
     private void rebuildSweepKeys() {
         sweepKeys.clear();
-        sweepKeys.addAll(anchors().all().keySet());
+        for (UUID stored : anchors().companionIds()) {
+            sweepKeys.add(new CompanionId(stored));
+        }
         sweepKeys.addAll(pending.keySet());
         for (var companion : CompanionManager.get(server).all()) {
-            if (companion.ownerUuid() != null) {
-                sweepKeys.remove(companion.ownerUuid());
-            }
+            companion.companionId().ifPresent(sweepKeys::remove);
         }
         rotation.invalidateMembership();
     }
 
-    /** One bounded unit of the pass: resolve, admit, re-check or drop exactly one owner's anchor. */
-    private void visit(UUID owner, CompanionManager manager, CompanionAnchors anchors) {
-        if (manager.find(owner).isPresent()) {
-            resolve(owner);
-            if (anchors.get(owner).isPresent()) {
-                anchors.remove(owner);
+    /** One bounded unit of the pass: resolve, admit, re-check or drop exactly one companion's anchor. */
+    private void visit(CompanionId companion, CompanionManager manager, CompanionAnchors anchors) {
+        if (manager.findById(companion).isPresent()) {
+            resolve(companion);
+            if (anchors.get(companion).isPresent()) {
+                anchors.remove(companion);
             }
             return;
         }
-        CompanionAnchors.Anchor anchor = anchors.get(owner).orElse(null);
+        CompanionAnchors.Anchor anchor = anchors.get(companion).orElse(null);
         if (anchor == null) {
-            resolve(owner);
+            resolve(companion);
             return;
         }
         ServerLevel level = server.getLevel(anchor.dimension());
         if (level == null) {
-            drop(owner, anchors);
+            drop(companion, anchors);
             return;
         }
-        Pending pendingAnchor = pending.get(owner);
+        Pending pendingAnchor = pending.get(companion);
         if (pendingAnchor == null) {
             pendingAnchor = new Pending(anchor.dimension(), anchor.chunk(), ticks + LOAD_TIMEOUT_TICKS);
-            pending.put(owner, pendingAnchor);
+            pending.put(companion, pendingAnchor);
         }
         // The grace period starts once the chunk is in memory: a cold chunk at a distance can take a while to
         // generate, and dropping its anchor early would lose the companion.
@@ -304,16 +372,16 @@ public final class CompanionChunkLoader {
                         != null
                 && pendingAnchor.deadline() > ticks + RESTORE_GRACE_TICKS) {
             pendingAnchor = new Pending(pendingAnchor.dimension(), pendingAnchor.chunk(), ticks + RESTORE_GRACE_TICKS);
-            pending.put(owner, pendingAnchor);
+            pending.put(companion, pendingAnchor);
         }
         if (ticks >= pendingAnchor.deadline()) {
-            drop(owner, anchors);
+            drop(companion, anchors);
             droppedSinceLog++;
             return;
         }
         CompanionTicketSet.Key ticket = key(level, pendingAnchor.chunk(), radius());
-        if (!ticket.equals(ticketByOwner.get(owner))) {
-            CompanionTicketSet.Key previous = ticketByOwner.put(owner, ticket);
+        if (!ticket.equals(ticketByCompanion.get(companion))) {
+            CompanionTicketSet.Key previous = ticketByCompanion.put(companion, ticket);
             if (previous != null) {
                 release(previous);
             }
@@ -322,30 +390,30 @@ public final class CompanionChunkLoader {
     }
 
     /** Arms one saved anchor, returning whether it was newly armed. */
-    private boolean arm(UUID owner, CompanionAnchors.Anchor anchor) {
-        if (pending.containsKey(owner)) {
+    private boolean arm(CompanionId companion, CompanionAnchors.Anchor anchor) {
+        if (pending.containsKey(companion)) {
             return false;
         }
-        pending.put(owner, new Pending(anchor.dimension(), anchor.chunk(), ticks + LOAD_TIMEOUT_TICKS));
-        if (sweepKeys.add(owner)) {
+        pending.put(companion, new Pending(anchor.dimension(), anchor.chunk(), ticks + LOAD_TIMEOUT_TICKS));
+        if (sweepKeys.add(companion)) {
             rotation.invalidateMembership();
         }
         return true;
     }
 
-    /** Drops the owner's anchor, pending entry and ticket. */
-    private void drop(UUID owner, CompanionAnchors anchors) {
-        anchors.remove(owner);
-        resolve(owner);
+    /** Drops a companion's anchor, pending entry and ticket. */
+    private void drop(CompanionId companion, CompanionAnchors anchors) {
+        anchors.remove(companion);
+        resolve(companion);
     }
 
     /** Forgets the pending entry, the anchor ticket and the sweep slot; the vanilla ticket is released by a delta. */
-    private void resolve(UUID owner) {
-        pending.remove(owner);
-        if (sweepKeys.remove(owner)) {
+    private void resolve(CompanionId companion) {
+        pending.remove(companion);
+        if (sweepKeys.remove(companion)) {
             rotation.invalidateMembership();
         }
-        CompanionTicketSet.Key ticket = ticketByOwner.remove(owner);
+        CompanionTicketSet.Key ticket = ticketByCompanion.remove(companion);
         if (ticket != null) {
             release(ticket);
         }
@@ -418,8 +486,8 @@ public final class CompanionChunkLoader {
             release(ticket);
         }
         loadedTickets.clear();
-        for (UUID owner : new ArrayList<>(ticketByOwner.keySet())) {
-            resolve(owner);
+        for (CompanionId companion : new ArrayList<>(ticketByCompanion.keySet())) {
+            resolve(companion);
         }
         pending.clear();
         sweepKeys.clear();

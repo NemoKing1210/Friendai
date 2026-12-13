@@ -29,7 +29,7 @@ public final class TerrainSamplerService {
     private final Map<UUID, TerrainGrid> grids = new HashMap<>();
     private final Map<UUID, TerrainSampler.Cursor> cursors = new HashMap<>();
     private final Map<UUID, dev.friendai.features.cartography.WalkRoadAccumulator> walkers = new HashMap<>();
-    private final BoundedRotation rotation = new BoundedRotation(OWNERS_PER_WINDOW);
+    private final BoundedRotation<java.util.UUID> rotation = new BoundedRotation<>(OWNERS_PER_WINDOW);
     private long lastTick = Long.MIN_VALUE;
     private SamplerMetrics lastMetrics = new SamplerMetrics(0, 0, 0, 0, 0, 0, 0, Map.of());
 

@@ -783,7 +783,7 @@ public class CompanionDeathTests {
 
         CompoundTag newer = new CompoundTag();
         // One past the current format: a file this build cannot write must stay untouched.
-        newer.putInt("version", 3);
+        newer.putInt("version", CompanionCarryData.SAVE_VERSION + 1);
         newer.put("owners", new CompoundTag());
         CompanionCarryData future = CompanionCarryData.TYPE
                 .codec()
@@ -798,7 +798,9 @@ public class CompanionDeathTests {
                 .result()
                 .orElseThrow();
         h.assertValueEqual(
-                ((CompoundTag) reencoded).getInt("version").orElse(0), 3, "the newer version header must be kept");
+                ((CompoundTag) reencoded).getInt("version").orElse(0),
+                CompanionCarryData.SAVE_VERSION + 1,
+                "the newer version header must be kept");
         h.succeed();
     }
 }
