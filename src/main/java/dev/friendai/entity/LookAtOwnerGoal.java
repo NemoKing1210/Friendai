@@ -99,6 +99,7 @@ public final class LookAtOwnerGoal extends Goal {
     private boolean canGlance() {
         return companion.body().idleLook()
                 && !companion.body().looking()
+                && !companion.speechLooking()
                 && companion.idle()
                 && companion.combatController().state() == CombatController.State.IDLE;
     }

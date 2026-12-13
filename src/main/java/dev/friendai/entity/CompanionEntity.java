@@ -20,6 +20,7 @@ import dev.friendai.features.survival.minecraft.selfcare.SelfCareReflex;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
 import dev.friendai.foundation.body.Difficulty;
 import dev.friendai.foundation.body.HungerModel;
+import dev.friendai.foundation.movement.Facing;
 import dev.friendai.foundation.movement.PaceMode;
 import dev.friendai.menu.FriendaiMenus;
 import dev.friendai.server.companion.CompanionExecution;
@@ -188,6 +189,12 @@ public class CompanionEntity extends PathfinderMob {
     private static final int STATION_WATCH_INTERVAL = 20;
 
     private static final double STATION_RECOVERY_RADIUS = 32.0;
+    /** How far the listener of a reply may stand and still be faced while the companion speaks. */
+    private static final double SPEECH_LOOK_RADIUS = 16.0;
+    /** How long a reply holds the gaze, scaled by the text it says. */
+    private static final int SPEECH_LOOK_MIN_TICKS = 60;
+
+    private static final int SPEECH_LOOK_MAX_TICKS = 240;
     private UUID ownerUuid;
     /** The permanent logical identity, absent until a body written before the roster imports it deterministically. */
     private dev.friendai.foundation.companion.CompanionId companionId;
@@ -211,6 +218,10 @@ public class CompanionEntity extends PathfinderMob {
     private final HungerWatcher hungerWatcher =
             new HungerWatcher(this, HungerWatcher.DEFAULT_AUTO_DELAY_TICKS, HungerWatcher.DEFAULT_COOL_DOWN_TICKS);
     private final StationLease stationLease = new StationLease();
+    /** The listener a reply was addressed to and the ticks left to face them; runtime only, never saved. */
+    private transient UUID speechLookTarget;
+
+    private transient int speechLookTicks;
     private transient CompanionHands hands;
     private transient Blueprint lastPreview;
     private transient dev.friendai.features.construction.minecraft.build.PreviewIntent previewIntent;
@@ -569,6 +580,7 @@ public class CompanionEntity extends PathfinderMob {
             tickAutomaticBedRest((ServerLevel) level());
             body.tick();
             swim.tick();
+            tickSpeechLook();
             facing.tick();
             if (isSprinting() && !pathing() && (getNavigation().isDone() || !canSprint())) {
                 setSprinting(false);
@@ -645,6 +657,92 @@ public class CompanionEntity extends PathfinderMob {
             return;
         }
     }
+    /**
+     * A reply just went to {@code addressee}. While the companion is idle and not fighting, it turns toward the
+     * nearby listener it answers — a player or another companion — instead of staring ahead. Work keeps the gaze:
+     * a task, a held look, a fight, sleep or a ride clears the turn.
+     */
+    public void noteSpokenTo(UUID addressee, int textLength) {
+        if (level().isClientSide() || !isAlive()) {
+            return;
+        }
+        ServerLevel level = (ServerLevel) level();
+        Entity target = nearbyAddressee(level, addressee);
+        if (target == null) {
+            speechLookTarget = null;
+            speechLookTicks = 0;
+            return;
+        }
+        speechLookTarget = target.getUUID();
+        int hold = SPEECH_LOOK_MIN_TICKS + Math.max(0, textLength);
+        speechLookTicks = Math.max(speechLookTicks, Math.min(SPEECH_LOOK_MAX_TICKS, hold));
+    }
+
+    /** True while a reply is keeping the idle companion's gaze on its listener. */
+    public boolean speechLooking() {
+        return speechLookTicks > 0 && speechLookTarget != null;
+    }
+
+    /**
+     * Turns the body toward the listener for as long as the reply lasts. A walking companion waits for the next
+     * tick so its follow route keeps the heading; real work, a held look or a fight cancels the turn.
+     */
+    private void tickSpeechLook() {
+        if (speechLookTicks <= 0) {
+            return;
+        }
+        speechLookTicks--;
+        ServerLevel level = (ServerLevel) level();
+        if (!idle()
+                || body().looking()
+                || isSleeping()
+                || isPassenger()
+                || combatController.state() != CombatController.State.IDLE) {
+            speechLookTarget = null;
+            return;
+        }
+        Entity target = speechLookTarget == null ? null : findLoaded(level, speechLookTarget);
+        if (target == null || !isNearbyListener(level, target)) {
+            speechLookTarget = null;
+            speechLookTicks = 0;
+            return;
+        }
+        // A walking companion keeps the travel heading; it turns as soon as it stops beside the listener.
+        if (Math.abs(getX() - xo) + Math.abs(getZ() - zo) >= 0.01) {
+            return;
+        }
+        facing().aimYaw(Facing.yawToward(target.getX() - getX(), target.getZ() - getZ()), 2);
+    }
+
+    /** The player or companion a reply was meant for, when they stand close enough to be faced. */
+    private Entity nearbyAddressee(ServerLevel level, UUID addressee) {
+        if (addressee == null) {
+            return null;
+        }
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(addressee);
+        if (player != null && player.level() == level && isNearbyListener(level, player)) {
+            return player;
+        }
+        Entity entity = level.getEntity(addressee);
+        return entity != null && isNearbyListener(level, entity) ? entity : null;
+    }
+
+    private Entity findLoaded(ServerLevel level, UUID id) {
+        Entity entity = level.getEntity(id);
+        if (entity != null) {
+            return entity;
+        }
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(id);
+        return player != null && player.level() == level ? player : null;
+    }
+
+    private boolean isNearbyListener(ServerLevel level, Entity entity) {
+        return entity != this
+                && entity.isAlive()
+                && entity.level() == level
+                && distanceToSqr(entity) <= SPEECH_LOOK_RADIUS * SPEECH_LOOK_RADIUS;
+    }
+
     /**
      * True when the default activity is all the runner is doing, so a quick errand may replace it and the companion
      * may glance at its owner. A real task owns the look, so the companion keeps its eyes on the job instead.

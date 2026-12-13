@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - The server can cap how many companions one owner may register. `companion.maxPerOwner` in `config/friendai-server.json` is 10 by default, `0` means no cap, and a negative value falls back to 10. A companion that is unloaded or waiting for a respawn still counts, and lowering the cap never removes a companion that already exists — it only blocks new ones until there is room.
 - Your companion now chooses its own name from a large pool of readable names when you do not give one, and two companions of yours can never share a name.
 - A microphone badge now floats above a companion while its voice is playing, so you can tell at a glance which one is speaking. It fades in and out with the reply, breathes gently, and never overlaps the thought bubble or the mood mark.
+- A companion that is not busy with a job now turns toward the player or companion it is answering while it speaks, so a reply is aimed at the person it is meant for. A companion at work keeps its eyes on the job, and one that is walking turns as soon as it stops.
 
 ### Changed
 
