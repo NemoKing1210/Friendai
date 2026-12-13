@@ -15,4 +15,6 @@ public final class CompanionRenderState extends HumanoidRenderState {
     public ItemStack placeItem = ItemStack.EMPTY;
     /** The synced body language; drawn as a small mark above the head when it is not calm. */
     public Mood mood = Mood.CALM;
+    /** 0..1 while this companion's voice is playing on this client; the microphone mark fades with it. */
+    public float speakingAlpha;
 }

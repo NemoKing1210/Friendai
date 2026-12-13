@@ -207,6 +207,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Leaving the world stops the audio and rejoining speaks again; the client config keeps the enabled setting.
 - [ ] Every Recognition and Synthesis label is translated in both English and Russian, including the provider, engine and voice names.
 - [ ] After a cloud request and a wrong-key request, `logs/latest.log` contains no API key.
+- [ ] With synthesis on, ask the companion something: a microphone badge floats above its head only while its voice is playing, fades in and out smoothly, and replaces the thought bubble and the mood mark for that time; when the reply ends the badge disappears.
 - [ ] Spatial speech on: a reply is louder and clearer on the side the companion stands; walking away fades it to silence at the hearing radius.
 - [ ] Turning the head during a reply moves the balance smoothly and at once: no steps, clicks or audible delay.
 - [ ] Voice output set to **Simple Voice Chat** without that mod installed: replies sound exactly as with **Built-in**, and `logs/latest.log` has no error.

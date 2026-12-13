@@ -533,7 +533,7 @@ const ARCH_CARDS = [
   { title: "Client side", sub: "src/client/java",
     hub: { label: "Client", icon: "🖥️", color: COLORS.water, desc: "Reads only data the server syncs." },
     color: COLORS.water, items: [
-      "~render|Humanoid model, skin, armour.", "~ui|Control screen and tabs.", "~voice|Mic, push-to-talk, STT runtime.", "~tts|Speech playback, spatial mix, optional voice-chat output.",
+      "~render|Humanoid model, skin, armour, thought and speaking marks.", "~ui|Control screen and tabs.", "~voice|Mic, push-to-talk, STT runtime.", "~tts|Speech playback, spatial mix, optional voice-chat output.",
       "~audio|Local models and native binding.", "~config|YACL screen, optional." ] },
   { title: "Rules that keep it working", sub: "Checked by tests and reviews",
     hub: { label: "Rules", icon: "📜", color: COLORS.gold, desc: "Violating any of these breaks the mod in subtle ways." },

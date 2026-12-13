@@ -657,7 +657,7 @@ const RU = {
   "Two, so hostiles target it.": "Два — чтобы враждебные мобы целились в него.",
   "Client side": "Клиентская сторона",
   "Reads only data the server syncs.": "Читает только данные, синхронизированные сервером.",
-  "Humanoid model, skin, armour.": "Гуманоидная модель, скин, броня.",
+  "Humanoid model, skin, armour, thought and speaking marks.": "Гуманоидная модель, скин, броня, метки мыслей и речи.",
   "Control screen and tabs.": "Экран управления и вкладки.",
   "Mic, push-to-talk, STT runtime.": "Микрофон, push-to-talk, рантайм STT.",
   "Speech playback, spatial mix, optional voice-chat output.": "Воспроизведение речи, пространственный микс, необязательный вывод через голосовой чат.",
