@@ -16,6 +16,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
+- Asking where something is stored now separates what your companion re-read for that question from containers it only remembers, so the two totals are never added together. Remembered stock is described as a lead rather than a promise, and looking inside the container updates the answer.
 - Renaming a companion now goes through the same name list chat and commands use, so a name another of your companions already has is refused with a clear message instead of silently creating a second one under the same address. The name tag and the saved name always follow the same value.
 
 ### Fixed

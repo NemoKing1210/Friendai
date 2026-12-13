@@ -247,7 +247,7 @@ const RU = {
   "Look inside a container.": "Заглянуть в контейнер.",
   "Look through the nearby chests not opened in the last five minutes.": "Обойти ближайшие сундуки, которые не открывал последние пять минут.",
   "Deposit into the nearest storage.": "Сложить в ближайшее хранилище.",
-  "Report where you last saw an item in a recorded container.": "Сообщить, где предмет последний раз видели в запомненном контейнере.",
+  "Report where an item is stored, separating containers checked now from ones only remembered.": "Сообщить, где хранится предмет, отделяя контейнеры, проверенные сейчас, от тех, что лишь запомнены.",
   "Move a known quantity between two containers in one call, delivering only what it withdrew.": "Перенести известное количество между двумя контейнерами за один вызов, доставляя только то, что забрал.",
   "Equipment picker": "Выбор снаряжения",
   "Armor and weapon loadout.": "Набор брони и оружия.",

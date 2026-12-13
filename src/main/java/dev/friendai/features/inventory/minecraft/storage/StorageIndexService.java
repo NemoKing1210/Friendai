@@ -55,15 +55,15 @@ public final class StorageIndexService implements StorageAccess {
 
     @Override
     public List<ContainerRecord> records(CompanionEntity companion) {
-        return List.copyOf(book(companion).records());
+        return List.copyOf(query(companion).index().records());
     }
 
     @Override
     public List<StoredCandidate> find(CompanionEntity companion, Set<String> itemIds, int minCount, long nowTick) {
-        StorageIndex index = book(companion);
+        Query query = query(companion);
         BlockPos position = companion.blockPosition();
         return StorageTargets.ordered(
-                index.find(itemIds, minCount, nowTick),
+                query.index().find(itemIds, minCount, nowTick, query.verified()),
                 dimension(companion.level()),
                 position.getX(),
                 position.getY(),
@@ -74,7 +74,7 @@ public final class StorageIndexService implements StorageAccess {
     public Optional<BlockPos> takeTarget(CompanionEntity companion, Set<String> itemIds, int minCount) {
         BlockPos position = companion.blockPosition();
         return StorageTargets.take(
-                        book(companion),
+                        query(companion).index(),
                         dimension(companion.level()),
                         position.getX(),
                         position.getY(),
@@ -91,7 +91,7 @@ public final class StorageIndexService implements StorageAccess {
     public List<BlockPos> storeTargets(CompanionEntity companion, int radius, Set<String> itemIds) {
         BlockPos position = companion.blockPosition();
         return StorageTargets.storeOrder(
-                        book(companion),
+                        query(companion).index(),
                         dimension(companion.level()),
                         position.getX(),
                         position.getY(),
@@ -116,21 +116,32 @@ public final class StorageIndexService implements StorageAccess {
         return companion.level().getGameTime();
     }
 
-    /** The owner's query view, built from the knowledge store's container observations. */
-    StorageIndex book(CompanionEntity companion) {
+    /**
+     * The owner's query view, built from the knowledge store's container observations, together with the records
+     * this call actually re-read. Only those counts are verified now; the rest are remembered.
+     */
+    private Query query(CompanionEntity companion) {
         StorageIndex index = new StorageIndex(limits.get());
+        Set<StorageKey> verified = new LinkedHashSet<>();
         UUID owner = companion.ownerUuid();
         if (owner == null) {
-            return index;
+            return new Query(index, Set.of());
         }
         ResourceKnowledge book = books.apply(owner);
         // A container opened a few minutes ago is still in view: answer with what it holds now.
-        if (companion.level() instanceof ServerLevel level) ContainerAccess.refreshLive(level, companion, book);
+        if (companion.level() instanceof ServerLevel level) {
+            for (ResourceObservation.Location location : ContainerAccess.refreshLive(level, companion, book)) {
+                Pos at = location.pos();
+                verified.add(new StorageKey(location.dimension(), at.x(), at.y(), at.z()));
+            }
+        }
         for (ResourceKnowledge.ContainerObservation observation : book.containerObservations()) {
             index.observe(toRecord(observation));
         }
-        return index;
+        return new Query(index, Set.copyOf(verified));
     }
+
+    private record Query(StorageIndex index, Set<StorageKey> verified) {}
 
     /**
      * Maps one knowledge observation to the query record. A row without a slot count keeps total 0, which the query

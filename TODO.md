@@ -622,7 +622,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** In a GameTest the owner leaves during an order with independent gathering and a handover. With offline work allowed, gathering can finish, and the companion holds the handover until a valid meeting. With offline work disabled, the companion follows that policy. Cover a changed dimension, returning to the meeting point, and a stop issued before return. Returning does not replay completed work.
 
-- [ ] **301. Separate verified stock from remembered container contents.**
+- [x] **301. Separate verified stock from remembered container contents.**
 
   **Existing behavior and gap.** `src/main/java/dev/friendai/features/inventory/minecraft/tool/StorageTools.java` implements `find_stored_item` with an optional `fresh_only` filter and sums all matching observations into one recorded total. `engine/src/main/java/dev/friendai/features/storage/StorageText.java` shows the age of individual observations. `src/gametest/java/dev/friendai/test/StorageTests.java` covers a live refresh that does not open a trapped chest. The total can still combine verified stock with observations from distant or changed containers, and a recent timestamp alone does not establish current contents.
 
