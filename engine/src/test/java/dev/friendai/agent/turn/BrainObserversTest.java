@@ -2,103 +2,52 @@ package dev.friendai.agent.turn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import dev.friendai.agent.llm.model.LlmResponse;
-import dev.friendai.agent.llm.model.Message;
-import dev.friendai.agent.llm.model.StopReason;
-import dev.friendai.agent.llm.model.ToolSpec;
-import dev.friendai.agent.llm.model.Usage;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class BrainObserversTest {
-    private static final class Recall implements BrainObserver {
-        int requests;
-        int responses;
-        int starts;
-        int ends;
-        int routes;
-        int plannerAttempts;
+    /** Records the two callbacks that exist only as owner-facing diagnostics. */
+    private static final class Recorder implements BrainObserver {
+        final List<String> lines = new ArrayList<>();
 
         @Override
-        public void onRouteDecision(dev.friendai.agent.route.RouteDecision decision) {
-            routes++;
+        public void onDirectLine(String translationKey) {
+            lines.add("direct:" + translationKey);
         }
 
         @Override
-        public void onPlannerAttempt(PlannerAttempt attempt) {
-            plannerAttempts++;
-        }
-
-        @Override
-        public void onRequest(String system, List<Message> messages, List<ToolSpec> tools) {
-            requests++;
-        }
-
-        @Override
-        public void onResponse(LlmResponse response) {
-            responses++;
-        }
-
-        @Override
-        public void onTurnStart(long turn) {
-            starts++;
-        }
-
-        @Override
-        public void onTurnEnd(long turn, String outcome) {
-            ends++;
+        public void onReplySuppressed(String reason) {
+            lines.add("suppressed:" + reason);
         }
     }
 
     @Test
-    void bothObserversReceiveRequestResponseAndTurnCallbacks() {
-        Recall first = new Recall();
-        Recall second = new Recall();
-        BrainObserver both = BrainObservers.of(first, second);
-        both.onTurnStart(1);
-        both.onRequest("system", List.of(Message.user("hi")), List.of());
-        both.onResponse(new LlmResponse("ok", List.of(), StopReason.END, new Usage(1, 1)));
-        both.onTurnEnd(1, "delivered");
-        assertEquals(1, first.requests);
-        assertEquals(1, second.requests);
-        assertEquals(1, first.responses);
-        assertEquals(1, second.responses);
-        assertEquals(1, first.starts);
-        assertEquals(1, second.starts);
-        assertEquals(1, first.ends);
-        assertEquals(1, second.ends);
+    void directLinesAndSuppressedRepliesReachEveryObserver() {
+        Recorder first = new Recorder();
+        Recorder second = new Recorder();
+        BrainObserver all = BrainObservers.of(first, second);
+
+        all.onDirectLine("friendai.companion.goal_blocked");
+        all.onReplySuppressed("repeat");
+
+        List<String> expected = List.of("direct:friendai.companion.goal_blocked", "suppressed:repeat");
+        assertEquals(expected, first.lines, "the direct line and the suppression reason reach the first observer");
+        assertEquals(expected, second.lines, "every observer sees the same two records");
     }
 
     @Test
-    void bothObserversReceiveRoutingAndPlannerCallbacks() {
-        Recall first = new Recall();
-        Recall second = new Recall();
-        BrainObserver both = BrainObservers.of(first, second);
-        both.onRouteDecision(new dev.friendai.agent.route.RouteDecision(
-                dev.friendai.agent.route.TurnMode.ACTION,
-                java.util.Set.of(),
-                dev.friendai.agent.route.PlanningDecision.none("no-plan-occasion"),
-                ""));
-        both.onPlannerAttempt(new PlannerAttempt(
-                new dev.friendai.agent.plan.PlanSubject.OwnerOrder("mine 3 logs"), 1, "request", "", -1L, 0L));
-        assertEquals(1, first.routes);
-        assertEquals(1, second.routes);
-        assertEquals(1, first.plannerAttempts);
-        assertEquals(1, second.plannerAttempts);
-    }
+    void aThrowingObserverDoesNotHideTheEventFromTheRest() {
+        BrainObserver failing = new BrainObserver() {
+            @Override
+            public void onReplySuppressed(String reason) {
+                throw new IllegalStateException("boom");
+            }
+        };
+        Recorder recorder = new Recorder();
 
-    @Test
-    void aThrowingObserverDoesNotHideTheEventFromTheSecond() {
-        Recall second = new Recall();
-        BrainObserver both = BrainObservers.of(
-                new BrainObserver() {
-                    @Override
-                    public void onTurnStart(long turn) {
-                        throw new IllegalStateException("boom");
-                    }
-                },
-                second);
-        both.onTurnStart(2);
-        assertEquals(1, second.starts);
+        BrainObservers.of(failing, recorder).onReplySuppressed("sentinel");
+
+        assertEquals(List.of("suppressed:sentinel"), recorder.lines);
     }
 }

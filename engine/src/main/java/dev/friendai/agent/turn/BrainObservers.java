@@ -89,6 +89,16 @@ public final class BrainObservers implements BrainObserver {
     }
 
     @Override
+    public void onDirectLine(String translationKey) {
+        each(o -> o.onDirectLine(translationKey));
+    }
+
+    @Override
+    public void onReplySuppressed(String reason) {
+        each(o -> o.onReplySuppressed(reason));
+    }
+
+    @Override
     public void onToolCall(ToolCall call) {
         each(o -> o.onToolCall(call));
     }
