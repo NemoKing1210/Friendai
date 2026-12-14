@@ -22,6 +22,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Ask it to mine 20 stone for tools and watch it leave the pit: it does not pillar up on the stone it just mined — it digs out or says the cobblestone is reserved, and the stone is still in its bag afterwards.
 - [ ] `/friendai summon`, then "Friendai, mine 3 logs" next to trees: reply in chat, logs chopped, drops collected, result reported.
 - [ ] The same in Russian ("Friendai, добудь 3 дерева"): the companion answers in Russian.
+- [ ] With a real provider, let a long job get blocked (for example, ask for iron tools with no iron nearby): the companion says what it needs in one or two plain sentences, never mentions plans, queues, steps or tasks, and does not send the same stuck line twice in a row.
 - [ ] With the provider unset or offline, say "стоп" (or "stop") out loud while a job runs: the job ends at once and the reply is the ordinary stop line, with no model request.
 - [ ] "Friendai, chop that tree" next to a tall tree: it is felled from the lowest log up, the logs are collected and the result is reported.
 - [ ] In a forest, ask for a wooden pickaxe: one tree is felled completely before the next is touched, and no half-cut trunk is left behind.
@@ -207,7 +208,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Leaving the world stops the audio and rejoining speaks again; the client config keeps the enabled setting.
 - [ ] Every Recognition and Synthesis label is translated in both English and Russian, including the provider, engine and voice names.
 - [ ] After a cloud request and a wrong-key request, `logs/latest.log` contains no API key.
-- [ ] With synthesis on, ask the companion something: a microphone badge floats above its head only while its voice is playing, fades in and out smoothly, and replaces the thought bubble and the mood mark for that time; when the reply ends the badge disappears.
+- [ ] With synthesis on, ask the companion something: a small pixel-art microphone floats above its head only while its voice is playing, stays still, fades in and out smoothly, and replaces the thought bubble and the mood mark for that time; when the reply ends the microphone disappears.
 - [ ] Stand beside an idle companion and ask it something: it turns its body toward you while it answers, and with a second companion nearby it still faces the player it is answering. Ask while it is mining or building: it keeps its face on the job instead of turning.
 - [ ] Spatial speech on: a reply is louder and clearer on the side the companion stands; walking away fades it to silence at the hearing radius.
 - [ ] Turning the head during a reply moves the balance smoothly and at once: no steps, clicks or audible delay.

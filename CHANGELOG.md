@@ -6,6 +6,16 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.247.2] - 2026-12-15
+
+### Changed
+
+- The microphone above a speaking companion is now a small pixel-art icon that matches the game's own look, instead of a large badge with a glowing halo. It stays still and still fades in and out with the reply.
+
+### Fixed
+
+- Your companion talks like a friend now: it no longer mentions plans, queues or steps, and when it is stuck it asks you for help in plain words instead of reading out a status report. A stuck report is also no longer repeated right after the companion has just spoken.
+
 ## [0.247.1] - 2026-12-15
 
 ### Fixed
