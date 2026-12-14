@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 - Two companions no longer duplicate the same goal: when one has already queued a plan for it, the other sees that plan as running on its companion instead of starting a second copy, and one companion's finished plan no longer frees the other's link to the goal.
 - Your companion now sees the number of the goal it is working on, so when it updates or finishes a goal it names the right one instead of an older goal.
+- A companion no longer stands still through the same impossible exploration again and again: when the way to a resource is blocked the same way twice, it stops and tells you what is blocking it instead of spending its whole step budget.
 
 ## [0.247.2] - 2026-12-15
 

@@ -21,4 +21,21 @@ public final class SearchFailureText {
         }
         return text.length() <= MAX ? text.toString() : text.substring(0, MAX - 3) + "...";
     }
+
+    /**
+     * The stable {@code why=…} token from a task's debug status, without the coordinates, candidate counts and
+     * footing that follow it. Empty when the status carries no typed refusal.
+     */
+    public static String whyToken(String debugStatus) {
+        if (debugStatus == null) return "";
+        int at = debugStatus.indexOf("why=");
+        if (at < 0) return "";
+        int end = at + "why=".length();
+        while (end < debugStatus.length()) {
+            char c = debugStatus.charAt(end);
+            if (Character.isWhitespace(c) || c == ')' || c == '(' || c == ';') break;
+            end++;
+        }
+        return debugStatus.substring(at, end);
+    }
 }

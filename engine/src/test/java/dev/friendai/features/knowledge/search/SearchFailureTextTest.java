@@ -1,5 +1,6 @@
 package dev.friendai.features.knowledge.search;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,5 +23,18 @@ class SearchFailureTextTest {
         String text = SearchFailureText.miningLeg("minecraft:stone", " ", "");
         assertFalse(text.isBlank());
         assertFalse(text.contains("why="), text);
+    }
+
+    @Test
+    void theWhyTokenKeepsTheRefusalAndDropsTheDebugCoordinates() {
+        assertEquals(
+                "why=walk-failed",
+                SearchFailureText.whyToken(
+                        "search iron_ore 0/1 phase=none why=walk-failed x2 cand=0 ex=0/1 feet=1,2,3"));
+        assertEquals(
+                "why=return-route-obstructed-1,2,3->1,3,3",
+                SearchFailureText.whyToken("why=return-route-obstructed-1,2,3->1,3,3 x1"));
+        assertEquals("", SearchFailureText.whyToken("no refusal here"));
+        assertEquals("", SearchFailureText.whyToken(null));
     }
 }

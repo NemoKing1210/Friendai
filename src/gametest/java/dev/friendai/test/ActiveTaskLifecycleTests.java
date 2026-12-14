@@ -1812,6 +1812,31 @@ public class ActiveTaskLifecycleTests {
     }
 
     /**
+     * A walk the mining session cannot make is a typed blocked route too: without it the explore step is replanned
+     * until the step cap, which is what the 2026-12-14 session showed as a companion standing still.
+     */
+    @GameTest(maxTicks = 1200)
+    public void repeatedWalkFailuresStopTheObtainWithTheBlocker(GameTestHelper h) {
+        CompanionEntity companion = rememberLogSites(h, 3);
+        WalkBlockedRouteFactory factory = new WalkBlockedRouteFactory();
+        Events events = new Events();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 1200, () -> false);
+        runner.setEventSink(events);
+        runner.start(obtainLogs(factory), "obtain_walk_blocked_routes");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(!events.finishedDispositions.isEmpty(), "waiting for the obtain to settle");
+            h.assertValueEqual(
+                    events.finishedDispositions.getFirst(),
+                    TaskDisposition.FAILED,
+                    "the second identical walk failure must stop the order");
+            h.assertValueEqual(factory.children.size(), 2, "no third walk is tried after the same refusal");
+            String summary = events.finishedSummaries.getFirst();
+            h.assertTrue(summary.contains("walk-failed"), "the stop must name the typed walk blocker: " + summary);
+        });
+    }
+
+    /**
      * The bound must not condemn an order after a single blocked route: the next plan runs against the live world, so
      * a reachable log still supplies the acquisition.
      */
@@ -1953,6 +1978,53 @@ public class ActiveTaskLifecycleTests {
         public String resultSummary() {
             return "dug down without reaching it (why=return-route-obstructed-" + leg + ",2," + leg + "->" + leg + ",3,"
                     + leg + " x2 cand=0)";
+        }
+    }
+
+    /** A child that always refuses with the mining session's walk refusal, at a different failed leg each time. */
+    private static final class WalkBlockedRouteFactory implements ObtainSubtaskFactory {
+        final List<WalkBlockedRouteChild> children = new ArrayList<>();
+
+        @Override
+        public Created create(TaskContext context, ObtainStep step, Options options) {
+            WalkBlockedRouteChild child = new WalkBlockedRouteChild(children.size() + 1);
+            children.add(child);
+            return Created.task(child);
+        }
+    }
+
+    private static final class WalkBlockedRouteChild implements Task {
+        private final int leg;
+
+        private WalkBlockedRouteChild(int leg) {
+            this.leg = leg;
+        }
+
+        @Override
+        public String type() {
+            return "walk_blocked_route_child";
+        }
+
+        @Override
+        public void start(TaskContext c) {}
+
+        @Override
+        public TaskStatus tick(TaskContext c) {
+            return TaskStatus.FAILED;
+        }
+
+        @Override
+        public void stop(TaskContext c) {}
+
+        @Override
+        public String describe() {
+            return "a blocked walk";
+        }
+
+        @Override
+        public String resultSummary() {
+            return "guarded mining leg ended without current visible evidence (why=walk-failed x" + leg
+                    + " cand=0 ex=0/1 feet=1,2,3)";
         }
     }
 

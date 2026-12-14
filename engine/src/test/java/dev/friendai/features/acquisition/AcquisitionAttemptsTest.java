@@ -172,6 +172,31 @@ class AcquisitionAttemptsTest {
     }
 
     @Test
+    void repeatedWalkFailuresAreATypedBlockerAndStopTheJob() {
+        AcquisitionAttempts attempts = new AcquisitionAttempts();
+
+        attempts.recordFailure(
+                "tool_materials",
+                "minecraft:iron_ore",
+                "guarded mining leg ended without current visible evidence (why=walk-failed x1 cand=0 ex=0/1)");
+        assertEquals("", attempts.repeatedBlocker(), "one failed walk is not yet a blocked way");
+
+        attempts.recordFailure(
+                "tool_materials",
+                "minecraft:deepslate_iron_ore",
+                "guarded mining leg ended without current visible evidence (why=walk-failed x2 cand=0 ex=0/1)");
+
+        assertEquals("walk-failed", attempts.repeatedBlocker());
+        assertEquals(2, attempts.repeatedBlockerAttempts());
+        assertEquals("walk-failed", AcquisitionAttempts.blockerKey("(why=walk-failed x3 cand=0)"));
+        assertEquals("", AcquisitionAttempts.blockerKey("why=walk-failed-hard"), "the token must end as a whole word");
+        assertEquals(
+                "",
+                AcquisitionAttempts.blockerKey("(why=unreachable x0 cand=8)"),
+                "a transient search miss still does not count");
+    }
+
+    @Test
     void aBlankSourceIsIgnoredAndClearForgetsEverything() {
         AcquisitionAttempts attempts = new AcquisitionAttempts();
         attempts.recordFailure("family", "  ", "failed");

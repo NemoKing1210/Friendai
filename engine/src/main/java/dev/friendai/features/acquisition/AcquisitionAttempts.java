@@ -124,24 +124,24 @@ public final class AcquisitionAttempts {
     }
 
     /**
-     * The route refusal a cause carries as {@code why=return-…} or {@code why=no-route}, with the failed leg's
-     * coordinates cut off so two attempts refused at different cells count together. {@code why=no-route} is the
-     * mining session saying it found no way to the block at all; both are a blocked way, not a transient search
-     * failure. Any other cause ({@code why=unreachable} and so on) yields an empty key.
+     * The route refusal a cause carries as {@code why=return-…}, {@code why=no-route} or {@code why=walk-failed},
+     * with the failed leg's coordinates cut off so two attempts refused at different cells count together.
+     * {@code why=no-route} is the mining session saying it found no way to the block at all, and
+     * {@code why=walk-failed} is its unsafe-passage refusal; all are a blocked way, not a transient search failure.
+     * Any other cause ({@code why=unreachable} and so on) yields an empty key.
      */
     static String blockerKey(String cause) {
         if (cause == null) return "";
         int at = cause.indexOf("why=");
         if (at < 0) return "";
         int start = at + "why=".length();
-        if (cause.startsWith("no-route", start)) {
-            int end = start + "no-route".length();
-            if (end < cause.length()) {
-                char next = cause.charAt(end);
-                if (Character.isLetterOrDigit(next) || next == '-') return "";
-            }
-            return "no-route";
-        }
+        String noRoute = wholeToken(cause, start, "no-route");
+        if (!noRoute.isEmpty()) return noRoute;
+        // "walk-failed" is the mining session's unsafe-passage refusal: the plan could not walk to the block, so the
+        // next attempt along the same route ends the same way. Without it an explore step replans the same walk until
+        // the step cap instead of reporting the blocked way.
+        String walkFailed = wholeToken(cause, start, "walk-failed");
+        if (!walkFailed.isEmpty()) return walkFailed;
         if (!cause.startsWith("return-", start)) return "";
         int end = start;
         while (end < cause.length()) {
@@ -154,6 +154,17 @@ public final class AcquisitionAttempts {
             end++;
         }
         return cause.substring(start, end);
+    }
+
+    /** The token at {@code start} when it ends as a whole word, else empty; a longer token is a different refusal. */
+    private static String wholeToken(String cause, int start, String token) {
+        if (!cause.startsWith(token, start)) return "";
+        int end = start + token.length();
+        if (end < cause.length()) {
+            char next = cause.charAt(end);
+            if (Character.isLetterOrDigit(next) || next == '-') return "";
+        }
+        return token;
     }
 
     /** How many times this exact source failed in this acquisition. */

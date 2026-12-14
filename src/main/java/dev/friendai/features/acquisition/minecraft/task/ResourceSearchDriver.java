@@ -548,9 +548,12 @@ public final class ResourceSearchDriver implements Task {
             }
             if (miningStatus == TaskStatus.RUNNING) return TaskStatus.RUNNING;
             String legSummary = miningSearch.resultSummary();
+            // The typed refusal is what lets a repeated blocked route stop the acquisition; the full debug status
+            // carries coordinates and counts and must not travel with it.
+            String legWhy = SearchFailureText.whyToken(miningSearch.debugStatus());
             stopMiningSearch(context);
             session.advance(input(context, null, SearchSession.LegOutcome.ARRIVED, false, 0));
-            returnFailureReason = SearchFailureText.miningLeg(target.label(), legSummary, "");
+            returnFailureReason = SearchFailureText.miningLeg(target.label(), legSummary, legWhy);
             if (!found) {
                 summary = diagnostic(returnFailureReason);
                 session.advance(input(context, null, SearchSession.LegOutcome.NONE, false, 0));
