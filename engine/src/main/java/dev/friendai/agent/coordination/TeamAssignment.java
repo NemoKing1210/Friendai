@@ -1,6 +1,9 @@
 package dev.friendai.agent.coordination;
 
 import dev.friendai.execution.TaskWorkResult;
+import dev.friendai.execution.queue.Job;
+import dev.friendai.execution.queue.JobQueue;
+import dev.friendai.execution.queue.JobState;
 import dev.friendai.foundation.companion.CompanionId;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -39,6 +42,18 @@ public final class TeamAssignment {
         public String tool() {
             return tool;
         }
+
+        /**
+         * The workload a flat order's first tool name stands for. An order is only divisible when this policy knows
+         * how to partition its targets; every other tool runs whole on one worker.
+         */
+        public static Workload ofTool(String tool) {
+            if (tool == null) return UNSUPPORTED;
+            for (Workload workload : values()) {
+                if (!workload.tool.isEmpty() && workload.tool.equals(tool.strip())) return workload;
+            }
+            return UNSUPPORTED;
+        }
     }
 
     /** A block position in the pure layer. */
@@ -76,6 +91,17 @@ public final class TeamAssignment {
                 if (other.footprint.contains(cell)) return true;
             }
             return false;
+        }
+    }
+
+    /**
+     * Which workers one owner may put on one order right now, measured by the world adapter: a body that is loaded,
+     * not paused by the owner and not already running its own work. Distance and claims are filled in per target,
+     * because a group moves together and any one of its targets being claimed excludes the whole worker.
+     */
+    public record Candidate(CompanionId id, boolean present, boolean paused, boolean busy, long creationOrder) {
+        public Candidate {
+            if (id == null) throw new IllegalArgumentException("id");
         }
     }
 
@@ -179,6 +205,10 @@ public final class TeamAssignment {
         public int remaining() {
             return requested - verified;
         }
+
+        public boolean complete() {
+            return remaining() == 0;
+        }
     }
 
     /**
@@ -206,6 +236,143 @@ public final class TeamAssignment {
 
         public static StopRequest assignment(UUID id) {
             return new StopRequest(Scope.ASSIGNMENT, id);
+        }
+    }
+
+    /**
+     * The exact reserved target a job's tool arguments name, in this policy's own terms, or null for any job that is
+     * not an exact-target felling. This is the durable identity a team order carries across a restart: the job's own
+     * arguments, never a second store.
+     */
+    public static WorkTarget targetOf(Job job) {
+        if (job == null
+                || job.args() == null
+                || !Workload.TREE_FELLING.tool().equals(job.tool())
+                || !job.args().has("target")
+                || !job.args().get("target").isJsonObject()) {
+            return null;
+        }
+        try {
+            var target = job.args().getAsJsonObject("target");
+            String dimension = target.has("dimension") ? target.get("dimension").getAsString() : "";
+            Cell base = new Cell(
+                    target.get("base_x").getAsInt(),
+                    target.get("base_y").getAsInt(),
+                    target.get("base_z").getAsInt());
+            List<Cell> logs = new ArrayList<>();
+            for (var element : target.getAsJsonArray("logs")) {
+                var log = element.getAsJsonObject();
+                logs.add(new Cell(
+                        log.get("x").getAsInt(),
+                        log.get("y").getAsInt(),
+                        log.get("z").getAsInt()));
+            }
+            return new WorkTarget(dimension, base, logs);
+        } catch (RuntimeException malformed) {
+            return null;
+        }
+    }
+
+    /**
+     * The first target that no queue already names, live or settled; null when every target has a row. A restart
+     * re-reads the same queues and reaches the same answer, so it neither repeats finished work nor loses an
+     * unfinished reservation.
+     */
+    public static WorkTarget nextUnreserved(List<WorkTarget> targets, List<List<Job>> jobsByWorker) {
+        if (targets == null) return null;
+        for (WorkTarget target : targets) {
+            if (jobNaming(jobsByWorker, target) == null) return target;
+        }
+        return null;
+    }
+
+    /**
+     * What a restart may do with a reserved job whose work it finds again: still queued or running, settled with its
+     * whole receipt verified, settled with no receipt at all (safe to queue again from the start), or settled with
+     * only part of its work measured, which is uncertain and stays visibly blocked instead of being repeated.
+     */
+    public static Resume resumeOf(Job job, List<Outcome> receipts) {
+        if (job != null && Job.TEAM_STOPPED.equals(job.result())) return Resume.STOPPED;
+        if (job == null || !JobQueue.terminal(job)) return Resume.PENDING;
+        if (job.state() == JobState.DONE && receipts != null && !receipts.isEmpty()) {
+            boolean complete = true;
+            for (Outcome outcome : receipts) complete &= outcome.complete();
+            if (complete) return Resume.FINISHED;
+        }
+        if (receipts == null || receipts.isEmpty()) return Resume.REQUEUE;
+        return Resume.BLOCKED;
+    }
+
+    private static Job jobNaming(List<List<Job>> jobsByWorker, WorkTarget target) {
+        if (jobsByWorker == null) return null;
+        for (List<Job> jobs : jobsByWorker) {
+            if (jobs == null) continue;
+            for (Job job : jobs) {
+                if (target.equals(targetOf(job))) return job;
+            }
+        }
+        return null;
+    }
+
+    /** What a restart may do with a saved reserved job. */
+    public enum Resume {
+        /** Still queued or running: the queue itself carries it. */
+        PENDING,
+        /** Settled with every line verified: nothing is repeated and the receipt already counts. */
+        FINISHED,
+        /** Settled with no receipt: the reserved target may be queued again from its start. */
+        REQUEUE,
+        /** Settled with a partial receipt: part of its work may have landed, so it is parked as visibly blocked. */
+        BLOCKED,
+        /** The owner stopped the team order: admission stays closed across a restart and work is never re-queued. */
+        STOPPED
+    }
+
+    /**
+     * The live body that speaks for the order: the earliest eligible candidate in the coordinator's dimension. A
+     * restart re-derives it from the same facts, so a late answer from a previous speaker is recognized as stale.
+     */
+    public static CompanionId speakingCoordinator(List<Candidate> candidates) {
+        return eligible(candidates).stream().map(Candidate::id).findFirst().orElse(null);
+    }
+
+    private static List<Candidate> eligible(List<Candidate> candidates) {
+        if (candidates == null) return List.of();
+        return candidates.stream()
+                .filter(candidate -> candidate.present() && !candidate.paused() && !candidate.busy())
+                .sorted(java.util.Comparator.comparingLong(Candidate::creationOrder)
+                        .thenComparing(Candidate::id))
+                .toList();
+    }
+
+    /**
+     * An explicit stop of team work, kept as facts a restart can re-read: the assignments it closed and their workers.
+     * A team-stop stops each of those workers and, more importantly, closes admission for those assignment ids so a
+     * reconnection or a reload cannot silently re-queue a closed order; an independent order on a shared body is not
+     * named here and keeps running.
+     */
+    public record TeamStop(List<UUID> assignmentIds, List<CompanionId> workers, long closedAtTick) {
+        public TeamStop {
+            assignmentIds = assignmentIds == null ? List.of() : List.copyOf(assignmentIds);
+            workers = workers == null ? List.of() : List.copyOf(workers);
+        }
+
+        /** The same stop after one more assignment was closed. */
+        public TeamStop closing(Assignment assignment) {
+            if (assignment == null || assignmentIds.contains(assignment.assignmentId())) return this;
+            List<UUID> ids = new ArrayList<>(assignmentIds);
+            ids.add(assignment.assignmentId());
+            List<CompanionId> bodies = new ArrayList<>(workers);
+            if (!bodies.contains(assignment.worker())) bodies.add(assignment.worker());
+            return new TeamStop(ids, bodies, closedAtTick);
+        }
+
+        public boolean closed(Assignment assignment) {
+            return assignment != null && assignmentIds.contains(assignment.assignmentId());
+        }
+
+        public boolean touches(CompanionId worker) {
+            return worker != null && workers.contains(worker);
         }
     }
 

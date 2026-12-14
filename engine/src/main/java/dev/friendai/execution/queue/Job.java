@@ -37,6 +37,8 @@ public record Job(
     public static final String UNREADABLE_PROGRESS_RESULT = "saved progress could not be read";
     /** A step the owner chose not to run; it is not the same as a step the plan did not need. */
     public static final String SKIP_OWNER = "skipped by the owner";
+    /** A reserved assignment the owner stopped with its team order; a restart may never re-queue it. */
+    public static final String TEAM_STOPPED = "stopped with the team order";
     /** A step whose guard was confirmed unmet, so the plan never needed it. */
     public static final String SKIP_CONDITION = "condition not met";
 

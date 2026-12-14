@@ -2,6 +2,7 @@ package dev.friendai.agent.coordination;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +15,8 @@ import dev.friendai.agent.coordination.TeamAssignment.WorkTarget;
 import dev.friendai.agent.coordination.TeamAssignment.WorkerFacts;
 import dev.friendai.agent.coordination.TeamAssignment.Workload;
 import dev.friendai.execution.TaskWorkResult;
+import dev.friendai.execution.queue.Job;
+import dev.friendai.execution.queue.JobState;
 import dev.friendai.foundation.companion.CompanionId;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -200,6 +203,193 @@ final class TeamAssignmentTest {
         assertEquals(11, report.verified());
         assertEquals(4, report.remaining());
         assertEquals(1, report.workers(), "one worker with two trees is still one worker");
+    }
+
+    @Test
+    void onlyAKnownPartitionableToolIsDividedAndAnythingElseStaysWhole() {
+        assertEquals(Workload.TREE_FELLING, Workload.ofTool("fell_tree"));
+        assertEquals(Workload.TREE_FELLING, Workload.ofTool(" fell_tree "));
+        assertEquals(Workload.UNSUPPORTED, Workload.ofTool("mine_blocks"), "mining does not partition targets yet");
+        assertEquals(Workload.UNSUPPORTED, Workload.ofTool(null));
+
+        Decision whole = TeamAssignment.allocate(
+                new TeamOrder(Workload.ofTool("build_blueprint"), 0),
+                List.of(idle(1, 3), idle(2, 3)),
+                List.of(dataTarget(1), dataTarget(2)));
+        assertEquals(Decision.Kind.SINGLE_WORKER, whole.kind(), "unknown work runs once, under one worker");
+        assertEquals(1, whole.assignments().size());
+    }
+
+    /** The reserved target survives as long as the job row does: it is read back from the job's own arguments. */
+    @Test
+    void aReservedTargetIsRecoveredFromTheJobArgumentsThemselves() {
+        WorkTarget original = tree(10, 10);
+        Job job = jobWithTarget(original);
+        assertEquals(original, TeamAssignment.targetOf(job), "the same token comes back from the same job row");
+        assertEquals(
+                TeamAssignment.assignmentId(id(1), original),
+                TeamAssignment.assignmentId(id(1), TeamAssignment.targetOf(job)),
+                "a recheck after a restart computes the assignment token it computed before");
+
+        assertNull(TeamAssignment.targetOf(null));
+        assertNull(
+                TeamAssignment.targetOf(new Job(
+                        1,
+                        0,
+                        "mine_blocks",
+                        new com.google.gson.JsonObject(),
+                        0,
+                        false,
+                        1,
+                        dev.friendai.execution.queue.JobState.PENDING,
+                        List.of(),
+                        dev.friendai.execution.queue.GuardAction.WAIT,
+                        dev.friendai.execution.queue.FailurePolicy.ASK,
+                        1,
+                        0,
+                        List.of(),
+                        "",
+                        0)),
+                "another tool carries no reserved target");
+        assertNull(TeamAssignment.targetOf(jobWithTarget(null)), "a job without the argument carries nothing");
+    }
+
+    @Test
+    void theFirstUnreservedTargetSkipsWhatAnyQueueAlreadyNames() {
+        WorkTarget first = tree(10, 10);
+        WorkTarget second = tree(30, 10);
+        WorkTarget third = tree(50, 10);
+        List<Job> workerA = List.of(jobWithTarget(first));
+        List<Job> workerB = List.of(jobWithTarget(second));
+
+        assertEquals(third, TeamAssignment.nextUnreserved(List.of(first, second, third), List.of(workerA, workerB)));
+        assertNull(TeamAssignment.nextUnreserved(List.of(first, second), List.of(workerA, workerB)), "all settled");
+        // A finished row still reserves its tree: a restart does not repeat it, and the next tree is the rest.
+        assertEquals(third, TeamAssignment.nextUnreserved(List.of(first, second, third), List.of(workerA, workerB)));
+        assertNull(TeamAssignment.nextUnreserved(null, List.of(workerA)), "no order carries no target");
+    }
+
+    private static Job jobWithTarget(WorkTarget target) {
+        com.google.gson.JsonObject args = new com.google.gson.JsonObject();
+        if (target != null) {
+            com.google.gson.JsonObject t = new com.google.gson.JsonObject();
+            t.addProperty("dimension", target.dimension());
+            t.addProperty("base_x", target.base().x());
+            t.addProperty("base_y", target.base().y());
+            t.addProperty("base_z", target.base().z());
+            com.google.gson.JsonArray logs = new com.google.gson.JsonArray();
+            for (Cell cell : target.footprint()) {
+                com.google.gson.JsonObject log = new com.google.gson.JsonObject();
+                log.addProperty("x", cell.x());
+                log.addProperty("y", cell.y());
+                log.addProperty("z", cell.z());
+                logs.add(log);
+            }
+            t.add("logs", logs);
+            args.add("target", t);
+        }
+        return new Job(
+                7,
+                0,
+                "fell_tree",
+                args,
+                0,
+                false,
+                1,
+                dev.friendai.execution.queue.JobState.PENDING,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                dev.friendai.execution.queue.FailurePolicy.ASK,
+                1,
+                0,
+                List.of(),
+                "",
+                0);
+    }
+
+    @Test
+    void theSpeakingCoordinatorIsTheEarliestEligibleBodyNotTheNearest() {
+        List<TeamAssignment.Candidate> candidates = List.of(
+                new TeamAssignment.Candidate(id(3), true, false, false, 30),
+                new TeamAssignment.Candidate(id(1), true, false, false, 10),
+                new TeamAssignment.Candidate(id(2), true, true, false, 5),
+                new TeamAssignment.Candidate(id(4), false, false, false, 1));
+        assertEquals(
+                id(1), TeamAssignment.speakingCoordinator(candidates), "paused, down and later bodies do not speak");
+        assertEquals(
+                id(3),
+                TeamAssignment.speakingCoordinator(List.of(candidates.get(0), candidates.get(2))),
+                "the next eligible body takes over once the first is paused");
+        assertNull(
+                TeamAssignment.speakingCoordinator(List.of(candidates.get(2), candidates.get(3))),
+                "nobody is eligible");
+        assertNull(TeamAssignment.speakingCoordinator(null));
+    }
+
+    @Test
+    void aSavedReservedJobIsRepeatedOnlyWhenNothingOfItWasMeasured() {
+        TeamAssignment.AssignmentRef ref = new TeamAssignment.AssignmentRef(UUID.randomUUID(), id(1), 7);
+        Job running = jobWithTarget(tree(10, 10));
+        assertEquals(
+                TeamAssignment.Resume.PENDING, TeamAssignment.resumeOf(running, List.of()), "the queue carries it");
+
+        Job settled = settledJob(JobState.DONE, "felled 5 of 5 oak logs");
+        assertEquals(
+                TeamAssignment.Resume.REQUEUE,
+                TeamAssignment.resumeOf(settled, List.of()),
+                "a settled job that measured nothing may be queued again from its start");
+        assertEquals(
+                TeamAssignment.Resume.BLOCKED,
+                TeamAssignment.resumeOf(settled, List.of(new Outcome(ref, "minecraft:oak_log", 5, 2, false))),
+                "part of the work may have landed, so a repeat would harvest twice");
+        assertEquals(
+                TeamAssignment.Resume.FINISHED,
+                TeamAssignment.resumeOf(settled, List.of(new Outcome(ref, "minecraft:oak_log", 5, 5, false))),
+                "a fully verified row is proof it finished");
+        assertEquals(TeamAssignment.Resume.PENDING, TeamAssignment.resumeOf(null, List.of()), "no row is no dismissal");
+        Job stopped = settledJob(JobState.CANCELLED, Job.TEAM_STOPPED);
+        assertEquals(
+                TeamAssignment.Resume.STOPPED,
+                TeamAssignment.resumeOf(stopped, List.of()),
+                "the owner's team stop stays closed even when the row measured nothing");
+        assertEquals(
+                TeamAssignment.Resume.STOPPED,
+                TeamAssignment.resumeOf(stopped, List.of(new Outcome(ref, "minecraft:oak_log", 5, 2, false))),
+                "a stopped row is never re-queued, whatever it had measured");
+    }
+
+    private static Job settledJob(dev.friendai.execution.queue.JobState state, String result) {
+        return new Job(
+                8,
+                0,
+                "fell_tree",
+                new com.google.gson.JsonObject(),
+                0,
+                false,
+                1,
+                state,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                dev.friendai.execution.queue.FailurePolicy.ASK,
+                1,
+                1,
+                List.of(),
+                result,
+                0);
+    }
+
+    @Test
+    void aTeamStopClosesItsOwnAssignmentsAndLeavesOtherWorkOnTheSameBodyAlone() {
+        Assignment mine = new Assignment(UUID.randomUUID(), id(1), tree(10, 10));
+        Assignment other = new Assignment(UUID.randomUUID(), id(1), tree(30, 10));
+        TeamAssignment.TeamStop stop = new TeamAssignment.TeamStop(List.of(), List.of(), 40).closing(mine);
+
+        assertTrue(stop.closed(mine), "the stopped order is closed");
+        assertFalse(stop.closed(other), "another order on the same body stays open");
+        assertTrue(stop.touches(id(1)), "its worker is named, so it can be stopped without touching the other order");
+        assertFalse(stop.touches(id(2)));
+        assertEquals(40, stop.closedAtTick());
+        assertEquals(stop, stop.closing(mine), "closing twice is the same fact");
     }
 
     @Test
