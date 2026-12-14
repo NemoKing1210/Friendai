@@ -49,16 +49,13 @@ public class CompanionRenderer
     private static final double THOUGHT_HEIGHT = 0.6;
     /** The mood mark sits just above the thought bubble so the two never overlap. */
     private static final double MOOD_HEIGHT = 0.9;
-    /** The microphone badge while the companion's voice plays here, in the mood mark's slot. The two never share it. */
+    /** The microphone while the companion's voice plays here, in the mood mark's slot. The two never share it. */
     private static final Identifier SPEAKING_TEXTURE = FriendaiMod.id("textures/entity/speaking_mic.png");
 
     private static final RenderType SPEAKING_RENDER_TYPE = RenderTypes.entityTranslucentEmissive(SPEAKING_TEXTURE);
 
-    private static final float SPEAKING_SCALE = 0.68F;
-    /** The texture holds four frames side by side, each a step of the badge's breathing halo. */
-    private static final int SPEAKING_FRAMES = 4;
-
-    private static final float TICKS_PER_SPEAKING_FRAME = 3.0F;
+    /** Small enough to sit beside the name tag like another player-made mark rather than a HUD badge. */
+    private static final float SPEAKING_SCALE = 0.45F;
 
     public CompanionRenderer(EntityRendererProvider.Context context) {
         super(context, new CompanionModel(context.bakeLayer(ModelLayers.PLAYER)), 0.5F);
@@ -225,30 +222,23 @@ public class CompanionRenderer
     }
 
     /**
-     * Draws the microphone badge over the head as a camera-facing quad. It bobs gently, breathes through the four
-     * halo frames in the texture, and fades with the indicator, so a reply of several sentences reads as one
-     * continuous speech instead of a blinking icon.
+     * Draws a small, flat microphone over the head as a camera-facing quad. It stays still and only fades with the
+     * indicator, so a reply of several sentences reads as one continuous speech instead of a blinking icon.
      */
     private static void submitSpeaking(
             CompanionRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         float alpha = Math.min(1.0F, state.speakingAlpha);
-        int frame = Math.floorMod((int) (state.ageInTicks / TICKS_PER_SPEAKING_FRAME), SPEAKING_FRAMES);
-        float u0 = frame / (float) SPEAKING_FRAMES;
-        float u1 = (frame + 1) / (float) SPEAKING_FRAMES;
-        float bob = Mth.sin(state.ageInTicks * 0.15F) * 0.02F;
-        float pulse = 1.0F + 0.035F * Mth.sin(state.ageInTicks * 0.45F);
-        float scale = SPEAKING_SCALE * pulse;
         int vertexAlpha = Math.round(alpha * 255.0F);
         int lightCoords = LightCoordsUtil.lightCoordsWithEmission(state.lightCoords, 2);
         poseStack.pushPose();
-        poseStack.translate(0.0F, (float) (state.boundingBoxHeight + MOOD_HEIGHT + bob), 0.0F);
+        poseStack.translate(0.0F, (float) (state.boundingBoxHeight + MOOD_HEIGHT), 0.0F);
         poseStack.rotate(camera.orientation);
-        poseStack.scale(scale, scale, scale);
+        poseStack.scale(SPEAKING_SCALE, SPEAKING_SCALE, SPEAKING_SCALE);
         collector.submitCustomGeometry(poseStack, SPEAKING_RENDER_TYPE, (pose, buffer) -> {
-            vertex(buffer, pose, -0.5F, 0.5F, u0, 0.0F, lightCoords, vertexAlpha);
-            vertex(buffer, pose, 0.5F, 0.5F, u1, 0.0F, lightCoords, vertexAlpha);
-            vertex(buffer, pose, 0.5F, -0.5F, u1, 1.0F, lightCoords, vertexAlpha);
-            vertex(buffer, pose, -0.5F, -0.5F, u0, 1.0F, lightCoords, vertexAlpha);
+            vertex(buffer, pose, -0.5F, 0.5F, 0.0F, 0.0F, lightCoords, vertexAlpha);
+            vertex(buffer, pose, 0.5F, 0.5F, 1.0F, 0.0F, lightCoords, vertexAlpha);
+            vertex(buffer, pose, 0.5F, -0.5F, 1.0F, 1.0F, lightCoords, vertexAlpha);
+            vertex(buffer, pose, -0.5F, -0.5F, 0.0F, 1.0F, lightCoords, vertexAlpha);
         });
         poseStack.popPose();
     }
