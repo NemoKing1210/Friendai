@@ -1326,8 +1326,18 @@ class CompanionBrainTest {
         });
         gateway.enqueue(text("[silent]"));
         brain.post(new BrainEvent.GoalTick("stone tools", List.of("stone pickaxe")));
-        assertEquals(List.of(UserMessage.of("friendai.companion.goal_blocked", "stone tools")), speaker.messages);
+        assertEquals(List.of(UserMessage.of("friendai.companion.goal_blocked")), speaker.messages);
         assertEquals(List.of("delivered"), ends, "the answered nudge ends the turn in the log");
+    }
+
+    @Test
+    void theIdleGoalNudgeStaysQuietWhenTheOwnerJustHeardALine() {
+        gateway.enqueue(text("I'm still looking for iron."));
+        brain.post(new BrainEvent.TaskFinished(1, "search_resource", false, "not ready"));
+        gateway.enqueue(text("[silent]"));
+        brain.post(new BrainEvent.GoalTick("stone tools", List.of("stone pickaxe")));
+        assertEquals(List.of("I'm still looking for iron."), speaker.said);
+        assertTrue(speaker.messages.isEmpty(), "a fresh line from the companion is enough; no status template");
     }
 
     @Test

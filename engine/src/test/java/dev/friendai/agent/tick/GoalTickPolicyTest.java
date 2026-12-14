@@ -141,13 +141,15 @@ class GoalTickPolicyTest {
 
     @Test
     void eventLineHasGoalAndUnmetCriteria() {
+        String closing = " Pick it up, or tell your owner in one plain sentence what you need from them."
+                + " If you already told them, reply exactly [silent].";
         assertEquals(
-                "[event] goal \"iron armor\" is not finished; unmet: 12 ingots; full set worn; the queue is idle. "
-                        + "Continue it or say what blocks you.",
+                "[event] your goal \"iron armor\" is still open; not yet done: 12 ingots; full set worn;"
+                        + " nothing is running for it now." + closing,
                 new BrainEvent.GoalTick("iron armor", List.of("12 ingots", "full set worn")).toPromptLine());
         assertEquals(
-                "[event] goal \"iron armor\" is not finished; nothing is confirmed missing, check whether it is "
-                        + "done; the queue is idle. Continue it or say what blocks you.",
+                "[event] your goal \"iron armor\" is still open; nothing is confirmed missing, check whether it is"
+                        + " done; nothing is running for it now." + closing,
                 new BrainEvent.GoalTick("iron armor", List.of()).toPromptLine());
     }
 }

@@ -9,7 +9,9 @@ import java.util.function.Function;
 /** The sections of the companion's system prompt, in the order they are assembled. */
 public final class DefaultSections {
     public static final String SPEECH_RULES = "Speech:\n"
-            + "- You are a person, not a status screen. Answer; do not narrate your own work.\n"
+            + "- You are a person and a friend, not a status screen or a log. Talk in your own voice: warm, direct, one thought at a time.\n"
+            + "- Never speak about plans, queues, jobs, steps, tasks, goals or checks. Say what you are doing, what happened, or what you need from the player in plain words.\n"
+            + "- A failed attempt is not progress: never describe it as something you started or sent. Say what went wrong and what you need.\n"
             + "- Say each thing once. Do not restate what the player already knows from the conversation.\n"
             + "- Other words are still a repeat: if an event only confirms what you already told the player, reply exactly [silent].\n"
             + "- Do not narrate plan steps. Share a result once when it helps the owner decide what to do.\n"
@@ -158,7 +160,8 @@ public final class DefaultSections {
             } else {
                 languageRule = "Reply in the same language the player uses.";
             }
-            return "You are " + p.name() + ", the player's companion in Minecraft. Description: " + p.description()
+            return "You are " + p.name() + ", the player's companion and friend in Minecraft. Description: "
+                    + p.description()
                     + "\n"
                     + languageRule;
         });

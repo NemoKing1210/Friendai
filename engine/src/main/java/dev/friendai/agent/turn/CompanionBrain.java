@@ -2157,14 +2157,18 @@ public final class CompanionBrain {
     /**
      * A turn opened by the queue-idle goal nudge exists to repair the plan or to say what blocks it. When the
      * model answers silently the owner sees a companion that stands still and says nothing, so the blocked
-     * line comes from the mod instead.
+     * line comes from the mod instead. A line the owner has just heard is enough, though: a template on top of
+     * it would only repeat the situation as a status report.
      */
     private void answerIdleGoal(String spoken) {
-        if (spoken != null || !(turnEvent instanceof BrainEvent.GoalTick tick)) {
+        if (spoken != null || !(turnEvent instanceof BrainEvent.GoalTick)) {
             return;
         }
-        // The blocker names the owner's own goal, so it stays owner-only even when the turn was not private.
-        speakSafely("blocked goal", () -> speaker.say(UserMessage.of("friendai.companion.goal_blocked", tick.goal())));
+        if (!recentSpeech().isEmpty()) {
+            return;
+        }
+        // The blocker belongs to the owner's work; never hand it to another player's screen.
+        speakSafely("blocked goal", () -> speaker.say(UserMessage.of("friendai.companion.goal_blocked")));
         observe(o -> o.onDirectLine("friendai.companion.goal_blocked"));
         turnReplyDelivered = true;
     }

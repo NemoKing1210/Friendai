@@ -293,9 +293,10 @@ public sealed interface BrainEvent {
         public String toPromptLine() {
             String state = unmet.isEmpty()
                     ? "nothing is confirmed missing, check whether it is done"
-                    : "unmet: " + String.join("; ", unmet);
-            return "[event] goal \"" + goal + "\" is not finished; " + state
-                    + "; the queue is idle. Continue it or say what blocks you.";
+                    : "not yet done: " + String.join("; ", unmet);
+            return "[event] your goal \"" + goal + "\" is still open; " + state
+                    + "; nothing is running for it now. Pick it up, or tell your owner in one plain sentence what you"
+                    + " need from them. If you already told them, reply exactly [silent].";
         }
     }
 
