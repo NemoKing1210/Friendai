@@ -49,6 +49,16 @@ class MissionSectionTest {
     }
 
     @Test
+    void theGoalIdIsShownSoTheModelCanNameIt() {
+        String block = MissionText.render(new GoalView("bring logs", List.of(), "", "", RiskClass.SAFE, "", 2, false));
+        assertTrue(block.contains("- Goal #2: bring logs (risk: safe)"), block);
+        assertTrue(
+                MissionText.render(new GoalView("no id", List.of(), "", "", RiskClass.SAFE))
+                        .contains("- Goal: no id"),
+                "a view without an id keeps the older wording instead of printing #0");
+    }
+
+    @Test
     void emptyViewRendersNothing() {
         assertFalse(prompt(AccessLevel.OWNER, GoalView.EMPTY).contains("Mission:"));
         assertEquals("", MissionText.render(GoalView.EMPTY));

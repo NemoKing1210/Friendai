@@ -318,7 +318,7 @@ class GoalBoardTest {
                 board.view("", items(Map.of()), List.of(), due + 2 * GoalDeadline.TICKS_PER_MINUTE)
                         .deadline());
         assertTrue(MissionText.render(board.view("", items(Map.of()), List.of(), 1_000))
-                .contains("- Goal: bring logs (risk: safe; due in 5 minutes)"));
+                .contains("- Goal #1: bring logs (risk: safe; due in 5 minutes)"));
     }
 
     @Test
@@ -328,7 +328,7 @@ class GoalBoardTest {
         assertEquals(0L, board.primary().orElseThrow().deadlineTick());
         assertEquals("", board.view("", items(Map.of()), List.of(), 1_000).deadline());
         assertTrue(MissionText.render(board.view("", items(Map.of()), List.of(), 1_000))
-                .contains("- Goal: bring logs (risk: safe)"));
+                .contains("- Goal #1: bring logs (risk: safe)"));
     }
 
     @Test

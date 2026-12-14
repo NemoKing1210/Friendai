@@ -22,10 +22,13 @@ public final class MissionText {
         }
         StringBuilder out = new StringBuilder("Mission:");
         if (hasGoal) {
-            out.append("\n- Goal: ")
-                    .append(view.text())
-                    .append(" (")
-                    .append(view.risk().token());
+            // The id is what update_goal and finish_goal take; a view without one (a planner-only goal) keeps the
+            // older wording instead of printing "#0".
+            out.append("\n- Goal");
+            if (view.goalId() > 0) {
+                out.append(" #").append(view.goalId());
+            }
+            out.append(": ").append(view.text()).append(" (").append(view.risk().token());
             if (!view.deadline().isBlank()) {
                 out.append("; ").append(view.deadline());
             }
