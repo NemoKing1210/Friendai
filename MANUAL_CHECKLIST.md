@@ -1019,6 +1019,9 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       silence.
 - [ ] Name one companion first ("Ember, everyone come here" is not a crew line; "Everyone, Ember, come here" is
       Ember's order): the named companion takes it and no refusal appears.
+- [ ] With two players online, each leaving their companion at its default name, type "Friendai, hello" as each one:
+      each player's own nearby companion answers and the other player's does not, and neither line is dropped as
+      ambiguous.
 
 ## Saving settings keeps companion names
 
