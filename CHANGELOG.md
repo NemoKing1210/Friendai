@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.244.1] - 2026-12-15
+
+### Changed
+
+- The companion no longer writes mining progress messages like "Descending safely" above your hotbar while it gathers resources.
+
 ## [0.244.0] - 2026-12-14
 
 ### Added

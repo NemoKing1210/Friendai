@@ -1213,16 +1213,6 @@ public final class MiningSession {
             return;
         }
         phase = next;
-        UserMessage message = UserMessage.of(
-                switch (next) {
-                    case "approach" -> "friendai.mining.phase.approach";
-                    case "descend" -> "friendai.mining.phase.descend";
-                    case "tunnel" -> "friendai.mining.phase.tunnel";
-                    case "ascend" -> "friendai.mining.phase.ascend";
-                    case "extract" -> "friendai.mining.phase.extract";
-                    default -> "friendai.mining.phase.approach";
-                });
-        companion.owner().ifPresent(player -> player.sendSystemMessage(Components.of(message), true));
     }
 
     /** The shared per-tick search slice: mining and exploration searches obey the same server-wide allowance. */
