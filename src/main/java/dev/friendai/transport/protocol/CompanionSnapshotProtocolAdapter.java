@@ -11,6 +11,10 @@ public final class CompanionSnapshotProtocolAdapter {
     private CompanionSnapshotProtocolAdapter() {}
 
     public static CompanionSnapshotView toProtocol(CompanionSnapshot snapshot) {
+        return toProtocol(snapshot, null);
+    }
+
+    public static CompanionSnapshotView toProtocol(CompanionSnapshot snapshot, CompanionSnapshotView.Target target) {
         List<CompanionSnapshotView.QueueItem> queue = snapshot.queue().stream()
                 .map(row -> new CompanionSnapshotView.QueueItem(
                         row.id(),
@@ -75,7 +79,8 @@ public final class CompanionSnapshotProtocolAdapter {
                 snapshot.currentPhase(),
                 snapshot.routine(),
                 snapshot.outline(),
-                snapshot.holdReason());
+                snapshot.holdReason(),
+                target);
     }
 
     public static CompanionSnapshot fromProtocol(CompanionSnapshotView view) {

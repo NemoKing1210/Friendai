@@ -34,10 +34,10 @@ final class ControlTab extends StatefulMenuTab {
     private static final int GOAL_HEIGHT = 20;
     private static final int GOAL_BUTTON = 64;
 
-    // The owner's unsent edit, kept across tab switches and screen rebuilds.
-    private static String goalDraft = "";
-    private static String goalSource = "";
-    private static long goalDraftId = Long.MIN_VALUE;
+    // The unsent edit belongs to this companion's Overview page.
+    private String goalDraft = "";
+    private String goalSource = "";
+    private long goalDraftId = Long.MIN_VALUE;
 
     private FlatButton summon;
     private FlatButton teleport;
@@ -56,7 +56,7 @@ final class ControlTab extends StatefulMenuTab {
     public void init(Host host, int left, int top, int width, int height) {
         // Six buttons, laid out by how many fit side by side: never narrower than 70 pixels each.
         int buttons = 6;
-        int columns = width >= buttons * 70 + (buttons - 1) * GAP ? buttons : 2;
+        int columns = width >= buttons * 70 + (buttons - 1) * GAP ? buttons : width >= 3 * 70 + 2 * GAP ? 3 : 2;
         int rows = (buttons + columns - 1) / columns;
         int buttonWidth = (width - (columns - 1) * GAP) / columns;
         buttonsTop = top + height - rows * BUTTON_HEIGHT - (rows - 1) * GAP;

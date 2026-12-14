@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class ProtocolCapabilities {
+    public static final String SNAPSHOT_TARGET = "friendai:control.snapshot_target";
     public static final int MAX_COUNT = 32;
     public static final int MAX_ID_BYTES = 64;
     private static final Pattern NAMESPACED_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
@@ -16,6 +17,7 @@ public final class ProtocolCapabilities {
             "friendai:control",
             "friendai:control.retry",
             "friendai:control.roster",
+            SNAPSHOT_TARGET,
             "friendai:memory",
             "friendai:places",
             "friendai:instructions",
@@ -51,6 +53,7 @@ public final class ProtocolCapabilities {
                 "friendai:control",
                 "friendai:control.retry",
                 "friendai:control.roster",
+                SNAPSHOT_TARGET,
                 "friendai:memory",
                 "friendai:places",
                 "friendai:instructions",

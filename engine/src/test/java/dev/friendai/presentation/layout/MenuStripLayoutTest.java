@@ -18,10 +18,21 @@ class MenuStripLayoutTest {
     }
 
     @Test
+    void theCreateButtonStaysAtTheRightWhenTheRosterChanges() {
+        MenuStripLayout.Rect create = row(0, 0).plus();
+
+        assertEquals(LEFT + WIDTH, create.right());
+        assertEquals(create, row(1, 0).plus());
+        assertEquals(create, row(30, 0).plus());
+    }
+
+    @Test
     void oneTabAndTheCreateButtonFitSideBySide() {
         MenuStripLayout.Row row = row(1, 0);
 
         assertEquals(1, row.tabs().size());
+        assertEquals(LEFT, row.tabs().getFirst().x());
+        assertTrue(row.tabs().getFirst().width() <= MenuStripLayout.MAX_TAB_WIDTH);
         assertEquals(MenuStripLayout.PLUS_WIDTH, row.plus().width());
         assertTrue(row.plus().x() >= row.tabs().getFirst().right(), "the create button never overlaps a tab");
         assertEquals(MenuStripLayout.HEIGHT, row.plus().height());
@@ -52,7 +63,8 @@ class MenuStripLayoutTest {
         for (MenuStripLayout.Rect tab : row.tabs()) {
             assertTrue(tab.width() >= MenuStripLayout.MIN_TAB_WIDTH, "a shown tab stays readable");
         }
-        assertTrue(row.overflow().right() <= row.plus().x(), "the overflow square sits between the tabs and +");
+        assertEquals(row.plus().height(), row.overflow().width());
+        assertEquals(row.plus().x() - MenuStripLayout.GAP, row.overflow().right());
     }
 
     @Test
@@ -62,6 +74,17 @@ class MenuStripLayoutTest {
         assertEquals(0, row.tabs().size());
         assertEquals(MenuStripLayout.PLUS_WIDTH, row.plus().width());
         assertTrue(row.plus().right() <= LEFT + 30);
+    }
+
+    @Test
+    void aCompactRowKeepsOneReadableTabAndBothControls() {
+        MenuStripLayout.Row row = MenuStripLayout.arrange(LEFT, 30, 88, 8, 7);
+
+        assertEquals(7, row.firstTab());
+        assertEquals(1, row.visibleTabs());
+        assertEquals(MenuStripLayout.MIN_TAB_WIDTH, row.tabs().getFirst().width());
+        assertTrue(row.tabs().getFirst().right() < row.overflow().x());
+        assertEquals(LEFT + 88, row.plus().right());
     }
 
     @Test
@@ -85,8 +108,6 @@ class MenuStripLayoutTest {
     void theLastCompanionIsReachedWithoutScrollingPastIt() {
         MenuStripLayout.Row row = row(12, 9);
 
-        // Twelve companions, ten slots including the overflow square: starting at nine would leave two unreachable,
-        // so the row backs up until its last tab is the owner's last companion.
         assertEquals(12, row.firstTab() + row.visibleTabs(), "the last companion is shown");
         assertTrue(row.firstTab() >= 0);
     }
@@ -104,6 +125,7 @@ class MenuStripLayoutTest {
         int visible = row(30, 0).visibleTabs();
 
         assertEquals(0, MenuStripLayout.pageFor(visible, visible, 30, 0), "a tab to the left pages back to the start");
+        assertEquals(3, MenuStripLayout.pageFor(4, visible, 30, 3), "the previous tab shifts the row by one");
         assertEquals(1, MenuStripLayout.pageFor(0, visible, 30, visible), "the next tab shifts the row by one");
         assertEquals(
                 30 - visible, MenuStripLayout.pageFor(0, visible, 30, 29), "the last page ends on the last companion");
