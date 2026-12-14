@@ -105,13 +105,8 @@ public class TeamBenchmarkTests {
             return;
         }
         GameTestSupport.platform(h, 56);
-        // The spec allows a benchmark to opt into a worker count above the shipped quota, naming the override: the
-        // run measures ten workers, which equals the default quota, so it is lifted for the run and restored after.
-        var runtime = GameTestSupport.runtime(h);
-        ServerConfig original = runtime.config();
-        ServerConfig lifted = new Gson().fromJson(new Gson().toJsonTree(original), ServerConfig.class);
-        lifted.companion.maxPerOwner = 0;
-        runtime.applyConfig(lifted);
+        // Ten workers is exactly the default owner quota (one primary plus nine creates), so the measured run needs
+        // no config override and cannot race a sibling test that changes the server-wide quota.
         ServerPlayer owner =
                 GameTestSupport.onlinePlayer(h, "team-bench", 26, 2, 28, true).player();
         Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
@@ -124,8 +119,6 @@ public class TeamBenchmarkTests {
                 writeReports(rows);
             } catch (IOException e) {
                 h.fail("benchmark report: " + e.getMessage());
-            } finally {
-                runtime.applyConfig(original);
             }
             h.succeed();
         });
@@ -143,11 +136,6 @@ public class TeamBenchmarkTests {
             return;
         }
         GameTestSupport.platform(h, 56);
-        var runtime = GameTestSupport.runtime(h);
-        ServerConfig original = runtime.config();
-        ServerConfig lifted = new Gson().fromJson(new Gson().toJsonTree(original), ServerConfig.class);
-        lifted.companion.maxPerOwner = 0;
-        runtime.applyConfig(lifted);
         ServerPlayer first =
                 GameTestSupport.onlinePlayer(h, "team-fair-a", 6, 2, 28, true).player();
         ServerPlayer second =
@@ -167,7 +155,6 @@ public class TeamBenchmarkTests {
                         ticks[0] >= 0 && ticks[1] >= 0,
                         "both owners' orders completed: ticks " + ticks[0] + ", " + ticks[1] + ", verified "
                                 + row.verified() + "/" + row.requested());
-                runtime.applyConfig(original);
                 h.succeed();
             }
         };
@@ -251,7 +238,7 @@ public class TeamBenchmarkTests {
         private int failed;
         private int verified;
         private long worstNanos;
-        private List<CompanionEntity> workers = List.of();
+        private List<CompanionEntity> crew = List.of();
         private List<TeamAssignment.WorkTarget> remaining = List.of();
 
         Drive(
@@ -277,8 +264,9 @@ public class TeamBenchmarkTests {
         void step() {
             if (countIndex >= counts.length) return;
             h.runAfterDelay(1, this::step);
-            if (workers.isEmpty()) {
-                workers = bodies(counts[countIndex]);
+            if (crew.isEmpty()) {
+                // One crew serves every count: creating a fresh crew per count would spend the owner's quota again.
+                crew = bodies(maxCount(counts));
                 runIndex = 0;
                 startRun();
             }
@@ -296,13 +284,24 @@ public class TeamBenchmarkTests {
             }
         }
 
+        /** The workers this count actually measures: the crew's first {@code counts[countIndex]} bodies. */
+        private List<CompanionEntity> workers() {
+            return crew.subList(0, counts[countIndex]);
+        }
+
         private void startRun() {
-            for (CompanionEntity worker : workers) {
+            int measured = counts[countIndex];
+            for (CompanionEntity worker : workers()) {
                 worker.executionCoordinator().clearQueue("benchmark run");
                 worker.inventory().clearContent();
                 worker.inventory().addItem(new ItemStack(Items.IRON_AXE));
                 receipts.computeIfAbsent(worker, ignored -> new ArrayList<>()).clear();
                 installSink(worker);
+            }
+            // Bodies beyond this count stay idle: they must not draw a tree or pick up a drop from the measured run.
+            for (CompanionEntity worker : crew.subList(measured, crew.size())) {
+                worker.executionCoordinator().clearQueue("benchmark idle");
+                worker.inventory().clearContent();
             }
             clearDrops();
             for (BlockPos base : bases) ReservedWorkRestartFixtures.oak(h, base);
@@ -334,8 +333,13 @@ public class TeamBenchmarkTests {
             Row row = summarize(counts[countIndex], runs.subList(WARM_RUNS, runs.size()));
             runs.clear();
             countIndex++;
-            workers = List.of();
             report.accept(row);
+            if (countIndex < counts.length) {
+                // The next count starts at once with the same crew; without this reset the empty run would be
+                // counted as a finished one and every later count would report zero ticks.
+                runIndex = 0;
+                startRun();
+            }
         }
 
         private int standingLogs() {
@@ -351,7 +355,7 @@ public class TeamBenchmarkTests {
 
         private void dispatchFreeWorkers() {
             if (remaining.isEmpty()) return;
-            for (CompanionEntity worker : workers) {
+            for (CompanionEntity worker : workers()) {
                 if (active.containsKey(worker) || remaining.isEmpty()) continue;
                 TeamAssignment.Decision decision = TeamAssignment.allocate(
                         new TeamAssignment.TeamOrder(TeamAssignment.Workload.TREE_FELLING, remaining.size()),
@@ -425,17 +429,28 @@ public class TeamBenchmarkTests {
         /** Clears only this order's own drop field, so a second order in the same arena keeps its pickups. */
         private void clearDrops() {
             ServerLevel level = h.getLevel();
-            BlockPos corner = h.absolutePos(new BlockPos(0, 0, 0));
-            AABB box = new AABB(
-                    corner.getX() - 4,
-                    corner.getY() - 2,
-                    corner.getZ() - 4,
-                    corner.getX() + 60,
-                    corner.getY() + 14,
-                    corner.getZ() + 60);
+            int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+            int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
+            for (BlockPos base : bases) {
+                BlockPos absolute = h.absolutePos(base);
+                minX = Math.min(minX, absolute.getX());
+                maxX = Math.max(maxX, absolute.getX());
+                minZ = Math.min(minZ, absolute.getZ());
+                maxZ = Math.max(maxZ, absolute.getZ());
+                minY = Math.min(minY, absolute.getY());
+                maxY = Math.max(maxY, absolute.getY());
+            }
+            AABB box = new AABB(minX - 3, minY - 1, minZ - 3, maxX + 4, maxY + 8, maxZ + 4);
             for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, box)) {
                 if (item.getItem().is(Items.OAK_LOG)) item.discard();
             }
+        }
+
+        private static int maxCount(int[] counts) {
+            int max = 0;
+            for (int count : counts) max = Math.max(max, count);
+            return max;
         }
 
         private List<CompanionEntity> bodies(int wanted) {
@@ -448,7 +463,8 @@ public class TeamBenchmarkTests {
                 var created = manager.create(owner, null);
                 if (!created.created()) {
                     throw new IllegalStateException("worker " + crew.size() + " refused: "
-                            + created.reason().orElse("ok"));
+                            + created.reason().orElse("ok") + "; counted " + manager.countedFor(owner.getUUID())
+                            + " of limit " + manager.limitPerOwner() + " for " + owner.getUUID());
                 }
                 crew.add(created.body().orElseThrow());
             }
