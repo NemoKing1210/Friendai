@@ -314,6 +314,8 @@ public final class MovementDebugRenderer {
                 Component.translatable("friendai.debug.step.place_block").getString();
             case "use_block" ->
                 Component.translatable("friendai.debug.step.use_block").getString();
+            case "use_bucket" ->
+                Component.translatable("friendai.debug.step.use_bucket").getString();
             case "build_structure" ->
                 Component.translatable("friendai.debug.step.build_structure").getString();
             case "build_special" ->

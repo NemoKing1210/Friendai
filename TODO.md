@@ -278,7 +278,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** Configure repeater delay and comparator mode at exact coordinates, verify the resulting signal in a test circuit, rerun idempotently, and refuse a protected or unreachable component.
 
-- [ ] **262. Use buckets for deliberate fluid work.**
+- [x] **262. Use buckets for deliberate fluid work.**
 
   **Files and steps.** `src/main/java/dev/friendai/features/fire/minecraft/FireHands.java:57` and `src/main/java/dev/friendai/task/interact/CompanionHands.java` already handle water and bucket use. Extend the interaction route with explicit source/cell selection, reach, protection and fluid footprint checks. Reuse rate limits and item reconciliation before integrating the action with farming or portal casting.
 

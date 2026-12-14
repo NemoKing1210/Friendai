@@ -448,6 +448,7 @@ public class ToolTests {
                 "interact_entity",
                 "mount",
                 "dismount",
+                "use_bucket",
                 "sleep",
                 "throw_item",
                 "extinguish_fire",

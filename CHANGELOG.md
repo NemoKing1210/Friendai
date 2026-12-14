@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.245.0] - 2026-12-15
+
+### Added
+
+- Your companion can now fill an empty bucket from a water source and pour it into a prepared field cell to irrigate crops. It walks to the source, checks that the water cannot flood the field, and reports exactly which item it gained or spent.
+
 ## [0.244.2] - 2026-12-15
 
 ### Fixed

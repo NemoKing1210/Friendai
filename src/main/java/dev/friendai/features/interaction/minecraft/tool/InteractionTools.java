@@ -8,6 +8,7 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.interaction.minecraft.task.BucketTask;
 import dev.friendai.features.interaction.minecraft.task.InteractEntityTask;
 import dev.friendai.features.interaction.minecraft.task.MountTask;
 import dev.friendai.features.interaction.minecraft.task.UseBlockTask;
@@ -68,6 +69,26 @@ public final class InteractionTools implements FeatureToolContributor {
         });
         registerTask(
                 registry,
+                "use_bucket",
+                "Fill an empty bucket from one water source, or pour a carried water bucket into one prepared "
+                        + "field cell. Fill takes the source at the given cell. Empty needs a hole with a solid floor "
+                        + "and solid, dry sides so the water cannot flood the field. "
+                        + "The result names the exact item exchange.",
+                SchemaBuilder.object()
+                        .enumeration(
+                                "action",
+                                "fill takes a source into an empty bucket; empty pours a carried water bucket.",
+                                "fill",
+                                "empty")
+                        .integer("x", "Cell X coordinate")
+                        .integer("y", "Cell Y coordinate")
+                        .integer("z", "Cell Z coordinate")
+                        .required("action", "x", "y", "z")
+                        .build(),
+                InteractionTools::useBucket,
+                true);
+        registerTask(
+                registry,
                 "use_block",
                 "Use a door, trapdoor, fence gate, lever or button at the given coordinates. "
                         + "With want, leave the block alone if it already matches. "
@@ -122,6 +143,21 @@ public final class InteractionTools implements FeatureToolContributor {
                 want,
                 delay,
                 mode);
+    }
+
+    private static Task useBucket(CompanionEntity companion, JsonObject a) {
+        int y = a.get("y").getAsInt();
+        int minY = companion.level().getMinY();
+        int maxY = companion.level().getMaxY();
+        if (y < minY || y > maxY) {
+            throw new IllegalArgumentException("y is outside the world (" + minY + ".." + maxY + ")");
+        }
+        BucketTask.Action action = switch (a.get("action").getAsString()) {
+            case "fill" -> BucketTask.Action.FILL;
+            case "empty" -> BucketTask.Action.EMPTY;
+            default -> throw new IllegalArgumentException("action must be fill or empty");
+        };
+        return new BucketTask(new BlockPos(a.get("x").getAsInt(), y, a.get("z").getAsInt()), action);
     }
 
     private static Task interactEntity(CompanionEntity c, JsonObject a) {

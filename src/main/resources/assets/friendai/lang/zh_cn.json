@@ -484,6 +484,7 @@
   "friendai.debug.step.mine_block_at": "破坏方块",
   "friendai.debug.step.place_block": "放置方块",
   "friendai.debug.step.use_block": "使用方块",
+  "friendai.debug.step.use_bucket": "使用桶",
   "friendai.debug.step.build_structure": "搭建结构",
   "friendai.debug.step.build_special": "搭建特殊结构",
   "friendai.debug.step.craft_item": "合成物品",
