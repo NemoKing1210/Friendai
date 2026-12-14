@@ -2,6 +2,7 @@ package dev.friendai.test;
 
 import dev.friendai.entity.BundledCompanionSkin;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.appearance.SkinHash;
@@ -21,10 +22,14 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 
@@ -221,8 +226,8 @@ public class SkinRenameTests {
         afterSkinWork(h, () -> {
             h.assertValueEqual(companion.getSkinHash(), canonicalHash(png), "the entity carries the skin hash");
             h.assertTrue(companion.isSlimSkin(), "the slim flag is synced");
-            var stored = GameTestSupport.runtime(h).skins().load(owner.getUUID());
-            h.assertTrue(stored.isPresent() && stored.get().slim(), "the skin is stored for the owner");
+            var stored = GameTestSupport.runtime(h).skins().load(skinKey(companion));
+            h.assertTrue(stored.isPresent() && stored.get().slim(), "the skin is stored under the companion");
             h.succeed();
         });
     }
@@ -240,6 +245,11 @@ public class SkinRenameTests {
             h.assertTrue(companion.isSlimSkin(), "a bad upload keeps the prior model");
             h.succeed();
         });
+    }
+
+    /** The appearance key a companion's skin is stored under: its own identity, not the shared owner. */
+    private static java.util.UUID skinKey(CompanionEntity companion) {
+        return companion.companionId().map(id -> id.value()).orElseThrow();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
@@ -268,7 +278,8 @@ public class SkinRenameTests {
             h.assertValueEqual(companion.syncedBundledSkin(), bundledSkin, "reset reveals the assigned bundled skin");
             h.assertFalse(companion.isSlimSkin(), "the model is cleared");
             h.assertTrue(
-                    GameTestSupport.runtime(h).skins().load(owner.getUUID()).isEmpty(), "the stored skin is removed");
+                    GameTestSupport.runtime(h).skins().load(skinKey(companion)).isEmpty(),
+                    "the stored skin is removed");
             h.succeed();
         });
     }
@@ -373,21 +384,53 @@ public class SkinRenameTests {
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    /**
+     * A respawned body keeps its look: the skin is stored under the companion's identity, which a death and its
+     * replacement share. A dismissal retires that identity and the next summon is a new companion with its own look,
+     * so the identity-preserving path is the one that proves the stored skin follows the companion.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void skin_survives_respawn(GameTestHelper h) {
         ServerPlayer owner = skinOwner(h);
-        var manager = GameTestSupport.runtime(h).companions();
-        manager.summon(owner);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        BlockPos bed = new BlockPos(8, FLOOR + 1, 8);
+        h.setBlock(bed, Blocks.BED.red().defaultBlockState());
+        h.setBlock(
+                bed.north(),
+                Blocks.BED.red().defaultBlockState().setValue(BlockStateProperties.BED_PART, BedPart.HEAD));
+        runtime.companionLife()
+                .setRespawnPoint(
+                        owner.getUUID(),
+                        new CompanionLifeData.RespawnPoint(h.getLevel().dimension(), h.absolutePos(bed)));
+        var manager = runtime.companions();
+        CompanionEntity companion = manager.summon(owner);
         byte[] png = skinPng(60);
         upload(h, owner, png, true);
-        manager.dismiss(owner);
-        CompanionEntity again = manager.summon(owner);
+        java.util.UUID dead = companion.getUUID();
+        companion.hurtServer(h.getLevel(), h.getLevel().damageSources().genericKill(), 1000.0f);
 
-        afterSkinWork(h, () -> {
-            h.assertValueEqual(again.getSkinHash(), canonicalHash(png), "the new entity restores the stored skin");
-            h.assertTrue(again.isSlimSkin(), "and its arm model");
-            h.succeed();
-        });
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(
+                        replacement(manager, owner.getUUID(), dead).isPresent(), "the companion should respawn"))
+                .thenWaitUntil(() -> h.assertValueEqual(
+                        replacement(manager, owner.getUUID(), dead)
+                                .orElseThrow()
+                                .getSkinHash(),
+                        canonicalHash(png),
+                        "the new entity restores the stored skin"))
+                .thenExecute(() -> {
+                    h.assertTrue(
+                            replacement(manager, owner.getUUID(), dead)
+                                    .orElseThrow()
+                                    .isSlimSkin(),
+                            "and its arm model");
+                    h.succeed();
+                });
+    }
+
+    private static java.util.Optional<CompanionEntity> replacement(
+            CompanionManager manager, java.util.UUID owner, java.util.UUID dead) {
+        return manager.find(owner).filter(entity -> !entity.getUUID().equals(dead));
     }
 
     private static List<SkinS2CPayload> replies(ServerPlayer viewer) {
