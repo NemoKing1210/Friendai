@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Fixed
+
+- The companion menu's Overview buttons stay wide enough for their labels in every language, so the French plan controls are no longer cut off.
+
 ## [0.243.0] - 2026-12-14
 
 ### Changed
