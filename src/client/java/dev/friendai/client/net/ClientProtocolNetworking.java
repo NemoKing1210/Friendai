@@ -82,20 +82,24 @@ public final class ClientProtocolNetworking {
         }
         ProtocolFrame frame = validFrame.value();
         ProtocolFamily family = ProtocolFamily.fromId(frame.familyId()).orElse(null);
-        if (family == null || !runtime.acceptsProtocolView(sessionId, family, frame.requestId())) {
-            // A correlated frame that this connection no longer accepts — another control request overtook it, or
-            // its family was revoked — still answered a roster page. Clearing that state keeps the tab from waiting
-            // on "loading" forever, and the next tick asks for the page again.
-            if (family == ProtocolFamily.CONTROL && frame.operationId() == RosterPageProtocolCodec.OPERATION_ID) {
-                var active = runtime.activeCompanionSession();
-                if (active != null) {
-                    active.viewState().rosterTabModel().onFailure(frame.requestId(), "friendai.roster.error");
-                }
+        CompanionClientSession session = runtime.activeCompanionSession();
+        if (family == null || session == null || !session.id().equals(sessionId)) return;
+        // The roster model already matches its latest page request. A later selection or control button must
+        // not supersede that request just because the two operations share the CONTROL family.
+        if (family == ProtocolFamily.CONTROL && frame.operationId() == RosterPageProtocolCodec.OPERATION_ID) {
+            if (!runtime.allowsProtocol(sessionId, family)
+                    || !runtime.supportsCapability(sessionId, "friendai:control.roster")) return;
+            var decoded = RosterPageProtocolCodec.decode(payload.data());
+            var view = decodedView(decoded);
+            if (view == null) {
+                session.viewState().rosterTabModel().onFailure(frame.requestId(), "friendai.roster.error");
+                warnView("roster page", decoded);
+            } else {
+                session.viewState().rosterTabModel().onPage(view.requestId(), view.value());
             }
             return;
         }
-        CompanionClientSession session = runtime.activeCompanionSession();
-        if (session == null || !session.id().equals(sessionId)) return;
+        if (!runtime.acceptsProtocolView(sessionId, family, frame.requestId())) return;
 
         byte[] bytes = payload.data();
         switch (family) {
@@ -105,20 +109,17 @@ public final class ClientProtocolNetworking {
                     var view = decodedView(decoded);
                     if (view != null) session.viewState().onTerrainMap(sessionId, view.value());
                     else warnView("terrain map", decoded);
-                } else if (frame.operationId() == RosterPageProtocolCodec.OPERATION_ID) {
-                    var decoded = RosterPageProtocolCodec.decode(bytes);
-                    var view = decodedView(decoded);
-                    if (view != null) {
-                        session.viewState().rosterTabModel().onPage(view.requestId(), view.value());
-                    } else warnView("roster page", decoded);
                 } else {
                     var decoded = CompanionSnapshotProtocolCodec.decode(bytes);
                     var view = decodedView(decoded);
                     if (view != null) {
+                        var target = view.value().target();
                         session.viewState()
                                 .onSnapshot(
                                         sessionId,
                                         CompanionSnapshotProtocolAdapter.fromProtocol(view.value()),
+                                        target == null ? null : target.companionId(),
+                                        target == null ? 0 : target.requestId(),
                                         System.currentTimeMillis());
                     } else warnView("control", decoded);
                 }
@@ -177,7 +178,7 @@ public final class ClientProtocolNetworking {
         if (frame.operationId() == 128) {
             var decoded = PromptProtocolViewCodec.decode(bytes);
             var view = decodedView(decoded);
-            if (view != null) session.viewState().onPrompt(sessionId, view.value());
+            if (view != null) session.viewState().onPrompt(sessionId, view.value(), view.requestId());
             else warnView("prompt", decoded);
         } else if (frame.operationId() == 129) {
             var decoded = MovementDebugProtocolViewCodec.decode(bytes);

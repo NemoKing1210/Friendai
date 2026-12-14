@@ -5,8 +5,8 @@ import java.util.List;
 
 /**
  * Where the companion menu puts its window, its navigation rail and the selected tab's content. One window:
- * a rail of tabs down the left, the content to its right, a title above and the Done button below. Pure
- * arithmetic, no drawing.
+ * a companion strip above a rail of pages and the selected page, a title above the window and the Done
+ * button below. Pure arithmetic, no drawing.
  *
  * <p>Responsive rules, in order: the window never grows past {@link #MAX_WINDOW_WIDTH} nor past the screen; the
  * rail goes compact when the content would fall below {@link #MIN_CONTENT_WIDTH}; entries shrink once when the
@@ -21,6 +21,7 @@ public final class SideNavLayout {
     public static final int BOTTOM_RESERVE = 36;
 
     public static final int PAD = 8;
+    private static final int STRIP_GAP = 5;
 
     public static final int RAIL_WIDTH = 124;
     public static final int COMPACT_RAIL_WIDTH = 68;
@@ -63,8 +64,8 @@ public final class SideNavLayout {
      */
     public record Rail(Rect box, int contentHeight, int maxScroll, int entryHeight, List<Slot> slots, int separatorY) {}
 
-    /** The whole layout: the window, its rail and the content rectangle the selected tab draws in. */
-    public record Layout(Rect window, Rail rail, Rect content, boolean compact) {}
+    /** The window, the optional companion strip and the columns for the rail and selected page. */
+    public record Layout(Rect window, Rail rail, Rect content, boolean compact, Rect strip) {}
 
     /**
      * Lays the menu out in a {@code screenWidth} x {@code screenHeight} GUI rectangle.
@@ -73,6 +74,12 @@ public final class SideNavLayout {
      * @param operatorStart the index of the first operator tab, or -1 when there is none
      */
     public static Layout arrange(int screenWidth, int screenHeight, int entryCount, int operatorStart) {
+        return arrange(screenWidth, screenHeight, entryCount, operatorStart, false);
+    }
+
+    /** Reserves the full top row for companion tabs when the connection supports the roster. */
+    public static Layout arrange(
+            int screenWidth, int screenHeight, int entryCount, int operatorStart, boolean hasStrip) {
         int windowWidth = Math.max(1, Math.min(screenWidth - 2 * MARGIN_X, MAX_WINDOW_WIDTH));
         int windowHeight = Math.max(1, screenHeight - WINDOW_TOP - BOTTOM_RESERVE);
         int windowX = (screenWidth - windowWidth) / 2;
@@ -82,10 +89,15 @@ public final class SideNavLayout {
         if (windowWidth - 2 * PAD - railWidth - GAP < MIN_CONTENT_WIDTH) {
             railWidth = COMPACT_RAIL_WIDTH;
         }
-        int contentWidth = Math.max(1, windowWidth - 2 * PAD - railWidth - GAP);
-        Rect railBox = new Rect(windowX + PAD, WINDOW_TOP + PAD, railWidth, Math.max(1, windowHeight - 2 * PAD));
-        Rect content =
-                new Rect(railBox.right() + GAP, WINDOW_TOP + PAD, contentWidth, Math.max(1, windowHeight - 2 * PAD));
+        int innerX = windowX + PAD;
+        int innerY = WINDOW_TOP + PAD;
+        int innerWidth = Math.max(1, windowWidth - 2 * PAD);
+        Rect strip = hasStrip ? new Rect(innerX, innerY, innerWidth, MenuStripLayout.HEIGHT) : null;
+        int bodyY = hasStrip ? strip.bottom() + STRIP_GAP : innerY;
+        int bodyHeight = Math.max(1, window.bottom() - PAD - bodyY);
+        int contentWidth = Math.max(1, innerWidth - railWidth - GAP);
+        Rect railBox = new Rect(innerX, bodyY, railWidth, bodyHeight);
+        Rect content = new Rect(railBox.right() + GAP, bodyY, contentWidth, bodyHeight);
 
         boolean grouped = operatorStart >= 0 && operatorStart < entryCount;
         int entryHeight = ENTRY_HEIGHT;
@@ -127,7 +139,7 @@ public final class SideNavLayout {
         }
 
         Rail rail = new Rail(railBox, contentHeight, maxScroll, entryHeight, List.copyOf(slots), separatorY);
-        return new Layout(window, rail, content, railWidth == COMPACT_RAIL_WIDTH);
+        return new Layout(window, rail, content, railWidth == COMPACT_RAIL_WIDTH, strip);
     }
 
     private static int columnHeight(int entryCount, int entryHeight, int gap, int separator) {

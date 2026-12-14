@@ -1,9 +1,11 @@
 package dev.friendai.client.ui;
 
+import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.companion.session.CompanionClientSession;
 import dev.friendai.features.companion.view.RosterPageView;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.presentation.companion.RosterTabModel;
+import dev.friendai.protocol.ProtocolCapabilities;
 import dev.friendai.protocol.control.ControlRequest;
 import java.util.ArrayList;
 import java.util.List;
@@ -72,8 +74,17 @@ public final class ClientRosterSource implements RosterSource {
     public void select(String id) {
         Optional<CompanionId> parsed = parse(id);
         parsed.ifPresent(target -> {
+            if (model().entries().stream().noneMatch(entry -> entry.id().equals(target))) return;
+            long requestId = CompanionRequests.send(new ControlRequest.SelectCompanion(target));
+            if (requestId < 0) return;
             model().select(target);
-            CompanionRequests.send(new ControlRequest.SelectCompanion(target));
+            session.viewState()
+                    .beginCompanionSelection(
+                            target,
+                            requestId,
+                            FriendaiClient.runtime()
+                                    .supportsCapability(session.id(), ProtocolCapabilities.SNAPSHOT_TARGET),
+                            System.currentTimeMillis());
         });
     }
 

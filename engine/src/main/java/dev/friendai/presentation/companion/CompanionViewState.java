@@ -5,9 +5,11 @@ import dev.friendai.features.instructions.SkillView;
 import dev.friendai.features.memory.MemoryView;
 import dev.friendai.features.places.PlaceView;
 import dev.friendai.features.trading.TradeView;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.session.ClientSessionId;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Immutable server views accumulated for one connection, with presentation selections owned alongside them. */
 public final class CompanionViewState {
@@ -21,6 +23,12 @@ public final class CompanionViewState {
 
     private boolean active = true;
     private CompanionSnapshot snapshot;
+    private CompanionId expectedCompanion;
+    private long selectionRequest;
+    private boolean verifySnapshotTarget;
+    private long selectionStartedAt;
+    private boolean rosterRefreshNeeded;
+    private boolean rosterRefreshAsked;
     private long receivedAt;
     private String prompt = "";
     private MemoryView memoryView;
@@ -50,9 +58,64 @@ public final class CompanionViewState {
         return terrainMap;
     }
 
+    /**
+     * Hides the previous snapshot until a response identifies the selected tab. Older servers provide no
+     * per-selection metadata, so their next snapshot is accepted as before.
+     */
+    public void beginCompanionSelection(CompanionId target, long requestId, boolean verifyTarget, long nowMillis) {
+        expectedCompanion = Objects.requireNonNull(target, "target");
+        selectionRequest = requestId;
+        verifySnapshotTarget = verifyTarget;
+        selectionStartedAt = nowMillis;
+        rosterRefreshNeeded = false;
+        rosterRefreshAsked = false;
+        snapshot = null;
+        receivedAt = 0;
+        prompt = "";
+    }
+
+    public boolean companionSelectionPending() {
+        return expectedCompanion != null && snapshot == null;
+    }
+
+    /** Requests one fresh roster when the server could not show the chosen identity. */
+    public boolean takeRosterRefreshNeeded() {
+        boolean needed = rosterRefreshNeeded;
+        rosterRefreshNeeded = false;
+        return needed;
+    }
+
     public boolean onSnapshot(ClientSessionId source, CompanionSnapshot received, long receivedAtMillis) {
+        return onSnapshot(source, received, null, 0, receivedAtMillis);
+    }
+
+    public boolean onSnapshot(
+            ClientSessionId source,
+            CompanionSnapshot received,
+            UUID companionId,
+            long selectionRequestId,
+            long receivedAtMillis) {
         if (!accepts(source)) return false;
         Objects.requireNonNull(received, "received");
+        if (verifySnapshotTarget
+                && (selectionRequestId != selectionRequest
+                        || !expectedCompanion.value().equals(companionId))) {
+            // A frame sent before the switch can be queued while the new selection is on its way. The selection
+            // request also distinguishes an A → B → A sequence, whose oldest frame can have the correct UUID.
+            if (!rosterRefreshAsked
+                    && (selectionRequestId == selectionRequest
+                            || receivedAtMillis - selectionStartedAt > STALE_AFTER_MS)) {
+                rosterRefreshNeeded = true;
+                rosterRefreshAsked = true;
+            }
+            if (selectionRequestId == selectionRequest) {
+                snapshot = null;
+                receivedAt = 0;
+            }
+            return false;
+        }
+        rosterRefreshNeeded = false;
+        rosterRefreshAsked = false;
         if (received.operator()) {
             log.append(received.newLog());
         } else {
@@ -65,7 +128,13 @@ public final class CompanionViewState {
     }
 
     public boolean onPrompt(ClientSessionId source, String received) {
-        if (!accepts(source) || (snapshot != null && !snapshot.operator())) return false;
+        return onPrompt(source, received, Long.MAX_VALUE);
+    }
+
+    public boolean onPrompt(ClientSessionId source, String received, long requestId) {
+        if (!accepts(source) || requestId <= selectionRequest || (snapshot != null && !snapshot.operator())) {
+            return false;
+        }
         prompt = received == null ? "" : received;
         return true;
     }
@@ -177,6 +246,12 @@ public final class CompanionViewState {
 
     /** Clears all view, log and tab selection state while keeping this connection active. */
     public void reset() {
+        expectedCompanion = null;
+        selectionRequest = 0;
+        verifySnapshotTarget = false;
+        selectionStartedAt = 0;
+        rosterRefreshNeeded = false;
+        rosterRefreshAsked = false;
         snapshot = null;
         receivedAt = 0;
         prompt = "";

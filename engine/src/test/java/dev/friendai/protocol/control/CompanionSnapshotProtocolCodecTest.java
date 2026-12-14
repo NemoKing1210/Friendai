@@ -3,6 +3,7 @@ package dev.friendai.protocol.control;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.foundation.diagnostics.LogEntry;
@@ -16,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 final class CompanionSnapshotProtocolCodecTest {
@@ -58,6 +60,18 @@ final class CompanionSnapshotProtocolCodecTest {
     }
 
     @Test
+    void aPeriodicSnapshotCarriesTheSelectionRequestSeparatelyFromItsFrameRequest() {
+        CompanionSnapshotView.Target target = new CompanionSnapshotView.Target(UUID.randomUUID(), 42);
+        byte[] encoded =
+                CompanionSnapshotProtocolCodec.encodeForRecipient(snapshotWithLog(List.of(), target), false, 0);
+        DecodeResult.Valid<ProtocolView<CompanionSnapshotView>> decoded =
+                assertInstanceOf(DecodeResult.Valid.class, CompanionSnapshotProtocolCodec.decode(encoded));
+
+        assertEquals(0, decoded.value().requestId());
+        assertEquals(target, decoded.value().value().target());
+    }
+
+    @Test
     void decoderRejectsOperatorFieldsOnPublicSnapshots() {
         byte[] operatorEncoded = CompanionSnapshotProtocolCodec.encodeForRecipient(snapshot(), true, 3);
         String json = new String(
@@ -96,6 +110,7 @@ final class CompanionSnapshotProtocolCodecTest {
         assertEquals(List.of(), view.goalCriteria());
         assertEquals(List.of(), view.goalUnmet());
         assertEquals("", view.routine(), "an old payload has no routine line");
+        assertNull(view.target());
     }
 
     @Test
@@ -237,6 +252,10 @@ final class CompanionSnapshotProtocolCodecTest {
     }
 
     private static CompanionSnapshotView snapshotWithLog(List<LogEntry> log) {
+        return snapshotWithLog(log, null);
+    }
+
+    private static CompanionSnapshotView snapshotWithLog(List<LogEntry> log, CompanionSnapshotView.Target target) {
         return new CompanionSnapshotView(
                 true,
                 true,
@@ -267,6 +286,13 @@ final class CompanionSnapshotProtocolCodecTest {
                 List.of(),
                 "",
                 List.of(),
-                List.of());
+                List.of(),
+                false,
+                0,
+                "",
+                "",
+                false,
+                "",
+                target);
     }
 }

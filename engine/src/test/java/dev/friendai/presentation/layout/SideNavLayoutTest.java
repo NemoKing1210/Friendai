@@ -2,6 +2,7 @@ package dev.friendai.presentation.layout;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.presentation.layout.SideNavLayout.Layout;
@@ -25,6 +26,7 @@ class SideNavLayoutTest {
         Layout layout = SideNavLayout.arrange(960, 540, OWNER_TABS, -1);
         Rail rail = layout.rail();
 
+        assertNull(layout.strip());
         assertEquals(new SideNavLayout.Rect(126, 24, 708, 480), layout.window());
         assertFalse(layout.compact());
         assertEquals(new SideNavLayout.Rect(134, 32, 124, 464), rail.box());
@@ -166,5 +168,22 @@ class SideNavLayoutTest {
 
         assertTrue(rail.maxScroll() > 0);
         assertEquals(rail.contentHeight() - rail.box().height(), rail.maxScroll());
+    }
+
+    @Test
+    void theCompanionStripSpansBothColumnsInNormalAndCompactWindows() {
+        for (int width : new int[] {426, 640}) {
+            Layout layout = SideNavLayout.arrange(width, 240, 13, 10, true);
+
+            assertEquals(layout.rail().box().x(), layout.strip().x());
+            assertEquals(layout.content().right(), layout.strip().right());
+            assertEquals(MenuStripLayout.HEIGHT, layout.strip().height());
+            assertTrue(layout.strip().bottom() < layout.rail().box().y());
+            assertEquals(layout.rail().box().y(), layout.content().y());
+            assertEquals(
+                    layout.window().bottom() - SideNavLayout.PAD,
+                    layout.content().bottom());
+            assertTrue(layout.rail().maxScroll() > 0);
+        }
     }
 }

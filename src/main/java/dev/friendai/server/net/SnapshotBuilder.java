@@ -36,28 +36,36 @@ public final class SnapshotBuilder {
 
     /**
      * Builds the menu of one selected companion, or the owner's primary when {@code target} is null, missing or
-     * loaded away. The name comes from the roster even while the body is unloaded, so a strip tab never shows an
+     * retired. The name comes from the roster even while the body is unloaded, so a strip tab never shows an
      * empty title over another companion's data.
      */
     public static CompanionSnapshot build(
+            ServerRuntime runtime, ServerPlayer player, CompanionId target, long afterLogId) {
+        CompanionId shown = menuTarget(runtime, player.getUUID(), target).orElse(null);
+        return buildForTarget(runtime, player, shown, afterLogId);
+    }
+
+    static Optional<CompanionId> menuTarget(ServerRuntime runtime, UUID owner, CompanionId requested) {
+        var manager = runtime.companions();
+        if (requested != null
+                && CompanionRosterRequests.resolve(manager, owner, requested).isPresent()) {
+            return Optional.of(requested);
+        }
+        return manager.primaryId(owner);
+    }
+
+    /** Builds a snapshot for the same resolved identity carried on the wire, including a companion that's away. */
+    static CompanionSnapshot buildForTarget(
             ServerRuntime runtime, ServerPlayer player, CompanionId target, long afterLogId) {
         var server = runtime.server();
         CompanionSessions brains = runtime.sessions();
         UUID owner = player.getUUID();
         boolean operator = Operators.isOperator(player);
-        Optional<CompanionEntity> companion = CompanionRosterRequests.menuBody(runtime.companions(), owner, target);
-        String rosterName = target == null
-                ? ""
-                : runtime.companions()
-                        .roster()
-                        .roster()
-                        .entry(target)
-                        .map(CompanionRoster.Entry::name)
-                        .orElse("");
-        // The Tasks tab describes the body this tab shows, which is `menuBody`'s answer — not the raw selection. A
-        // selection that no longer resolves falls back to the primary, and reading history by the stale id would put
-        // a removed companion's work under the living body's panel.
-        Optional<CompanionId> shownId = companion.flatMap(CompanionEntity::companionId);
+        Optional<CompanionId> shownId = Optional.ofNullable(target);
+        Optional<CompanionEntity> companion = shownId.flatMap(runtime.companions()::findById);
+        String rosterName = shownId.flatMap(runtime.companions().roster().roster()::entry)
+                .map(CompanionRoster.Entry::name)
+                .orElse("");
         List<TaskRecord> history = shownId.map(
                         id -> brains.debug().historyOf(id).recent())
                 .orElseGet(() -> brains.debug().historyOf(owner).recent());
@@ -118,7 +126,7 @@ public final class SnapshotBuilder {
                 c.getName().getString(),
                 brains.activeProvider(),
                 brains.activeModel(),
-                brains.brainOf(owner).map(b -> b.isThinking()).orElse(false),
+                shownId.flatMap(brains::brainOf).map(b -> b.isThinking()).orElse(false),
                 c.executionCoordinator().queueSummary(),
                 history,
                 log,

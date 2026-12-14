@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.243.0] - 2026-12-14
+
+### Changed
+
+- Switch between companions from the tab bar across the top of the menu. Each companion remembers its last open page while the menu stays open. Use `+` to create another companion.
+
 ## [0.242.2] - 2026-12-14
 
 ### Fixed
