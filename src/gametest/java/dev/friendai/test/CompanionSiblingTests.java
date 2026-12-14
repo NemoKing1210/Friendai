@@ -250,6 +250,37 @@ public class CompanionSiblingTests {
         });
     }
 
+    /**
+     * A crew name that nobody can hear still explains itself to its owner. Routing a configured name by proximity
+     * must not turn a companion standing out of earshot into silence: the owner learns the line was too far, exactly
+     * as a typed line to a companion's own name already says.
+     */
+    @GameTest(
+            environment = "friendai-gametest:crew_name_hearing_short",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 120)
+    public void aCrewNameWithNobodyInEarshotSaysSo(GameTestHelper h) {
+        int floor = 44;
+        GameTestSupport.platformAt(h, floor, 16);
+        GameTestSupport.OnlinePlayer owned = GameTestSupport.onlinePlayer(h, "crew-far-owner", 2, floor + 1, 2, true);
+        ServerPlayer owner = owned.player();
+        CompanionEntity body = CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        // Shrink the hearing radius and stand the body on the same floor well outside it: the body is loaded and is
+        // this owner's own, only too far away to hear, which is exactly the case the owner must be told about.
+        var config = runtime(h).config();
+        config.chat.hearingRadius = 4;
+        runtime(h).applyConfig(config);
+        body.snapTo(owner.getX() + 12, owner.getY(), owner.getZ(), 0, 0);
+        String configured = runtime(h).companionName(owner.getUUID());
+        h.runAfterDelay(2, () -> {
+            ChatRouter.onChat(runtime(h), owner, configured + ", hello");
+            h.succeedWhen(() -> h.assertTrue(
+                    owned.drainSystemMessages().stream()
+                            .anyMatch(message -> hasKey(message, "friendai.companion.too_far")),
+                    "the owner learns their companion could not hear the line"));
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void aDelayedReplyCannotReachASiblingAfterReplacement(GameTestHelper h) {
         Pair pair = twoCompanions(h, 50);
