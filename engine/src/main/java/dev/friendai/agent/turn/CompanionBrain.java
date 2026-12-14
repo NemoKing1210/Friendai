@@ -589,12 +589,13 @@ public final class CompanionBrain {
     private boolean streamInFlight;
     /**
      * Identity of the current streamed request. The protocol needs a positive id, and the client deduplicates by it,
-     * so every model request gets a fresh one: reusing the generation counter made it zero on a fresh brain and equal
-     * for every later reply, which the speech client dropped as a duplicate.
+     * so every model request gets a fresh one across all brains: two companions answering at the same time must not
+     * share a stream identity or the client's speech buffer cannot tell their sentences apart.
      */
     private long speechStream;
 
-    private long streamSeq;
+    private static final java.util.concurrent.atomic.AtomicLong NEXT_SPEECH_STREAM =
+            new java.util.concurrent.atomic.AtomicLong();
 
     /** Identity of the active player turn, scoped to this brain instance. */
     public long playerTurnId(UUID principal) {
@@ -1373,8 +1374,9 @@ public final class CompanionBrain {
                 long planId = applied.error() ? 0L : planIdIn(applied.content());
                 if (applied.error()) {
                     noPlannerProgress(troubledPlan);
-                    observe(o ->
-                            o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", "rejected", durationMs, 0L)));
+                    Map<String, String> rejectedFacts = rejectionFacts(applied.content());
+                    observe(o -> o.onPlannerAttempt(
+                            new PlannerAttempt(subject, 1, "fallback", "rejected", durationMs, 0L, rejectedFacts)));
                 } else {
                     // A repair or a replacement plan is progress on the incident it serves, so its budget starts
                     // again even though the queue still has work to do.
@@ -1409,7 +1411,9 @@ public final class CompanionBrain {
             valid = ToolResult.error("the plan could not be checked");
         }
         if (valid.error()) {
-            observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", "rejected", durationMs, 0L)));
+            Map<String, String> rejectedFacts = rejectionFacts(valid.content());
+            observe(o -> o.onPlannerAttempt(
+                    new PlannerAttempt(subject, 1, "fallback", "rejected", durationMs, 0L, rejectedFacts)));
             plannerNote = "the plan you drafted did not pass validation (" + valid.content()
                     + "); tell the owner what is wrong with it and what you would change";
             return;
@@ -1508,7 +1512,7 @@ public final class CompanionBrain {
                 earlyText = "";
                 streamSpeechFailed = false;
                 streamInFlight = true;
-                speechStream = ++streamSeq;
+                speechStream = NEXT_SPEECH_STREAM.incrementAndGet();
                 long stream = speechStream;
                 CompletableFuture<LlmResponse> raw = streaming.completeStreaming(
                         system,
@@ -1699,6 +1703,14 @@ public final class CompanionBrain {
             LOGGER.warn("Streamed speech delivery failed; closing the stream", e);
             closeStreamQuietly();
         }
+    }
+
+    /** Bounded single-line validation reason for a rejected planner attempt, safe to log. */
+    private static Map<String, String> rejectionFacts(String content) {
+        if (content == null) return Map.of();
+        String reason = content.replace('\n', ' ').replace('\r', ' ').strip();
+        if (reason.isEmpty()) return Map.of();
+        return Map.of("reason", reason.length() <= 200 ? reason : reason.substring(0, 200));
     }
 
     /** The one empty {@code last} frame that lets the client finish an interrupted stream; never throws. */
