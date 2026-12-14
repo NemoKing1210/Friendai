@@ -168,6 +168,24 @@ class CompanionCreationPolicyTest {
     }
 
     @Test
+    void anEmptyRequestDrawsANameAndWhitespaceOnlyStaysMalformed() {
+        // The menu's plus button sends Create("") to mean "choose a name for me"; the wire record normalises a null
+        // name to the same empty string, so a create that refused it would refuse every menu create.
+        CompanionRoster roster = new CompanionRoster();
+        CompanionCreationPolicy.Decision drawn =
+                CompanionCreationPolicy.decide(roster, OWNER, "", 10, new Random(1), false);
+        assertTrue(drawn.admitted(), "an empty request draws a name instead of being refused");
+        assertFalse(drawn.name().isBlank(), "a drawn name is a real address");
+        assertTrue(roster.holdsName(OWNER, drawn.name()), "the drawn name is reserved on the roster");
+        // A name made only of whitespace is still a malformed request: the owner typed something, and nothing in
+        // it can be an address.
+        CompanionCreationPolicy.Decision malformed =
+                CompanionCreationPolicy.decide(roster, OWNER, "   ", 10, new Random(1), false);
+        assertEquals(CompanionCreationPolicy.Outcome.INVALID_NAME, malformed.outcome());
+        assertEquals(1, roster.countedSlots(OWNER), "the malformed request took no slot");
+    }
+
+    @Test
     void aCreateRefusesANameThatRenameWouldRefuse() {
         CompanionRoster roster = new CompanionRoster();
         for (String bad : Set.of("§cBob", "   ", "a".repeat(CompanionName.MAX_LENGTH + 1))) {

@@ -67,9 +67,10 @@ public final class CompanionCreationPolicy {
         }
         String name;
         if (requestedName == null || requestedName.isBlank()) {
-            // A blank request draws a name; a name made only of whitespace is a malformed request, not a request to
-            // draw one, and the caller hears the same refusal a rename gives.
-            if (requestedName != null) {
+            // An absent or empty request draws a name: the menu's create button sends the empty string to mean
+            // "choose one", and the wire record normalises a null name to it. Only a name the owner actually typed
+            // — whitespace with nothing in it — is malformed, because nothing in it can be an address.
+            if (requestedName != null && !requestedName.isEmpty()) {
                 return new Decision(Outcome.INVALID_NAME, id, "", Optional.empty());
             }
             name = pickFreeName(roster, owner, random);
