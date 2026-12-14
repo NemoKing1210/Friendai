@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.247.3] - 2026-12-15
+
+### Fixed
+
+- Two companions no longer duplicate the same goal: when one has already queued a plan for it, the other sees that plan as running on its companion instead of starting a second copy, and one companion's finished plan no longer frees the other's link to the goal.
+
 ## [0.247.2] - 2026-12-15
 
 ### Changed

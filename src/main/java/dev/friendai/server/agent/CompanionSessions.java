@@ -1005,14 +1005,62 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         var goal = goals.board(owner).find(goalId).orElse(null);
         // A link to a plan that is no longer queued names work that ended without this session seeing its boundary
         // (a restart archived it, a capability change cleared the queue); the goal may take the next plan, whose
-        // link replaces the stale id.
-        boolean linkedPlanStillQueued = goal != null
-                && goal.planId() != 0
-                && companion.executionCoordinator().queue().plan(goal.planId()).isPresent();
-        if (goal == null || goal.status() != GoalStatus.ACTIVE || linkedPlanStillQueued) {
+        // link replaces the stale id. The plan number alone is not evidence: it is counted per companion queue, so
+        // the recorded owner decides which body's queue is asked, and a legacy link falls back to the owner's bodies.
+        if (goal == null || goal.status() != GoalStatus.ACTIVE || goalPlanLive(owner, goal, companion)) {
             throw new IllegalArgumentException("the requested goal is unavailable or already has a plan");
         }
         return Optional.of(goal);
+    }
+
+    /** Whether the goal's linked plan is still queued on the body that owns it, or on a legacy link's body. */
+    private boolean goalPlanLive(UUID owner, Goal goal, CompanionEntity acting) {
+        if (goal == null || goal.planId() <= 0) {
+            return false;
+        }
+        CompanionId planOwner = goal.planOwner();
+        if (planOwner != null) {
+            CompanionEntity holder =
+                    CompanionManager.get(server).findById(planOwner).orElse(null);
+            // An unloaded owner body keeps the link: its plan is parked, not gone, and letting a sibling duplicate
+            // the same work is worse than waiting for the body to load.
+            return holder == null
+                    || holder.executionCoordinator().queue().plan(goal.planId()).isPresent();
+        }
+        if (acting.executionCoordinator().queue().plan(goal.planId()).isPresent()) {
+            return true;
+        }
+        return CompanionManager.get(server).loadedForOwner(owner).stream()
+                .anyMatch(body ->
+                        body.executionCoordinator().queue().plan(goal.planId()).isPresent());
+    }
+
+    /**
+     * The loaded body that actually holds the goal's plan, or null when no body does. Used by the prompt so a
+     * sibling reads the live plan and its status instead of "no longer queued".
+     */
+    private CompanionEntity goalPlanHolder(UUID owner, Goal goal, CompanionEntity acting) {
+        if (goal == null || goal.planId() <= 0) {
+            return null;
+        }
+        CompanionId planOwner = goal.planOwner();
+        if (planOwner != null) {
+            return CompanionManager.get(server)
+                    .findById(planOwner)
+                    .filter(body -> body.executionCoordinator()
+                            .queue()
+                            .plan(goal.planId())
+                            .isPresent())
+                    .orElse(null);
+        }
+        if (acting.executionCoordinator().queue().plan(goal.planId()).isPresent()) {
+            return acting;
+        }
+        return CompanionManager.get(server).loadedForOwner(owner).stream()
+                .filter(body ->
+                        body.executionCoordinator().queue().plan(goal.planId()).isPresent())
+                .findFirst()
+                .orElse(null);
     }
 
     @Override
@@ -1034,7 +1082,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 .plan(planId)
                 .map(dev.friendai.execution.queue.PlanRecord::definition)
                 .orElse(null);
-        board.linkPlan(snapshot.id(), planId, sitesInCompanionWorld(companion, definition));
+        board.linkPlan(
+                snapshot.id(),
+                planId,
+                sitesInCompanionWorld(companion, definition),
+                companion.companionId().orElse(null));
         goals.save(owner);
     }
 
@@ -1091,10 +1143,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
      * A plan ended, so the goal it served is free to accept the next one. Called after the terminal event's facts,
      * which charge a failed attempt to the goal through that same link.
      */
-    private void releaseEndedPlan(UUID owner, long planId) {
+    private void releaseEndedPlan(UUID owner, long planId, CompanionId planOwner) {
         var board = goals.board(owner);
         if (board.all().stream().noneMatch(goal -> goal.planId() == planId)) return;
-        board.releasePlan(planId);
+        board.releasePlan(planId, planOwner);
         goals.save(owner);
     }
 
@@ -1518,25 +1570,38 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             List<String> tools = List.of();
             boolean planQueued = false;
             if (primary.isPresent() && primary.get().planId() != 0) {
-                long planId = primary.get().planId();
-                var queued = companion.executionCoordinator().queue().plan(planId);
-                plan = queued.isPresent()
-                        ? "plan #" + planId + " "
-                                + companion
-                                        .executionCoordinator()
-                                        .queue()
-                                        .planStatus(planId)
-                                        .name()
-                                        .toLowerCase(java.util.Locale.ROOT)
-                                        .replace('_', ' ')
-                        : "plan #" + planId + " is no longer queued";
-                tools = queued.map(CompanionSessions::toolsOf).orElse(List.of());
-                planQueued = queued.isPresent()
-                        && !companion
-                                .executionCoordinator()
-                                .queue()
-                                .jobsOfPlan(planId)
-                                .isEmpty();
+                Goal goal = primary.get();
+                long planId = goal.planId();
+                CompanionEntity holder = goalPlanHolder(owner, goal, companion);
+                if (holder != null) {
+                    var queue = holder.executionCoordinator().queue();
+                    var queued = queue.plan(planId);
+                    boolean otherBody = holder != companion;
+                    plan = "plan #" + planId + " "
+                            + queue.planStatus(planId)
+                                    .name()
+                                    .toLowerCase(java.util.Locale.ROOT)
+                                    .replace('_', ' ')
+                            + (otherBody ? " on companion " + holder.getName().getString() : "");
+                    tools = queued.map(CompanionSessions::toolsOf).orElse(List.of());
+                    planQueued = queued.isPresent() && !queue.jobsOfPlan(planId).isEmpty();
+                } else if (goal.planOwner() != null
+                        && CompanionManager.get(server)
+                                .findById(goal.planOwner())
+                                .isEmpty()) {
+                    // The owning body is not loaded now, so its plan is parked with it. Saying it is gone would
+                    // invite this sibling to queue the same work a second time.
+                    String holderName = CompanionManager.get(server)
+                            .roster()
+                            .roster()
+                            .entry(goal.planOwner())
+                            .map(dev.friendai.foundation.companion.CompanionRoster.Entry::name)
+                            .filter(name -> !name.isBlank())
+                            .orElse("another companion");
+                    plan = "plan #" + planId + " is parked with companion " + holderName;
+                } else {
+                    plan = "plan #" + planId + " is no longer queued";
+                }
             }
             var facts = new dev.friendai.task.queue.CompanionGuardFacts(companion);
             facts.refresh();
@@ -1729,7 +1794,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 // Facts and the replan charge are read while the goal still owns the plan; the plan's end then frees
                 // the goal before the model's recovery turn can ask to link the next one.
                 String extra = agent.extra(disposition, 0, planId, goal, summary, workResult);
-                releaseEndedPlan(owner, planId);
+                releaseEndedPlan(owner, planId, companion.companionId().orElse(null));
                 retainReferencedGoals(companion);
                 postFromSession(
                         session,

@@ -1,6 +1,7 @@
 package dev.friendai.agent.goal;
 
 import dev.friendai.execution.queue.GuardFacts;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -243,7 +244,7 @@ public final class GoalBoard {
     }
 
     public void linkPlan(long goalId, long planId) {
-        find(goalId).ifPresent(g -> replace(g.withPlan(planId)));
+        linkPlan(goalId, planId, List.of(), null);
     }
 
     /**
@@ -253,11 +254,20 @@ public final class GoalBoard {
      * build was meant to happen after the plan has ended.
      */
     public void linkPlan(long goalId, long planId, List<OrderIntent.BuildNeed> sites) {
+        linkPlan(goalId, planId, sites, null);
+    }
+
+    /**
+     * The same link recording the body whose queue holds {@code planId}. Plan ids are counted per companion queue,
+     * so the number alone would let a sibling mistake another body's plan for its own; {@code owner == null} keeps
+     * the legacy link that names no body.
+     */
+    public void linkPlan(long goalId, long planId, List<OrderIntent.BuildNeed> sites, CompanionId owner) {
         find(goalId)
                 .ifPresent(goal -> replace(
                         sites == null || sites.isEmpty()
-                                ? goal.withPlan(planId)
-                                : goal.withPlan(planId).withSites(sites)));
+                                ? goal.withPlan(planId, owner)
+                                : goal.withPlan(planId, owner).withSites(sites)));
     }
 
     /**
@@ -266,9 +276,19 @@ public final class GoalBoard {
      * criteria and spent replan budget stay as they were.
      */
     public void releasePlan(long planId) {
+        releasePlan(planId, null);
+    }
+
+    /**
+     * Releases a plan link only from the body that owns it, or a legacy link that names no owner. A sibling's plan
+     * carrying the same number leaves the link alone.
+     */
+    public void releasePlan(long planId, CompanionId owner) {
         if (planId <= 0) return;
         for (Goal goal : List.copyOf(goals)) {
-            if (goal.planId() == planId) replace(goal.withPlan(0));
+            if (goal.planId() != planId) continue;
+            if (owner != null && goal.planOwner() != null && !goal.planOwner().equals(owner)) continue;
+            replace(goal.withPlan(0));
         }
     }
 

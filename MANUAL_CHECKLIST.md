@@ -1011,6 +1011,9 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       the first: the line reads "working" for the sibling and never repeats the sibling's order text.
 - [ ] Walk one body into another dimension and `perceive` with the body left behind: the far sibling is no longer in
       the list.
+- [ ] Give one companion an order that queues a plan for the owner goal, then ask the second for the same order: the
+      second does not queue a copy and says the goal's plan is already running on the first; the first keeps working,
+      and finishing an unrelated plan on the second leaves the first's goal link intact.
 
 ## A crew address is answered by one body or refused
 

@@ -21,6 +21,7 @@ import dev.friendai.execution.queue.QueueSave;
 import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.inventory.DeliveredLedger;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.foundation.companion.CompanionId;
@@ -276,6 +277,58 @@ public class CompanionSiblingTests {
         h.assertTrue(result.content().contains("already complete"), result.content());
         h.assertTrue(pair.first().executionCoordinator().queue().plans().isEmpty(), "no plan was queued");
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void aSiblingCannotQueueASecondPlanForTheOwnersGoal(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 56);
+        ServerPlayer owner = pair.owner();
+        var sessions = runtime(h).sessions();
+        sessions.entryForId(pair.firstId());
+        sessions.entryForId(pair.secondId());
+        long now = h.getLevel().getGameTime();
+        var board = runtime(h).goals().board(owner.getUUID());
+        var set = board.set(
+                "Bring logs",
+                List.of(new Criterion(
+                        "hand over 2 logs", Optional.of(new Guard.HandedOver("minecraft:oak_log", 2, now)))),
+                false,
+                now);
+        h.assertTrue(set.ok(), "the goal is recorded: " + set.error());
+        long goalId = set.value().id();
+
+        ToolResult first = queueAddForGoal(pair.first(), owner, goalId, "Bring logs");
+        h.assertFalse(first.error(), "the first body queues the goal's plan: " + first.content());
+        var linked = board.find(goalId).orElseThrow();
+        h.assertTrue(linked.planId() > 0, "the goal is linked to the queued plan");
+        h.assertTrue(pair.firstId().equals(linked.planOwner()), "the link names the body whose queue holds the plan");
+
+        ToolResult second = queueAddForGoal(pair.second(), owner, goalId, "Bring logs");
+        h.assertTrue(second.error(), "the sibling must not queue a second plan: " + second.content());
+        h.assertTrue(second.content().contains("already has a plan"), second.content());
+        h.assertTrue(pair.second().executionCoordinator().queue().plans().isEmpty(), "the sibling queued nothing");
+        h.assertTrue(
+                pair.firstId().equals(board.find(goalId).orElseThrow().planOwner()),
+                "the sibling's refusal leaves the first body's link intact");
+        h.succeed();
+    }
+
+    /** Queues a one-step plan under an existing goal through the real tool path. */
+    private static ToolResult queueAddForGoal(CompanionEntity body, ServerPlayer owner, long goalId, String goalText) {
+        JsonObject args = new JsonObject();
+        args.addProperty("goal", goalText);
+        args.addProperty("goal_id", goalId);
+        JsonArray steps = new JsonArray();
+        JsonObject step = new JsonObject();
+        step.addProperty("tool", "wait");
+        step.addProperty("args", "{\"seconds\":1}");
+        steps.add(step);
+        args.add("steps", steps);
+        return GameTestToolRegistry.create(body, () -> 16)
+                .bind(body)
+                .execute(
+                        new ToolCall("test", "queue_add", args, args.toString(), null),
+                        new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)

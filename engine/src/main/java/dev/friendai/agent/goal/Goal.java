@@ -1,5 +1,6 @@
 package dev.friendai.agent.goal;
 
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.List;
 
 /**
@@ -9,6 +10,8 @@ import java.util.List;
  * @param order the owner phrase this goal answers, or empty when the goal did not come from one order
  * @param sites the places the goal's builds will happen, learned from the plan it follows and kept after that plan
  *     ends: completion is proved at those places, not at any block that happens to match
+ * @param planOwner the companion whose own queue holds {@code planId}, or null for a link recorded before the owner
+ *     was kept: plan ids are counted per companion queue, so the number alone does not say which body runs it
  */
 public record Goal(
         long id,
@@ -22,7 +25,8 @@ public record Goal(
         boolean background,
         long deadlineTick,
         String order,
-        List<OrderIntent.BuildNeed> sites) {
+        List<OrderIntent.BuildNeed> sites,
+        CompanionId planOwner) {
     public Goal {
         criteria = List.copyOf(criteria);
         lessons = List.copyOf(lessons);
@@ -32,6 +36,36 @@ public record Goal(
                 ? List.of()
                 : List.copyOf(
                         sites.stream().filter(OrderIntent.BuildNeed::hasSite).toList());
+    }
+
+    /** A goal whose plan link does not name its owner, as every record kept before the owner existed. */
+    public Goal(
+            long id,
+            String text,
+            List<Criterion> criteria,
+            GoalStatus status,
+            long planId,
+            int replans,
+            List<String> lessons,
+            long createdTick,
+            boolean background,
+            long deadlineTick,
+            String order,
+            List<OrderIntent.BuildNeed> sites) {
+        this(
+                id,
+                text,
+                criteria,
+                status,
+                planId,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                sites,
+                null);
     }
 
     /** A goal that has not learned a build site yet. */
@@ -89,32 +123,110 @@ public record Goal(
 
     Goal withText(String t) {
         return new Goal(
-                id, t, criteria, status, planId, replans, lessons, createdTick, background, deadlineTick, order, sites);
+                id,
+                t,
+                criteria,
+                status,
+                planId,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                sites,
+                planOwner);
     }
 
     Goal withCriteria(List<Criterion> c) {
         return new Goal(
-                id, text, c, status, planId, replans, lessons, createdTick, background, deadlineTick, order, sites);
+                id,
+                text,
+                c,
+                status,
+                planId,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                sites,
+                planOwner);
     }
 
     Goal withStatus(GoalStatus s) {
         return new Goal(
-                id, text, criteria, s, planId, replans, lessons, createdTick, background, deadlineTick, order, sites);
+                id,
+                text,
+                criteria,
+                s,
+                planId,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                sites,
+                planOwner);
     }
 
+    /** The same goal carrying a plan number whose owning body is unknown; an old link is cleared with it. */
     Goal withPlan(long p) {
+        return withPlan(p, null);
+    }
+
+    /** The same goal linked to a plan owned by {@code owner}; a zero plan clears the owner with it. */
+    Goal withPlan(long p, CompanionId owner) {
         return new Goal(
-                id, text, criteria, status, p, replans, lessons, createdTick, background, deadlineTick, order, sites);
+                id,
+                text,
+                criteria,
+                status,
+                p,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                sites,
+                p <= 0 ? null : owner);
     }
 
     Goal withReplans(int r) {
         return new Goal(
-                id, text, criteria, status, planId, r, lessons, createdTick, background, deadlineTick, order, sites);
+                id,
+                text,
+                criteria,
+                status,
+                planId,
+                r,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                sites,
+                planOwner);
     }
 
     Goal withLessons(List<String> l) {
         return new Goal(
-                id, text, criteria, status, planId, replans, l, createdTick, background, deadlineTick, order, sites);
+                id,
+                text,
+                criteria,
+                status,
+                planId,
+                replans,
+                l,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                sites,
+                planOwner);
     }
 
     /** The same goal with the build places its current plan will place, replacing any earlier ones. */
@@ -131,11 +243,24 @@ public record Goal(
                 background,
                 deadlineTick,
                 order,
-                places);
+                places,
+                planOwner);
     }
 
     Goal withDeadline(long tick) {
         return new Goal(
-                id, text, criteria, status, planId, replans, lessons, createdTick, background, tick, order, sites);
+                id,
+                text,
+                criteria,
+                status,
+                planId,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                tick,
+                order,
+                sites,
+                planOwner);
     }
 }

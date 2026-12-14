@@ -101,8 +101,21 @@ final class AgentIdleTick {
             var primary = board.primary();
             boolean active = primary.isPresent() && primary.get().status() == dev.friendai.agent.goal.GoalStatus.ACTIVE;
             long linkedPlan = active ? primary.get().planId() : 0L;
+            dev.friendai.foundation.companion.CompanionId planOwner =
+                    active ? primary.get().planOwner() : null;
             boolean holdsPlan = linkedPlan > 0
-                    && companion.executionCoordinator().queue().plan(linkedPlan).isPresent();
+                    && (planOwner == null
+                            ? companion
+                                    .executionCoordinator()
+                                    .queue()
+                                    .plan(linkedPlan)
+                                    .isPresent()
+                            : planOwner.equals(companion.companionId().orElse(null))
+                                    && companion
+                                            .executionCoordinator()
+                                            .queue()
+                                            .plan(linkedPlan)
+                                            .isPresent());
             CompanionEntity primaryBody =
                     CompanionManager.get(server).find(owner).orElse(null);
             if (!dev.friendai.agent.tick.GoalTickPolicy.drivesGoal(primaryBody == companion, linkedPlan, holdsPlan)) {

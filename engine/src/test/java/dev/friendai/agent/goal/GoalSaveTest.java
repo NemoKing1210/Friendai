@@ -2,9 +2,11 @@ package dev.friendai.agent.goal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.execution.queue.Guard;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -133,6 +135,25 @@ class GoalSaveTest {
                         .sites()
                         .isEmpty(),
                 "a goal saved before build sites were kept has none");
+    }
+
+    @Test
+    void theOwningCompanionOfThePlanRoundTripsAndOlderSavesHaveNone() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("bring logs", List.of(), false, 7).value().id();
+        CompanionId owner = CompanionId.create();
+        board.linkPlan(id, 42, List.of(), owner);
+
+        GoalBoard back = GoalSave.decode(GoalSave.encode(board), 3, 3).orElseThrow();
+        assertEquals(owner, back.primary().orElseThrow().planOwner());
+        assertTrue(GoalSave.encode(board).contains("\"planOwner\":\"" + owner + "\""));
+
+        String old = "{\"nextId\":2,\"goals\":["
+                + "{\"id\":1,\"text\":\"wood\",\"status\":\"ACTIVE\",\"plan\":42,\"replans\":0,"
+                + "\"created\":7,\"background\":false,\"lessons\":[],\"criteria\":[{\"text\":\"12 logs\"}]}]}";
+        assertNull(
+                GoalSave.decode(old, 3, 3).orElseThrow().primary().orElseThrow().planOwner(),
+                "a goal saved before the plan owner was kept names no body");
     }
 
     @Test

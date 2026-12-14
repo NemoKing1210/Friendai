@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.friendai.agent.prompt.MissionText;
 import dev.friendai.execution.queue.Guard;
 import dev.friendai.execution.queue.GuardFacts;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -118,6 +119,25 @@ class GoalBoardTest {
         assertEquals(1, freed.criteria().size(), "the criteria the next plan must satisfy stay");
         assertEquals(1, freed.replans(), "the budget already spent is not refunded");
         assertEquals(8, board.find(background).orElseThrow().planId(), "another goal keeps its own plan");
+    }
+
+    @Test
+    void releasingAPlanLeavesALinkOwnedBySibling() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("wood", List.of(), false, 1).value().id();
+        CompanionId owner = CompanionId.create();
+        CompanionId sibling = CompanionId.create();
+        board.linkPlan(id, 7, List.of(), owner);
+
+        board.releasePlan(7, sibling);
+        assertEquals(7, board.find(id).orElseThrow().planId(), "a sibling's same-numbered plan frees nothing");
+
+        board.releasePlan(7, owner);
+        assertEquals(0, board.find(id).orElseThrow().planId(), "the owning body's plan frees the goal");
+
+        board.linkPlan(id, 8);
+        board.releasePlan(8, sibling);
+        assertEquals(0, board.find(id).orElseThrow().planId(), "a legacy link names no body and stays releasable");
     }
 
     /**

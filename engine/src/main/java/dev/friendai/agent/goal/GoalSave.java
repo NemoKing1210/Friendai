@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.execution.queue.Guard;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +34,8 @@ public final class GoalSave {
             g.addProperty("created", goal.createdTick());
             g.addProperty("background", goal.background());
             g.addProperty("deadline", goal.deadlineTick());
+            if (goal.planOwner() != null)
+                g.addProperty("planOwner", goal.planOwner().toString());
             if (!goal.order().isEmpty()) g.addProperty("order", goal.order());
             if (!goal.sites().isEmpty()) {
                 JsonArray sites = new JsonArray();
@@ -127,7 +130,12 @@ public final class GoalSave {
                         // Files written before the original order was kept are treated as having no contract.
                         g.has("order") ? g.get("order").getAsString() : "",
                         // A goal saved before build places were recorded simply has none yet.
-                        readSites(g)));
+                        readSites(g),
+                        // A goal saved before the owning companion was kept leaves the number to the acting body.
+                        g.has("planOwner")
+                                ? CompanionId.parse(g.get("planOwner").getAsString())
+                                        .orElse(null)
+                                : null));
             }
             long nextId = root.has("nextId") ? root.get("nextId").getAsLong() : 1;
             return Optional.of(GoalBoard.restore(maxBackground, maxReplans, nextId, goals));

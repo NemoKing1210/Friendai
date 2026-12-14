@@ -122,7 +122,10 @@ public final class GoalTools implements FeatureToolContributor {
                                 .map(dev.friendai.execution.queue.PlanRecord::definition)
                                 .orElse(null);
                         board.linkPlan(
-                                goal.id(), planId, GoalCoverage.sitesInWorld(definition, currentDimension(companion)));
+                                goal.id(),
+                                planId,
+                                GoalCoverage.sitesInWorld(definition, currentDimension(companion)),
+                                companion.companionId().orElse(null));
                         goal = board.find(goal.id()).orElse(goal);
                     }
                     // The order is proved where the goal's plan builds, and that place stays with the goal after the
