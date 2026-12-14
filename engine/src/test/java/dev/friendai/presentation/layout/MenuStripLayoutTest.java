@@ -108,4 +108,46 @@ class MenuStripLayoutTest {
         assertEquals(
                 30 - visible, MenuStripLayout.pageFor(0, visible, 30, 29), "the last page ends on the last companion");
     }
+
+    @Test
+    void aTurnShowsTheNextPageAndTheRowDrawsExactlyWhatItAskedFor() {
+        int visible = row(30, 0).visibleTabs();
+
+        int next = MenuStripLayout.nextPage(0, visible, 30);
+        assertEquals(visible, next, "one turn advances by one page");
+        assertEquals(
+                next,
+                MenuStripLayout.arrange(LEFT, 30, WIDTH, 30, next).firstTab(),
+                "the page a turn asks for is the page the row draws");
+    }
+
+    @Test
+    void theLastPageEndsOnTheLastCompanionBeforeWrapping() {
+        int visible = row(30, 0).visibleTabs();
+        int maxStart = MenuStripLayout.maxStart(WIDTH, 30);
+
+        assertEquals(30 - visible, maxStart, "the row never starts on a half-empty page past the end");
+        assertEquals(maxStart, MenuStripLayout.nextPage(18, visible, 30), "a turn stops on the last page, not past it");
+        assertEquals(
+                0, MenuStripLayout.nextPage(maxStart, visible, 30), "the turn after the last page wraps to the first");
+        assertEquals(30, row(30, maxStart).firstTab() + row(30, maxStart).visibleTabs());
+    }
+
+    @Test
+    void everyCompanionIsReachableWithinOneCycleOfTurns() {
+        int visible = row(30, 0).visibleTabs();
+        Set<Integer> shown = new HashSet<>();
+        int start = 0;
+        for (int turn = 0; turn < 30; turn++) {
+            MenuStripLayout.Row page = MenuStripLayout.arrange(LEFT, 30, WIDTH, 30, start);
+            for (int i = 0; i < page.visibleTabs(); i++) {
+                shown.add(page.firstTab() + i);
+            }
+            start = MenuStripLayout.nextPage(page.firstTab(), page.visibleTabs(), 30);
+            if (start == 0) {
+                break;
+            }
+        }
+        assertEquals(30, shown.size(), "every companion appears on some page of one cycle");
+    }
 }

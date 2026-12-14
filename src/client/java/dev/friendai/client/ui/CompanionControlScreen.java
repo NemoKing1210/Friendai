@@ -89,6 +89,10 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         for (Entry entry : ownerTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
         for (Entry entry : operatorTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
         for (Entry entry : lastTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
+        // Each tab draws a page of this screen, so a page that changes the roster asks the shell to show it at once.
+        for (Entry entry : ownerTabs) ((StatefulMenuTab) entry.tab()).attach(this);
+        for (Entry entry : operatorTabs) ((StatefulMenuTab) entry.tab()).attach(this);
+        for (Entry entry : lastTabs) ((StatefulMenuTab) entry.tab()).attach(this);
     }
 
     @Override
@@ -375,15 +379,27 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
     private void createCompanion() {
         if (rosterSupported() && strip.canCreate()) {
             CompanionRequests.send(new ControlRequest.Create(""));
+            rosterChanged();
         }
     }
 
-    /** The strip's "more" square: shows the next page of companions, wrapping to the first. */
+    /** The roster's membership changed, so the strip asks for it again and shows the new or removed tab at once. */
+    @Override
+    public void rosterChanged() {
+        if (rosterSupported()) {
+            strip.reload();
+        }
+    }
+
+    /**
+     * The strip's "more" square: shows the next page of companions, wrapping to the first. The tabs are painted, so a
+     * turn only redraws the row; a rebuild would re-run {@code init}, which pages the selection back into view and
+     * therefore undoes the turn on the same click.
+     */
     private void turnStripPage() {
         MenuStripLayout.Rect overflow = strip.overflow();
         if (overflow != null) {
             strip.clickOverflow(overflow.x() + 1, overflow.y() + 1);
-            rebuildWidgets();
         }
     }
 

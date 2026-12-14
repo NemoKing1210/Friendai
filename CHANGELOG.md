@@ -6,8 +6,13 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.242.1] - 2026-12-14
+
 ### Fixed
 
+- Paging through a long strip of companion tabs with the square at its end now stops on the page you picked instead of jumping back to the selected companion's tab on the next frame, and the last page always ends on your last companion.
+- Creating or dismissing a companion now adds or removes its tab immediately, instead of leaving the strip on its old membership until the next page turn.
+- With several companions, the menu's tabs now describe the companion whose tab you selected: its own task history, its own goal and control buttons, and its own name in the appearance tab. A skin you upload applies to the selected companion instead of always the first one.
 - Stopping one companion by name no longer ends what your other companions are doing: the named companion stops, its siblings keep working and keep the reply they were waiting for.
 - Creating a companion with a name that contains formatting codes, line breaks or more than 32 characters is now refused with a clear message instead of being accepted and then failing to answer to its name.
 - Dismissing a companion no longer leaves its area loaded after a world restart: the game stops keeping chunks for a companion that no longer exists.

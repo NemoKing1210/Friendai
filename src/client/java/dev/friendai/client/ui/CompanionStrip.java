@@ -30,6 +30,10 @@ final class CompanionStrip {
     private String lastCursor = "";
     /** The failure the strip already shows; a cleared one lets the failed page be asked for once more. */
     private String errorSeen = "";
+    /** The selection last paged into view, so a manual page turn is not undone on the next tick. */
+    private String automaticSelection;
+    /** Set when a create or dismissal changed the membership, so the whole first page is fetched again. */
+    private boolean reloadRequested;
 
     private MenuStripLayout.Row row;
     private int left;
@@ -62,8 +66,10 @@ final class CompanionStrip {
     private void rebuild() {
         int count = source.entries().size();
         rowCount = count;
-        firstTab = Math.max(0, Math.min(firstTab, Math.max(0, count - Math.max(1, MenuStripLayout.capacity(width)))));
+        // The page the owner asked for is the page drawn: arrange() is the only bound on it, so a turn to the last
+        // page survives instead of being pulled back a tab short by a second, slightly smaller clamp.
         row = MenuStripLayout.arrange(left, top, width, count, firstTab);
+        firstTab = row.firstTab();
     }
 
     /**
@@ -81,9 +87,21 @@ final class CompanionStrip {
     }
 
     /**
+     * Asks for the first page again because the membership changed under the strip — a companion was created or
+     * dismissed. The new request supersedes any page already in flight, so a stale page from the old membership is
+     * dropped and the new or removed tab shows without waiting for a page turn. A connection failure holds the
+     * reload until it clears, like every other request the strip makes, so a dead connection cannot spin.
+     */
+    void reload() {
+        reloadRequested = true;
+        ensurePage();
+    }
+
+    /**
      * Asks for the first page once, then for the page after the last loaded companion whenever every loaded tab is
      * shown and the server said there is more. A failure holds the requests until it clears, so a dead connection
-     * cannot spin.
+     * cannot spin. A creation or dismissal changes the roster's revision, and a continuation that finds it changed
+     * asks for the whole first page again instead of appending rows from two memberships.
      */
     private void ensurePage() {
         if (source.errorKey().isPresent()) {
@@ -96,7 +114,23 @@ final class CompanionStrip {
             firstRequested = false;
             lastCursor = "";
         }
+        if (reloadRequested) {
+            // A first page replaces the whole membership, so asking for it now is what makes a create or dismissal
+            // visible even while the page it supersedes is still in flight.
+            reloadRequested = false;
+            firstRequested = true;
+            lastCursor = "";
+            source.requestPage(null);
+            return;
+        }
         if (source.loading()) {
+            return;
+        }
+        if (source.restartRequired()) {
+            source.restartServed();
+            firstRequested = true;
+            lastCursor = "";
+            source.requestPage(null);
             return;
         }
         List<RosterEntry> entries = source.entries();
@@ -129,23 +163,29 @@ final class CompanionStrip {
             return;
         }
         source.select(source.entries().getFirst().id());
+        automaticSelection = source.entries().getFirst().id();
     }
 
     /**
-     * Pages the selected companion into view. Called once per working page at most: a tab already on screen keeps
-     * the row where it is, so the strip never jumps under the owner's pointer.
+     * Pages the selected companion into view once per selection: a tab already on screen keeps the row where it is, so
+     * the strip never jumps under the owner's pointer. Paging again every tick would undo a page turn the owner made
+     * with the overflow square, because the selection stays on the tab they paged away from.
+     *
+     * <p>Only an automatic selection is paged into view. Clicking a tab does not page the row, so clicking one beside
+     * the overflow square still selects it instead of turning the page out from under the click.
      */
     void revealSelection() {
         if (row == null) {
             return;
         }
-        List<RosterEntry> entries = source.entries();
         String selected = source.selectedId();
-        if (selected == null) {
+        if (selected == null || selected.equals(automaticSelection)) {
             return;
         }
+        List<RosterEntry> entries = source.entries();
         for (int i = 0; i < entries.size(); i++) {
             if (entries.get(i).id().equals(selected)) {
+                automaticSelection = selected;
                 int next = MenuStripLayout.pageFor(row.firstTab(), row.visibleTabs(), entries.size(), i);
                 if (next != row.firstTab()) {
                     firstTab = next;
@@ -167,6 +207,8 @@ final class CompanionStrip {
             return false;
         }
         source.select(entries.get(index).id());
+        // A click picks a tab the owner can already see, so the row must not page to keep the selection on screen.
+        automaticSelection = entries.get(index).id();
         return true;
     }
 
@@ -175,9 +217,12 @@ final class CompanionStrip {
         if (row == null || !row.pages() || !MenuStripLayout.hitsOverflow(row, mouseX, mouseY)) {
             return false;
         }
-        int count = source.entries().size();
-        int next = row.firstTab() + row.visibleTabs();
-        firstTab = next + row.visibleTabs() >= count ? 0 : next;
+        int next = MenuStripLayout.nextPage(
+                row.firstTab(), row.visibleTabs(), source.entries().size());
+        if (next == row.firstTab()) {
+            return false;
+        }
+        firstTab = next;
         rebuild();
         ensurePage();
         return true;

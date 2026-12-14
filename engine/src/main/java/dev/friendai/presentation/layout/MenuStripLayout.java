@@ -121,6 +121,35 @@ public final class MenuStripLayout {
         return Math.max(0, Math.min(index - visibleTabs + 1, maxStart));
     }
 
+    /**
+     * The largest first tab that still ends the row on the owner's last companion: a row starting later would show a
+     * half-empty page past the end, so paging backs up to here.
+     */
+    public static int maxStart(int width, int tabCount) {
+        int capacity = capacity(width);
+        if (capacity <= 0 || tabCount <= 0) {
+            return 0;
+        }
+        int visible = tabCount > capacity ? Math.max(1, capacity - 1) : tabCount;
+        return Math.max(0, tabCount - visible);
+    }
+
+    /**
+     * The first tab the next page shows: the row advances by one page, stops at {@link #maxStart} so the last page
+     * ends on the last companion, and wraps to the first page from there. {@link #arrange} backs a page up by the
+     * same rule, so the page a turn asks for is the page that is drawn and every companion is reachable.
+     */
+    public static int nextPage(int firstTab, int visibleTabs, int tabCount) {
+        if (visibleTabs <= 0 || tabCount <= visibleTabs) {
+            return 0;
+        }
+        int maxStart = tabCount - visibleTabs;
+        if (firstTab >= maxStart) {
+            return 0;
+        }
+        return Math.min(firstTab + visibleTabs, maxStart);
+    }
+
     private static boolean hits(Rect rect, double clickX, double clickY) {
         return clickX >= rect.x() && clickX < rect.right() && clickY >= rect.y() && clickY < rect.y() + rect.height();
     }
