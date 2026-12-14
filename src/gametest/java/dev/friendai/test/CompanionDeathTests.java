@@ -26,6 +26,7 @@ import dev.friendai.features.memory.MemoryLimits;
 import dev.friendai.features.memory.Subject;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.features.survival.DeathRecord;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.movement.PaceMode;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceSource;
@@ -122,6 +123,37 @@ public class CompanionDeathTests {
 
     private static Optional<CompanionEntity> replacement(CompanionManager manager, UUID owner, UUID dead) {
         return manager.find(owner).filter(entity -> !entity.getUUID().equals(dead));
+    }
+
+    /**
+     * A refused respawn attempt keeps the dead body's identity for the next one. The identity used to be forgotten
+     * when the attempt began, so a world that refused the replacement left the retry to fall back to the owner's
+     * primary and put a sibling's saved state on the wrong body.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aFailedRespawnRetriesWithTheDeadBodysIdentity(GameTestHelper h) {
+        ServerPlayer owner = ready(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity primary = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Second").body().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        CompanionId primaryId = primary.companionId().orElseThrow();
+        h.assertTrue(!secondId.equals(primaryId), "the sibling has its own identity");
+        UUID deadBody = second.getUUID();
+
+        manager.failNextRespawnForTest(secondId);
+        kill(second, h);
+
+        // The first attempt is refused, and the body stays unindexed until a replacement exists. The second
+        // attempt must respawn the identity the dead body carried rather than fall back to the primary.
+        h.succeedWhen(() -> {
+            Optional<CompanionEntity> back = manager.findById(secondId);
+            h.assertTrue(back.isPresent(), "the retry respawned the identity the dead body carried");
+            h.assertTrue(!back.get().getUUID().equals(deadBody), "the retry built a new body");
+            h.assertTrue(
+                    !back.get().companionId().orElseThrow().equals(primaryId),
+                    "the retry must never fall back to the owner's primary");
+        });
     }
 
     /**

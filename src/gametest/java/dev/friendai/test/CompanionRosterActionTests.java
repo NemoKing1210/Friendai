@@ -41,6 +41,26 @@ public class CompanionRosterActionTests {
         h.succeed();
     }
 
+    /** The menu's plus sends Create(""), which means "choose a name"; it must admit a body, not refuse it. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aMenuCreateWithNoTypedNameDrawsOneAndSpawns(GameTestHelper h) {
+        int floor = 80;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-blank-name", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+
+        CompanionCreateResult result = manager.create(owner, new ControlRequest.Create("").name());
+        h.assertTrue(result.created(), "the menu's empty name draws a name instead of being refused");
+        CompanionEntity body = result.body().orElseThrow();
+        CompanionId id = body.companionId().orElseThrow();
+        String drawn = manager.roster().roster().entry(id).orElseThrow().name();
+        h.assertTrue(!drawn.isBlank(), "the drawn name is a real address");
+        h.assertValueEqual(body.getCustomName().getString(), drawn, "the body answers to the drawn name");
+        h.assertValueEqual(manager.countedFor(owner.getUUID()), 1, "the drawn-name create counts once");
+        h.succeed();
+    }
+
     /** A menu teleport acts on the listed identity, keeping the owner's other body where it is. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aMenuTeleportMovesOnlyTheSelectedSibling(GameTestHelper h) {
@@ -61,6 +81,53 @@ public class CompanionRosterActionTests {
         h.assertTrue(first.distanceTo(owner) < 3, "the unselected body stays where it was");
         h.assertTrue(Math.abs(first.getX() - firstX) < 1, "the unselected body does not move");
         h.assertTrue(second.distanceTo(owner) < 3, "the selected body arrives at the owner");
+        h.succeed();
+    }
+
+    /**
+     * A targeted teleport that crosses dimensions replaces the vanilla body, and the old body's brain is invalidated
+     * eagerly, exactly as create, restore and respawn do. Otherwise the session keeps running work for an entity the
+     * world has already removed until something happens to re-read the binding.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aCrossDimensionMenuTeleportInvalidatesTheOldBodysBrain(GameTestHelper h) {
+        var nether = h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+        if (nether == null) {
+            h.succeed();
+            return;
+        }
+        int floor = 90;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-teleport-nether", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionEntity created = manager.create(owner, "Far").body().orElseThrow();
+        CompanionId id = created.companionId().orElseThrow();
+        // Put the body in the Nether, where a teleport to the owner must build a replacement instead of moving it.
+        nether.getChunk(created.blockPosition());
+        created.teleport(new net.minecraft.world.level.portal.TeleportTransition(
+                nether,
+                created.position(),
+                net.minecraft.world.phys.Vec3.ZERO,
+                0.0F,
+                0.0F,
+                net.minecraft.world.level.portal.TeleportTransition.DO_NOTHING));
+        CompanionEntity inNether = manager.findById(id).orElse(null);
+        h.assertTrue(inNether != null && inNether.level() == nether, "the body is loaded in the Nether");
+        // Prove a brain is attached before the teleport, so an empty session afterwards means invalidation.
+        h.assertTrue(runtime.sessions().entryForId(id).isPresent(), "the session attaches to the Nether body");
+
+        CompanionRosterActions.teleport(runtime, owner, new ControlRequest.TeleportNamed(id));
+
+        CompanionEntity moved = manager.findById(id).orElseThrow();
+        h.assertTrue(moved != inNether, "the cross-dimension teleport built a replacement body");
+        h.assertTrue(moved.level() == h.getLevel(), "the body is back in the owner's dimension");
+        h.assertTrue(
+                runtime.sessions().brainOf(id).isEmpty(),
+                "a replaced body's brain is invalidated with the replacement, not left running");
+        // The next use binds a fresh brain to the replacement body rather than to the removed entity.
+        h.assertTrue(runtime.sessions().entryForId(id).isPresent(), "the session reattaches to the new body");
         h.succeed();
     }
 

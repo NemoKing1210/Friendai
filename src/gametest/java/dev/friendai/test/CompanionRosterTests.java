@@ -5,6 +5,7 @@ import dev.friendai.entity.CompanionControlResult;
 import dev.friendai.entity.CompanionCreateResult;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.server.net.CompanionRosterRequests;
 import java.util.List;
@@ -13,6 +14,7 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntitySpawnReason;
 
 /** Server-side roster paging and target resolution, without a network round trip. */
 public class CompanionRosterTests {
@@ -201,8 +203,14 @@ public class CompanionRosterTests {
      * A live config apply must never erase a roster name: the configured default reaches a body whose owner never
      * named it, not a companion the roster already addresses. Before this test, an apply renamed every body to the
      * configured default, so two siblings both answered to one name and a spoken name reached neither.
+     *
+     * <p>The private config batch is required here: the test flips a server-wide setting to prove the apply path
+     * runs, and without its own copy that setting would stay flipped for every test after it in the shared world.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            environment = "friendai-gametest:roster_config_apply",
+            maxTicks = 200)
     public void applyingConfigKeepsEveryRosterName(GameTestHelper h) {
         int floor = 50;
         GameTestSupport.platformAt(h, floor, 16);
@@ -212,13 +220,97 @@ public class CompanionRosterTests {
         var second = created(manager, owner.player(), "Beck");
         var runtime = GameTestSupport.runtime(h);
         var config = runtime.config();
-        config.agent.plannerMode = config.agent.plannerMode.equals("off") ? "auto" : "off";
+        config.agent.maxReplans = config.agent.maxReplans == 0 ? 1 : 0;
         runtime.applyConfig(config);
 
         h.assertValueEqual(
                 first.body().orElseThrow().getName().getString(), "Ada", "the first body keeps its roster name");
         h.assertValueEqual(
                 second.body().orElseThrow().getName().getString(), "Beck", "the second body keeps its roster name");
+        h.succeed();
+    }
+
+    /**
+     * A second body claiming an identity that already has a live one is rejected, and the fresh identity it gets
+     * must be indexed too. Otherwise the rejected body is reachable by nothing: an owner-wide sweep would miss it and
+     * a load callback pair would leave it invisible.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aRejectedDuplicateBodyIsStillIndexedUnderItsFreshIdentity(GameTestHelper h) {
+        int floor = 60;
+        GameTestSupport.platformAt(h, floor, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "roster-duplicate", 2, floor + 1, 2, true);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity admitted = manager.create(owner.player(), "Ada").body().orElseThrow();
+        CompanionId shared = admitted.companionId().orElseThrow();
+
+        CompanionEntity duplicate = FriendaiEntities.COMPANION.create(h.getLevel(), EntitySpawnReason.COMMAND);
+        h.assertTrue(duplicate != null, "a duplicate body can be built");
+        duplicate.setOwner(owner.player().getUUID());
+        duplicate.bindCompanionId(shared);
+        // Admission alone, as a load callback runs it: the world insertion callback registers the body a second
+        // time, which would make an unindexed identity look indexed.
+        manager.register(duplicate);
+
+        CompanionId fresh = duplicate.companionId().orElseThrow();
+        h.assertTrue(!fresh.equals(shared), "the rejected body got a fresh identity");
+        h.assertTrue(manager.findById(fresh).isPresent(), "the fresh identity is indexed, not just bound");
+        h.assertTrue(
+                manager.loadedForOwner(owner.player().getUUID()).stream()
+                        .anyMatch(body -> body.getUUID().equals(duplicate.getUUID())),
+                "an owner-wide lookup finds the rejected body");
+        h.assertValueEqual(
+                manager.findById(shared).orElseThrow().getUUID(),
+                admitted.getUUID(),
+                "the admitted body keeps the shared identity");
+        // The body is a real body in the world, so the menu has to show it and let the owner dismiss it.
+        var page = CompanionRosterRequests.page(manager, owner.player().getUUID(), Optional.empty());
+        h.assertTrue(
+                page.entries().stream().anyMatch(entry -> entry.id().equals(fresh) && entry.present()),
+                "the rejected body appears in the roster as a loaded companion");
+        h.assertTrue(manager.dismiss(owner.player(), fresh), "the owner can dismiss the body the roster lists");
+        h.assertTrue(manager.findById(fresh).isEmpty(), "the dismissed body is gone");
+        h.succeed();
+    }
+
+    /**
+     * A body that loads from an older copy of the world under a name a live companion already holds must not take
+     * that address when the roster reconciles it. The owner's spoken name keeps reaching the companion they named;
+     * the stranger gets a row of its own, which the menu shows and can dismiss, instead of stealing the orders.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aStrangerLoadedUnderAnOwnedNameDoesNotStealIt(GameTestHelper h) {
+        int floor = 80;
+        GameTestSupport.platformAt(h, floor, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "roster-name-clash", 2, floor + 1, 2, true);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity named = created(manager, owner.player(), "Ada").body().orElseThrow();
+        CompanionId namedId = named.companionId().orElseThrow();
+
+        // A separate body of the same owner, as an old copy of the world would load it: an identity nobody has
+        // published yet, carrying the same name.
+        CompanionEntity stranger = FriendaiEntities.COMPANION.create(h.getLevel(), EntitySpawnReason.COMMAND);
+        h.assertTrue(stranger != null, "a stranger body can be built");
+        stranger.setOwner(owner.player().getUUID());
+        stranger.bindCompanionId(CompanionId.create());
+        h.getLevel().addFreshEntity(stranger);
+        CompanionId strangerId = stranger.companionId().orElseThrow();
+        h.assertTrue(!strangerId.equals(namedId), "precondition: the stranger has its own identity");
+        manager.roster().roster().ensurePublished(owner.player().getUUID(), strangerId, stranger.getUUID(), "Ada");
+
+        h.assertValueEqual(
+                manager.resolveName(owner.player().getUUID(), "Ada").orElse(null),
+                namedId,
+                "the spoken name still reaches the companion the owner named");
+        h.assertTrue(manager.findById(strangerId).isPresent(), "the stranger is still indexed and dismissable");
+        h.assertTrue(
+                !manager.roster()
+                        .roster()
+                        .entry(strangerId)
+                        .orElseThrow()
+                        .name()
+                        .equals("Ada"),
+                "the stranger must not answer to a name another companion holds");
         h.succeed();
     }
 

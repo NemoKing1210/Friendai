@@ -54,11 +54,13 @@ public final class SnapshotBuilder {
                         .entry(target)
                         .map(CompanionRoster.Entry::name)
                         .orElse("");
-        // The Tasks tab describes the body this tab shows. A selection that does not resolve falls back to the
-        // owner-wide history, exactly as the panel falls back to the primary body.
-        List<TaskRecord> history = target == null
-                ? brains.debug().historyOf(owner).recent()
-                : brains.debug().historyOf(target).recent();
+        // The Tasks tab describes the body this tab shows, which is `menuBody`'s answer — not the raw selection. A
+        // selection that no longer resolves falls back to the primary, and reading history by the stale id would put
+        // a removed companion's work under the living body's panel.
+        Optional<CompanionId> shownId = companion.flatMap(CompanionEntity::companionId);
+        List<TaskRecord> history = shownId.map(
+                        id -> brains.debug().historyOf(id).recent())
+                .orElseGet(() -> brains.debug().historyOf(owner).recent());
         List<LogEntry> log = operator ? brains.debug().logOf(owner).after(afterLogId, MAX_LOG_ENTRIES) : List.of();
         List<String> toolNames = operator ? brains.toolNames() : List.of();
         boolean autoRespawn = runtime.companionLife().autoRespawn(owner) && !server.isHardcore();

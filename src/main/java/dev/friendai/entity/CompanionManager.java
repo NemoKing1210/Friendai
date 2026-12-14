@@ -78,6 +78,8 @@ public final class CompanionManager {
     private final Map<UUID, java.util.List<UUID>> pendingDeaths = new HashMap<>();
     /** The identity each dead body carried, so its replacement is spawned under the same one. */
     private final Map<UUID, CompanionId> dyingIdentities = new HashMap<>();
+    /** Test seam: the next respawn attempt of this identity refuses to build a body, so a failure path can run. */
+    private final java.util.Set<CompanionId> failNextRespawn = new java.util.HashSet<>();
 
     private final Map<CompanionId, TransientCarry> transientCarry = new HashMap<>();
     private final List<Listener> listeners = new ArrayList<>();
@@ -190,10 +192,29 @@ public final class CompanionManager {
         }
         if (existing != null && existing != entity && !existing.isRemoved()) {
             // The rejected body is not bound to this identity, but it is still a live entity; give it a fresh
-            // identity so it stays traceable and can be dismissed. The admitted body keeps the binding.
-            entity.bindCompanionId(CompanionId.create());
+            // identity so it stays traceable and can be dismissed. The admitted body keeps the binding. The fresh
+            // identity is indexed too: a body that loads twice next to its admitted twin would otherwise be found
+            // by nothing, and every owner-wide sweep would miss it.
+            CompanionId fresh = CompanionId.create();
+            entity.bindCompanionId(fresh);
             entity.syncCreativeModePreference();
             entity.syncOutlinePreference();
+            byId.put(fresh, entity);
+            loadedByOwner
+                    .computeIfAbsent(owner, ignored -> new java.util.LinkedHashSet<>())
+                    .add(fresh);
+            // A second body that loads beside a live one under the same identity is still a real body in the world:
+            // it is indexed, and it gets a row so the owner can see it in the menu and dismiss it. Publishing under
+            // the fresh identity is stable — the identity is saved with the body, so its next load finds its own row
+            // instead of inventing another. When its name would take the live body's address, the roster gives it one
+            // of its own and the body wears it, so the tab and the name tag agree and the live companion keeps its
+            // orders.
+            roster().ensurePublished(owner, fresh, entity.getUUID(), displayNameOf(entity));
+            roster().roster()
+                    .entry(fresh)
+                    .map(CompanionRoster.Entry::name)
+                    .filter(name -> !name.equals(displayNameOf(entity)))
+                    .ifPresent(name -> CompanionRenamer.applyToBody(entity, name));
             return;
         }
         entity.syncCreativeModePreference();
@@ -361,10 +382,12 @@ public final class CompanionManager {
                     continue;
                 }
                 // The identity of the body that died is what the replacement must keep; the primary of the owner is
-                // only the legacy fallback for a death recorded before identities were saved.
+                // only the legacy fallback for a death recorded before identities were saved, so an attempt that
+                // fails must leave the remembered identity in place for the next one.
                 CompanionId identity = identityOf(owner, dyingEntity);
                 if (respawn(owner, identity, life)) {
                     entry.getValue().remove(dyingEntity);
+                    dyingIdentities.remove(dyingEntity);
                 }
             }
             if (entry.getValue().isEmpty()) {
@@ -375,14 +398,25 @@ public final class CompanionManager {
 
     /** The identity each dead body carried, so its replacement is spawned under the same one. */
     private CompanionId identityOf(UUID owner, UUID body) {
-        CompanionId remembered = dyingIdentities.remove(body);
+        CompanionId remembered = dyingIdentities.get(body);
         if (remembered != null) {
             return remembered;
         }
         return roster().roster().primaryId(owner).orElseGet(() -> CompanionId.legacy(owner));
     }
 
+    /**
+     * Makes the next respawn attempt of {@code identity} refuse to build a body, so a test can exercise the failure
+     * path without a world that happens to have no room. Test support only.
+     */
+    public void failNextRespawnForTest(CompanionId identity) {
+        failNextRespawn.add(identity);
+    }
+
     private boolean respawn(UUID owner, CompanionId identity, CompanionLifeData life) {
+        if (failNextRespawn.remove(identity)) {
+            return false;
+        }
         ServerLevel level = server.overworld();
         BlockPos spawn = null;
         CompanionLifeData.RespawnPoint point = life.respawnPoint(owner).orElse(null);
@@ -715,6 +749,10 @@ public final class CompanionManager {
             next.bindCompanionId(id);
             register(next);
             roster().bindBody(id, next.getUUID());
+            // The replacement is a new body for the same identity, so the old body's brain is invalidated here, as
+            // create, restore and respawn already do. Without it the session keeps running work for an entity the
+            // world has removed, until some later use happens to re-read the binding.
+            runtime().sessions().onEntityReplaced(owner.getUUID(), id);
             return true;
         }
         byId.put(id, companion);

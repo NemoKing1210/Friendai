@@ -168,4 +168,34 @@ public class CompanionViewTargetTests {
         h.assertTrue(second.executionCoordinator().manualPause(), "the selected body is the one that pauses");
         h.succeed();
     }
+
+    /**
+     * A selection that no longer resolves falls back to the primary body, so the panel and its Tasks tab must
+     * describe that body. Reading history by the stale selection would show a removed companion's work under the
+     * living body's panel.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anUnresolvableSelectionShowsThePrimaryBodysHistory(GameTestHelper h) {
+        int floor = 210;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "view-fallback", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity primary = manager.create(owner, "Ada").body().orElseThrow();
+        CompanionId primaryId = primary.companionId().orElseThrow();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        runtime.sessions().debug().historyOf(primaryId).add(new TaskRecord(1, "mine", TaskDisposition.SUCCESS, "dug"));
+        CompanionId stale = CompanionId.create();
+        runtime.sessions().debug().historyOf(stale).add(new TaskRecord(2, "build", TaskDisposition.SUCCESS, "built"));
+
+        var snapshot = SnapshotBuilder.build(runtime, owner, stale, 0);
+
+        h.assertTrue(
+                snapshot.history().stream().anyMatch(row -> row.toolName().equals("mine")),
+                "the panel falls back to the primary body, so its history is listed");
+        h.assertTrue(
+                snapshot.history().stream().noneMatch(row -> row.toolName().equals("build")),
+                "a stale selection's history is never shown under the primary's panel");
+        h.succeed();
+    }
 }
