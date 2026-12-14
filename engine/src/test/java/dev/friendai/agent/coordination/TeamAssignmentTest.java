@@ -474,6 +474,11 @@ final class TeamAssignmentTest {
                 TeamAssignment.reconcile(
                         settledJob(JobState.CANCELLED, Job.TEAM_STOPPED, target), list -> reserved, reserved.size()),
                 "the owner's team stop is never reopened, however much of the tree stands");
+        // An unloaded chunk or another dimension cannot tell whether the tree stands: never reclaimed on a guess.
+        assertEquals(
+                TeamAssignment.Reconcile.PARK,
+                TeamAssignment.reconcile(settledJob(JobState.FAILED, "stopped", target), list -> null, reserved.size()),
+                "a world that cannot be read parks the reservation instead of reclaiming a tree nobody looked at");
         assertEquals(
                 TeamAssignment.Reconcile.PARK,
                 TeamAssignment.reconcile(settledJob(JobState.FAILED, "stopped", target), list -> reserved, 0),

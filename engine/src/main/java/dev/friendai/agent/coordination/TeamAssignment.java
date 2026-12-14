@@ -348,12 +348,13 @@ public final class TeamAssignment {
 
     /**
      * Reconciles one reserved job with the world before a restart dispatches it. {@code stillStanding} re-reads the
-     * reserved footprint in the job's own dimension: the adapter asks the world which of those cells are still the
-     * named logs, so a tree another body took, a dimension change or a missing chunk cannot be mistaken for work that
-     * can be finished a second time. A reserved job that names no footprint, or a count that contradicts it, is never
-     * turned into an open tree search.
+     * reserved footprint in the job's own dimension and returns the cells that still hold the named wood, or
+     * {@code null} when the world cannot answer — a chunk that is not loaded, a body in another dimension. "Cannot
+     * tell" is never "gone": an unverified reservation is parked for the owner instead of reclaimed, because a tree
+     * that nobody looked at may still be standing. A reserved job that names no footprint, or a count that
+     * contradicts it, is never turned into an open tree search.
      *
-     * @param standing the cells of the reserved footprint that still match, in the job's own dimension
+     * @param standing the cells of the reserved footprint that still match, or null when the world cannot tell
      * @param reserved how many cells the reservation named originally
      */
     public static Reconcile reconcile(

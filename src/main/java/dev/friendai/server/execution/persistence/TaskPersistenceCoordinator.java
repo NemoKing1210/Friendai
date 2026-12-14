@@ -373,21 +373,21 @@ public final class TaskPersistenceCoordinator {
     }
 
     /**
-     * The reserved cells of one target that still hold the wood the job named, read on the server thread. A cell in
-     * another dimension, in an unloaded chunk or holding another block is gone; a target in another dimension than
-     * the body stands in cannot be cut at all and reads as gone.
+     * The reserved cells of one target that still hold a log, read on the server thread, or null when the world
+     * cannot answer: a cell in an unloaded chunk may still be standing, and a target in another dimension than the
+     * body stands in was never observed here. Null parks the reservation for the owner instead of reclaiming a tree
+     * nobody looked at.
      */
     private static List<TeamAssignment.Cell> standingReservedLogs(
             CompanionEntity companion, TeamAssignment.WorkTarget target) {
-        if (!(companion.level() instanceof net.minecraft.server.level.ServerLevel level)) return List.of();
+        if (!(companion.level() instanceof net.minecraft.server.level.ServerLevel level)) return null;
         if (!target.dimension().isBlank()
-                && !level.dimension().identifier().toString().equals(target.dimension())) return List.of();
+                && !level.dimension().identifier().toString().equals(target.dimension())) return null;
         List<TeamAssignment.Cell> standing = new ArrayList<>();
         for (TeamAssignment.Cell cell : target.footprint()) {
             net.minecraft.core.BlockPos pos = new net.minecraft.core.BlockPos(cell.x(), cell.y(), cell.z());
-            if (level.hasChunkAt(pos) && level.getBlockState(pos).is(net.minecraft.tags.BlockTags.LOGS)) {
-                standing.add(cell);
-            }
+            if (!level.hasChunkAt(pos)) return null;
+            if (level.getBlockState(pos).is(net.minecraft.tags.BlockTags.LOGS)) standing.add(cell);
         }
         return standing;
     }
