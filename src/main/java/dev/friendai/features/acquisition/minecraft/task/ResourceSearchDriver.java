@@ -751,9 +751,11 @@ public final class ResourceSearchDriver implements Task {
         safeReturnRoute = List.of();
         returnSupports = 0;
         found = true;
-        session.interrupt();
         recordStats(context, true);
+        // The summary describes the search that actually finished, so it is built before the session is marked
+        // interrupted; otherwise a successful find reads as an interrupted search in the task event and the log.
         summary = diagnostic("found " + target.label() + " by confirmed evidence after " + inspected + " viewpoints");
+        session.interrupt();
         return TaskStatus.SUCCESS;
     }
 

@@ -119,6 +119,9 @@ public final class ResourceSearchTests {
                 status == TaskStatus.SUCCESS,
                 "fresh face-adjacent evidence must win over a same-tick mining failure: " + driver.resultSummary());
         h.assertTrue(driver.resultSummary().contains("found minecraft:stone"), driver.resultSummary());
+        h.assertTrue(
+                !driver.resultSummary().contains("phase=interrupted"),
+                "a successful find is not reported as an interrupted search: " + driver.resultSummary());
         h.succeed();
     }
 
