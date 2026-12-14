@@ -1,9 +1,9 @@
 package dev.friendai.entity;
 
-import dev.friendai.foundation.companion.CompanionName;
 import dev.friendai.features.memory.CompanionProfile;
 import dev.friendai.features.memory.CompanionProfileRepository;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.companion.CompanionName;
 import java.util.Optional;
 import java.util.UUID;
 
