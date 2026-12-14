@@ -40,4 +40,32 @@ final class TeamAdmissionTest {
         assertEquals(0, admission.admit(null, 3, 8), "a null owner admits nothing");
         assertEquals(0, admission.admit(B, 0, 8), "an empty batch admits nothing");
     }
+
+    /**
+     * An owner that is already in line must not overtake the request queued before it. The caller re-asks every
+     * tick, so without this an owner behind the head would take the next tick's budget before the head is served.
+     */
+    @Test
+    void anOwnerAlreadyWaitingCannotOvertakeTheHeadOfTheLine() {
+        TeamAdmission admission = new TeamAdmission();
+        assertEquals(4, admission.admit(A, 4, 1), "A spends this tick");
+        assertEquals(0, admission.admit(B, 1, 1), "B is turned away first and heads the line");
+        assertEquals(0, admission.admit(C, 4, 1), "C joins behind B");
+        assertEquals(0, admission.admit(C, 4, 2), "C's repeat does not overtake B when the tick turns over");
+        assertEquals(1, admission.admit(B, 1, 2), "the head is served first");
+        assertEquals(3, admission.admit(C, 4, 2), "then C gets what the tick has left");
+        assertEquals(List.of(1), admission.waitingCounts(), "C's remainder still waits");
+    }
+
+    /** The head keeps an accurate remainder when a partial grant happens, so the next tick serves only what is left. */
+    @Test
+    void aPartiallyServedHeadKeepsOnlyItsRemainder() {
+        TeamAdmission admission = new TeamAdmission();
+        assertEquals(4, admission.admit(A, 10, 1), "the full allowance starts");
+        assertEquals(List.of(6), admission.waitingCounts());
+        assertEquals(4, admission.admit(A, 6, 2), "the head is served again");
+        assertEquals(List.of(2), admission.waitingCounts(), "only the remainder stays queued");
+        assertEquals(2, admission.admit(A, 2, 3));
+        assertEquals(List.of(), admission.waitingCounts());
+    }
 }

@@ -91,6 +91,58 @@ public class CompanionRosterActionTests {
         h.succeed();
     }
 
+    /**
+     * A stop aimed at one companion must not end the sibling's model turn. Both bodies are scripted with a held
+     * answer, so the check is the sibling's turn still being in flight when the target is stopped.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aNamedStopLeavesTheSiblingsTurnRunning(GameTestHelper h) {
+        int floor = 155;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-stop-turn", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        CompanionId firstId = first.companionId().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        var sessions = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        var firstGate = new java.util.concurrent.CompletableFuture<dev.friendai.agent.llm.model.LlmResponse>();
+        var secondGate = new java.util.concurrent.CompletableFuture<dev.friendai.agent.llm.model.LlmResponse>();
+        sessions.setGatewayOverride(firstId, (system, messages, tools) -> firstGate);
+        sessions.setGatewayOverride(secondId, (system, messages, tools) -> secondGate);
+        sessions.post(
+                owner.getUUID(),
+                firstId,
+                new dev.friendai.agent.turn.BrainEvent.PlayerSaid(
+                        owner.getUUID(),
+                        owner.getName().getString(),
+                        "one",
+                        dev.friendai.agent.turn.BrainEvent.Source.CHAT));
+        sessions.post(
+                owner.getUUID(),
+                secondId,
+                new dev.friendai.agent.turn.BrainEvent.PlayerSaid(
+                        owner.getUUID(),
+                        owner.getName().getString(),
+                        "two",
+                        dev.friendai.agent.turn.BrainEvent.Source.CHAT));
+        h.runAfterDelay(3, () -> {
+            h.assertTrue(sessions.find(firstId).orElseThrow().isThinking(), "the first body is waiting on its answer");
+            h.assertTrue(
+                    sessions.find(secondId).orElseThrow().isThinking(), "the second body is waiting on its answer");
+
+            CompanionRosterActions.stop(
+                    GameTestSupport.runtime(h.getLevel().getServer()), owner, new ControlRequest.StopNamed(secondId));
+
+            h.assertTrue(!sessions.find(secondId).orElseThrow().isThinking(), "the named body's turn is cancelled");
+            h.assertTrue(
+                    sessions.find(firstId).orElseThrow().isThinking(),
+                    "the sibling's turn is still in flight: a named stop does not reach every brain");
+            h.succeed();
+        });
+    }
+
     /** A rename through the menu keeps the sibling's address and changes only the named identity's. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aMenuRenameRenamesTheNamedSiblingOnly(GameTestHelper h) {
@@ -144,6 +196,30 @@ public class CompanionRosterActionTests {
         h.assertTrue(
                 first.executionCoordinator().current().stream().anyMatch(task -> "stay".equals(task.type())),
                 "the sibling keeps the work it already had");
+        h.succeed();
+    }
+
+    /**
+     * A summon after a dismissal still gives the body the owner's configured name when no sibling holds it. The
+     * retired identity released the name, so the replacement is a fresh companion, and the configured name is what a
+     * legacy summon has always applied; the drawn name pool is not consulted while that name is free.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aSummonAfterDismissKeepsTheConfiguredNameWhenFree(GameTestHelper h) {
+        int floor = 130;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-summon-name", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        String configured = GameTestSupport.runtime(h.getLevel().getServer()).companionName(owner.getUUID());
+        manager.summon(owner);
+        h.assertTrue(manager.dismiss(owner), "the summoned companion is dismissed");
+
+        CompanionEntity again = manager.summon(owner);
+
+        h.assertValueEqual(
+                again.getName().getString(), configured, "a summon after a dismissal keeps the configured name");
+        h.assertTrue(again.companionId().isPresent(), "the replacement is a registered companion");
         h.succeed();
     }
 

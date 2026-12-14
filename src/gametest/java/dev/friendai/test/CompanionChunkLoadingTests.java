@@ -62,6 +62,40 @@ public class CompanionChunkLoadingTests {
     }
 
     /**
+     * A companion created after the roster keeps a random identity, so its anchor row is keyed by that identity and
+     * not by the owner's legacy key. Dismissing it must drop that row too, or a restart re-arms chunk tickets for a
+     * companion nobody owns any more.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void dismissingACreatedCompanionDropsItsOwnAnchor(GameTestHelper h) {
+        int floor = 2;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, floor + 1, 4);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        var result = manager.create(player, "Anchor");
+        h.assertTrue(
+                result.created(),
+                "a created companion is admitted: " + result.reason().orElse("ok"));
+        CompanionEntity created = result.body().orElseThrow();
+        CompanionId id = created.companionId().orElseThrow();
+        h.assertTrue(
+                !id.equals(CompanionId.legacy(player.getUUID())),
+                "precondition: a created companion has its own identity");
+        h.runAfterDelay(5, () -> {
+            var loader = GameTestSupport.runtime(h.getLevel().getServer()).chunkLoader();
+            h.assertTrue(
+                    loader.anchorFor(id).isPresent(), "precondition: the loader recorded the companion's own anchor");
+            manager.dismiss(player);
+            h.runAfterDelay(5, () -> {
+                h.assertTrue(
+                        loader.anchorFor(id).isEmpty(),
+                        "dismissing a created companion drops the anchor of its own identity");
+                h.succeed();
+            });
+        });
+    }
+
+    /**
      * An anchor points to previously visited terrain. Generate the two chunks before exercising the ticket and
      * let them unload so the test measures restoration of saved chunks rather than the speed of new world generation.
      */

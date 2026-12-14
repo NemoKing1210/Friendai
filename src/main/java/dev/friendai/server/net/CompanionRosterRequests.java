@@ -135,7 +135,7 @@ public final class CompanionRosterRequests {
         if (body.isEmpty()) {
             return new CompanionControlResult.Unavailable(target, "not-loaded");
         }
-        sessions.stopByOwner(body.get(), "stopped from menu");
+        sessions.stopOne(body.get(), "stopped from menu");
         return new CompanionControlResult.Ok(target);
     }
 
@@ -182,7 +182,9 @@ public final class CompanionRosterRequests {
             revision = mix(revision, entry.creationOrder());
             revision = mix(revision, entry.state().ordinal());
         }
-        return revision;
+        // The wire can only carry a non-negative revision, and the mixing above is signed; the sign bit is not part
+        // of the fingerprint a client compares.
+        return revision & Long.MAX_VALUE;
     }
 
     private static long mix(long revision, long value) {

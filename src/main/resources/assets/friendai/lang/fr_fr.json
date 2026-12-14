@@ -30,6 +30,7 @@
   "friendai.command.created": "%s est là. Vous avez maintenant %s compagnon(s).",
   "friendai.command.create.limit": "Vous avez déjà le nombre maximal de compagnons autorisé par ce serveur.",
   "friendai.command.create.name_taken": "Vous avez déjà un compagnon nommé %s. Choisissez un autre nom.",
+  "friendai.command.create.invalid_name": "Utilisez de 1 à 32 caractères, sans sauts de ligne ni codes de mise en forme.",
   "friendai.command.create.unavailable": "Un compagnon ne peut pas être créé pour le moment.",
   "friendai.command.create.unsafe": "Il n'y a pas d'endroit sûr pour se tenir ici. Allez sur un terrain dégagé et réessayez.",
   "friendai.command.create.failed": "Le monde a refusé de placer le compagnon ; rien n'a été créé.",

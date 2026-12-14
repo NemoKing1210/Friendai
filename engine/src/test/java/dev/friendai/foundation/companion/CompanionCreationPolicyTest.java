@@ -166,4 +166,23 @@ class CompanionCreationPolicyTest {
         assertEquals(0, roster.countedSlots(OWNER), "a read-only refusal must not reserve a slot");
         assertFalse(roster.entry(refused.id()).isPresent());
     }
+
+    @Test
+    void aCreateRefusesANameThatRenameWouldRefuse() {
+        CompanionRoster roster = new CompanionRoster();
+        for (String bad : Set.of("§cBob", "   ", "a".repeat(CompanionName.MAX_LENGTH + 1))) {
+            CompanionCreationPolicy.Decision refused =
+                    CompanionCreationPolicy.decide(roster, OWNER, bad, 10, new Random(1), false);
+            assertEquals(
+                    CompanionCreationPolicy.Outcome.INVALID_NAME,
+                    refused.outcome(),
+                    "a name the tag and the roster page cannot carry is refused: " + bad);
+            assertEquals(0, roster.countedSlots(OWNER), "a refused create takes no slot");
+        }
+        // The same text through the parser is admitted and normalised, so the pool never receives a raw string.
+        CompanionCreationPolicy.Decision ok =
+                CompanionCreationPolicy.decide(roster, OWNER, "  Ada   Lovelace ", 10, new Random(1), false);
+        assertTrue(ok.admitted(), "a plain name is still admitted");
+        assertEquals("Ada Lovelace", ok.name(), "runs of whitespace are collapsed like rename does");
+    }
 }

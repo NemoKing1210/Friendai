@@ -1,11 +1,11 @@
 package dev.friendai.entity;
 
-import dev.friendai.foundation.companion.CompanionName;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
 import dev.friendai.foundation.companion.CompanionCreationPolicy;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.companion.CompanionName;
 import dev.friendai.foundation.companion.CompanionRoster;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
@@ -539,8 +539,10 @@ public final class CompanionManager {
         }
         // No roster identity at all: this is the owner's first companion, so an ordinary creation is the right
         // answer. Its spawn spot keeps the old fallback to the owner's own cell, because the command has always
-        // placed a body on a crowded platform; an explicit Create is the strict path.
-        return create(owner, null, false)
+        // placed a body on a crowded platform; an explicit Create is the strict path. The owner's configured name
+        // is what a legacy summon has always given that first body (and what a dismissal followed by a summon
+        // gives again), so the drawn name pool is not consulted here.
+        return create(owner, runtime().companionName(owner.getUUID()), false)
                 .body()
                 .orElseGet(() -> find(owner.getUUID()).orElse(null));
     }
@@ -557,7 +559,9 @@ public final class CompanionManager {
         }
         companion.setOwner(owner.getUUID());
         companion.bindCompanionId(id);
-        companion.applyName(displayNameFor(id, owner.getUUID()));
+        // The roster is the authoritative address: a rename made while the body was unloaded lives there, not in
+        // the old body's saved tag, so the returning body shows the name chat and commands will match.
+        companion.applyName(nameOf(id, owner.getUUID()));
         companion.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, owner.getYRot() + 180.0F, 0.0F);
         if (!level.addFreshEntity(companion)) {
             return null;
@@ -671,7 +675,8 @@ public final class CompanionManager {
     private static CompanionCreateResult.Refused.Kind refusalOf(CompanionCreationPolicy.Outcome outcome) {
         return switch (outcome) {
             case LIMIT -> CompanionCreateResult.Refused.Kind.LIMIT;
-            case NAME_TAKEN, INVALID_NAME -> CompanionCreateResult.Refused.Kind.NAME_TAKEN;
+            case INVALID_NAME -> CompanionCreateResult.Refused.Kind.INVALID_NAME;
+            case NAME_TAKEN -> CompanionCreateResult.Refused.Kind.NAME_TAKEN;
             case READ_ONLY -> CompanionCreateResult.Refused.Kind.READ_ONLY;
             case ADMITTED -> throw new IllegalArgumentException("an admitted creation has no refusal");
         };
@@ -747,11 +752,6 @@ public final class CompanionManager {
         CompanionId id = companion.companionId().orElse(null);
         String name = id == null ? null : nameOf(id, companion.ownerUuid());
         companion.applyName(name == null ? runtime().companionName(companion.ownerUuid()) : name);
-    }
-
-    /** The name the roster holds for one identity, falling back to the owner's configured name. */
-    private String displayNameFor(CompanionId id, UUID owner) {
-        return nameOf(id, owner);
     }
 
     /** The name the roster holds for one identity, falling back to the owner's configured name. */

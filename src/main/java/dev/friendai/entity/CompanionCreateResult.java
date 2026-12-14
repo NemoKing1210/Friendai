@@ -50,6 +50,7 @@ public sealed interface CompanionCreateResult
         public enum Kind {
             LIMIT,
             NAME_TAKEN,
+            INVALID_NAME,
             ID_EXISTS,
             READ_ONLY,
             UNAVAILABLE

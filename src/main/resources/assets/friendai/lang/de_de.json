@@ -30,6 +30,7 @@
   "friendai.command.created": "%s ist da. Du hast jetzt %s Begleiter.",
   "friendai.command.create.limit": "Du hast bereits die maximale Anzahl Begleiter, die dieser Server erlaubt.",
   "friendai.command.create.name_taken": "Du hast bereits einen Begleiter namens %s. Wähle einen anderen Namen.",
+  "friendai.command.create.invalid_name": "Verwende 1-32 Zeichen, ohne Zeilenumbrüche oder Formatierungscodes.",
   "friendai.command.create.unavailable": "Gerade kann kein Begleiter erstellt werden.",
   "friendai.command.create.unsafe": "Hier ist kein sicherer Platz zum Stehen. Geh auf offenen Boden und versuch es erneut.",
   "friendai.command.create.failed": "Die Welt hat den Begleiter nicht aufgenommen; es wurde nichts erstellt.",

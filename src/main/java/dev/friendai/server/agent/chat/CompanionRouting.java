@@ -31,9 +31,24 @@ public final class CompanionRouting {
             double distance = sender == null ? 0.0 : companion.position().distanceTo(sender.position());
             boolean ownerOnline = runtime.server().getPlayerList().getPlayer(owner) != null;
             candidates.add(new Candidate(
-                    companion, id, owner, companion.getName().getString(), sameDimension, distance, ownerOnline));
+                    companion, id, owner, addressOf(runtime, id, companion), sameDimension, distance, ownerOnline));
         }
         return candidates;
+    }
+
+    /**
+     * The address a line may use for this companion: the roster name, which is the authority chat and commands
+     * match, falling back to the body's tag for a world the roster does not know yet. A rename applied while the
+     * body was unloaded lives in the roster only, so reading the tag alone would miss the new name.
+     */
+    private static String addressOf(ServerRuntime runtime, CompanionId id, CompanionEntity companion) {
+        return runtime.companions()
+                .roster()
+                .roster()
+                .entry(id)
+                .map(dev.friendai.foundation.companion.CompanionRoster.Entry::name)
+                .filter(name -> !name.isBlank())
+                .orElseGet(() -> companion.getName().getString());
     }
 
     /** One candidate body, so a caller can deliver to the exact body that was picked. */

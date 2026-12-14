@@ -30,6 +30,7 @@
   "friendai.command.created": "%s прибыл. Теперь у тебя %s компаньон(ов).",
   "friendai.command.create.limit": "У тебя уже максимум компаньонов, разрешённых этим сервером.",
   "friendai.command.create.name_taken": "У тебя уже есть компаньон по имени %s. Выбери другое имя.",
+  "friendai.command.create.invalid_name": "Используй от 1 до 32 символов, без переносов строк и кодов форматирования.",
   "friendai.command.create.unavailable": "Сейчас компаньона создать нельзя.",
   "friendai.command.create.unsafe": "Здесь нет безопасного места, чтобы встать. Отойди на открытое место и попробуй снова.",
   "friendai.command.create.failed": "Мир не принял компаньона; ничего не создано.",

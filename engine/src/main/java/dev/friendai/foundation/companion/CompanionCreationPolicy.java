@@ -67,9 +67,20 @@ public final class CompanionCreationPolicy {
         }
         String name;
         if (requestedName == null || requestedName.isBlank()) {
+            // A blank request draws a name; a name made only of whitespace is a malformed request, not a request to
+            // draw one, and the caller hears the same refusal a rename gives.
+            if (requestedName != null) {
+                return new Decision(Outcome.INVALID_NAME, id, "", Optional.empty());
+            }
             name = pickFreeName(roster, owner, random);
         } else {
-            name = requestedName.strip();
+            // Creation draws the same address rules as a rename: an over-long, formatting-code or control-character
+            // name would make the name tag and every roster page unusable, so it is refused before a slot is taken.
+            Optional<String> parsed = CompanionName.parse(requestedName);
+            if (parsed.isEmpty()) {
+                return new Decision(Outcome.INVALID_NAME, id, requestedName.strip(), Optional.empty());
+            }
+            name = parsed.get();
         }
         CompanionRoster.Admission admission = roster.reserve(owner, id, name, id, cap);
         if (!admission.admitted()) {

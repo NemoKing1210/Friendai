@@ -32,11 +32,24 @@ public final class CompanionRosterControlHandler {
                 rows.isEmpty() ? null : rows.getLast().id();
         RosterPageView view = new RosterPageView(
                 page.revision(), toEntries(rows), hasMore ? next : null, hasMore, page.counted(), page.limit());
-        runtime.protocolConnections()
-                .sendView(
-                        context.player(),
-                        dev.friendai.protocol.ProtocolFamily.CONTROL,
-                        RosterPageProtocolCodec.encode(view, context.requestId()));
+        try {
+            runtime.protocolConnections()
+                    .sendView(
+                            context.player(),
+                            dev.friendai.protocol.ProtocolFamily.CONTROL,
+                            RosterPageProtocolCodec.encode(view, context.requestId()));
+        } catch (dev.friendai.protocol.ProtocolDataException unencodable) {
+            // A page the wire cannot carry would otherwise escape the scheduler with no answer at all; the tab
+            // then waits on "loading" forever. An empty page with a zero revision is valid and tells the client
+            // to retry rather than leaving it stuck.
+            runtime.protocolConnections()
+                    .sendView(
+                            context.player(),
+                            dev.friendai.protocol.ProtocolFamily.CONTROL,
+                            RosterPageProtocolCodec.encode(
+                                    new RosterPageView(0L, List.of(), null, false, page.counted(), page.limit()),
+                                    context.requestId()));
+        }
     }
 
     /** Creates a new companion and acknowledges the typed outcome to the owner. */
@@ -58,6 +71,7 @@ public final class CompanionRosterControlHandler {
                                 switch (refused.kind()) {
                                     case LIMIT -> "friendai.command.create.limit";
                                     case NAME_TAKEN -> "friendai.command.create.name_taken";
+                                    case INVALID_NAME -> "friendai.command.create.invalid_name";
                                     case READ_ONLY, ID_EXISTS, UNAVAILABLE -> "friendai.command.create.unavailable";
                                 }));
             case CompanionCreateResult.UnsafeSpawn unsafe ->

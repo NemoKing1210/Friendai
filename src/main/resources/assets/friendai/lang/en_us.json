@@ -30,6 +30,7 @@
   "friendai.command.created": "%s is here. You now have %s companion(s).",
   "friendai.command.create.limit": "You already have the maximum number of companions this server allows.",
   "friendai.command.create.name_taken": "You already have a companion named %s. Pick another name.",
+  "friendai.command.create.invalid_name": "Use 1-32 characters, without line breaks or formatting codes.",
   "friendai.command.create.unavailable": "A companion cannot be created right now.",
   "friendai.command.create.unsafe": "There is no safe place to stand here. Move to open ground and try again.",
   "friendai.command.create.failed": "The world refused to place the companion; nothing was created.",

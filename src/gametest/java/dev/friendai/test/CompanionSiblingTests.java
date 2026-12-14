@@ -405,6 +405,55 @@ public class CompanionSiblingTests {
         });
     }
 
+    /**
+     * When the last body of an owner leaves the world, a planner answer still in flight must be cancelled: there is
+     * no body it could ever reach. An unload or a death keeps the roster slot (the companion can come back), so the
+     * session object outlives its brain and the loaded bodies, not the sessions, decide this.
+     */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    public void theLastBodyLeavingCancelsItsPendingPlannerAnswer(GameTestHelper h) {
+        int floor = 150;
+        Pair pair = twoCompanions(h, floor);
+        UUID ownerId = pair.owner().getUUID();
+        var held = new CompletableFuture<dev.friendai.agent.plan.PlanProposal>();
+        var stops = new java.util.concurrent.CopyOnWriteArrayList<java.util.function.BooleanSupplier>();
+        var sessions = runtime(h).sessions();
+        sessions.setPlannerOverride(ownerId, new dev.friendai.agent.plan.Planner() {
+            @Override
+            public CompletableFuture<dev.friendai.agent.plan.PlanProposal> propose(
+                    dev.friendai.agent.plan.PlannerInput input) {
+                return held;
+            }
+
+            @Override
+            public CompletableFuture<dev.friendai.agent.plan.PlanProposal> propose(
+                    dev.friendai.agent.plan.PlannerInput input, java.util.function.BooleanSupplier cancelled) {
+                stops.add(cancelled);
+                return held;
+            }
+        });
+        var driver = sessions.freeTime();
+        long start = System.currentTimeMillis() + 60_000;
+        driver.start(pair.first(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        dev.friendai.server.agent.FreeTimeTickTestAccess.tick(driver, pair.first(), start);
+        h.assertTrue(driver.state(ownerId).awaitingChoice(), "the director is asked to choose");
+        h.assertFalse(
+                driver.choose(pair.first(), "practise jumping", java.util.List.of(), "", 5, "EXPLORE")
+                        .error(),
+                "the shift is admitted");
+        h.succeedWhen(() -> {
+            h.assertTrue(!stops.isEmpty(), "the shift asked the planner for a plan");
+            h.assertTrue(!stops.getLast().getAsBoolean(), "the answer is still awaited while its body lives");
+            // The unload path: the body leaves the world and the roster keeps its slot for a later return.
+            CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+            manager.unregister(pair.first());
+            h.assertTrue(!stops.getLast().getAsBoolean(), "a live sibling keeps the owner's place in flight");
+            manager.unregister(pair.second());
+            h.assertTrue(stops.getLast().getAsBoolean(), "the last body leaving cancels the pending planner answer");
+            h.succeed();
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
     public void aSiblingDoesNotHearAPrivateLineAddressedToAnother(GameTestHelper h) {
         Pair pair = twoCompanions(h, 100);

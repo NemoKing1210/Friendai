@@ -798,15 +798,27 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return ownerSkills.teach(owner, caller, args);
     }
 
-    /** Stops the owner's current work and model turn from chat, voice, the menu or the command. */
-    public void stopByOwner(CompanionEntity companion, String reason) {
+    /**
+     * Stops one companion's work and model turn, from chat, voice, the menu, a named command or a named local order.
+     *
+     * <p>The named companion is the whole scope. A sibling keeps its work and its turn: the owner's free-time shift
+     * is ended only when this body is the one carrying it, because free time is owner-scoped and runs on the primary.
+     */
+    public void stopOne(CompanionEntity companion, String reason) {
         UUID owner = companion.ownerUuid();
-        // Release the shift before stopping its task so it is not reported as a failed shift.
-        freeTime.stop(owner, reason);
+        CompanionId id = companion.companionId().orElse(null);
+        if (owner != null && CompanionManager.get(server).find(owner).orElse(null) == companion) {
+            // Release the shift before stopping its task so it is not reported as a failed shift.
+            freeTime.stop(owner, reason);
+        }
         var coordinator = companion.executionCoordinator();
         coordinator.markStoppedByOrder();
         coordinator.stop(reason);
-        cancel(owner);
+        if (id != null) {
+            sessions.get(id).ifPresent(session -> {
+                if (session.brain() != null) session.brain().cancel();
+            });
+        }
     }
 
     /** Cancels every in-flight turn of the owner's companions; owner-wide, so revocation and logout reach all. */
@@ -834,7 +846,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         sessions.get(id).ifPresent(session -> {
             if (session.owner().equals(owner)) session.invalidateBrain();
         });
-        if (primarySession(owner).isEmpty()) freeTime.onCompanionInvalidated(owner);
+        // The session outlives its brain (it holds the collected facts), so an empty session says nothing about
+        // whether a body is left; the loaded roster does. With none left, a planner answer still in flight has no
+        // body it could ever reach.
+        if (CompanionManager.get(server).loadedForOwner(owner).isEmpty()) freeTime.onCompanionInvalidated(owner);
     }
 
     /** Invalidates every body's entity-bound work; used where the replacement's identity is not known. */
