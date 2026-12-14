@@ -3,6 +3,7 @@ package dev.friendai.client.ui;
 import dev.friendai.agent.goal.GoalBoard;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.execution.queue.RetryPolicy;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.CompanionVitals;
 import dev.friendai.presentation.companion.TaskArgs;
@@ -11,14 +12,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * The companion at a glance (identity, state, vitals, current work) and its four actions.
- * Per-companion switches live on {@link TogglesTab}.
+ * The companion at a glance (identity, state, vitals, current work) and its four actions. Each action addresses the
+ * companion the strip selected when the connection negotiates the roster, and the owner's primary otherwise, so the
+ * buttons always act on the body the panel describes. Per-companion switches live on {@link TogglesTab}.
  */
 final class ControlTab extends StatefulMenuTab {
     private static final int GAP = 6;
@@ -76,46 +81,11 @@ final class ControlTab extends StatefulMenuTab {
                 Ui.GOOD,
                 this::saveGoal));
         int index = 0;
-        summon = place(
-                host,
-                buttons,
-                columns,
-                buttonWidth,
-                "friendai.menu.summon",
-                new ControlRequest.Summon(),
-                Ui.GOOD,
-                left,
-                index++);
-        teleport = place(
-                host,
-                buttons,
-                columns,
-                buttonWidth,
-                "friendai.menu.teleport",
-                new ControlRequest.Teleport(),
-                Ui.ACCENT,
-                left,
-                index++);
-        dismiss = place(
-                host,
-                buttons,
-                columns,
-                buttonWidth,
-                "friendai.menu.dismiss",
-                new ControlRequest.Dismiss(),
-                Ui.WARN,
-                left,
-                index++);
-        stop = place(
-                host,
-                buttons,
-                columns,
-                buttonWidth,
-                "friendai.menu.stop",
-                new ControlRequest.Stop(),
-                Ui.BAD,
-                left,
-                index++);
+        summon = place(host, columns, buttonWidth, "friendai.menu.summon", Ui.GOOD, left, index++, this::summon);
+        teleport =
+                place(host, columns, buttonWidth, "friendai.menu.teleport", Ui.ACCENT, left, index++, this::teleport);
+        dismiss = place(host, columns, buttonWidth, "friendai.menu.dismiss", Ui.WARN, left, index++, this::dismiss);
+        stop = place(host, columns, buttonWidth, "friendai.menu.stop", Ui.BAD, left, index++, this::stop);
         int pauseIndex = index++;
         pause = host.add(new FlatButton(
                 x(left, buttonWidth, columns, pauseIndex),
@@ -158,15 +128,7 @@ final class ControlTab extends StatefulMenuTab {
     }
 
     private FlatButton place(
-            Host host,
-            int buttons,
-            int columns,
-            int buttonWidth,
-            String key,
-            ControlRequest request,
-            int color,
-            int left,
-            int index) {
+            Host host, int columns, int buttonWidth, String key, int color, int left, int index, Runnable action) {
         return host.add(new FlatButton(
                 x(left, buttonWidth, columns, index),
                 y(index, columns),
@@ -174,7 +136,65 @@ final class ControlTab extends StatefulMenuTab {
                 BUTTON_HEIGHT,
                 Component.translatable(key),
                 color,
-                () -> CompanionRequests.send(request)));
+                action));
+    }
+
+    /**
+     * The companion the strip has selected, when the connection carries the roster. Null means the owner's primary,
+     * which is what every action addressed by name replaced.
+     */
+    private CompanionId selectedTarget() {
+        return CompanionRequests.rosterSupported() ? state.rosterTabModel().selectedId() : null;
+    }
+
+    /** Summon: the selected companion comes on foot; the primary keeps the legacy summon, which also restores it. */
+    private void summon() {
+        CompanionId target = selectedTarget();
+        CompanionRequests.send(target == null ? new ControlRequest.Summon() : new ControlRequest.Call(target));
+    }
+
+    /** Teleport the selected companion to the owner, or the primary through the legacy operation. */
+    private void teleport() {
+        CompanionId target = selectedTarget();
+        CompanionRequests.send(
+                target == null ? new ControlRequest.Teleport() : new ControlRequest.TeleportNamed(target));
+    }
+
+    /**
+     * Dismiss the selected companion after the owner confirms; the question names the one it removes and returns to
+     * the menu either way. The primary keeps the legacy dismissal, whose question belongs to the server.
+     */
+    private void dismiss() {
+        CompanionId target = selectedTarget();
+        if (target == null) {
+            CompanionRequests.send(new ControlRequest.Dismiss());
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        Screen menu = minecraft.gui.screen();
+        minecraft.setScreenAndShow(new ConfirmScreen(
+                yes -> {
+                    if (yes) CompanionRequests.send(new ControlRequest.DismissNamed(target));
+                    minecraft.setScreenAndShow(menu);
+                },
+                Component.translatable("friendai.roster.dismiss"),
+                Component.translatable("friendai.roster.dismiss_confirm", Component.literal(selectedName())),
+                Component.translatable("friendai.roster.confirm"),
+                Component.translatable("friendai.roster.cancel")));
+    }
+
+    /** Stop the selected companion's work, or the primary through the legacy operation. */
+    private void stop() {
+        CompanionId target = selectedTarget();
+        CompanionRequests.send(target == null ? new ControlRequest.Stop() : new ControlRequest.StopNamed(target));
+    }
+
+    /** The selected companion's name as the strip shows it, for the dismissal question. */
+    private String selectedName() {
+        return state.rosterTabModel()
+                .selected()
+                .map(entry -> entry.name().isBlank() ? entry.id().value().toString() : entry.name())
+                .orElse("");
     }
 
     private int x(int left, int buttonWidth, int columns, int index) {

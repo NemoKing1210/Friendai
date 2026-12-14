@@ -92,6 +92,21 @@ final class RosterTabModelTest {
     }
 
     @Test
+    void theLoadedPagesSayWhenMoreCompanionsExist() {
+        RosterTabModel model = new RosterTabModel();
+        model.beginRequest(1, true);
+        model.onPage(1, page(1, true, id(32), 40, 10, id(1)));
+        assertTrue(model.hasMore(), "a page the server cut carries more");
+
+        model.beginRequest(2, false);
+        model.onPage(2, page(1, false, null, 40, 10, id(2)));
+        assertFalse(model.hasMore(), "the last page ends the strip");
+
+        model.reset();
+        assertFalse(model.hasMore(), "a reset forgets the answered page");
+    }
+
+    @Test
     void aCreateNeedsRoomInTheQuotaAndAnUnlimitedQuotaAlwaysHasRoom() {
         RosterTabModel model = new RosterTabModel();
         model.beginRequest(1, true);

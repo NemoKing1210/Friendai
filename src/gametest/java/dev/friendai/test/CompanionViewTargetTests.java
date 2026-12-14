@@ -1,0 +1,128 @@
+package dev.friendai.test;
+
+import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.server.net.CompanionRosterRequests;
+import dev.friendai.server.net.SnapshotBuilder;
+import dev.friendai.server.runtime.ServerRuntime;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+
+/**
+ * The strip's view target: the menu describes the companion the owner selected, never the primary under another
+ * tab, and falls back to the primary when the target stops resolving.
+ */
+public class CompanionViewTargetTests {
+    /** A selected sibling is what the snapshot describes, and the resolver refuses to act on anything else. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aSelectedCompanionIsWhatTheMenuDescribes(GameTestHelper h) {
+        int floor = 160;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "view-target", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        // The roster lists Beck after Ada, so a menu that ignored the selection would describe Ada.
+        h.assertTrue(first.companionId().isPresent(), "the primary is registered");
+
+        var described = SnapshotBuilder.build(runtime, owner, secondId, 0);
+        var primary = SnapshotBuilder.build(runtime, owner, 0);
+
+        h.assertValueEqual(described.companionName(), "Beck", "the snapshot follows the selection");
+        h.assertValueEqual(primary.companionName(), "Ada", "without a selection the primary is unchanged");
+        h.assertTrue(described.present(), "a loaded sibling is present");
+        h.succeed();
+    }
+
+    /** A target that is not one of the owner's live entries falls back to the primary instead of showing nothing. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aForeignOrRetiredTargetFallsBackToThePrimary(GameTestHelper h) {
+        int floor = 170;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "view-fallback", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionId foreign = CompanionId.create();
+
+        var unknown = CompanionRosterRequests.menuBody(manager, owner.getUUID(), foreign);
+        h.assertTrue(unknown.isPresent(), "an unknown identity still shows the owner's own menu");
+
+        h.assertTrue(manager.dismiss(owner, secondId), "the selected companion is dismissed");
+        var retired = CompanionRosterRequests.menuBody(manager, owner.getUUID(), secondId);
+        var after = SnapshotBuilder.build(runtime, owner, secondId, 0);
+
+        h.assertValueEqual(
+                retired.flatMap(CompanionEntity::companionId).orElse(null),
+                manager.primaryId(owner.getUUID()).orElse(null),
+                "a retired identity resolves to the primary");
+        h.assertValueEqual(after.companionName(), "Ada", "the panel never keeps a dismissed companion's tab");
+        h.succeed();
+    }
+
+    /** An unloaded sibling keeps its roster name in the panel rather than the primary's data under its tab. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anUnloadedSiblingIsNeverShownAsThePrimary(GameTestHelper h) {
+        int floor = 180;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "view-unloaded", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        // Take the body out of the world without retiring the identity, which is what a dim change looks like.
+        second.discard();
+        manager.unregister(second);
+        h.runAfterDelay(1, () -> {
+            var described = SnapshotBuilder.build(runtime, owner, secondId, 0);
+            h.assertFalse(described.present(), "an unloaded body is not shown as present");
+            h.assertValueEqual(described.companionName(), "Beck", "the tab keeps the roster name");
+            h.assertValueEqual(described.present(), false, "the panel never falls through to a sibling's body");
+            h.succeed();
+        });
+    }
+
+    /** Selecting resolves only for the caller's own live entries: a foreign identity is never accepted. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aSelectionOfAnotherOwnersCompanionIsRefused(GameTestHelper h) {
+        int floor = 190;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer caller = GameTestSupport.onlinePlayer(h, "view-caller", 2, floor + 1, 2, true)
+                .player();
+        ServerPlayer other = GameTestSupport.onlinePlayer(h, "view-other", 6, floor + 1, 6, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        manager.create(caller, "Ada").body().orElseThrow();
+        CompanionId theirs = manager.create(other, "Theirs")
+                .body()
+                .orElseThrow()
+                .companionId()
+                .orElseThrow();
+
+        h.assertTrue(
+                CompanionRosterRequests.resolve(manager, caller.getUUID(), theirs)
+                        .isEmpty(),
+                "another owner's companion never resolves");
+        h.assertTrue(
+                CompanionRosterRequests.menuBody(manager, caller.getUUID(), theirs)
+                        .flatMap(CompanionEntity::companionId)
+                        .filter(theirs::equals)
+                        .isEmpty(),
+                "the menu falls back instead of switching to a foreign body");
+        h.assertTrue(
+                CompanionRosterRequests.resolve(manager, other.getUUID(), theirs)
+                        .isPresent(),
+                "its real owner still resolves it");
+        h.succeed();
+    }
+}

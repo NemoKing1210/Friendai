@@ -778,7 +778,6 @@
   "friendai.menu.traders.submit": "Absenden",
   "friendai.menu.traders.wait": "Warten",
   "friendai.menu.traders.barter": "Tauschen",
-  "friendai.menu.tab.roster": "Gefährten",
   "friendai.roster.empty": "Noch keine Gefährten. Erstelle einen im Chat oder mit einem Befehl.",
   "friendai.roster.loading": "Gefährten werden geladen…",
   "friendai.roster.error": "Die Gefährtenliste ist gerade nicht verfügbar.",

@@ -32,6 +32,7 @@ public final class RosterTabModel {
     private long lastRequestId = NO_REQUEST;
     private boolean lastRequestWasFirstPage;
     private boolean restartRequired;
+    private boolean hasMore;
     private String errorKey;
 
     /** A request is on its way; its response will be accepted only if no later request replaced it. */
@@ -57,6 +58,7 @@ public final class RosterTabModel {
         if (lastRequestWasFirstPage) {
             revision = page.revision();
             entries = List.copyOf(page.entries());
+            hasMore = page.hasMore();
             restartRequired = false;
             pruneSelection(!page.hasMore());
             return true;
@@ -69,6 +71,7 @@ public final class RosterTabModel {
         for (RosterPageView.Entry entry : entries) merged.put(entry.id(), entry);
         for (RosterPageView.Entry entry : page.entries()) merged.putIfAbsent(entry.id(), entry);
         entries = List.copyOf(new ArrayList<>(merged.values()));
+        hasMore = page.hasMore();
         pruneSelection(!page.hasMore());
         return true;
     }
@@ -103,6 +106,11 @@ public final class RosterTabModel {
 
     public boolean loading() {
         return loading;
+    }
+
+    /** Whether the last page said more companions exist past the ones loaded, so the strip pages instead of ending. */
+    public boolean hasMore() {
+        return hasMore;
     }
 
     public Optional<String> errorKey() {
@@ -160,6 +168,7 @@ public final class RosterTabModel {
         lastRequestId = NO_REQUEST;
         lastRequestWasFirstPage = false;
         restartRequired = false;
+        hasMore = false;
         errorKey = null;
     }
 }

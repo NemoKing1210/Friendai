@@ -778,7 +778,6 @@
   "friendai.menu.traders.submit": "提交",
   "friendai.menu.traders.wait": "等待",
   "friendai.menu.traders.barter": "以物易物",
-  "friendai.menu.tab.roster": "伙伴",
   "friendai.roster.empty": "还没有伙伴。在聊天中或使用命令创建一个。",
   "friendai.roster.loading": "正在加载伙伴…",
   "friendai.roster.error": "伙伴列表目前不可用。",

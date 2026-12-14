@@ -3,6 +3,7 @@ package dev.friendai.client.ui;
 import dev.friendai.client.companion.session.CompanionClientSession;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.CompanionViewState;
+import dev.friendai.presentation.layout.MenuStripLayout;
 import dev.friendai.presentation.layout.MenuTheme;
 import dev.friendai.presentation.layout.SideNavLayout;
 import dev.friendai.protocol.control.ControlRequest;
@@ -17,14 +18,16 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /**
- * The companion menu: a window with a navigation rail of tabs down its left side, painted with the game's own
- * window, widget sprites and text colours ({@link MenuTheme}). Its status and actions are for everyone, the log
- * and debug tools are operator-only and last on the rail. It subscribes to the server's snapshot stream while it
- * is open.
+ * The companion menu: a window with a strip of companion tabs across the top of its content and a navigation rail of
+ * feature tabs down its left side, painted with the game's own window, widget sprites and text colours
+ * ({@link MenuTheme}). One strip tab is one companion and the strip's {@code +} creates another; the rail's status
+ * and actions are for everyone, the log and debug tools are operator-only and last on the rail. It subscribes to the
+ * server's snapshot stream while it is open.
  */
 public final class CompanionControlScreen extends Screen implements MenuTab.Host {
     private static final int RAIL_STEP = 18;
@@ -46,8 +49,8 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
     private final Entry map = new Entry("friendai.menu.tab.map", new MapTab());
     private final Entry appearance = new Entry("friendai.menu.tab.appearance", new AppearanceTab());
     private final Entry traders = new Entry("friendai.menu.tab.traders", new TradersTab());
-    /** Written by the constructor: its tab needs the roster source. */
-    private final Entry roster;
+    /** The strip of companion tabs above the content; null when this connection has no roster. */
+    private final CompanionStrip strip;
 
     private final Entry log = new Entry("friendai.menu.tab.log", new LogTab());
     private final Entry debug = new Entry("friendai.menu.tab.debug", new DebugTab());
@@ -57,6 +60,8 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
     private final List<Entry> lastTabs = List.of(settings);
     private final List<FlatButton> railButtons = new ArrayList<>();
     private FlatButton done;
+    private FlatButton stripCreate;
+    private HitArea stripOverflow;
 
     private Entry selected = overview;
     private String builtFor = "";
@@ -77,10 +82,8 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         this.parent = parent;
         this.session = Objects.requireNonNull(session, "session");
         this.viewState = session.viewState();
-        this.roster =
-                new Entry("friendai.menu.tab.roster", new CompanionRosterTab(Objects.requireNonNull(roster, "roster")));
-        this.ownerTabs =
-                List.of(overview, feeling, tasks, memory, skills, places, map, appearance, traders, this.roster);
+        this.strip = new CompanionStrip(Objects.requireNonNull(roster, "roster"));
+        this.ownerTabs = List.of(overview, feeling, tasks, memory, skills, places, map, appearance, traders);
         for (Entry entry : ownerTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
         for (Entry entry : operatorTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
         for (Entry entry : lastTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
@@ -159,13 +162,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
     }
 
     private List<Entry> visibleTabs() {
-        List<Entry> tabs = new ArrayList<>();
-        for (Entry entry : ownerTabs) {
-            // The roster tab exists only on a connection that can page a roster; every other owner tab is always shown.
-            if (entry != roster || rosterSupported()) {
-                tabs.add(entry);
-            }
-        }
+        List<Entry> tabs = new ArrayList<>(ownerTabs);
         if (operator()) {
             tabs.addAll(operatorTabs);
         }
@@ -174,7 +171,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
     }
 
     private boolean rosterSupported() {
-        return ((CompanionRosterTab) roster.tab()).supported();
+        return strip != null && strip.supported();
     }
 
     /** The first operator entry's index on the rail, or -1 when the operator group is hidden. */
@@ -215,7 +212,6 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
             CompanionRequests.send(new PlaceRequest.Open());
         }
         if (entry == traders) ((TradersTab) entry.tab()).open();
-        if (entry == roster) ((CompanionRosterTab) entry.tab()).open();
         rebuildWidgets();
     }
 
@@ -251,7 +247,36 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         positionRail();
 
         SideNavLayout.Rect content = layout.content();
-        selected.tab().init(this, content.x(), content.y(), content.width(), content.height());
+        // The strip takes the first row of the content column; every feature tab lays out below it.
+        int contentTop = content.y();
+        stripCreate = null;
+        stripOverflow = null;
+        if (rosterSupported()) {
+            strip.layout(content.x(), content.y(), content.width());
+            strip.selectFirstIfNone();
+            strip.revealSelection();
+            MenuStripLayout.Rect plus = strip.plus();
+            if (plus != null) {
+                stripCreate = addRenderableWidget(new FlatButton(
+                                plus.x(),
+                                plus.y(),
+                                plus.width(),
+                                plus.height(),
+                                Component.literal("+"),
+                                Ui.GOOD,
+                                this::createCompanion)
+                        .narrated(Component.translatable("friendai.roster.create")));
+                stripCreate.setTooltip(Tooltip.create(Component.translatable("friendai.roster.create")));
+                stripCreate.active = strip.canCreate();
+            }
+            MenuStripLayout.Rect overflow = strip.overflow();
+            if (overflow != null) {
+                stripOverflow = addRenderableWidget(new HitArea(
+                        overflow.x(), overflow.y(), overflow.width(), overflow.height(), (x, y) -> turnStripPage()));
+            }
+            contentTop = content.y() + MenuStripLayout.HEIGHT + 4;
+        }
+        selected.tab().init(this, content.x(), contentTop, content.width(), Math.max(1, content.bottom() - contentTop));
         SideNavLayout.Rect window = layout.window();
         done = addRenderableWidget(new FlatButton(
                 window.x() + window.width() / 2 - DONE_WIDTH / 2,
@@ -314,7 +339,60 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
             return;
         }
         followRailFocus();
+        followStrip();
         selected.tab().tick();
+    }
+
+    /**
+     * Keeps the strip honest between rebuilds: the first companion is selected once its page arrives, the selected
+     * tab is paged into view, and the plus follows the quota. The server is told the selection by
+     * {@link ClientRosterSource#select}, so the next snapshot describes the companion the owner is looking at.
+     */
+    private void followStrip() {
+        if (!rosterSupported()) {
+            return;
+        }
+        strip.selectFirstIfNone();
+        strip.refresh();
+        strip.revealSelection();
+        if ((strip.overflow() != null) != (stripOverflow != null)) {
+            // A page just started or stopped overflowing: its square is a widget and has to exist to take a click.
+            rebuildWidgets();
+            return;
+        }
+        if (stripCreate != null) {
+            stripCreate.active = strip.canCreate();
+        }
+    }
+
+    /** The strip's plus: creates a companion with the next free name, exactly as the roster's create row did. */
+    private void createCompanion() {
+        if (rosterSupported() && strip.canCreate()) {
+            CompanionRequests.send(new ControlRequest.Create(""));
+        }
+    }
+
+    /** The strip's "more" square: shows the next page of companions, wrapping to the first. */
+    private void turnStripPage() {
+        MenuStripLayout.Rect overflow = strip.overflow();
+        if (overflow != null) {
+            strip.clickOverflow(overflow.x() + 1, overflow.y() + 1);
+            rebuildWidgets();
+        }
+    }
+
+    /**
+     * The strip's tabs are painted, not widgets, so the click is routed here before the content sees it. The plus and
+     * the overflow square are real widgets and keep their own clicks; a miss falls through to the tab and screen.
+     */
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (rosterSupported() && strip.click(event.x(), event.y())) {
+            // The panel changes when the server answers with the selected companion's snapshot; the strip itself
+            // redraws from the source it just updated, so no widget has to move for this click.
+            return true;
+        }
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
@@ -360,6 +438,14 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         // to the content column, so a page that overflows cannot paint over the rest of the menu; Done sits outside
         // both rectangles and draws as is.
         SideNavLayout.Rect content = layout.content();
+        if (rosterSupported()) {
+            // The strip is painted above the tab's own surfaces, and the tooltip names the hovered companion.
+            strip.render(g, font, mouseX, mouseY);
+            Component stripTip = strip.tooltipAt(mouseX, mouseY);
+            if (stripTip != null) {
+                g.setTooltipForNextFrame(font, stripTip, mouseX, mouseY);
+            }
+        }
         selected.tab().render(g, font, content.x(), content.y(), content.width(), content.height(), mouseX, mouseY);
         SideNavLayout.Rail rail = layout.rail();
         for (GuiEventListener child : children()) {

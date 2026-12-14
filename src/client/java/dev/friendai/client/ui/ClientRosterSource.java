@@ -64,15 +64,27 @@ public final class ClientRosterSource implements RosterSource {
         return id == null ? null : id.value().toString();
     }
 
+    /**
+     * Selects one entry and points the server's menu at it. The selection is local until the server answers the next
+     * snapshot; sending it now is what makes the whole panel describe that companion instead of the primary.
+     */
     @Override
     public void select(String id) {
         Optional<CompanionId> parsed = parse(id);
-        parsed.ifPresent(model()::select);
+        parsed.ifPresent(target -> {
+            model().select(target);
+            CompanionRequests.send(new ControlRequest.SelectCompanion(target));
+        });
     }
 
     @Override
     public boolean loading() {
         return model().loading();
+    }
+
+    @Override
+    public boolean hasMore() {
+        return model().hasMore();
     }
 
     @Override

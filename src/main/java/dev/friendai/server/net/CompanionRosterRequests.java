@@ -97,6 +97,23 @@ public final class CompanionRosterRequests {
         return roster.entry(target).filter(entry -> entry.owner().equals(owner)).filter(entry -> roster.live(target));
     }
 
+    /**
+     * The body a connection's menu describes and acts on: the selected companion when it is one of this owner's live
+     * roster entries — even while its body is unloaded, so its tab shows an honest empty panel instead of a sibling's
+     * data — otherwise the owner's primary. A legacy client never selects anything and keeps the primary, so the menu
+     * behaves exactly as it did before the strip existed.
+     */
+    public static Optional<CompanionEntity> menuBody(CompanionManager manager, UUID owner, CompanionId selectedOrNull) {
+        Objects.requireNonNull(manager, "manager");
+        Objects.requireNonNull(owner, "owner");
+        if (selectedOrNull != null && resolve(manager, owner, selectedOrNull).isPresent()) {
+            // A live entry with no loaded body is the owner's own companion that is away; only a missing, foreign or
+            // retired identity falls through to the primary.
+            return manager.findById(selectedOrNull);
+        }
+        return manager.find(owner);
+    }
+
     /** Calls the selected companion on foot or restores it; a body-less target keeps its typed pending outcome. */
     public static CompanionControlResult call(CompanionManager manager, UUID owner, CompanionId target) {
         Objects.requireNonNull(target, "target");

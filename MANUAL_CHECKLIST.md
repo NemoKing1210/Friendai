@@ -322,11 +322,12 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Places tab: Delete asks "Sure?" and removes the place only on the second click; the row disappears and the status line names what was forgotten.
 - [ ] Places tab at GUI scales 1-4 in English and Russian: badges, rows, the rename field and both buttons do not overlap, and every label is translated.
 - [ ] Places turned off on the server (`places.enabled: false`, `/friendai reload`): the tab shows the notice instead of rows.
-- [ ] Companions tab with two or more companions: every row shows its outfit dot, name, whether it is in the world and its activity; the arrow keys move the selection, a row scrolls into view, a long name is clipped with the full text in a tooltip, and the tab is readable at GUI scales 1–4 in English and Russian.
-- [ ] Companions tab: Call on an away companion brings it or says it is loading; Teleport on a present one moves only that one; Dismiss asks "Dismiss <name>? This cannot be undone." and removes only that one after Confirm.
-- [ ] Companions tab: with the roster at the server limit (`companion.maxPerOwner`), the Create button is disabled and the count line reads "10 of 10 companions"; at the limit of 0 it reads "N companions, no limit" and Create stays enabled.
-- [ ] Companions tab: with more than 32 companions, scrolling to the end loads the next page; creating a companion while the tab is open refreshes the rows without losing the selected one.
-- [ ] Companions tab against an older server without the roster capability: the tab is absent and every other tab works as before.
+- [ ] Companion strip with two or more companions: one tab per companion sits across the top of the menu with a presence dot and the name; the selected tab carries an accent underline; hovering shows the full name and its state; a long name is clipped and the strip is readable at GUI scales 1–4 in English and Russian.
+- [ ] Companion strip: clicking another tab switches the whole panel to that companion (name, vitals, task, queue, goal); switching while one is working keeps both working.
+- [ ] Companion strip: Overview's Summon/Teleport/Dismiss/Stop act on the companion whose tab is selected, never on the primary; an away companion's Summon calls it or says it is loading; Dismiss asks "Dismiss <name>? This cannot be undone." and removes only that one after Confirm.
+- [ ] Companion strip: the `+` creates a companion with the next free name; at the server limit (`companion.maxPerOwner`) it is disabled and nothing is created.
+- [ ] Companion strip: with more than ten companions, the last square with `»` pages to the next tab page and wraps to the first; creating a companion while the strip is open adds its tab without losing the selected one.
+- [ ] Companion strip against an older server without the roster capability: no strip is drawn and every tab shows the primary exactly as before.
 
 ## Debug overlay
 

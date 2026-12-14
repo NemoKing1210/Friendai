@@ -778,7 +778,6 @@
   "friendai.menu.traders.submit": "Надіслати",
   "friendai.menu.traders.wait": "Чекати",
   "friendai.menu.traders.barter": "Обмін",
-  "friendai.menu.tab.roster": "Компаньйони",
   "friendai.roster.empty": "Компаньйонів ще немає. Створіть одного в чаті або командою.",
   "friendai.roster.loading": "Завантажую компаньйонів…",
   "friendai.roster.error": "Список компаньйонів зараз недоступний.",

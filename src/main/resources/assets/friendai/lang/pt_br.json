@@ -778,7 +778,6 @@
   "friendai.menu.traders.submit": "Enviar",
   "friendai.menu.traders.wait": "Esperar",
   "friendai.menu.traders.barter": "Trocar",
-  "friendai.menu.tab.roster": "Companheiros",
   "friendai.roster.empty": "Ainda não há companheiros. Crie um pelo chat ou com um comando.",
   "friendai.roster.loading": "Carregando companheiros…",
   "friendai.roster.error": "A lista de companheiros não está disponível agora.",

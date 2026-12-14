@@ -59,6 +59,7 @@
 			"dev.friendai.test.CompanionSiblingTests",
 			"dev.friendai.test.CompanionRosterTests",
 			"dev.friendai.test.CompanionRosterActionTests",
+			"dev.friendai.test.CompanionViewTargetTests",
 			"dev.friendai.test.LocalOrderTests",
 			"dev.friendai.test.CraftingTests",
 			"dev.friendai.test.CookingTests",

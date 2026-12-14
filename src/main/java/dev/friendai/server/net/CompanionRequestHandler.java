@@ -87,6 +87,16 @@ public final class CompanionRequestHandler {
             // A client that did not negotiate the roster family keeps the legacy handlers and is never served these.
             return;
         }
+        if (request instanceof ControlRequest.SelectCompanion select) {
+            if (!runtime.protocolConnections().controlLimiter().tryAcquire(owner)) return;
+            // Same validation the named actions use: a foreign or retired identity is never selected, and a target
+            // that stops resolving later falls back to the primary on the next snapshot.
+            if (CompanionRosterRequests.resolve(runtime.companions(), owner, select.target())
+                    .isEmpty()) return;
+            runtime.debugStream().selectCompanion(runtime, owner, select.target());
+            runtime.debugStream().sendNow(runtime, player, requestId);
+            return;
+        }
         if (request instanceof ControlRequest.Roster roster) {
             // A page is read-only: it skips the general menu gate and has its own, generous limit.
             if (!runtime.protocolConnections().allowRosterRequest(owner)) return;
@@ -276,7 +286,8 @@ public final class CompanionRequestHandler {
         if (request instanceof ControlRequest.FreeTimeToggle) return DebugAccess.Action.SET_FREE_TIME;
         if (request instanceof ControlRequest.SendChat) return DebugAccess.Action.SEND_MESSAGE;
         if (request instanceof ControlRequest.InvokeTool) return DebugAccess.Action.RUN_TOOL;
-        if (request instanceof ControlRequest.Roster) return DebugAccess.Action.VIEW_STATUS;
+        if (request instanceof ControlRequest.Roster || request instanceof ControlRequest.SelectCompanion)
+            return DebugAccess.Action.VIEW_STATUS;
         if (request instanceof ControlRequest.Create) return DebugAccess.Action.SUMMON;
         if (request instanceof ControlRequest.Call) return DebugAccess.Action.SUMMON;
         if (request instanceof ControlRequest.DismissNamed) return DebugAccess.Action.DISMISS;
@@ -456,6 +467,7 @@ public final class CompanionRequestHandler {
     /** The control operations the roster capability introduced; an older client never sends them. */
     private static boolean isRosterOperation(dev.friendai.protocol.ClientRequest request) {
         return request instanceof ControlRequest.Roster
+                || request instanceof ControlRequest.SelectCompanion
                 || request instanceof ControlRequest.Create
                 || request instanceof ControlRequest.Call
                 || request instanceof ControlRequest.DismissNamed

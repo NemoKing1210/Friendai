@@ -134,6 +134,7 @@
 				"CompanionSiblingTests",
 				"CompanionRosterTests",
 				"CompanionRosterActionTests",
+				"CompanionViewTargetTests",
 				"ConfigurationApplyTests",
 				"CreativeModeTests",
 				"CreativeSurvivalTests",

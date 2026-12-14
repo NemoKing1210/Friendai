@@ -778,7 +778,6 @@
   "friendai.menu.traders.submit": "Submit",
   "friendai.menu.traders.wait": "Wait",
   "friendai.menu.traders.barter": "Barter",
-  "friendai.menu.tab.roster": "Companions",
   "friendai.roster.empty": "No companions yet. Create one from chat or with a command.",
   "friendai.roster.loading": "Loading companions…",
   "friendai.roster.error": "The companion list is not available right now.",
