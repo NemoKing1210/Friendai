@@ -3,6 +3,7 @@ package dev.friendai.test;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.NeedKind;
+import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
@@ -585,6 +586,52 @@ public class CompanionDeathTests {
                                 .anyMatch(item -> item.getItem().is(Items.OAK_LOG)),
                         "logs that did not fit stay on the ground");
             }
+        });
+    }
+
+    /**
+     * A team stop closes the assignments it stopped and says so durably. After a real death and respawn, the stopped
+     * reservation is not re-queued from whatever part of its tree still stands, while an independent order that the
+     * stop never named runs on the same replacement body.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void teamStopDoesNotResumeAfterRestart(GameTestHelper h) {
+        ServerPlayer owner = ready(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity companion = manager.summon(owner);
+        ReservedWorkRestartFixtures.oak(h, new BlockPos(10, 2, 10));
+        BlockPos base = h.absolutePos(new BlockPos(10, 2, 10));
+        long reserved = ReservedWorkRestartFixtures.reserve(companion, base, owner.getUUID());
+        long independent = ReservedWorkRestartFixtures.stay(companion, owner.getUUID(), 60);
+        // The owner's team stop reaches the reserved row: the marker is what a restart must keep reading, however
+        // much of its tree still stands for an ordinary re-check to find.
+        companion.executionCoordinator().queue().cancel(reserved, dev.friendai.execution.queue.Job.TEAM_STOPPED);
+        TeamAssignment.WorkTarget target =
+                TeamAssignment.targetOf(ReservedWorkRestartFixtures.job(companion, reserved));
+        UUID dead = companion.getUUID();
+
+        kill(companion, h);
+
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            ticks[0]++;
+            Optional<CompanionEntity> back = replacement(manager, owner.getUUID(), dead);
+            h.assertTrue(back.isPresent(), "the companion should respawn automatically");
+            if (ticks[0] < 40) return;
+            CompanionEntity respawned = back.orElseThrow();
+            var queue = respawned.executionCoordinator().queue();
+            var stopped = queue.job(reserved).orElseThrow(() -> new AssertionError("the stopped row vanished"));
+            h.assertTrue(
+                    dev.friendai.execution.queue.Job.TEAM_STOPPED.equals(stopped.result()),
+                    "a stopped reservation stays stopped across a respawn: " + stopped.state() + " / "
+                            + stopped.result());
+            h.assertTrue(
+                    queue.job(independent).isPresent(), "an independent order the stop never named is still there");
+            // Whatever a restart decided to do with the row, the closed order never cuts the tree it reserved.
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, target),
+                    4,
+                    "the stopped assignment's tree still stands after the respawn");
         });
     }
 
