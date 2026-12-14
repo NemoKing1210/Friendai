@@ -104,6 +104,31 @@ class SkinStoreTest {
     }
 
     @Test
+    void twoCompanionsOfOneOwnerKeepSeparateLooksAndALegacyLookStaysReadable() throws IOException {
+        UUID owner = UUID.randomUUID();
+        UUID sibling = UUID.randomUUID();
+        // A world from before the roster stored the owner's look under the owner id; a newly created sibling starts
+        // with no files of its own.
+        Files.write(dir.resolve(owner + ".png"), PNG_A);
+        SkinStore store = new SkinStore(dir);
+
+        store.save(sibling, PNG_B, true);
+
+        assertEquals(
+                SkinHash.of(PNG_B), store.load(sibling, owner).orElseThrow().hash());
+        assertEquals(
+                SkinHash.of(PNG_A),
+                store.load(owner, owner).orElseThrow().hash(),
+                "the primary still wears the legacy look it never replaced");
+        assertTrue(
+                store.load(UUID.randomUUID(), owner).isPresent(),
+                "a sibling with no look of its own can still read the owner's legacy file");
+        assertTrue(
+                Files.exists(dir.resolve(owner + ".png")),
+                "saving one sibling's look never clears the owner's legacy file");
+    }
+
+    @Test
     void corruptLegacyMetadataKeepsTheSkinWithDefaultsAndABackup() throws IOException {
         UUID owner = UUID.randomUUID();
         Files.write(dir.resolve(owner + ".png"), PNG_A);

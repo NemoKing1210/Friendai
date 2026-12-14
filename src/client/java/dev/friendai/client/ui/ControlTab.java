@@ -174,7 +174,11 @@ final class ControlTab extends StatefulMenuTab {
         Screen menu = minecraft.gui.screen();
         minecraft.setScreenAndShow(new ConfirmScreen(
                 yes -> {
-                    if (yes) CompanionRequests.send(new ControlRequest.DismissNamed(target));
+                    if (yes) {
+                        CompanionRequests.send(new ControlRequest.DismissNamed(target));
+                        // The dismissed tab leaves the strip at once instead of staying until the next page request.
+                        host().rosterChanged();
+                    }
                     minecraft.setScreenAndShow(menu);
                 },
                 Component.translatable("friendai.roster.dismiss"),
@@ -215,7 +219,7 @@ final class ControlTab extends StatefulMenuTab {
 
     /**
      * Retries that row by id, so a click cannot replay whatever started last; an older server without the targeted
-     * operation keeps the old untargeted request.
+     * operation keeps the old untargeted request, which the server resolves against the companion this menu shows.
      */
     private void retry() {
         if (!CompanionRequests.targetedRetrySupported()) {

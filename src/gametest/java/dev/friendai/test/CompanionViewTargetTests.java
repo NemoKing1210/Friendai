@@ -2,7 +2,10 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.execution.TaskDisposition;
+import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.protocol.control.ControlRequest;
 import dev.friendai.server.net.CompanionRosterRequests;
 import dev.friendai.server.net.SnapshotBuilder;
 import dev.friendai.server.runtime.ServerRuntime;
@@ -123,6 +126,46 @@ public class CompanionViewTargetTests {
                 CompanionRosterRequests.resolve(manager, other.getUUID(), theirs)
                         .isPresent(),
                 "its real owner still resolves it");
+        h.succeed();
+    }
+
+    /**
+     * The Tasks tab and every legacy control describe the body the strip shows: a sibling's history is never listed
+     * under another sibling's tab, and a legacy pause reaches the selected body rather than the primary.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void thePanelHistoryAndLegacyControlsFollowTheSelectedBody(GameTestHelper h) {
+        int floor = 200;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "view-history", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        runtime.sessions()
+                .debug()
+                .historyOf(secondId)
+                .add(new TaskRecord(1, "mine", TaskDisposition.SUCCESS, "mined a log"));
+
+        var primary = SnapshotBuilder.build(runtime, owner, 0);
+        var selected = SnapshotBuilder.build(runtime, owner, secondId, 0);
+
+        h.assertTrue(
+                primary.history().stream().noneMatch(row -> row.toolName().equals("mine")),
+                "the primary tab never lists its sibling's work");
+        h.assertTrue(
+                selected.history().stream().anyMatch(row -> row.toolName().equals("mine")),
+                "the selected tab lists the work of the body it shows");
+
+        // A mock player never negotiates the roster family, so the test sets the selection the way the roster gate
+        // would: the menu has to be subscribed first, and selecting before it opens must not outlive it.
+        runtime.sessions().debug().subscribe(owner.getUUID());
+        runtime.debugStream().selectCompanion(runtime, owner.getUUID(), secondId);
+        TestMenuRequests.handle(owner, new ControlRequest.SetPaused(true));
+        h.assertTrue(first.executionCoordinator().manualPause() == false, "the primary keeps working");
+        h.assertTrue(second.executionCoordinator().manualPause(), "the selected body is the one that pauses");
         h.succeed();
     }
 }

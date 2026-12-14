@@ -108,9 +108,14 @@ public class CompanionSiblingTests {
         CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
         CompanionEntity first = manager.summon(owner.player());
         // A default summon carries the configured crew name, which addresses the crew by proximity rather than one
-        // body. These tests address a single sibling, so the fixture gives each body a roster name of its own.
+        // body. These tests address a single sibling, so the fixture gives each body a roster name of its own. The
+        // suffix is per fixture: these tests run in parallel in one world, and two same-named bodies in earshot would
+        // make every named line ambiguous and reach nobody.
+        String tag = owner.id().toString().substring(0, 8);
+        String firstName = "Ash-" + tag;
+        String secondName = "Briar-" + tag;
         h.assertTrue(
-                manager.rename(owner.id(), first.companionId().orElseThrow(), "Ash")
+                manager.rename(owner.id(), first.companionId().orElseThrow(), firstName)
                         instanceof CompanionControlResult.Ok,
                 "the first body takes a name of its own");
         var second = manager.create(owner.player(), null);
@@ -119,9 +124,11 @@ public class CompanionSiblingTests {
                 "the second companion must be admitted: " + second.reason().orElse("ok"));
         CompanionEntity secondBody = second.body().orElseThrow();
         h.assertTrue(
-                manager.rename(owner.id(), secondBody.companionId().orElseThrow(), "Briar")
+                manager.rename(owner.id(), secondBody.companionId().orElseThrow(), secondName)
                         instanceof CompanionControlResult.Ok,
                 "the second body takes a name of its own");
+        h.assertValueEqual(first.getName().getString(), firstName, "the first body wears its roster name");
+        h.assertValueEqual(secondBody.getName().getString(), secondName, "the second body wears its roster name");
         h.assertValueEqual(secondBody.ownerUuid(), owner.id(), "the sibling belongs to the same owner");
         h.assertTrue(first != secondBody, "the two companions are distinct bodies");
         return new Crew(new Pair(owner.player(), first, secondBody), owner);
@@ -253,26 +260,34 @@ public class CompanionSiblingTests {
     /**
      * A crew name that nobody can hear still explains itself to its owner. Routing a configured name by proximity
      * must not turn a companion standing out of earshot into silence: the owner learns the line was too far, exactly
-     * as a typed line to a companion's own name already says.
+     * as a typed line to a companion's own name already says. A crew address with nobody in earshot falls through to
+     * the guest rule, so the private config batch keeps a nearby body of a test running beside this one from hearing it.
      */
     @GameTest(
-            environment = "friendai-gametest:crew_name_hearing_short",
-            structure = GameTestArenas.ARENA_16,
+            environment = "friendai-gametest:crew_config_far_line",
+            structure = GameTestArenas.ARENA_LONG_128,
             maxTicks = 120)
     public void aCrewNameWithNobodyInEarshotSaysSo(GameTestHelper h) {
-        int floor = 44;
-        GameTestSupport.platformAt(h, floor, 16);
-        GameTestSupport.OnlinePlayer owned = GameTestSupport.onlinePlayer(h, "crew-far-owner", 2, floor + 1, 2, true);
-        ServerPlayer owner = owned.player();
-        CompanionEntity body = CompanionManager.get(h.getLevel().getServer()).summon(owner);
-        // Shrink the hearing radius and stand the body on the same floor well outside it: the body is loaded and is
-        // this owner's own, only too far away to hear, which is exactly the case the owner must be told about.
+        GameTestSupport.platform(h, 8);
+        // A short hearing radius in this test's own config batch stands the body well outside it.
         var config = runtime(h).config();
         config.chat.hearingRadius = 4;
         runtime(h).applyConfig(config);
-        body.snapTo(owner.getX() + 12, owner.getY(), owner.getZ(), 0, 0);
+        GameTestSupport.keepLoaded(h, -8, -8, 112, 8);
+        // A floor out where the body stands, so it is loaded and alive rather than falling into the void.
+        for (int x = 100; x <= 104; x++) {
+            for (int z = 0; z <= 4; z++) h.setBlock(x, 1, z, Blocks.STONE);
+        }
+        GameTestSupport.OnlinePlayer owned = GameTestSupport.onlinePlayer(h, "crew-far-owner", 2, 2, 2, true);
+        ServerPlayer owner = owned.player();
+        CompanionEntity body = CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        Vec3 far = h.absoluteVec(new Vec3(102.5, 2, 2.5));
+        body.snapTo(far.x, far.y, far.z, 0, 0);
         String configured = runtime(h).companionName(owner.getUUID());
         h.runAfterDelay(2, () -> {
+            h.assertTrue(
+                    body.position().distanceTo(owner.position()) > runtime(h).config().chat.hearingRadius,
+                    "the body must stand outside the hearing radius for this test to mean anything");
             ChatRouter.onChat(runtime(h), owner, configured + ", hello");
             h.succeedWhen(() -> h.assertTrue(
                     owned.drainSystemMessages().stream()
@@ -360,7 +375,10 @@ public class CompanionSiblingTests {
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    @GameTest(
+            environment = "friendai-gametest:crew_config_nearest_line",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 240)
     public void anUnaddressedLineReachesTheNearestOwnBodyOnly(GameTestHelper h) {
         int floor = 65;
         Pair pair = twoCompanions(h, floor);
@@ -571,7 +589,10 @@ public class CompanionSiblingTests {
      * <p>The order names no recognized kind of work, so no planner consultation can precede the model request; the
      * planner is switched off to keep the per-body count about routing alone.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    @GameTest(
+            environment = "friendai-gametest:crew_config_named_voice_order",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 300)
     public void namedSecondCompanionReceivesOnlyOneVoiceOrder(GameTestHelper h) {
         Pair pair = twoCompanions(h, 115);
         var config = runtime(h).config();
@@ -647,6 +668,42 @@ public class CompanionSiblingTests {
         });
     }
 
+    /**
+     * A spoken crew name reaches its owner's own body even when another owner's companion shares the default tag,
+     * exactly as a typed one does. Speaking to a default-named companion must not answer "ambiguous" just because
+     * two default summons on the server carry the same name.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aSpokenCrewNameReachesTheSpeakersOwnBodyDespiteTheSharedTag(GameTestHelper h) {
+        int floor = 48;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer speaker = GameTestSupport.onlinePlayer(h, "crew-voice-speaker", 2, floor + 1, 2, true)
+                .player();
+        ServerPlayer neighbour = GameTestSupport.onlinePlayer(h, "crew-voice-neighbour", 5, floor + 1, 5, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity own = manager.summon(speaker);
+        CompanionEntity other = manager.summon(neighbour);
+        String configured = runtime(h).companionName(speaker.getUUID());
+        h.assertValueEqual(other.getName().getString(), configured, "the other owner's body shares the default tag");
+        Script ownScript = new Script("own");
+        Script otherScript = new Script("other");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(own.companionId().orElseThrow(), ownScript);
+        sessions.setSpeakerWrapper(own.companionId().orElseThrow(), real -> new RecordingSpeaker());
+        sessions.setGatewayOverride(other.companionId().orElseThrow(), otherScript);
+        sessions.setSpeakerWrapper(other.companionId().orElseThrow(), real -> new RecordingSpeaker());
+        String order = "tell me what you see";
+
+        speak(h, speaker, configured + " " + order);
+
+        h.succeedWhen(() -> {
+            h.assertValueEqual(carrying(ownScript.requests, order), 1L, "the speaker's own body hears the order");
+            h.assertValueEqual(
+                    carrying(otherScript.requests, order), 0L, "a spoken crew name never reaches another owner");
+        });
+    }
+
     /** A crew address that can reach two siblings is refused by name, and neither body starts the work. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
     public void aTeamOrderToTwoSiblingsIsRefusedWithTypedFeedback(GameTestHelper h) {
@@ -682,7 +739,10 @@ public class CompanionSiblingTests {
      * One body in earshot is not a crew: a crew address that only one sibling can hear is that sibling's ordinary
      * order, delivered once, and nothing team-shaped is said.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    @GameTest(
+            environment = "friendai-gametest:crew_config_crew_address",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 240)
     public void aCrewAddressHeardByOneSiblingIsThatSiblingsOrder(GameTestHelper h) {
         Crew crew = twoCompanionCrew(h, 119);
         Pair pair = crew.pair();

@@ -97,6 +97,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import net.minecraft.server.MinecraftServer;
@@ -1527,6 +1528,12 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             facts.refresh();
             return board.view(plan, facts, tools, companion.level().getGameTime(), planQueued);
         });
+        // Every finished task lands in two histories: the owner-wide one every legacy reader uses, and the body's own,
+        // so a menu tab showing one companion lists that companion's work and not a sibling's.
+        Consumer<TaskRecord> record = row -> {
+            debug.historyOf(owner).add(row);
+            companion.companionId().ifPresent(id -> debug.historyOf(id).add(row));
+        };
         SessionEvents agent = new SessionEvents(
                 owner,
                 companion,
@@ -1600,7 +1607,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     long execution) {
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.finish; this callback keeps history and speech only.
-                debug.historyOf(owner).add(new TaskRecord(id, toolName, disposition, summary));
+                record.accept(new TaskRecord(id, toolName, disposition, summary));
                 boolean ok = disposition == TaskDisposition.SUCCESS;
                 if (ok && companion.owner().isPresent()) {
                     // A direct job that succeeded while the owner was there is shared work; a free-time shift is a
@@ -1639,7 +1646,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.cancel; this callback keeps history and speech only.
                 agent.cancelled(execution);
-                debug.historyOf(owner).add(new TaskRecord(id, toolName, TaskDisposition.CANCELLED, reason));
+                record.accept(new TaskRecord(id, toolName, TaskDisposition.CANCELLED, reason));
                 postFromSession(session, companion, owner, new BrainEvent.TaskCancelled(id, toolName, reason));
             }
 
@@ -1676,7 +1683,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     Optional<TaskWorkResult> workResult) {
                 if (!isCurrent(session, companion)) return;
                 if (planId != 0) { // direct jobs are recorded through onFinished/onCancelled
-                    debug.historyOf(owner).add(new TaskRecord((int) jobId, toolName, disposition, summary, workResult));
+                    record.accept(new TaskRecord((int) jobId, toolName, disposition, summary, workResult));
                     agent.jobSettled(disposition, execution, planId, jobId, toolName, workResult);
                 }
             }

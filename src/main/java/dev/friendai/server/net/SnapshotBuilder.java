@@ -54,7 +54,11 @@ public final class SnapshotBuilder {
                         .entry(target)
                         .map(CompanionRoster.Entry::name)
                         .orElse("");
-        List<TaskRecord> history = brains.debug().historyOf(owner).recent();
+        // The Tasks tab describes the body this tab shows. A selection that does not resolve falls back to the
+        // owner-wide history, exactly as the panel falls back to the primary body.
+        List<TaskRecord> history = target == null
+                ? brains.debug().historyOf(owner).recent()
+                : brains.debug().historyOf(target).recent();
         List<LogEntry> log = operator ? brains.debug().logOf(owner).after(afterLogId, MAX_LOG_ENTRIES) : List.of();
         List<String> toolNames = operator ? brains.toolNames() : List.of();
         boolean autoRespawn = runtime.companionLife().autoRespawn(owner) && !server.isHardcore();
