@@ -83,6 +83,18 @@ public final class CompanionRequestHandler {
             runtime.placeViewStream().close(runtime, player);
             return;
         }
+        if (request instanceof ControlRequest.Roster roster) {
+            // A page is read-only: it skips the general menu gate and has its own, generous limit.
+            if (!runtime.protocolConnections().allowRosterRequest(owner)) return;
+            CompanionRosterControlHandler.page(context, roster);
+            return;
+        }
+        if (request instanceof ControlRequest.Create create) {
+            // Creation spawns a body, so it is the one control with its own slower limit.
+            if (!runtime.protocolConnections().allowCreateRequest(owner)) return;
+            CompanionRosterControlHandler.create(context, create);
+            return;
+        }
         if (!runtime.protocolConnections().controlLimiter().tryAcquire(owner)) return;
 
         CompanionSessions brains = runtime.sessions();
@@ -189,6 +201,16 @@ public final class CompanionRequestHandler {
             companions.find(owner).ifPresent(c -> retry(c, player, retry.jobId(), retry.expectedStatus()));
         } else if (request instanceof ControlRequest.Stop) {
             companions.find(owner).ifPresent(c -> brains.stopByOwner(c, "stopped from menu"));
+        } else if (request instanceof ControlRequest.Call call) {
+            CompanionRosterActions.call(runtime, player, call);
+        } else if (request instanceof ControlRequest.DismissNamed dismiss) {
+            CompanionRosterActions.dismiss(runtime, player, dismiss);
+        } else if (request instanceof ControlRequest.RenameNamed rename) {
+            CompanionRosterActions.rename(runtime, player, rename);
+        } else if (request instanceof ControlRequest.StopNamed stop) {
+            CompanionRosterActions.stop(runtime, player, stop);
+        } else if (request instanceof ControlRequest.TeleportNamed teleport) {
+            CompanionRosterActions.teleport(runtime, player, teleport);
         } else if (request instanceof DebugRequest.PromptGet) {
             brains.currentPrompt(owner).ifPresent(prompt -> {
                 String clipped = prompt.length() > PromptProtocolViewCodec.MAX_PROMPT_BYTES
@@ -250,6 +272,14 @@ public final class CompanionRequestHandler {
         if (request instanceof ControlRequest.FreeTimeToggle) return DebugAccess.Action.SET_FREE_TIME;
         if (request instanceof ControlRequest.SendChat) return DebugAccess.Action.SEND_MESSAGE;
         if (request instanceof ControlRequest.InvokeTool) return DebugAccess.Action.RUN_TOOL;
+        if (request instanceof ControlRequest.Roster) return DebugAccess.Action.VIEW_STATUS;
+        if (request instanceof ControlRequest.Create) return DebugAccess.Action.SUMMON;
+        if (request instanceof ControlRequest.Call) return DebugAccess.Action.SUMMON;
+        if (request instanceof ControlRequest.DismissNamed) return DebugAccess.Action.DISMISS;
+        if (request instanceof ControlRequest.RenameNamed) return DebugAccess.Action.RENAME;
+        if (request instanceof ControlRequest.StopNamed || request instanceof ControlRequest.RetryJob)
+            return DebugAccess.Action.STOP;
+        if (request instanceof ControlRequest.TeleportNamed) return DebugAccess.Action.TELEPORT;
         if (request instanceof MemoryRequest.Open || request instanceof MemoryRequest.Close)
             return DebugAccess.Action.VIEW_MEMORY;
         if (request instanceof MemoryRequest) return DebugAccess.Action.EDIT_MEMORY;

@@ -163,19 +163,12 @@ public final class FriendaiCommands {
     /**
      * Creates an additional companion, refusing to exceed the server's per-owner quota.
      *
-     * <p>The verb is registered now so its syntax, permission and messages are stable, but public ingress stays
-     * closed until the roster protocol and the companion tabs exist (plan Tasks 3–4): an extra body nobody can
-     * select, address or manage would be worse than a clear refusal. The admission path behind it is fully built and
-     * is exercised by the isolated multi-create tests. Flip {@code CREATION_OPEN} when those two tasks land.
+     * <p>The roster protocol and the companion tab exist, so public ingress is open: the new body can be selected
+     * in the menu by its stable identity, addressed by name in chat and dismissed without touching a sibling. Every
+     * refusal is the typed outcome of {@link CompanionManager#create}, never a body that does not exist.
      */
-    private static final boolean CREATION_OPEN = false;
-
     private static int create(CommandContext<CommandSourceStack> ctx, String requested) throws CommandSyntaxException {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
-        if (!CREATION_OPEN) {
-            ctx.getSource().sendFailure(Component.translatable("friendai.command.create.gated"));
-            return 0;
-        }
         CompanionManager manager = CompanionManager.get(ctx.getSource().getServer());
         var result = manager.create(player, requested);
         return switch (result) {

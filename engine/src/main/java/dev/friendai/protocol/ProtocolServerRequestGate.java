@@ -59,6 +59,11 @@ public final class ProtocolServerRequestGate {
         return session.allowsAppearance();
     }
 
+    /** Whether the accepted peer offers one capability that gates an operation newer clients send selectively. */
+    public boolean supports(String capability) {
+        return session.supports(capability);
+    }
+
     public ProtocolServerSession.State disconnect() {
         return session.disconnect();
     }

@@ -42,15 +42,24 @@ public final class CompanionRosterRequests {
 
     private CompanionRosterRequests() {}
 
-    /** One roster row as a page carries it: identity, address, presence and a short status, never task text. */
-    public record RosterEntry(CompanionId id, String name, boolean present, String status) {}
+    /**
+     * One roster row as a page carries it: identity, address, presence, a short status and the stable creation order
+     * the wire page needs for its cursor, never task text.
+     */
+    public record RosterEntry(CompanionId id, String name, boolean present, String status, long creationOrder) {}
 
     /**
      * One bounded page in stable creation order plus the membership revision it was read at. A page whose revision
      * differs from the one a client holds restarts pagination; the selected identity stays selected when it is still
      * among the entries.
      */
-    public record RosterPage(long revision, List<RosterEntry> entries, Optional<CompanionId> next, boolean hasMore) {}
+    public record RosterPage(
+            long revision,
+            List<RosterEntry> entries,
+            Optional<CompanionId> next,
+            boolean hasMore,
+            int counted,
+            int limit) {}
 
     /**
      * Builds the caller's next roster page, at most {@link #MAX_PAGE_ENTRIES} entries, strictly after {@code after}.
@@ -64,9 +73,16 @@ public final class CompanionRosterRequests {
         List<RosterEntry> entries = new ArrayList<>(slice.entries().size());
         for (CompanionRoster.Entry entry : slice.entries()) {
             Optional<CompanionEntity> body = manager.findById(entry.id());
-            entries.add(new RosterEntry(entry.id(), entry.name(), body.isPresent(), statusOf(body.orElse(null))));
+            entries.add(new RosterEntry(
+                    entry.id(), entry.name(), body.isPresent(), statusOf(body.orElse(null)), entry.creationOrder()));
         }
-        return new RosterPage(revisionOf(roster, owner), List.copyOf(entries), slice.next(), slice.hasMore());
+        return new RosterPage(
+                revisionOf(roster, owner),
+                List.copyOf(entries),
+                slice.next(),
+                slice.hasMore(),
+                manager.countedFor(owner),
+                manager.limitPerOwner());
     }
 
     /**

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.features.companion.view.RosterPageView;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.companion.CompanionRoster;
 import dev.friendai.protocol.DecodeResult;
@@ -38,6 +39,27 @@ final class RosterPageProtocolCodecTest {
         assertEquals(11, decoded.value().requestId());
         assertEquals(page, decoded.value().value());
         assertEquals(Optional.of(id(2)), decoded.value().value().nextId());
+        assertEquals(2, decoded.value().value().counted(), "a page built without a count carries its own entries");
+        assertEquals(0, decoded.value().value().limit());
+    }
+
+    @Test
+    void roundTripsTheOwnersCountAndQuota() {
+        RosterPageView page = new RosterPageView(3, List.of(), null, false, 4, 10);
+        DecodeResult.Valid<ProtocolView<RosterPageView>> decoded = assertInstanceOf(
+                DecodeResult.Valid.class, RosterPageProtocolCodec.decode(RosterPageProtocolCodec.encode(page, 1)));
+        assertEquals(4, decoded.value().value().counted());
+        assertEquals(10, decoded.value().value().limit());
+    }
+
+    @Test
+    void rejectsANegativeCountOrQuota() {
+        assertThrows(
+                ProtocolDataException.class,
+                () -> RosterPageProtocolCodec.encode(new RosterPageView(1, List.of(), null, false, -1, 10), 1));
+        assertThrows(
+                ProtocolDataException.class,
+                () -> RosterPageProtocolCodec.encode(new RosterPageView(1, List.of(), null, false, 0, -1), 1));
     }
 
     @Test

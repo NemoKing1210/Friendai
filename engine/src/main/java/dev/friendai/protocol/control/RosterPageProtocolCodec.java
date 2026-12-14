@@ -1,6 +1,7 @@
 package dev.friendai.protocol.control;
 
 import com.google.gson.Gson;
+import dev.friendai.features.companion.view.RosterPageView;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.protocol.DecodeResult;
 import dev.friendai.protocol.ProtocolDataException;
@@ -46,6 +47,8 @@ public final class RosterPageProtocolCodec {
                 || page.entries() == null
                 || page.entries().size() > RosterPageView.MAX_ENTRIES
                 || page.revision() < 0
+                || page.counted() < 0
+                || page.limit() < 0
                 || (page.hasMore() && page.next() == null)) {
             throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
         }

@@ -58,6 +58,21 @@ public interface RosterSource {
     /** Asks the server to dismiss one companion; the tab asks for confirmation first. */
     void dismiss(String id);
 
+    /** Whether another companion fits the owner's quota, from the last page. */
+    boolean canCreate();
+
+    /** The owner's counted slots and quota as {counted, limit}; a limit of 0 is unlimited. */
+    int[] occupancy();
+
+    /** Asks the server to create a companion; an empty name lets the server pick the next free one. */
+    void create(String name);
+
+    /** True when a continuation revealed a changed roster, so pagination must restart from the first page. */
+    boolean restartRequired();
+
+    /** Marks the restart served after the first page was applied again. */
+    void restartServed();
+
     /** A source for a connection without a roster: the tab is hidden and every request is ignored. */
     static RosterSource unsupported() {
         return new RosterSource() {
@@ -100,6 +115,27 @@ public interface RosterSource {
 
             @Override
             public void dismiss(String id) {}
+
+            @Override
+            public boolean canCreate() {
+                return false;
+            }
+
+            @Override
+            public int[] occupancy() {
+                return new int[] {0, 0};
+            }
+
+            @Override
+            public void create(String name) {}
+
+            @Override
+            public boolean restartRequired() {
+                return false;
+            }
+
+            @Override
+            public void restartServed() {}
         };
     }
 }

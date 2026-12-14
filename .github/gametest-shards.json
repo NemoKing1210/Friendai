@@ -133,6 +133,7 @@
 				"CompanionControlTests",
 				"CompanionSiblingTests",
 				"CompanionRosterTests",
+				"CompanionRosterActionTests",
 				"ConfigurationApplyTests",
 				"CreativeModeTests",
 				"CreativeSurvivalTests",

@@ -1,5 +1,6 @@
 package dev.friendai.protocol.control;
 
+import dev.friendai.features.companion.view.RosterPageView;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.protocol.ClientRequest;
 import dev.friendai.protocol.ProtocolFamily;

@@ -50,8 +50,12 @@ public final class PauseMenuButton {
                 Component.translatable(supported ? "friendai.menu.button" : "friendai.menu.button_unavailable");
         SpriteIconButton button = SpriteIconButton.builder(
                         label,
-                        b -> net.minecraft.client.Minecraft.getInstance()
-                                .setScreenAndShow(new CompanionControlScreen(pause, FriendaiClient.companionSession())),
+                        b -> {
+                            var session = FriendaiClient.companionSession();
+                            net.minecraft.client.Minecraft.getInstance()
+                                    .setScreenAndShow(new CompanionControlScreen(
+                                            pause, session, new ClientRosterSource(session)));
+                        },
                         true)
                 .width(spot.width())
                 .sprite(FriendaiMod.id("companion"), SPRITE_SIZE, SPRITE_SIZE)

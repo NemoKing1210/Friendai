@@ -1,0 +1,155 @@
+package dev.friendai.test;
+
+import dev.friendai.entity.CompanionCreateResult;
+import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.protocol.control.ControlRequest;
+import dev.friendai.server.net.CompanionRosterActions;
+import dev.friendai.server.net.CompanionRosterRequests;
+import java.util.Optional;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+
+/**
+ * The named roster actions and the paged roster the menu drives, exercised at the server adapter boundary: a menu
+ * click carries the stable identity the tab showed, and that identity — never the primary — is what acts.
+ */
+public class CompanionRosterActionTests {
+    /** Creating through the same path the menu uses admits a body and counts it once. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aCreateThroughTheMenuSpawnsAdmittedBody(GameTestHelper h) {
+        int floor = 60;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-create", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        h.assertTrue(manager.countedFor(owner.getUUID()) == 0, "the owner starts with no slots");
+
+        CompanionCreateResult result = manager.create(owner, "Ada");
+        h.assertTrue(result.created(), "the first create is admitted");
+        CompanionId id = result.body().orElseThrow().companionId().orElseThrow();
+        h.assertTrue(manager.countedFor(owner.getUUID()) == 1, "a created companion counts once");
+        h.assertValueEqual(
+                manager.roster().roster().entry(id).orElseThrow().name(), "Ada", "the roster address is Ada");
+
+        var page = CompanionRosterRequests.page(manager, owner.getUUID(), Optional.empty());
+        h.assertValueEqual(page.counted(), 1, "the page carries the owner's count");
+        h.assertTrue(page.entries().size() == 1, "one companion is on the page");
+        h.assertValueEqual(page.entries().getFirst().creationOrder(), 0L, "the first companion is first by creation");
+        h.succeed();
+    }
+
+    /** A menu teleport acts on the listed identity, keeping the owner's other body where it is. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aMenuTeleportMovesOnlyTheSelectedSibling(GameTestHelper h) {
+        int floor = 70;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-teleport", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        double firstX = first.getX();
+        second.snapTo(owner.getX() + 20, owner.getY(), owner.getZ(), 0, 0);
+
+        CompanionRosterActions.teleport(
+                GameTestSupport.runtime(h.getLevel().getServer()), owner, new ControlRequest.TeleportNamed(secondId));
+
+        h.assertTrue(first.distanceTo(owner) < 3, "the unselected body stays where it was");
+        h.assertTrue(Math.abs(first.getX() - firstX) < 1, "the unselected body does not move");
+        h.assertTrue(second.distanceTo(owner) < 3, "the selected body arrives at the owner");
+        h.succeed();
+    }
+
+    /** A menu stop ends the selected body's work and leaves a sibling's alone. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aMenuStopStopsOnlyTheNamedBody(GameTestHelper h) {
+        int floor = 80;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-stop", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        first.executionCoordinator()
+                .start(
+                        new dev.friendai.features.navigation.minecraft.task.StayTask(),
+                        "stay",
+                        null,
+                        false,
+                        dev.friendai.server.execution.ExecutionCoordinator.ORIGIN_COMMAND);
+        h.assertTrue(first.executionCoordinator().hasWork(), "the first body is busy");
+
+        CompanionRosterActions.stop(
+                GameTestSupport.runtime(h.getLevel().getServer()), owner, new ControlRequest.StopNamed(secondId));
+
+        h.assertTrue(first.executionCoordinator().hasWork(), "the sibling keeps its work");
+        h.succeed();
+    }
+
+    /** A rename through the menu keeps the sibling's address and changes only the named identity's. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aMenuRenameRenamesTheNamedSiblingOnly(GameTestHelper h) {
+        int floor = 90;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-rename", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        manager.create(owner, "Ada").body().orElseThrow();
+        CompanionId secondId =
+                manager.create(owner, "Beck").body().orElseThrow().companionId().orElseThrow();
+
+        CompanionRosterActions.rename(
+                GameTestSupport.runtime(h.getLevel().getServer()),
+                owner,
+                new ControlRequest.RenameNamed(secondId, "Bronwyn"));
+
+        h.assertValueEqual(
+                manager.resolveName(owner.getUUID(), "Bronwyn").orElse(null),
+                secondId,
+                "the renamed identity answers to its new name");
+        h.assertTrue(manager.resolveName(owner.getUUID(), "Ada").isPresent(), "the sibling keeps its address");
+        h.succeed();
+    }
+
+    /** The roster request answers with the owner's page in creation order and no cursor when it is complete. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aRosterRequestPagesInCreationOrder(GameTestHelper h) {
+        int floor = 100;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-page-view", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        for (int i = 0; i < 3; i++) manager.create(owner, "C" + i).body().orElseThrow();
+
+        var page = CompanionRosterRequests.page(manager, owner.getUUID(), Optional.empty());
+        h.assertValueEqual(page.entries().size(), 3, "all three fit one page");
+        h.assertValueEqual(page.entries().get(0).name(), "C0", "creation order is stable");
+        h.assertValueEqual(page.entries().get(2).name(), "C2", "and keeps the last created last");
+        h.assertTrue(page.next().isEmpty(), "a complete roster has no cursor");
+        h.succeed();
+    }
+
+    /** An identity that is not one of the owner's is refused by a menu action, and no real body is touched. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anUnlistedIdentityIsNeverActedOn(GameTestHelper h) {
+        int floor = 110;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-unlisted", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity mine = manager.create(owner, "Ada").body().orElseThrow();
+        CompanionId unknown = CompanionId.create();
+
+        CompanionRosterActions.stop(
+                GameTestSupport.runtime(h.getLevel().getServer()), owner, new ControlRequest.StopNamed(unknown));
+
+        h.assertTrue(manager.findById(mine.companionId().orElseThrow()).isPresent(), "the owner's body is untouched");
+        h.assertFalse(mine.isRemoved(), "an unknown identity never removes a real body");
+        h.succeed();
+    }
+}

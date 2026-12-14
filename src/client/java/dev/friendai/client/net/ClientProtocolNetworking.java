@@ -16,6 +16,7 @@ import dev.friendai.protocol.ProtocolFrame;
 import dev.friendai.protocol.ProtocolView;
 import dev.friendai.protocol.ProtocolViewCodec;
 import dev.friendai.protocol.control.CompanionSnapshotProtocolCodec;
+import dev.friendai.protocol.control.RosterPageProtocolCodec;
 import dev.friendai.protocol.control.TerrainMapProtocolCodec;
 import dev.friendai.protocol.debug.MovementDebugProtocolViewCodec;
 import dev.friendai.protocol.debug.PromptProtocolViewCodec;
@@ -93,6 +94,12 @@ public final class ClientProtocolNetworking {
                     var view = decodedView(decoded);
                     if (view != null) session.viewState().onTerrainMap(sessionId, view.value());
                     else warnView("terrain map", decoded);
+                } else if (frame.operationId() == RosterPageProtocolCodec.OPERATION_ID) {
+                    var decoded = RosterPageProtocolCodec.decode(bytes);
+                    var view = decodedView(decoded);
+                    if (view != null) {
+                        session.viewState().rosterTabModel().onPage(view.requestId(), view.value());
+                    } else warnView("roster page", decoded);
                 } else {
                     var decoded = CompanionSnapshotProtocolCodec.decode(bytes);
                     var view = decodedView(decoded);

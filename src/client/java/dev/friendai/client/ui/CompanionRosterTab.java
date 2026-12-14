@@ -40,6 +40,7 @@ final class CompanionRosterTab extends StatefulMenuTab {
     private FlatButton dismiss;
     private FlatButton confirm;
     private FlatButton cancel;
+    private FlatButton create;
 
     private int listLeft;
     private int listTop;
@@ -85,9 +86,11 @@ final class CompanionRosterTab extends StatefulMenuTab {
         // The actions row keeps its place whether or not the confirmation is armed; the question draws just above it.
         actionsY = top + height - BUTTON_HEIGHT;
         listLeft = left;
-        listTop = top;
+        // The create row sits above the list, so the first page never hides the way to add a companion.
+        int createHeight = BUTTON_HEIGHT + GAP;
+        listTop = top + createHeight;
         listWidth = width;
-        listHeight = Math.max(1, actionsY - GAP - top);
+        listHeight = Math.max(1, actionsY - GAP - listTop);
 
         int buttonWidth = (width - 2 * GAP) / 3;
         call = host.add(new FlatButton(
@@ -131,6 +134,14 @@ final class CompanionRosterTab extends StatefulMenuTab {
                 Component.translatable("friendai.roster.cancel"),
                 0,
                 () -> armedId = null));
+        create = host.add(new FlatButton(
+                left,
+                top,
+                width,
+                BUTTON_HEIGHT,
+                Component.translatable("friendai.roster.create"),
+                Ui.GOOD,
+                () -> source.create("")));
         host.add(new RosterList(listLeft, listTop, listWidth, listHeight));
         sync();
     }
@@ -148,6 +159,10 @@ final class CompanionRosterTab extends StatefulMenuTab {
         if (call == null) {
             return;
         }
+        // Nothing is selected on the first page: pick the first row so the actions are usable at once.
+        if (source.selectedId() == null && !source.entries().isEmpty()) {
+            source.select(source.entries().getFirst().id());
+        }
         RosterEntry selected = selectedEntry();
         boolean ready = source.supported() && selected != null;
         boolean armed = armedId != null;
@@ -162,6 +177,8 @@ final class CompanionRosterTab extends StatefulMenuTab {
         dismiss.active = ready;
         confirm.active = armed;
         cancel.active = armed;
+        create.visible = !armed;
+        create.active = source.supported() && source.canCreate();
     }
 
     private RosterEntry selectedEntry() {
@@ -227,6 +244,14 @@ final class CompanionRosterTab extends StatefulMenuTab {
             lastCursor = "";
         }
         if (source.loading()) {
+            return;
+        }
+        if (source.restartRequired()) {
+            // The membership changed between pages: start over so rows from two revisions never mix.
+            source.restartServed();
+            firstRequested = true;
+            lastCursor = "";
+            source.requestPage(null);
             return;
         }
         List<RosterEntry> entries = source.entries();
@@ -325,6 +350,20 @@ final class CompanionRosterTab extends StatefulMenuTab {
             return;
         }
 
+        int[] quota = source.occupancy();
+        String quotaText = quota[1] == 0
+                ? Component.translatable("friendai.roster.unlimited", Integer.toString(quota[0]))
+                        .getString()
+                : Component.translatable("friendai.roster.full", Integer.toString(quota[0]), Integer.toString(quota[1]))
+                        .getString();
+        Ui.text(
+                g,
+                font,
+                Ui.clip(font, quotaText, listWidth),
+                listLeft + listWidth - Math.min(font.width(quotaText), listWidth),
+                top + 3,
+                source.canCreate() ? Ui.DIM : Ui.WARN);
+
         int contentHeight = entries.size() * ROW_STEP - GAP;
         view.begin(g, listLeft, listTop, listWidth, listHeight, contentHeight);
         int cardWidth = listWidth - 6;
@@ -414,7 +453,15 @@ final class CompanionRosterTab extends StatefulMenuTab {
         if (status.isEmpty()) {
             return Component.empty();
         }
-        return status.startsWith("friendai.") ? Component.translatable(status) : Component.literal(status);
+        // The server sends neutral state codes; each known code has its own key, any other text shows as-is.
+        String key = switch (status) {
+            case "idle" -> "friendai.roster.status.idle";
+            case "working" -> "friendai.roster.status.working";
+            case "paused" -> "friendai.roster.status.paused";
+            case "unavailable" -> "friendai.roster.status.unavailable";
+            default -> null;
+        };
+        return key == null ? Component.literal(status) : Component.translatable(key);
     }
 
     private String nameAt(int index) {

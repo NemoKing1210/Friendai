@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.features.companion.view.RosterPageView;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.protocol.ClientRequestCodec;
 import dev.friendai.protocol.DecodeResult;
