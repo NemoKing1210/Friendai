@@ -277,6 +277,28 @@ class CompanionRosterTest {
         assertEquals(0, roster.countedSlots(OWNER));
     }
 
+    /**
+     * A load-time reconciliation must never take an address another live companion already holds. A second body
+     * loaded under a used name (a duplicate load, an old copy of the world) gets its own drawn row, so a spoken name
+     * keeps reaching the companion the owner named; it must not silently overwrite the name index, which would send
+     * the owner's orders to the stranger and leave the named companion unreachable.
+     */
+    @Test
+    void ensurePublishedNeverStealsALiveCompanionsName() {
+        CompanionRoster roster = roster();
+        CompanionId named = CompanionId.create();
+        roster.reserve(OWNER, named, "Ada", CompanionId.create());
+        roster.publish(named, UUID.randomUUID());
+        CompanionId stranger = CompanionId.create();
+        roster.ensurePublished(OWNER, stranger, UUID.randomUUID(), "Ada");
+        assertEquals(Optional.of(named), roster.findByName(OWNER, "Ada").map(CompanionRoster.Entry::id));
+        assertEquals(2, roster.countedSlots(OWNER), "the stranger still counts against the quota");
+        assertTrue(roster.entry(stranger).isPresent(), "the stranger gets a row of its own");
+        assertFalse(
+                roster.entry(stranger).orElseThrow().name().equals("Ada"),
+                "the stranger must not answer to a name another companion holds");
+    }
+
     @Test
     void aSiblingBoundToAReservedRowReloadsUnderTheSameIdentity() {
         CompanionRoster roster = roster();
