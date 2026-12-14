@@ -62,6 +62,8 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
     private FlatButton done;
     private FlatButton stripCreate;
     private HitArea stripOverflow;
+    /** Where the plus widget was built, so a page that widened the tabs can move it. */
+    private MenuStripLayout.Rect plusBuilt;
 
     private Entry selected = overview;
     private String builtFor = "";
@@ -251,11 +253,13 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         int contentTop = content.y();
         stripCreate = null;
         stripOverflow = null;
+        plusBuilt = null;
         if (rosterSupported()) {
             strip.layout(content.x(), content.y(), content.width());
             strip.selectFirstIfNone();
             strip.revealSelection();
             MenuStripLayout.Rect plus = strip.plus();
+            plusBuilt = plus;
             if (plus != null) {
                 stripCreate = addRenderableWidget(new FlatButton(
                                 plus.x(),
@@ -355,8 +359,10 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         strip.selectFirstIfNone();
         strip.refresh();
         strip.revealSelection();
-        if ((strip.overflow() != null) != (stripOverflow != null)) {
-            // A page just started or stopped overflowing: its square is a widget and has to exist to take a click.
+        MenuStripLayout.Rect plus = strip.plus();
+        if ((strip.overflow() != null) != (stripOverflow != null)
+                || (plus != null && plusBuilt != null && (plus.x() != plusBuilt.x() || plus.y() != plusBuilt.y()))) {
+            // A page changed the row: the plus and the overflow square are widgets and must move with it.
             rebuildWidgets();
             return;
         }
