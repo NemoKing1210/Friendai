@@ -79,6 +79,11 @@ public final class ProtocolServerSession {
         return state == State.ACCEPTED && negotiated.supports("friendai:appearance");
     }
 
+    /** Whether the accepted peer offers one capability that gates an operation newer clients send selectively. */
+    public boolean supports(String capability) {
+        return state == State.ACCEPTED && negotiated.supports(capability);
+    }
+
     public Optional<ProtocolCapabilities> negotiatedCapabilities() {
         return Optional.ofNullable(negotiated);
     }

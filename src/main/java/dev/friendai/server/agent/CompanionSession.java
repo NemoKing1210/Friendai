@@ -8,6 +8,7 @@ import dev.friendai.agent.turn.Speaker;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.memory.MemoryBook;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.teaching.TeachingContext;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -26,8 +27,16 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
-/** Mutable agent state bound to one owner; entity changes invalidate the brain before rebinding. */
+/**
+ * Mutable agent state bound to one logical companion; entity changes invalidate the brain before rebinding.
+ *
+ * <p>The owner is kept because the personal books (memory, profile, goals) are per owner and shared by their
+ * companions; the identity is what makes the session, and therefore the brain, one body's alone.
+ */
 public final class CompanionSession {
+    /** Mutable only for the one provisional-to-real move: see {@link #rebind(CompanionId)}. */
+    private CompanionId id;
+
     private final UUID owner;
     private final TradingTurnAuthority tradingAuthority;
     private final OwnerProfileObserver profileObserver;
@@ -55,6 +64,7 @@ public final class CompanionSession {
     private CompanionBrain brain;
     private LlmGateway gatewayOverride;
     private UnaryOperator<Speaker> speakerWrapper = UnaryOperator.identity();
+    private boolean speakerWrapperSet;
     private Planner plannerOverride;
     private long lastGoalTick;
     private int nudgeStreak;
@@ -62,11 +72,31 @@ public final class CompanionSession {
     private long createdGoalTurn;
     private long createdGoalId;
 
-    public CompanionSession(UUID owner, MemoryBook memory) {
+    public CompanionSession(CompanionId id, UUID owner, MemoryBook memory) {
+        this.id = Objects.requireNonNull(id);
         this.owner = Objects.requireNonNull(owner);
         this.memory = Objects.requireNonNull(memory);
         this.tradingAuthority = new TradingTurnAuthority(owner);
         this.profileObserver = new OwnerProfileObserver(owner, this.memory);
+    }
+
+    /** The logical companion this session belongs to. */
+    public CompanionId id() {
+        return id;
+    }
+
+    /**
+     * Carries this session to the identity its body actually has.
+     *
+     * <p>Only a session prepared under the owner's provisional legacy identity, before any brain was attached, can be
+     * moved; once a brain exists the session is bound to whatever identity created it and must never be renamed. The
+     * caller is responsible for the registry key, including dropping a brainless placeholder under the new id.
+     */
+    void rebind(CompanionId actual) {
+        if (brain != null) {
+            throw new IllegalStateException("a session with a brain cannot change identity");
+        }
+        this.id = Objects.requireNonNull(actual);
     }
 
     /** The retrieval cache this session's prompt path fills; a session belongs to one owner, so slots never cross. */
@@ -268,6 +298,23 @@ public final class CompanionSession {
 
     void speakerWrapper(UnaryOperator<Speaker> wrapper) {
         speakerWrapper = Objects.requireNonNull(wrapper);
+        speakerWrapperSet = true;
+    }
+
+    /**
+     * Takes the settings a provisional session collected where this session has none of its own.
+     *
+     * <p>The two rows can each hold part of one body's settings: a compatibility hook may prepare the provisional
+     * row before the roster publishes the body, while a later owner-keyed hook already resolves the real identity.
+     * A setting this row already carries wins, because it was set for the identity the body actually has.
+     */
+    void absorbSettingsFrom(CompanionSession other) {
+        if (gatewayOverride == null) gatewayOverride = other.gatewayOverride;
+        if (plannerOverride == null) plannerOverride = other.plannerOverride;
+        if (!speakerWrapperSet && other.speakerWrapperSet) {
+            speakerWrapper = other.speakerWrapper;
+            speakerWrapperSet = true;
+        }
     }
 
     void plannerOverride(Planner planner) {

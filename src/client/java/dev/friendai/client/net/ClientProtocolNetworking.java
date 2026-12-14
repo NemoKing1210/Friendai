@@ -16,6 +16,7 @@ import dev.friendai.protocol.ProtocolFrame;
 import dev.friendai.protocol.ProtocolView;
 import dev.friendai.protocol.ProtocolViewCodec;
 import dev.friendai.protocol.control.CompanionSnapshotProtocolCodec;
+import dev.friendai.protocol.control.RosterPageProtocolCodec;
 import dev.friendai.protocol.control.TerrainMapProtocolCodec;
 import dev.friendai.protocol.debug.MovementDebugProtocolViewCodec;
 import dev.friendai.protocol.debug.PromptProtocolViewCodec;
@@ -81,7 +82,18 @@ public final class ClientProtocolNetworking {
         }
         ProtocolFrame frame = validFrame.value();
         ProtocolFamily family = ProtocolFamily.fromId(frame.familyId()).orElse(null);
-        if (family == null || !runtime.acceptsProtocolView(sessionId, family, frame.requestId())) return;
+        if (family == null || !runtime.acceptsProtocolView(sessionId, family, frame.requestId())) {
+            // A correlated frame that this connection no longer accepts — another control request overtook it, or
+            // its family was revoked — still answered a roster page. Clearing that state keeps the tab from waiting
+            // on "loading" forever, and the next tick asks for the page again.
+            if (family == ProtocolFamily.CONTROL && frame.operationId() == RosterPageProtocolCodec.OPERATION_ID) {
+                var active = runtime.activeCompanionSession();
+                if (active != null) {
+                    active.viewState().rosterTabModel().onFailure(frame.requestId(), "friendai.roster.error");
+                }
+            }
+            return;
+        }
         CompanionClientSession session = runtime.activeCompanionSession();
         if (session == null || !session.id().equals(sessionId)) return;
 
@@ -93,6 +105,12 @@ public final class ClientProtocolNetworking {
                     var view = decodedView(decoded);
                     if (view != null) session.viewState().onTerrainMap(sessionId, view.value());
                     else warnView("terrain map", decoded);
+                } else if (frame.operationId() == RosterPageProtocolCodec.OPERATION_ID) {
+                    var decoded = RosterPageProtocolCodec.decode(bytes);
+                    var view = decodedView(decoded);
+                    if (view != null) {
+                        session.viewState().rosterTabModel().onPage(view.requestId(), view.value());
+                    } else warnView("roster page", decoded);
                 } else {
                     var decoded = CompanionSnapshotProtocolCodec.decode(bytes);
                     var view = decodedView(decoded);

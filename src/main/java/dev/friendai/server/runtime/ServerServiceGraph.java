@@ -2,6 +2,7 @@ package dev.friendai.server.runtime;
 
 import dev.friendai.FriendaiMod;
 import dev.friendai.agent.goal.GoalService;
+import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionChunkLoader;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
@@ -249,8 +250,9 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
         resources.onClose(chunkLoader::stop);
         this.trust = new TrustConfirmations(server, memory, sessions, () -> this.config);
         CompanionManager manager = CompanionManager.get(server);
-        CompanionManager.Listener listener = sessions::onCompanionRemoved;
+        CompanionManager.Listener listener = (owner, id) -> sessions.onCompanionRemoved(owner, id);
         manager.addListener(listener);
+        CompanionCarryData.get(server).primaryIndex(owner -> manager.primaryId(owner));
         resources.onClose(() -> manager.removeListener(listener));
     }
 
@@ -594,11 +596,29 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
         return problems;
     }
 
-    /** A config name reaches companions that still use the default; a name the owner chose wins. */
+    /**
+     * The roster name wins on every body; the configured default only reaches an identity the roster has no name for.
+     *
+     * <p>Task 2 made the roster the authority for an address: one name per owner, never shared, drawn or chosen per
+     * companion. Keying this on the owner's profile alone treated every sibling the owner had not renamed through the
+     * menu as unnamed and collapsed them onto one configured name, which then matched no address and made every
+     * spoken name ambiguous. Re-applying the roster name also heals a body left behind by an apply that already did.
+     */
     private void syncCompanionNames(ServerConfig cfg) {
+        dev.friendai.foundation.companion.CompanionRoster roster =
+                CompanionManager.get(server).roster().roster();
         for (CompanionEntity companion : CompanionManager.get(server).all()) {
             UUID owner = companion.ownerUuid();
-            if (owner != null && profiles.profile(owner).name() == null) {
+            if (owner == null) continue;
+            String rosterName = companion
+                    .companionId()
+                    .flatMap(roster::entry)
+                    .map(dev.friendai.foundation.companion.CompanionRoster.Entry::name)
+                    .filter(name -> !name.isBlank())
+                    .orElse(null);
+            if (rosterName != null) {
+                companion.applyName(rosterName);
+            } else if (profiles.profile(owner).name() == null) {
                 companion.applyName(cfg.companion.name);
             }
         }

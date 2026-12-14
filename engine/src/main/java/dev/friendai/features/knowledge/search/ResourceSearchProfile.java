@@ -14,6 +14,13 @@ public record ResourceSearchProfile(
         MINE
     }
 
+    /**
+     * How far above a catalogued depth a body may still be and see that depth from the surface it walks. A surface
+     * sweep sees the blocks around and just under the ground it walks on; an ore this many blocks further down is
+     * behind rock, so no amount of walking finds it.
+     */
+    public static final int SURFACE_VISIBILITY_DEPTH = 4;
+
     public ResourceSearchProfile {
         if (family == null || family.isBlank()) throw new IllegalArgumentException("family must not be blank");
         dimensions = Set.copyOf(dimensions == null ? Set.of() : dimensions);
@@ -22,8 +29,27 @@ public record ResourceSearchProfile(
     }
 
     public boolean allows(String dimension, Strategy strategy) {
-        return (dimensions.isEmpty() || dimensions.contains(dimension))
-                && (strategies.contains(Strategy.AUTO) || strategies.contains(strategy));
+        return (dimensions.isEmpty() || dimensions.contains(dimension)) && supports(strategy);
+    }
+
+    /**
+     * The strategy an automatic search picks for a body at {@code bodyY}, in the order a player would try them.
+     *
+     * <p>A catalogued depth well below the body rules the surface out: the search would walk over the target the whole
+     * time and never look at it, which is how an iron order turned into a stroll around the meadow. When the body can
+     * be near the depth, the cheap surface sweep stays first, then mining, then the cave the caller had to observe.
+     */
+    public Strategy autoStrategy(int bodyY) {
+        if (supports(Strategy.MINE) && targetY.isPresent() && bodyY > targetY.getAsInt() + SURFACE_VISIBILITY_DEPTH) {
+            return Strategy.MINE;
+        }
+        if (supports(Strategy.SURFACE)) return Strategy.SURFACE;
+        if (supports(Strategy.MINE)) return Strategy.MINE;
+        return Strategy.CAVE;
+    }
+
+    private boolean supports(Strategy strategy) {
+        return strategies.contains(Strategy.AUTO) || strategies.contains(strategy);
     }
 
     /** Stone for the first tools needs a shallow quarry, not an ore expedition. */

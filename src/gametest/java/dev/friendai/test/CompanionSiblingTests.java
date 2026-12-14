@@ -1,0 +1,880 @@
+package dev.friendai.test;
+
+import dev.friendai.agent.llm.model.LlmResponse;
+import dev.friendai.agent.llm.model.Message;
+import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ToolSpec;
+import dev.friendai.agent.llm.model.Usage;
+import dev.friendai.agent.turn.BrainEvent;
+import dev.friendai.agent.turn.LlmGateway;
+import dev.friendai.entity.CompanionControlResult;
+import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
+import dev.friendai.execution.queue.FailurePolicy;
+import dev.friendai.execution.queue.GuardAction;
+import dev.friendai.execution.queue.QueueSave;
+import dev.friendai.execution.queue.QueuedStep;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.features.navigation.minecraft.task.StayTask;
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.server.agent.chat.ChatRouter;
+import dev.friendai.server.net.AuthenticatedRequestContext;
+import dev.friendai.server.net.VoiceTranscriptHandler;
+import dev.friendai.server.runtime.ServerRuntime;
+import dev.friendai.task.Task;
+import dev.friendai.task.TaskContext;
+import dev.friendai.testutil.RecordingSpeaker;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Two companions of one owner must be two agents: a line, a reply, an exact order, a trust change or a restored job
+ * belongs to the body that owns it, and a sibling neither hears it nor loses its own work to it.
+ */
+public class CompanionSiblingTests {
+
+    /** Answers with one fixed text and records each request. */
+    private static final class Script implements LlmGateway {
+        final List<List<Message>> requests = Collections.synchronizedList(new ArrayList<>());
+        final String reply;
+
+        Script(String reply) {
+            this.reply = reply;
+        }
+
+        @Override
+        public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
+            requests.add(new ArrayList<>(messages));
+            return CompletableFuture.completedFuture(
+                    new LlmResponse(reply, List.of(), StopReason.END, new Usage(0, 0)));
+        }
+    }
+
+    /** A gateway whose answer stays pending until the test completes it. */
+    private static final class Deferred implements LlmGateway {
+        private final CompletableFuture<LlmResponse> response = new CompletableFuture<>();
+
+        @Override
+        public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
+            return response;
+        }
+
+        void complete(String text) {
+            response.complete(new LlmResponse(text, List.of(), StopReason.END, new Usage(0, 0)));
+        }
+    }
+
+    /** One owner's two bodies, with the identity each session is keyed by. */
+    /** One owner's two bodies, with the identity each session is keyed by and the player whose chat is read back. */
+    private record Pair(ServerPlayer owner, CompanionEntity first, CompanionEntity second) {
+        CompanionId firstId() {
+            return first.companionId().orElseThrow();
+        }
+
+        CompanionId secondId() {
+            return second.companionId().orElseThrow();
+        }
+    }
+
+    /** One scripted model and one recording speaker per body, created before either brain exists. */
+    private record Voices(Script script, RecordingSpeaker firstHeard, RecordingSpeaker secondHeard) {}
+
+    /** Two companions of one owner, plus the owner's own connection so a test can read the chat back. */
+    private record Crew(Pair pair, GameTestSupport.OnlinePlayer owner) {
+        ServerPlayer player() {
+            return pair.owner();
+        }
+    }
+
+    /** Two companions of one owner, standing on a floor at {@code floor}. */
+    private static Pair twoCompanions(GameTestHelper h, int floor) {
+        return twoCompanionCrew(h, floor).pair();
+    }
+
+    private static Crew twoCompanionCrew(GameTestHelper h, int floor) {
+        GameTestSupport.platformAt(h, floor, 16);
+        GameTestSupport.OnlinePlayer owner = GameTestSupport.onlinePlayer(h, "sibling-owner", 2, floor + 1, 2, true);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner.player());
+        // A default summon carries the configured crew name, which addresses the crew by proximity rather than one
+        // body. These tests address a single sibling, so the fixture gives each body a roster name of its own. The
+        // suffix is per fixture: these tests run in parallel in one world, and two same-named bodies in earshot would
+        // make every named line ambiguous and reach nobody.
+        String tag = owner.id().toString().substring(0, 8);
+        String firstName = "Ash-" + tag;
+        String secondName = "Briar-" + tag;
+        h.assertTrue(
+                manager.rename(owner.id(), first.companionId().orElseThrow(), firstName)
+                        instanceof CompanionControlResult.Ok,
+                "the first body takes a name of its own");
+        var second = manager.create(owner.player(), null);
+        h.assertTrue(
+                second.created(),
+                "the second companion must be admitted: " + second.reason().orElse("ok"));
+        CompanionEntity secondBody = second.body().orElseThrow();
+        h.assertTrue(
+                manager.rename(owner.id(), secondBody.companionId().orElseThrow(), secondName)
+                        instanceof CompanionControlResult.Ok,
+                "the second body takes a name of its own");
+        h.assertValueEqual(first.getName().getString(), firstName, "the first body wears its roster name");
+        h.assertValueEqual(secondBody.getName().getString(), secondName, "the second body wears its roster name");
+        h.assertValueEqual(secondBody.ownerUuid(), owner.id(), "the sibling belongs to the same owner");
+        h.assertTrue(first != secondBody, "the two companions are distinct bodies");
+        return new Crew(new Pair(owner.player(), first, secondBody), owner);
+    }
+
+    private static ServerRuntime runtime(GameTestHelper h) {
+        return GameTestSupport.runtime(h.getLevel().getServer());
+    }
+
+    /** Gives both bodies one shared scripted model and a recording speaker each, before either brain exists. */
+    private static Voices arm(GameTestHelper h, Pair pair, String reply) {
+        Script script = new Script(reply);
+        RecordingSpeaker firstHeard = new RecordingSpeaker();
+        RecordingSpeaker secondHeard = new RecordingSpeaker();
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), script);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> firstHeard);
+        sessions.setGatewayOverride(pair.secondId(), script);
+        sessions.setSpeakerWrapper(pair.secondId(), real -> secondHeard);
+        return new Voices(script, firstHeard, secondHeard);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aReplyFromOneSiblingIsNeverSpokenByTheOther(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 30);
+        Script firstScript = new Script("first says yes");
+        Script secondScript = new Script("second says yes");
+        RecordingSpeaker firstHeard = new RecordingSpeaker();
+        RecordingSpeaker secondHeard = new RecordingSpeaker();
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> firstHeard);
+        sessions.setSpeakerWrapper(pair.secondId(), real -> secondHeard);
+
+        ChatRouter.onChat(runtime(h), pair.owner(), pair.first().getName().getString() + " report");
+        ChatRouter.onChat(runtime(h), pair.owner(), pair.second().getName().getString() + " report");
+
+        h.succeedWhen(() -> {
+            h.assertTrue(!firstScript.requests.isEmpty(), "the first companion never received its line");
+            h.assertTrue(!secondScript.requests.isEmpty(), "the second companion never received its line");
+            h.assertTrue(
+                    firstHeard.said.contains("first says yes"), "the first reply was not spoken by the first body");
+            h.assertTrue(
+                    secondHeard.said.contains("second says yes"), "the second reply was not spoken by the second body");
+            h.assertTrue(!firstHeard.said.contains("second says yes"), "a sibling's reply crossed into the first body");
+            h.assertTrue(
+                    !secondHeard.said.contains("first says yes"), "a sibling's reply crossed into the second body");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    public void anAmbiguousNameAsksInsteadOfChoosingOne(GameTestHelper h) {
+        int floor = 40;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer speaker = GameTestSupport.onlinePlayer(h, "ambiguous-speaker", 2, floor + 1, 2, true)
+                .player();
+        ServerPlayer neighbour = GameTestSupport.onlinePlayer(h, "ambiguous-neighbour", 3, floor + 1, 3, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity own = manager.summon(speaker);
+        h.assertTrue(
+                manager.rename(speaker.getUUID(), own.companionId().orElseThrow(), "Ada")
+                        instanceof CompanionControlResult.Ok,
+                "the first companion takes the shared name");
+        var other = manager.create(neighbour, "Ada");
+        h.assertTrue(
+                other.created(),
+                "a second owner may use the same name: " + other.reason().orElse("ok"));
+        Script ownScript = new Script("own");
+        Script otherScript = new Script("other");
+        RecordingSpeaker ownHeard = new RecordingSpeaker();
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(own.companionId().orElseThrow(), ownScript);
+        sessions.setSpeakerWrapper(own.companionId().orElseThrow(), real -> ownHeard);
+        sessions.setGatewayOverride(other.body().orElseThrow().companionId().orElseThrow(), otherScript);
+        sessions.setSpeakerWrapper(
+                other.body().orElseThrow().companionId().orElseThrow(), real -> new RecordingSpeaker());
+
+        ChatRouter.onChat(runtime(h), speaker, "Ada report");
+
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(ownScript.requests.isEmpty(), "an ambiguous address reached the speaker's namesake");
+            h.assertTrue(otherScript.requests.isEmpty(), "an ambiguous address reached the other owner's namesake");
+            h.succeed();
+        });
+    }
+
+    /**
+     * The configured name is a crew address even when bodies literally bear it. Every default summon takes the
+     * owner's configured name, so two owners on one server necessarily have companions with the same tag; if that
+     * name counted as an explicit address, "Friendai, hi" would be ambiguous for everyone and no default-named
+     * companion could ever be spoken to. Each speaker must reach their own body, and nobody else's.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void theConfiguredNameReachesTheSpeakersOwnCrewDespiteTheSharedTag(GameTestHelper h) {
+        int floor = 42;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer speaker = GameTestSupport.onlinePlayer(h, "crew-name-speaker", 2, floor + 1, 2, true)
+                .player();
+        ServerPlayer neighbour = GameTestSupport.onlinePlayer(h, "crew-name-neighbour", 5, floor + 1, 5, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity own = manager.summon(speaker);
+        CompanionEntity other = manager.summon(neighbour);
+        String configured = runtime(h).companionName(speaker.getUUID());
+        h.assertValueEqual(own.getName().getString(), configured, "a default summon takes the configured name");
+        h.assertValueEqual(other.getName().getString(), configured, "the other owner's default summon shares that tag");
+        Script ownScript = new Script("own");
+        Script otherScript = new Script("other");
+        RecordingSpeaker ownHeard = new RecordingSpeaker();
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(own.companionId().orElseThrow(), ownScript);
+        sessions.setSpeakerWrapper(own.companionId().orElseThrow(), real -> ownHeard);
+        sessions.setGatewayOverride(other.companionId().orElseThrow(), otherScript);
+        sessions.setSpeakerWrapper(other.companionId().orElseThrow(), real -> new RecordingSpeaker());
+        String order = "tell me what you see";
+
+        ChatRouter.onChat(runtime(h), speaker, configured + ", " + order);
+
+        h.succeedWhen(() -> {
+            h.assertValueEqual(carrying(ownScript.requests, order), 1L, "the speaker's own body hears the line once");
+            h.assertValueEqual(
+                    carrying(otherScript.requests, order), 0L, "the name must never reach another owner's body");
+            h.assertTrue(!ownHeard.said.isEmpty(), "the addressed body answers instead of being dropped as ambiguous");
+        });
+    }
+
+    /**
+     * A crew name that nobody can hear still explains itself to its owner. Routing a configured name by proximity
+     * must not turn a companion standing out of earshot into silence: the owner learns the line was too far, exactly
+     * as a typed line to a companion's own name already says. A crew address with nobody in earshot falls through to
+     * the guest rule, so the private config batch keeps a nearby body of a test running beside this one from hearing it.
+     */
+    @GameTest(
+            environment = "friendai-gametest:crew_config_far_line",
+            structure = GameTestArenas.ARENA_LONG_128,
+            maxTicks = 120)
+    public void aCrewNameWithNobodyInEarshotSaysSo(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        // A short hearing radius in this test's own config batch stands the body well outside it.
+        var config = runtime(h).config();
+        config.chat.hearingRadius = 4;
+        runtime(h).applyConfig(config);
+        GameTestSupport.keepLoaded(h, -8, -8, 112, 8);
+        // A floor out where the body stands, so it is loaded and alive rather than falling into the void.
+        for (int x = 100; x <= 104; x++) {
+            for (int z = 0; z <= 4; z++) h.setBlock(x, 1, z, Blocks.STONE);
+        }
+        GameTestSupport.OnlinePlayer owned = GameTestSupport.onlinePlayer(h, "crew-far-owner", 2, 2, 2, true);
+        ServerPlayer owner = owned.player();
+        CompanionEntity body = CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        Vec3 far = h.absoluteVec(new Vec3(102.5, 2, 2.5));
+        body.snapTo(far.x, far.y, far.z, 0, 0);
+        String configured = runtime(h).companionName(owner.getUUID());
+        h.runAfterDelay(2, () -> {
+            h.assertTrue(
+                    body.position().distanceTo(owner.position()) > runtime(h).config().chat.hearingRadius,
+                    "the body must stand outside the hearing radius for this test to mean anything");
+            ChatRouter.onChat(runtime(h), owner, configured + ", hello");
+            h.succeedWhen(() -> h.assertTrue(
+                    owned.drainSystemMessages().stream()
+                            .anyMatch(message -> hasKey(message, "friendai.companion.too_far")),
+                    "the owner learns their companion could not hear the line"));
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aDelayedReplyCannotReachASiblingAfterReplacement(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 50);
+        Deferred firstGateway = new Deferred();
+        RecordingSpeaker firstHeard = new RecordingSpeaker();
+        Script secondScript = new Script("second fine");
+        RecordingSpeaker secondHeard = new RecordingSpeaker();
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstGateway);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> firstHeard);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.secondId(), real -> secondHeard);
+
+        ChatRouter.onChat(runtime(h), pair.owner(), pair.first().getName().getString() + " hello");
+        h.runAfterDelay(3, () -> {
+            h.assertTrue(sessions.find(pair.firstId()).orElseThrow().isThinking(), "the first turn must be pending");
+            // The first body is replaced while its turn is still in flight; its identity survives, its body does not.
+            CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+            h.assertTrue(
+                    manager.dismissTarget(pair.owner().getUUID(), pair.firstId()) instanceof CompanionControlResult.Ok,
+                    "the first body must be dismissed");
+            sessions.onCompanionRemoved(pair.owner().getUUID(), pair.firstId());
+            firstGateway.complete("late first reply");
+            h.runAfterDelay(5, () -> {
+                h.assertTrue(
+                        firstHeard.said.isEmpty(),
+                        "a late reply was spoken after its body was gone: " + firstHeard.said);
+                h.assertTrue(!secondHeard.said.contains("late first reply"), "a late reply reached the sibling");
+                // The sibling is still alive and still answers on its own identity.
+                ChatRouter.onChat(
+                        runtime(h), pair.owner(), pair.second().getName().getString() + " hello");
+                h.succeedWhen(() -> h.assertTrue(
+                        secondHeard.said.contains("second fine"), "the sibling stopped answering after its loss"));
+            });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_64, maxTicks = 300)
+    public void aNameThatCannotHearDoesNotFallThroughToTheNearSibling(GameTestHelper h) {
+        int floor = 60;
+        Pair pair = twoCompanions(h, floor);
+        Voices voices = arm(h, pair, "near");
+        // The second body stands in its own corner of the arena, farther than the default hearing radius; the first
+        // stays beside the owner. Naming the far one must reach nobody.
+        GameTestSupport.keepLoaded(h, 0, 0, 62, 62);
+        for (int x = 59; x <= 61; x++) {
+            for (int z = 59; z <= 61; z++) {
+                h.setBlock(new BlockPos(x, floor, z), Blocks.STONE);
+                h.setBlock(new BlockPos(x, floor + 1, z), Blocks.AIR);
+                h.setBlock(new BlockPos(x, floor + 2, z), Blocks.AIR);
+            }
+        }
+        Vec3 far = h.absoluteVec(new Vec3(60.5, floor + 1, 60.5));
+        pair.second().teleportTo(far.x, far.y, far.z);
+        Vec3 near = h.absoluteVec(new Vec3(3.5, floor + 1, 3.5));
+        pair.first().teleportTo(near.x, near.y, near.z);
+        double reach = runtime(h).config().chat.hearingRadius;
+        h.assertTrue(
+                pair.second().distanceTo(pair.owner()) > reach,
+                "the second body must stand outside hearing for this test: "
+                        + pair.second().distanceTo(pair.owner()) + " vs " + reach);
+
+        String farName = pair.second().getName().getString();
+        ChatRouter.onChat(runtime(h), pair.owner(), farName + " report");
+
+        h.runAfterDelay(5, () -> {
+            boolean orderReached = voices.script().requests.stream()
+                    .anyMatch(request ->
+                            request.stream().anyMatch(message -> message.text().contains("report")));
+            h.assertTrue(
+                    !orderReached,
+                    "a named far companion's line fell through to its sibling: " + voices.script().requests);
+            h.assertTrue(
+                    voices.firstHeard().said.stream().noneMatch(said -> said.contains("near")),
+                    "the sibling answered an order that named another companion");
+            h.succeed();
+        });
+    }
+
+    @GameTest(
+            environment = "friendai-gametest:crew_config_nearest_line",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 240)
+    public void anUnaddressedLineReachesTheNearestOwnBodyOnly(GameTestHelper h) {
+        int floor = 65;
+        Pair pair = twoCompanions(h, floor);
+        var listening = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        listening.chat.listenAll = true;
+        listening.chat.hearingRadius = 16;
+        runtime(h).applyConfig(listening);
+        Voices voices = arm(h, pair, "idle");
+        // Both bodies belong to the owner and stand in hearing; the unaddressed line must reach exactly one of them.
+        Vec3 near = h.absoluteVec(new Vec3(3.5, floor + 1, 3.5));
+        pair.first().teleportTo(near.x, near.y, near.z);
+        Vec3 farther = h.absoluteVec(new Vec3(6.5, floor + 1, 6.5));
+        pair.second().teleportTo(farther.x, farther.y, farther.z);
+
+        ChatRouter.onChat(runtime(h), pair.owner(), "hello there");
+
+        h.runAfterDelay(5, () -> {
+            h.assertValueEqual(voices.script().requests.size(), 1, "an unaddressed line reached two bodies");
+            h.assertTrue(runtime(h).sessions().find(pair.firstId()).isPresent(), "the nearer body must have heard it");
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    public void anExactOrderRunsOnTheNamedSiblingOnly(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 70);
+        arm(h, pair, "idle");
+
+        ChatRouter.onChat(runtime(h), pair.owner(), pair.second().getName().getString() + " stay");
+
+        h.succeedWhen(() -> {
+            h.assertValueEqual(currentTask(pair.second()), "stay", "the named sibling never started the order");
+            h.assertValueEqual(currentTask(pair.first()), "", "the unnamed sibling started the order");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void revokingTrustStopsEveryWorkersJob(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 80);
+        ServerPlayer friend = GameTestSupport.mockPlayerAt(h, 3, 81, 3);
+        ServerRuntime state = runtime(h);
+        state.memory()
+                .book(pair.owner().getUUID())
+                .setTrusted(friend.getUUID(), friend.getName().getString(), true, 0);
+        StayTask firstStay = new StayTask(600);
+        StayTask secondStay = new StayTask(600);
+        long firstJob = enqueueTrusted(pair.first(), friend.getUUID(), firstStay);
+        long secondJob = enqueueTrusted(pair.second(), friend.getUUID(), secondStay);
+        h.assertTrue(running(pair.first(), firstJob), "the first worker must run the trusted job");
+        h.assertTrue(running(pair.second(), secondJob), "the second worker must run the trusted job");
+
+        state.memory()
+                .book(pair.owner().getUUID())
+                .setTrusted(friend.getUUID(), friend.getName().getString(), false, 0);
+        state.sessions().authorityChanged(pair.owner().getUUID());
+
+        h.assertTrue(
+                pair.first().executionCoordinator().queue().job(firstJob).isEmpty(),
+                "the first worker kept revoked work");
+        h.assertTrue(
+                pair.second().executionCoordinator().queue().job(secondJob).isEmpty(),
+                "the second worker kept revoked work");
+        h.assertTrue(
+                pair.first().executionCoordinator().current().orElse(null) != firstStay,
+                "revoked work still runs on the first");
+        h.assertTrue(
+                pair.second().executionCoordinator().current().orElse(null) != secondStay,
+                "revoked work still runs on the second");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aRestoredJobWaitingForItsOwnerIsRefusedOnEverySibling(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 90);
+        ServerPlayer friend = GameTestSupport.mockPlayerAt(h, 3, 91, 3);
+        ServerRuntime state = runtime(h);
+        state.memory()
+                .book(pair.owner().getUUID())
+                .setTrusted(friend.getUUID(), friend.getName().getString(), true, 0);
+        StayTask firstStay = new StayTask(600);
+        long firstJob = enqueueTrusted(pair.first(), friend.getUUID(), firstStay);
+        h.assertTrue(running(pair.first(), firstJob), "the trusted job must run before the owner leaves");
+        pair.first().executionCoordinator().suspend();
+        pair.first()
+                .executionCoordinator()
+                .installRestoredState(
+                        new QueueSave.Decoded(
+                                pair.first().executionCoordinator().queue(), firstJob),
+                        java.util.Map.of(firstJob, trustedStep(friend.getUUID(), firstStay)),
+                        java.util.Map.of(),
+                        firstStay);
+        StayTask secondStay = new StayTask(600);
+        long secondJob = enqueueTrusted(pair.second(), friend.getUUID(), secondStay);
+        pair.second().executionCoordinator().suspend();
+        pair.second()
+                .executionCoordinator()
+                .installRestoredState(
+                        new QueueSave.Decoded(
+                                pair.second().executionCoordinator().queue(), secondJob),
+                        java.util.Map.of(secondJob, trustedStep(friend.getUUID(), secondStay)),
+                        java.util.Map.of(),
+                        secondStay);
+
+        state.memory()
+                .book(pair.owner().getUUID())
+                .setTrusted(friend.getUUID(), friend.getName().getString(), false, 0);
+        state.sessions().authorityChanged(pair.owner().getUUID());
+
+        h.assertTrue(
+                pair.first().executionCoordinator().queue().job(firstJob).isEmpty(),
+                "the first sibling's waiting checkpoint survived revocation");
+        h.assertTrue(
+                pair.second().executionCoordinator().queue().job(secondJob).isEmpty(),
+                "the second sibling's waiting checkpoint survived revocation");
+        state.sessions().onOwnerJoined(pair.owner().getUUID());
+        h.succeedWhen(() -> {
+            pair.first().executionCoordinator().tick();
+            pair.second().executionCoordinator().tick();
+            h.assertTrue(
+                    pair.first().executionCoordinator().current().orElse(null) != firstStay, "revoked work started");
+            h.assertTrue(
+                    pair.second().executionCoordinator().current().orElse(null) != secondStay, "revoked work started");
+        });
+    }
+
+    /**
+     * When the last body of an owner leaves the world, a planner answer still in flight must be cancelled: there is
+     * no body it could ever reach. An unload or a death keeps the roster slot (the companion can come back), so the
+     * session object outlives its brain and the loaded bodies, not the sessions, decide this.
+     */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    public void theLastBodyLeavingCancelsItsPendingPlannerAnswer(GameTestHelper h) {
+        int floor = 150;
+        Pair pair = twoCompanions(h, floor);
+        UUID ownerId = pair.owner().getUUID();
+        var held = new CompletableFuture<dev.friendai.agent.plan.PlanProposal>();
+        var stops = new java.util.concurrent.CopyOnWriteArrayList<java.util.function.BooleanSupplier>();
+        var sessions = runtime(h).sessions();
+        sessions.setPlannerOverride(ownerId, new dev.friendai.agent.plan.Planner() {
+            @Override
+            public CompletableFuture<dev.friendai.agent.plan.PlanProposal> propose(
+                    dev.friendai.agent.plan.PlannerInput input) {
+                return held;
+            }
+
+            @Override
+            public CompletableFuture<dev.friendai.agent.plan.PlanProposal> propose(
+                    dev.friendai.agent.plan.PlannerInput input, java.util.function.BooleanSupplier cancelled) {
+                stops.add(cancelled);
+                return held;
+            }
+        });
+        var driver = sessions.freeTime();
+        long start = System.currentTimeMillis() + 60_000;
+        driver.start(pair.first(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        dev.friendai.server.agent.FreeTimeTickTestAccess.tick(driver, pair.first(), start);
+        h.assertTrue(driver.state(ownerId).awaitingChoice(), "the director is asked to choose");
+        h.assertFalse(
+                driver.choose(pair.first(), "practise jumping", java.util.List.of(), "", 5, "EXPLORE")
+                        .error(),
+                "the shift is admitted");
+        h.succeedWhen(() -> {
+            h.assertTrue(!stops.isEmpty(), "the shift asked the planner for a plan");
+            h.assertTrue(!stops.getLast().getAsBoolean(), "the answer is still awaited while its body lives");
+            // The unload path: the body leaves the world and the roster keeps its slot for a later return.
+            CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+            manager.unregister(pair.first());
+            h.assertTrue(!stops.getLast().getAsBoolean(), "a live sibling keeps the owner's place in flight");
+            manager.unregister(pair.second());
+            h.assertTrue(stops.getLast().getAsBoolean(), "the last body leaving cancels the pending planner answer");
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    public void aSiblingDoesNotHearAPrivateLineAddressedToAnother(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 100);
+        Script firstScript = new Script("first");
+        Script secondScript = new Script("second");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> new RecordingSpeaker());
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+
+        sessions.post(
+                pair.owner().getUUID(),
+                pair.firstId(),
+                new BrainEvent.PlayerSaid(
+                        pair.owner().getUUID(),
+                        pair.owner().getName().getString(),
+                        "the vault code is 42",
+                        BrainEvent.Source.CHAT));
+
+        h.runAfterDelay(5, () -> {
+            boolean leaked = secondScript.requests.stream()
+                    .flatMap(List::stream)
+                    .anyMatch(message -> message.text().contains("vault code"));
+            h.assertValueEqual(leaked, false, "the private line reached the sibling's own model request");
+            h.succeed();
+        });
+    }
+
+    /**
+     * A spoken line that names the second sibling carries the order to that body alone. The first body may answer a
+     * greeting of its own, so the count is per body and keyed on the order text, never on an empty request list.
+     *
+     * <p>The order names no recognized kind of work, so no planner consultation can precede the model request; the
+     * planner is switched off to keep the per-body count about routing alone.
+     */
+    @GameTest(
+            environment = "friendai-gametest:crew_config_named_voice_order",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 300)
+    public void namedSecondCompanionReceivesOnlyOneVoiceOrder(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 115);
+        var config = runtime(h).config();
+        config.agent.plannerMode = "off";
+        runtime(h).applyConfig(config);
+        Script firstScript = new Script("first idle");
+        Script secondScript = new Script("second idle");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> new RecordingSpeaker());
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+        String order = "bring two torches";
+
+        speak(h, pair.owner(), pair.second().getName().getString() + " " + order);
+
+        h.runAfterDelay(5, () -> {
+            long secondTurns = carrying(secondScript.requests, order);
+            long firstTurns = carrying(firstScript.requests, order);
+            h.assertValueEqual(secondTurns, 1L, "a named spoken order must reach the named sibling exactly once");
+            h.assertValueEqual(firstTurns, 0L, "a named spoken order must never reach the unnamed sibling");
+            h.succeed();
+        });
+    }
+
+    /**
+     * The same name on two owners' companions is ambiguous: a spoken "Ada &lt;order&gt;" picks neither body and tells
+     * the speaker instead of guessing. The order text must not appear in either brain's requests.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    public void anAmbiguousNamedVoiceOrderDoesNotReachEitherSibling(GameTestHelper h) {
+        int floor = 116;
+        GameTestSupport.platformAt(h, floor, 16);
+        var speakerOnline = GameTestSupport.onlinePlayer(h, "voice-ambiguous-speaker", 2, floor + 1, 2, true);
+        ServerPlayer speaker = speakerOnline.player();
+        ServerPlayer neighbour = GameTestSupport.onlinePlayer(h, "voice-ambiguous-neighbour", 3, floor + 1, 3, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity own = manager.summon(speaker);
+        h.assertTrue(
+                manager.rename(speaker.getUUID(), own.companionId().orElseThrow(), "Ada")
+                        instanceof CompanionControlResult.Ok,
+                "the first companion takes the shared name");
+        var other = manager.create(neighbour, "Ada");
+        h.assertTrue(
+                other.created(),
+                "a second owner may use the same name: " + other.reason().orElse("ok"));
+        Script ownScript = new Script("own");
+        Script otherScript = new Script("other");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(own.companionId().orElseThrow(), ownScript);
+        sessions.setSpeakerWrapper(own.companionId().orElseThrow(), real -> new RecordingSpeaker());
+        sessions.setGatewayOverride(other.body().orElseThrow().companionId().orElseThrow(), otherScript);
+        sessions.setSpeakerWrapper(
+                other.body().orElseThrow().companionId().orElseThrow(), real -> new RecordingSpeaker());
+        String order = "bring two torches";
+
+        speak(h, speaker, "Ada " + order);
+
+        h.runAfterDelay(5, () -> {
+            h.assertValueEqual(
+                    carrying(ownScript.requests, order),
+                    0L,
+                    "an ambiguous spoken address reached the speaker's namesake");
+            h.assertValueEqual(
+                    carrying(otherScript.requests, order),
+                    0L,
+                    "an ambiguous spoken address reached the other owner's namesake");
+            boolean told = speakerOnline.drainSystemMessages().stream()
+                    .anyMatch(message -> hasKey(message, "friendai.companion.ambiguous"));
+            h.assertTrue(told, "an ambiguous spoken address must tell the speaker instead of choosing a body");
+            h.succeed();
+        });
+    }
+
+    /**
+     * A spoken crew name reaches its owner's own body even when another owner's companion shares the default tag,
+     * exactly as a typed one does. Speaking to a default-named companion must not answer "ambiguous" just because
+     * two default summons on the server carry the same name.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aSpokenCrewNameReachesTheSpeakersOwnBodyDespiteTheSharedTag(GameTestHelper h) {
+        int floor = 48;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer speaker = GameTestSupport.onlinePlayer(h, "crew-voice-speaker", 2, floor + 1, 2, true)
+                .player();
+        ServerPlayer neighbour = GameTestSupport.onlinePlayer(h, "crew-voice-neighbour", 5, floor + 1, 5, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity own = manager.summon(speaker);
+        CompanionEntity other = manager.summon(neighbour);
+        String configured = runtime(h).companionName(speaker.getUUID());
+        h.assertValueEqual(other.getName().getString(), configured, "the other owner's body shares the default tag");
+        Script ownScript = new Script("own");
+        Script otherScript = new Script("other");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(own.companionId().orElseThrow(), ownScript);
+        sessions.setSpeakerWrapper(own.companionId().orElseThrow(), real -> new RecordingSpeaker());
+        sessions.setGatewayOverride(other.companionId().orElseThrow(), otherScript);
+        sessions.setSpeakerWrapper(other.companionId().orElseThrow(), real -> new RecordingSpeaker());
+        String order = "tell me what you see";
+
+        speak(h, speaker, configured + " " + order);
+
+        h.succeedWhen(() -> {
+            h.assertValueEqual(carrying(ownScript.requests, order), 1L, "the speaker's own body hears the order");
+            h.assertValueEqual(
+                    carrying(otherScript.requests, order), 0L, "a spoken crew name never reaches another owner");
+        });
+    }
+
+    /** A crew address that can reach two siblings is refused by name, and neither body starts the work. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    public void aTeamOrderToTwoSiblingsIsRefusedWithTypedFeedback(GameTestHelper h) {
+        Crew crew = twoCompanionCrew(h, 117);
+        Pair pair = crew.pair();
+        Script script = new Script("nothing here");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), script);
+        sessions.setGatewayOverride(pair.secondId(), script);
+        String order = "gather wood";
+
+        ChatRouter.onChat(runtime(h), pair.owner(), "everyone " + order);
+
+        h.runAfterDelay(5, () -> {
+            synchronized (script.requests) {
+                h.assertValueEqual(
+                        script.requests.stream()
+                                .filter(request -> !request.isEmpty())
+                                .filter(request ->
+                                        request.get(request.size() - 1).text().contains(order))
+                                .count(),
+                        0L,
+                        "no body may start work the build cannot divide");
+            }
+            boolean told = crew.owner().drainSystemMessages().stream()
+                    .anyMatch(message -> hasKey(message, "friendai.team.unsupported"));
+            h.assertTrue(told, "the owner is told why nothing started");
+            h.succeed();
+        });
+    }
+
+    /**
+     * One body in earshot is not a crew: a crew address that only one sibling can hear is that sibling's ordinary
+     * order, delivered once, and nothing team-shaped is said.
+     */
+    @GameTest(
+            environment = "friendai-gametest:crew_config_crew_address",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 240)
+    public void aCrewAddressHeardByOneSiblingIsThatSiblingsOrder(GameTestHelper h) {
+        Crew crew = twoCompanionCrew(h, 119);
+        Pair pair = crew.pair();
+        var config = runtime(h).config();
+        config.agent.plannerMode = "off";
+        runtime(h).applyConfig(config);
+        Script firstScript = new Script("on it");
+        Script secondScript = new Script("nothing");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        // The second body walks out of hearing: keep its chunk loaded so the body exists but cannot hear.
+        GameTestSupport.keepLoaded(h, -4, -4, 96, 20);
+        pair.second()
+                .snapTo(
+                        pair.owner().getX() + 80,
+                        pair.owner().getY(),
+                        pair.owner().getZ(),
+                        0,
+                        0);
+        String order = "bring two torches";
+        ChatRouter.onChat(runtime(h), pair.owner(), "everyone " + order);
+        h.succeedWhen(() -> {
+            long firstTurns = carrying(firstScript.requests, order);
+            long secondTurns = carrying(secondScript.requests, order);
+            h.assertValueEqual(firstTurns, 1L, "the only body in earshot hears the crew order once");
+            h.assertValueEqual(secondTurns, 0L, "the body out of hearing never hears it");
+            boolean refused = crew.owner().drainSystemMessages().stream()
+                    .anyMatch(message -> hasKey(message, "friendai.team.unsupported"));
+            h.assertTrue(!refused, "a crew of one is not refused as unsupported");
+        });
+    }
+
+    /** With no crew in earshot an addressed crew line still explains itself instead of being dropped. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void aTeamOrderWithNoOneInHearingSaysSo(GameTestHelper h) {
+        Crew crew = twoCompanionCrew(h, 118);
+        Pair pair = crew.pair();
+        pair.first().discard();
+        pair.second().discard();
+        h.runAfterDelay(2, () -> {
+            ChatRouter.onChat(runtime(h), pair.owner(), "everyone gather wood");
+            h.succeedWhen(() -> h.assertTrue(
+                    crew.owner().drainSystemMessages().stream()
+                            .anyMatch(message -> hasKey(message, "friendai.companion.too_far")
+                                    || hasKey(message, "friendai.voice.need_companion")),
+                    "the owner learns that nobody could hear the crew order"));
+        });
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------------------------
+
+    /**
+     * One spoken transcript through the real server entry point. The connection itself is not negotiated in a
+     * GameTest, so the acknowledgement frame is dropped; routing and delivery still run on the server thread.
+     */
+    private static void speak(GameTestHelper h, ServerPlayer speaker, String text) {
+        var runtime = runtime(h);
+        runtime.protocolConnections().voiceLimiter().forget(speaker.getUUID());
+        VoiceTranscriptHandler.handle(new AuthenticatedRequestContext(speaker, UUID.randomUUID(), 1, runtime), text);
+    }
+
+    /** Requests whose last message contains the order, so a greeting of the body's own cannot inflate the count. */
+    private static long carrying(List<List<Message>> requests, String text) {
+        synchronized (requests) {
+            return requests.stream()
+                    .filter(request -> !request.isEmpty())
+                    .filter(request -> request.get(request.size() - 1).text().contains(text))
+                    .count();
+        }
+    }
+
+    private static boolean hasKey(Component component, String key) {
+        if (component.getContents() instanceof TranslatableContents translatable
+                && translatable.getKey().equals(key)) {
+            return true;
+        }
+        for (Component sibling : component.getSiblings()) {
+            if (hasKey(sibling, key)) return true;
+        }
+        return false;
+    }
+
+    /** True when {@code body}'s session heard the line, read from the queued turn rather than from a reply. */
+    private static boolean heard(ServerRuntime runtime, CompanionId id) {
+        return runtime.sessions()
+                .find(id)
+                .map(session -> session.isThinking() || session.hasPendingWork())
+                .orElse(false);
+    }
+
+    private static String currentTask(CompanionEntity companion) {
+        return companion.executionCoordinator().current().map(Task::type).orElse("");
+    }
+
+    private static boolean running(CompanionEntity companion, long job) {
+        var runner = companion.executionCoordinator();
+        for (int i = 0;
+                i < 5 && runner.activeJob().map(active -> active.id() != job).orElse(true);
+                i++) runner.tick();
+        return runner.activeJob().map(active -> active.id() == job).orElse(false);
+    }
+
+    private static long enqueueTrusted(CompanionEntity companion, UUID principal, Task task) {
+        var runner = companion.executionCoordinator();
+        runner.resume();
+        return runner.enqueue(
+                new QueuedStep(
+                        task.type(),
+                        new com.google.gson.JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        principal,
+                        false),
+                trustedStep(principal, task));
+    }
+
+    private static dev.friendai.task.plan.StepFactory trustedStep(UUID principal, Task task) {
+        return new dev.friendai.task.plan.StepFactory() {
+            @Override
+            public Task create(TaskContext context) {
+                return task;
+            }
+
+            @Override
+            public boolean authorized(TaskContext context) {
+                return context.currentCaller(principal).access().allows(AccessLevel.TRUSTED);
+            }
+        };
+    }
+}

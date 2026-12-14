@@ -123,6 +123,20 @@ class CompanionViewStateTest {
     }
 
     @Test
+    void aSnapshotIsCurrentAtTheStaleBoundaryAndExpiresPastIt() {
+        CompanionViewState state = new CompanionViewState(FIRST);
+        assertTrue(state.isStale(0), "no snapshot yet is stale");
+
+        state.onSnapshot(FIRST, snapshot(true), 1_000);
+
+        assertFalse(state.isStale(1_000), "a snapshot that just arrived is current");
+        assertFalse(
+                state.isStale(1_000 + CompanionViewState.STALE_AFTER_MS),
+                "the stale bound is inclusive; the last frame inside it is still current");
+        assertTrue(state.isStale(1_001 + CompanionViewState.STALE_AFTER_MS), "one millisecond past the bound is stale");
+    }
+
+    @Test
     void resetClearsEveryWorldBoundViewAndAccumulatedLog() {
         CompanionViewState state = new CompanionViewState(FIRST);
         state.onSnapshot(FIRST, snapshot(true), 100);

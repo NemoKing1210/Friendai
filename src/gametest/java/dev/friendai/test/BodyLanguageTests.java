@@ -10,6 +10,7 @@ import dev.friendai.features.inventory.minecraft.task.ThrowItemTask;
 import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.features.navigation.minecraft.task.RelativeMoveTask;
 import dev.friendai.foundation.movement.Emotes;
+import dev.friendai.foundation.movement.Facing;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BreakAction;
@@ -37,6 +38,51 @@ public class BodyLanguageTests {
         h.succeedWhen(() -> {
             float diff = Math.abs(net.minecraft.util.Mth.wrapDegrees(c.getYRot() - 90.0f));
             h.assertTrue(diff < 2.0f, "yaw was " + c.getYRot());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void speechTurnsAnIdleCompanionTowardItsAddressee(GameTestHelper h) {
+        int floor = 240;
+        GameTestSupport.platformAt(h, floor, 12);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, floor + 1, 3);
+        c.setYRot(0.0f);
+        GameTestSupport.OnlinePlayer addressee = GameTestSupport.onlinePlayer(h, "speech-addressee", 9, floor + 1, 3);
+        h.runAfterDelay(2, () -> c.noteSpokenTo(addressee.id(), 40));
+        h.succeedWhen(() -> {
+            float diff = Facing.difference(c.getYRot(), -90.0f);
+            h.assertTrue(diff < 5.0f, "yaw was " + c.getYRot());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void speechDoesNotTurnACompanionThatIsWorking(GameTestHelper h) {
+        int floor = 250;
+        GameTestSupport.platformAt(h, floor, 12);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, floor + 1, 3);
+        c.setYRot(0.0f);
+        GameTestSupport.OnlinePlayer addressee = GameTestSupport.onlinePlayer(h, "speech-busy", 9, floor + 1, 3);
+        c.executionCoordinator().start(new WaitTask(80), "busy");
+        h.runAfterDelay(2, () -> c.noteSpokenTo(addressee.id(), 40));
+        h.runAfterDelay(30, () -> {
+            float diff = Facing.difference(c.getYRot(), 0.0f);
+            h.assertTrue(diff < 5.0f, "a working companion turned to " + c.getYRot());
+            c.executionCoordinator().stop("test");
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void speechCanTurnTowardAnotherNearbyCompanion(GameTestHelper h) {
+        int floor = 260;
+        GameTestSupport.platformAt(h, floor, 12);
+        CompanionEntity speaker = h.spawn(FriendaiEntities.COMPANION, 3, floor + 1, 3);
+        speaker.setYRot(0.0f);
+        CompanionEntity listener = h.spawn(FriendaiEntities.COMPANION, 9, floor + 1, 3);
+        h.runAfterDelay(2, () -> speaker.noteSpokenTo(listener.getUUID(), 40));
+        h.succeedWhen(() -> {
+            float diff = Facing.difference(speaker.getYRot(), -90.0f);
+            h.assertTrue(diff < 5.0f, "yaw was " + speaker.getYRot());
         });
     }
 

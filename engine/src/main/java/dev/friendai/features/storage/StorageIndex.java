@@ -66,14 +66,20 @@ public final class StorageIndex {
         return List.copyOf(records.values());
     }
 
+    public List<StoredCandidate> find(Set<String> itemIds, int minCount, long nowTick) {
+        return find(itemIds, minCount, nowTick, Set.of());
+    }
+
     /**
      * Matches records holding at least {@code max(1, minCount)} of the requested ids. Fresh records come first,
-     * then age, count descending and the key for determinism; stale records are included but marked.
+     * then age, count descending and the key for determinism; stale records are included but marked. A record whose
+     * key is in {@code verified} was re-read by this query, so its count is current rather than remembered.
      */
-    public List<StoredCandidate> find(Set<String> itemIds, int minCount, long nowTick) {
+    public List<StoredCandidate> find(Set<String> itemIds, int minCount, long nowTick, Set<StorageKey> verified) {
         if (itemIds == null || itemIds.isEmpty()) {
             return List.of();
         }
+        Set<StorageKey> rechecked = verified == null ? Set.of() : verified;
         int needed = Math.max(1, minCount);
         List<StoredCandidate> matches = new ArrayList<>();
         for (ContainerRecord record : records.values()) {
@@ -82,7 +88,8 @@ public final class StorageIndex {
                 continue;
             }
             long age = Math.max(0, nowTick - record.lastSeenTick());
-            matches.add(new StoredCandidate(record, count, age, age > limits.staleAfterTicks()));
+            matches.add(new StoredCandidate(
+                    record, count, age, age > limits.staleAfterTicks(), rechecked.contains(record.key())));
         }
         matches.sort(Comparator.comparing(StoredCandidate::stale)
                 .thenComparingLong(StoredCandidate::ageTicks)

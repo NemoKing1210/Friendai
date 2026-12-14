@@ -20,6 +20,8 @@ import dev.friendai.features.survival.minecraft.selfcare.SelfCareReflex;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
 import dev.friendai.foundation.body.Difficulty;
 import dev.friendai.foundation.body.HungerModel;
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.movement.Facing;
 import dev.friendai.foundation.movement.PaceMode;
 import dev.friendai.menu.FriendaiMenus;
 import dev.friendai.server.companion.CompanionExecution;
@@ -136,6 +138,9 @@ public class CompanionEntity extends PathfinderMob {
     private static final EntityDataAccessor<Boolean> DATA_OUTLINE =
             SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.BOOLEAN);
 
+    private static final EntityDataAccessor<Integer> DATA_BUNDLED_SKIN =
+            SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
+
     private final dev.friendai.features.social.MoodModel moodModel = new dev.friendai.features.social.MoodModel();
     private final dev.friendai.features.social.BondLedger bondLedger = new dev.friendai.features.social.BondLedger();
     /** The bond is read from the owner's memory book once, on first use, and written back after every change. */
@@ -188,7 +193,16 @@ public class CompanionEntity extends PathfinderMob {
     private static final int STATION_WATCH_INTERVAL = 20;
 
     private static final double STATION_RECOVERY_RADIUS = 32.0;
+    /** How far the listener of a reply may stand and still be faced while the companion speaks. */
+    private static final double SPEECH_LOOK_RADIUS = 16.0;
+    /** How long a reply holds the gaze, scaled by the text it says. */
+    private static final int SPEECH_LOOK_MIN_TICKS = 60;
+
+    private static final int SPEECH_LOOK_MAX_TICKS = 240;
     private UUID ownerUuid;
+    /** The permanent logical identity, absent until a body written before the roster imports it deterministically. */
+    private dev.friendai.foundation.companion.CompanionId companionId;
+
     private long creativeModeRevision;
     private final SimpleContainer inventory = new SimpleContainer(27);
     private final HungerModel hunger = new HungerModel();
@@ -208,6 +222,10 @@ public class CompanionEntity extends PathfinderMob {
     private final HungerWatcher hungerWatcher =
             new HungerWatcher(this, HungerWatcher.DEFAULT_AUTO_DELAY_TICKS, HungerWatcher.DEFAULT_COOL_DOWN_TICKS);
     private final StationLease stationLease = new StationLease();
+    /** The listener a reply was addressed to and the ticks left to face them; runtime only, never saved. */
+    private transient UUID speechLookTarget;
+
+    private transient int speechLookTicks;
     private transient CompanionHands hands;
     private transient Blueprint lastPreview;
     private transient dev.friendai.features.construction.minecraft.build.PreviewIntent previewIntent;
@@ -268,6 +286,7 @@ public class CompanionEntity extends PathfinderMob {
         builder.define(DATA_OWNER, "");
         builder.define(DATA_MOOD, 0);
         builder.define(DATA_OUTLINE, false);
+        builder.define(DATA_BUNDLED_SKIN, BundledCompanionSkin.GREEN.ordinal());
     }
     /** The companion's experience; after changing it directly call {@link #syncExperience()}. */
     public ExperienceModel experience() {
@@ -339,6 +358,14 @@ public class CompanionEntity extends PathfinderMob {
     public void setSkin(String hash, boolean slim) {
         entityData.set(DATA_SKIN, hash);
         entityData.set(DATA_SLIM, slim);
+    }
+
+    public BundledCompanionSkin syncedBundledSkin() {
+        return BundledCompanionSkin.byIndex(entityData.get(DATA_BUNDLED_SKIN));
+    }
+
+    public void setBundledSkin(BundledCompanionSkin skin) {
+        entityData.set(DATA_BUNDLED_SKIN, skin.ordinal());
     }
     /** True while the brain is waiting for the model; the client draws a thought bubble above the head. */
     public boolean isThinking() {
@@ -566,6 +593,7 @@ public class CompanionEntity extends PathfinderMob {
             tickAutomaticBedRest((ServerLevel) level());
             body.tick();
             swim.tick();
+            tickSpeechLook();
             facing.tick();
             if (isSprinting() && !pathing() && (getNavigation().isDone() || !canSprint())) {
                 setSprinting(false);
@@ -642,6 +670,92 @@ public class CompanionEntity extends PathfinderMob {
             return;
         }
     }
+    /**
+     * A reply just went to {@code addressee}. While the companion is idle and not fighting, it turns toward the
+     * nearby listener it answers — a player or another companion — instead of staring ahead. Work keeps the gaze:
+     * a task, a held look, a fight, sleep or a ride clears the turn.
+     */
+    public void noteSpokenTo(UUID addressee, int textLength) {
+        if (level().isClientSide() || !isAlive()) {
+            return;
+        }
+        ServerLevel level = (ServerLevel) level();
+        Entity target = nearbyAddressee(level, addressee);
+        if (target == null) {
+            speechLookTarget = null;
+            speechLookTicks = 0;
+            return;
+        }
+        speechLookTarget = target.getUUID();
+        int hold = SPEECH_LOOK_MIN_TICKS + Math.max(0, textLength);
+        speechLookTicks = Math.max(speechLookTicks, Math.min(SPEECH_LOOK_MAX_TICKS, hold));
+    }
+
+    /** True while a reply is keeping the idle companion's gaze on its listener. */
+    public boolean speechLooking() {
+        return speechLookTicks > 0 && speechLookTarget != null;
+    }
+
+    /**
+     * Turns the body toward the listener for as long as the reply lasts. A walking companion waits for the next
+     * tick so its follow route keeps the heading; real work, a held look or a fight cancels the turn.
+     */
+    private void tickSpeechLook() {
+        if (speechLookTicks <= 0) {
+            return;
+        }
+        speechLookTicks--;
+        ServerLevel level = (ServerLevel) level();
+        if (!idle()
+                || body().looking()
+                || isSleeping()
+                || isPassenger()
+                || combatController.state() != CombatController.State.IDLE) {
+            speechLookTarget = null;
+            return;
+        }
+        Entity target = speechLookTarget == null ? null : findLoaded(level, speechLookTarget);
+        if (target == null || !isNearbyListener(level, target)) {
+            speechLookTarget = null;
+            speechLookTicks = 0;
+            return;
+        }
+        // A walking companion keeps the travel heading; it turns as soon as it stops beside the listener.
+        if (Math.abs(getX() - xo) + Math.abs(getZ() - zo) >= 0.01) {
+            return;
+        }
+        facing().aimYaw(Facing.yawToward(target.getX() - getX(), target.getZ() - getZ()), 2);
+    }
+
+    /** The player or companion a reply was meant for, when they stand close enough to be faced. */
+    private Entity nearbyAddressee(ServerLevel level, UUID addressee) {
+        if (addressee == null) {
+            return null;
+        }
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(addressee);
+        if (player != null && player.level() == level && isNearbyListener(level, player)) {
+            return player;
+        }
+        Entity entity = level.getEntity(addressee);
+        return entity != null && isNearbyListener(level, entity) ? entity : null;
+    }
+
+    private Entity findLoaded(ServerLevel level, UUID id) {
+        Entity entity = level.getEntity(id);
+        if (entity != null) {
+            return entity;
+        }
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(id);
+        return player != null && player.level() == level ? player : null;
+    }
+
+    private boolean isNearbyListener(ServerLevel level, Entity entity) {
+        return entity != this
+                && entity.isAlive()
+                && entity.level() == level
+                && distanceToSqr(entity) <= SPEECH_LOOK_RADIUS * SPEECH_LOOK_RADIUS;
+    }
+
     /**
      * True when the default activity is all the runner is doing, so a quick errand may replace it and the companion
      * may glance at its owner. A real task owns the look, so the companion keeps its eyes on the job instead.
@@ -876,6 +990,32 @@ public class CompanionEntity extends PathfinderMob {
 
     public UUID ownerUuid() {
         return ownerUuid;
+    }
+
+    /**
+     * The permanent logical identity of this companion, which survives respawn, dimension change and replacement.
+     *
+     * <p>It is read from the body's own save when present. A body written before the roster existed has no such
+     * field; its identity is derived deterministically from the owner, so every legacy body, anchor, carry and
+     * profile resolves the same companion no matter which one loads first. A body with no owner has no identity.
+     */
+    public Optional<dev.friendai.foundation.companion.CompanionId> companionId() {
+        if (companionId != null) {
+            return Optional.of(companionId);
+        }
+        return ownerUuid == null
+                ? Optional.empty()
+                : Optional.of(dev.friendai.foundation.companion.CompanionId.legacy(ownerUuid));
+    }
+
+    /** Assigns the logical identity a registry admitted for this body; a body may only be admitted once. */
+    public void bindCompanionId(dev.friendai.foundation.companion.CompanionId id) {
+        this.companionId = id;
+    }
+
+    /** The identity this body carried in its own save, before a registry decided whether to admit it. */
+    public Optional<dev.friendai.foundation.companion.CompanionId> savedCompanionId() {
+        return Optional.ofNullable(companionId);
     }
 
     /** The owner's UUID as the client sees it; empty when the body has no owner. */
@@ -1632,9 +1772,18 @@ public class CompanionEntity extends PathfinderMob {
                 && ownerUuid != null
                 && !level().isClientSide()
                 && level() instanceof ServerLevel serverLevel) {
-            ServerRuntimeRegistry.getOrCreate(serverLevel.getServer())
-                    .chunkLoader()
-                    .forget(ownerUuid);
+            // The anchor is the companion's, not the owner's: forgetting by owner key alone leaves a created
+            // companion's own row behind, and the loader then re-arms chunk tickets for a dismissed identity after
+            // a restart. The owner-keyed rows mirror whichever body is primary, so they go with it and stay with
+            // a sibling that is only unloading.
+            CompanionId identity = companionId().orElse(CompanionId.legacy(ownerUuid));
+            var runtime = ServerRuntimeRegistry.getOrCreate(serverLevel.getServer());
+            var loader = runtime.chunkLoader();
+            loader.forget(identity);
+            if (!CompanionId.legacy(ownerUuid).equals(identity)
+                    && runtime.companions().primaryId(ownerUuid).equals(Optional.of(identity))) {
+                loader.forget(ownerUuid);
+            }
         }
         super.remove(reason);
     }
@@ -1655,6 +1804,7 @@ public class CompanionEntity extends PathfinderMob {
         if (ownerUuid != null) {
             output.store("Owner", UUID_CODEC, ownerUuid);
         }
+        companionId().ifPresent(id -> output.store("CompanionId", UUID_CODEC, id.value()));
         CompanionBodyCodec.write(this, output, taskPersistence());
     }
 
@@ -1675,6 +1825,11 @@ public class CompanionEntity extends PathfinderMob {
             this.ownerUuid = id;
             entityData.set(DATA_OWNER, id.toString());
         });
+        // Identity is read before anything that consults owner-scoped state: a body from a newer roster build keeps
+        // the id it was admitted under, so a restarted server can match it to its roster entry exactly.
+        input.read("CompanionId", UUID_CODEC)
+                .map(dev.friendai.foundation.companion.CompanionId::new)
+                .ifPresent(id -> this.companionId = id);
         syncCreativeModePreference();
         syncOutlinePreference();
         CompanionBodyCodec.read(this, input, taskPersistence());

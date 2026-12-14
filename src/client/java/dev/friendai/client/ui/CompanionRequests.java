@@ -28,6 +28,12 @@ public final class CompanionRequests {
         return session != null && FriendaiClient.runtime().allowsProtocol(session, ProtocolFamily.CONTROL);
     }
 
+    /** Whether the peer negotiates the paged companion roster; without it the roster tab stays hidden. */
+    public static boolean rosterSupported() {
+        ClientSessionId session = FriendaiClient.runtime().sessionId();
+        return session != null && FriendaiClient.runtime().supportsCapability(session, "friendai:control.roster");
+    }
+
     /** Whether the peer accepts a retry that names the job, not only the last direct one. */
     public static boolean targetedRetrySupported() {
         ClientSessionId session = FriendaiClient.runtime().sessionId();
@@ -139,10 +145,6 @@ public final class CompanionRequests {
         } catch (RuntimeException invalid) {
             return -1;
         }
-    }
-
-    public static void rename(String name) {
-        send(new dev.friendai.protocol.control.ControlRequest.Rename(name));
     }
 
     /** Sends a validated skin; an empty array resets the companion to the default look. */

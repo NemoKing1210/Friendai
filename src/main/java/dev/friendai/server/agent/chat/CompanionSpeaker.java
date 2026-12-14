@@ -2,6 +2,7 @@ package dev.friendai.server.agent.chat;
 
 import dev.friendai.agent.turn.Speaker;
 import dev.friendai.common.Components;
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.conversation.AudienceOrigin;
 import dev.friendai.features.conversation.AudiencePolicy;
 import dev.friendai.features.conversation.ReplySplitter;
@@ -76,6 +77,7 @@ public final class CompanionSpeaker implements Speaker {
         if (text.isBlank()) {
             return;
         }
+        noteSpoken(addressee, text.length());
         CompanionSpeechView view = new CompanionSpeechView(
                 clampUtf8(name.get(), CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
                 clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
@@ -107,6 +109,9 @@ public final class CompanionSpeaker implements Speaker {
 
     @Override
     public void sayChat(String text, Audience audience, UUID addressee) {
+        if (!text.isBlank()) {
+            noteSpoken(addressee, text.length());
+        }
         emitChat(text, AudienceOrigin.chatFor(audience), addressee);
     }
 
@@ -144,6 +149,9 @@ public final class CompanionSpeaker implements Speaker {
         List<ServerPlayer> recipients = recipients(AudienceOrigin.speechFor(audience), addressee);
         if (recipients.isEmpty()) {
             return;
+        }
+        if (!text.isBlank()) {
+            noteSpoken(addressee, text.length());
         }
         CompanionSpeechStreamView view = new CompanionSpeechStreamView(
                 clampUtf8(name.get(), CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
@@ -187,6 +195,17 @@ public final class CompanionSpeaker implements Speaker {
         return result;
     }
 
+    /**
+     * Tells the body who is being answered, so an idle companion can turn toward the listener while it speaks.
+     * A working companion ignores the note; the entity decides that on its own tick.
+     */
+    private void noteSpoken(UUID addressee, int textLength) {
+        Entity source = companion();
+        if (source instanceof CompanionEntity companion) {
+            companion.noteSpokenTo(addressee, textLength);
+        }
+    }
+
     private Entity companion() {
         UUID id = companionId.get();
         if (id == null || server == null) {
@@ -222,6 +241,7 @@ public final class CompanionSpeaker implements Speaker {
 
     @Override
     public void say(UserMessage message, Audience audience, UUID addressee) {
+        noteSpoken(addressee, 0);
         for (ServerPlayer player : recipients(AudienceOrigin.chatFor(audience), addressee)) {
             player.sendSystemMessage(chatLine(name.get(), "").copy().append(Components.of(message)));
         }

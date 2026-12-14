@@ -721,7 +721,7 @@ public class StorageTests {
             chest.setItem(5, new ItemStack(Items.ENDER_PEARL, 1));
             chest.setChanged();
             String pearl = find(tools, "minecraft:ender_pearl");
-            h.assertTrue(pearl.contains("1 in a chest") && pearl.contains("still in view"), "live view: " + pearl);
+            h.assertTrue(pearl.contains("1 in a chest") && pearl.contains("verified now"), "live view: " + pearl);
 
             long now = h.getLevel().getServer().overworld().getGameTime();
             if (now <= ContainerFreshness.LIVE_TICKS) return; // too young a world to age a record past the window
@@ -799,10 +799,44 @@ public class StorageTests {
         ContainerAccess.recordContents(new TaskContext(companion, h.getLevel()), pos, chest);
         chest.setItem(0, new ItemStack(Items.DIAMOND));
         var tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
-        h.assertTrue(find(tools, "minecraft:diamond").contains("still in view"), "the live view must update");
+        String answer = find(tools, "minecraft:diamond");
+        h.assertTrue(answer.contains("verified now"), "the live view must re-read and say so: " + answer);
         h.assertFalse(
                 h.getLevel().getBlockTicks().hasScheduledTick(pos, Blocks.TRAPPED_CHEST),
                 "a read-only refresh must not open the trapped chest");
+        h.succeed();
+    }
+
+    /**
+     * Stock re-read by the query is verified and stock seen elsewhere is only remembered, however recent the
+     * sighting; an authorized look that finds the remembered container empty updates it.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void findStoredItemSeparatesVerifiedAndRememberedStock(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.BARREL);
+        BlockPos barrelPos = h.absolutePos(new BlockPos(6, 2, 6));
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        Container barrel = containerAt(h, 6, 2, 6);
+        barrel.setItem(0, new ItemStack(Items.IRON_INGOT, 12));
+        barrel.setChanged();
+        ContainerAccess.recordContents(new TaskContext(companion, h.getLevel()), barrelPos, barrel);
+        // A container seen in another dimension is never re-read here, so its recent sighting is still only remembered.
+        ResourceKnowledge book =
+                GameTestSupport.runtime(h.getLevel().getServer()).knowledge().book(owner);
+        ResourceObservation.Location away = new ResourceObservation.Location("minecraft:the_nether", new Pos(2, 64, 6));
+        book.recordContainer(
+                new ResourceKnowledge.ContainerObservation(away, Map.of("minecraft:iron_ingot", 8), 0, "chest", 1, 27));
+        var tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        String answer = find(tools, "minecraft:iron_ingot");
+        h.assertTrue(answer.startsWith("12 minecraft:iron_ingot verified and 8 remembered: "), answer);
+        // Looking inside and finding it empty updates the record, so the eight are no longer promised.
+        book.recordContainer(new ResourceKnowledge.ContainerObservation(away, Map.of(), 1, "chest", 0, 27));
+        String updated = find(tools, "minecraft:iron_ingot");
+        h.assertFalse(updated.contains("8 remembered"), updated);
+        h.assertTrue(updated.startsWith("12 minecraft:iron_ingot verified: "), updated);
         h.succeed();
     }
 

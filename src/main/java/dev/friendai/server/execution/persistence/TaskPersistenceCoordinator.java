@@ -2,6 +2,7 @@ package dev.friendai.server.execution.persistence;
 
 import dev.friendai.FriendaiMod;
 import dev.friendai.agent.autonomy.FreeTimeService;
+import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.queue.Job;
 import dev.friendai.execution.queue.JobQueue;
@@ -197,6 +198,27 @@ public final class TaskPersistenceCoordinator {
 
         Map<Long, dev.friendai.task.plan.StepFactory> factories = registry.stepFactories(queue);
         Map<Long, Map<String, dev.friendai.task.plan.PlanStepFactory>> planFactories = registry.planFactories(queue);
+        // A reserved tree is the one job whose saved position is not read back from a checkpoint: its own arguments
+        // name the exact footprint, so the world decides whether the work is repeated, reclaimed or parked instead.
+        // A settled reservation whose own work was measured is never repeated — repeating it would harvest twice.
+        for (Job job : List.copyOf(queue.jobs())) {
+            if (TeamAssignment.targetOf(job) == null) continue;
+            TeamAssignment.Reconcile decision =
+                    TeamAssignment.reconcile(job, target -> standingReservedLogs(companion, target), targetSize(job));
+            if (decision == TeamAssignment.Reconcile.PARK) {
+                if (!JobQueue.terminal(job)) {
+                    queue.markNeedsDecision(
+                            job.id(),
+                            Job.TEAM_STOPPED.equals(job.result()) ? Job.TEAM_STOPPED : Job.UNREADABLE_PROGRESS_RESULT);
+                }
+                rejected.add("job #" + job.id() + ": reserved target needs a decision");
+            } else if (decision == TeamAssignment.Reconcile.RECLAIM && job.state() != JobState.DONE) {
+                // The reservation named a tree that is no longer there: the token is released and nothing is cut in
+                // its place, because a reserved job may never turn into an unconstrained tree search.
+                queue.skip(job.id(), Job.SKIP_CONDITION);
+                rejected.add("job #" + job.id() + ": reserved target is already gone");
+            }
+        }
         long activeJobId = saved.queue().activeJobId();
         Task activeTask = null;
         TaskState checkpoint = saved.firstCheckpoint();
@@ -342,6 +364,32 @@ public final class TaskPersistenceCoordinator {
     /** The job the activation installed by {@code installRestoredState} belongs to; zero when it has none. */
     private static long restoreJobId(long activeJobId, Task activeTask) {
         return activeTask == null ? 0 : activeJobId;
+    }
+
+    /** How many logs a reserved job named when it was queued; zero when its arguments carry no footprint. */
+    private static int targetSize(Job job) {
+        TeamAssignment.WorkTarget target = TeamAssignment.targetOf(job);
+        return target == null ? 0 : target.footprint().size();
+    }
+
+    /**
+     * The reserved cells of one target that still hold a log, read on the server thread, or null when the world
+     * cannot answer: a cell in an unloaded chunk may still be standing, and a target in another dimension than the
+     * body stands in was never observed here. Null parks the reservation for the owner instead of reclaiming a tree
+     * nobody looked at.
+     */
+    private static List<TeamAssignment.Cell> standingReservedLogs(
+            CompanionEntity companion, TeamAssignment.WorkTarget target) {
+        if (!(companion.level() instanceof net.minecraft.server.level.ServerLevel level)) return null;
+        if (!target.dimension().isBlank()
+                && !level.dimension().identifier().toString().equals(target.dimension())) return null;
+        List<TeamAssignment.Cell> standing = new ArrayList<>();
+        for (TeamAssignment.Cell cell : target.footprint()) {
+            net.minecraft.core.BlockPos pos = new net.minecraft.core.BlockPos(cell.x(), cell.y(), cell.z());
+            if (!level.hasChunkAt(pos)) return null;
+            if (level.getBlockState(pos).is(net.minecraft.tags.BlockTags.LOGS)) standing.add(cell);
+        }
+        return standing;
     }
 
     public RestoreReport restoreEncoded(CompanionEntity companion, List<String> parts) {

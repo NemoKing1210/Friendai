@@ -131,6 +131,10 @@
 				"CompanionDeathTests",
 				"CompanionChunkLoadingTests",
 				"CompanionControlTests",
+				"CompanionSiblingTests",
+				"CompanionRosterTests",
+				"CompanionRosterActionTests",
+				"CompanionViewTargetTests",
 				"ConfigurationApplyTests",
 				"CreativeModeTests",
 				"CreativeSurvivalTests",
@@ -149,7 +153,8 @@
 				"SoakTests",
 				"SocialBondTests",
 				"SocialOpeningTests",
-				"MetricsSoakTests"
+				"MetricsSoakTests",
+				"TeamBenchmarkTests"
 			]
 		}
 	]

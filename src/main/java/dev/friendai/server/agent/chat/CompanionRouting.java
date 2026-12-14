@@ -3,6 +3,7 @@ package dev.friendai.server.agent.chat;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.conversation.*;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.agent.perception.OwnerFocusBuilder;
@@ -17,31 +18,142 @@ import net.minecraft.server.level.ServerPlayer;
 public final class CompanionRouting {
     private CompanionRouting() {}
 
-    /** The owner of the companion that should hear the sender, if any. */
-    public static Optional<UUID> route(ServerRuntime runtime, ServerPlayer sender) {
-        ServerConfig cfg = runtime.config();
-        List<CompanionPicker.Candidate> candidates = new ArrayList<>();
+    /** The loaded bodies the picker may choose from, each with its logical identity and owner; a null sender reads names. */
+    public static List<Candidate> candidates(ServerRuntime runtime, ServerPlayer sender) {
+        List<Candidate> candidates = new ArrayList<>();
         for (CompanionEntity companion : runtime.companions().all()) {
             UUID owner = companion.ownerUuid();
-            if (owner == null) {
+            CompanionId id = companion.companionId().orElse(null);
+            if (owner == null || id == null) {
                 continue;
             }
-            boolean sameDimension = companion.level() == sender.level();
-            double distance = companion.position().distanceTo(sender.position());
+            boolean sameDimension = sender == null || companion.level() == sender.level();
+            double distance = sender == null ? 0.0 : companion.position().distanceTo(sender.position());
             boolean ownerOnline = runtime.server().getPlayerList().getPlayer(owner) != null;
-            candidates.add(new CompanionPicker.Candidate(owner, sameDimension, distance, ownerOnline));
+            candidates.add(new Candidate(
+                    companion, id, owner, addressOf(runtime, id, companion), sameDimension, distance, ownerOnline));
         }
-        return CompanionPicker.pick(sender.getUUID(), candidates, cfg.chat.hearingRadius, cfg.chat.guestsEnabled);
+        return candidates;
+    }
+
+    /**
+     * The address a line may use for this companion: the roster name, which is the authority chat and commands
+     * match, falling back to the body's tag for a world the roster does not know yet. A rename applied while the
+     * body was unloaded lives in the roster only, so reading the tag alone would miss the new name.
+     */
+    private static String addressOf(ServerRuntime runtime, CompanionId id, CompanionEntity companion) {
+        return runtime.companions()
+                .roster()
+                .roster()
+                .entry(id)
+                .map(dev.friendai.foundation.companion.CompanionRoster.Entry::name)
+                .filter(name -> !name.isBlank())
+                .orElseGet(() -> companion.getName().getString());
+    }
+
+    /** One candidate body, so a caller can deliver to the exact body that was picked. */
+    public record Candidate(
+            CompanionEntity companion,
+            CompanionId id,
+            UUID owner,
+            String name,
+            boolean sameDimension,
+            double distance,
+            boolean ownerOnline) {
+        CompanionPicker.Candidate pure() {
+            return new CompanionPicker.Candidate(id, owner, name, sameDimension, distance, ownerOnline);
+        }
+    }
+
+    /** The body that should hear the sender, if any, with the reason when none can. */
+    public static Picked pick(ServerRuntime runtime, ServerPlayer sender, String addressedName) {
+        ServerConfig cfg = runtime.config();
+        List<Candidate> candidates = candidates(runtime, sender);
+        CompanionPicker.Pick pick = CompanionPicker.pick(
+                sender.getUUID(),
+                candidates.stream().map(Candidate::pure).toList(),
+                cfg.chat.hearingRadius,
+                cfg.chat.guestsEnabled,
+                addressedName);
+        Optional<Candidate> body = pick.id()
+                .flatMap(
+                        id -> candidates.stream().filter(c -> c.id().equals(id)).findFirst());
+        return new Picked(body, pick.reason());
+    }
+
+    /** One pick: the body to talk to, and why when there is none. */
+    public record Picked(Optional<Candidate> candidate, CompanionPicker.Reason reason) {
+        public Optional<CompanionId> id() {
+            return candidate.map(Candidate::id);
+        }
+
+        public Optional<UUID> owner() {
+            return candidate.map(Candidate::owner);
+        }
+
+        public boolean picked() {
+            return candidate.isPresent();
+        }
+    }
+
+    /** The owner of the companion that should hear the sender, if any. */
+    public static Optional<UUID> route(ServerRuntime runtime, ServerPlayer sender) {
+        return route(runtime, sender, null);
+    }
+
+    /** The owner of the companion an explicitly named line reaches; empty when nobody does. */
+    public static Optional<UUID> route(ServerRuntime runtime, ServerPlayer sender, String addressedName) {
+        return pick(runtime, sender, addressedName).owner();
+    }
+
+    /**
+     * Whether {@code name} is the configured default name, which addresses the speaker's crew rather than one body.
+     *
+     * <p>A player who says "Friendai, follow me" addresses their crew, not a companion called Friendai, and the line
+     * routes by proximity exactly like an unaddressed one. That must hold even when a body literally carries the
+     * configured name, because every default summon does: two owners on one server then always share the tag, and an
+     * explicit-address reading would make it ambiguous for both of them and drop every line either one addresses to
+     * their companion. Naming one body's own address therefore means renaming it to a roster name.
+     */
+    public static boolean isConfiguredName(ServerRuntime runtime, String name) {
+        if (name == null || name.isBlank()) {
+            return false;
+        }
+        ServerConfig cfg = runtime.config();
+        String configured = cfg == null || cfg.companion == null ? "" : cfg.companion.name;
+        return configured != null && !configured.isBlank() && configured.strip().equalsIgnoreCase(name.strip());
+    }
+
+    /**
+     * The sender's own nearest loaded companion that can hear them, for a line addressed to the owner's companion
+     * rather than to a name. Multiple bodies of one owner must not be conflated with the owner: the line reaches the
+     * nearest body, which is the one the player is talking to.
+     */
+    public static Optional<Candidate> ownBody(ServerRuntime runtime, ServerPlayer sender) {
+        ServerConfig cfg = runtime.config();
+        return candidates(runtime, sender).stream()
+                .filter(candidate -> candidate.owner().equals(sender.getUUID()))
+                .filter(candidate -> candidate.sameDimension() && candidate.distance() <= cfg.chat.hearingRadius)
+                .min(java.util.Comparator.comparingDouble(Candidate::distance));
+    }
+
+    /**
+     * Every one of the sender's own loaded bodies that can hear the line now: same dimension, inside the hearing
+     * radius. Nearest first, so a caller bounded to one receiver (a single body, the primary) and a caller that
+     * addresses the crew read the same order of candidates.
+     */
+    public static List<Candidate> ownCrewInHearing(ServerRuntime runtime, ServerPlayer sender) {
+        ServerConfig cfg = runtime.config();
+        return candidates(runtime, sender).stream()
+                .filter(candidate -> candidate.owner().equals(sender.getUUID()))
+                .filter(candidate -> candidate.sameDimension() && candidate.distance() <= cfg.chat.hearingRadius)
+                .sorted(java.util.Comparator.comparingDouble(Candidate::distance))
+                .toList();
     }
 
     /** True when the sender's own companion is loaded, in the same dimension and within hearing. */
     public static boolean ownWithinHearing(ServerRuntime runtime, ServerPlayer sender) {
-        ServerConfig cfg = runtime.config();
-        return runtime.companions()
-                .find(sender.getUUID())
-                .filter(companion -> companion.level() == sender.level())
-                .map(companion -> companion.position().distanceTo(sender.position()) <= cfg.chat.hearingRadius)
-                .orElse(false);
+        return ownBody(runtime, sender).isPresent();
     }
 
     /** Remembers that the sender spoke and posts the line to the owner's brain. */
@@ -58,19 +170,37 @@ public final class CompanionRouting {
             String text,
             BrainEvent.Source source,
             Audience audience) {
+        deliver(runtime, sender, owner, null, text, source, audience);
+    }
+
+    /**
+     * Delivers to one explicitly named companion, or to the owner's primary when {@code target} is null.
+     *
+     * <p>Owner-wide bookkeeping happens once per line; only the brain that hears it is narrowed, so a line naming a
+     * sibling reaches that sibling alone and never the primary by default.
+     */
+    public static void deliver(
+            ServerRuntime runtime,
+            ServerPlayer sender,
+            UUID owner,
+            CompanionId target,
+            String text,
+            BrainEvent.Source source,
+            Audience audience) {
         String name = sender.getName().getString();
         runtime.memory().book(owner).touch(sender.getUUID(), name, System.currentTimeMillis());
         if (sender.getUUID().equals(owner)) {
             runtime.socialDirector()
                     .ownerSpoke(owner, runtime.server().overworld().getGameTime());
-            // The owner's own words may move the face; a guest line never does.
-            runtime.companions().find(owner).ifPresent(companion -> companion.moodCue(text));
+            // The owner's own words may move the face; a guest line never does. They move the body that hears them.
+            bodyOf(runtime, owner, target).ifPresent(companion -> companion.moodCue(text));
         } else {
             runtime.socialDirector().guestSpoke(owner);
         }
         runtime.sessions()
                 .post(
                         owner,
+                        target,
                         new BrainEvent.PlayerSaid(
                                 sender.getUUID(),
                                 name,
@@ -78,5 +208,11 @@ public final class CompanionRouting {
                                 source,
                                 audience,
                                 OwnerFocusBuilder.capture(sender).orElse(null)));
+    }
+
+    private static Optional<CompanionEntity> bodyOf(ServerRuntime runtime, UUID owner, CompanionId target) {
+        return target == null
+                ? runtime.companions().find(owner)
+                : runtime.companions().findById(target);
     }
 }

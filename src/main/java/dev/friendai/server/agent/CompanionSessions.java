@@ -64,6 +64,7 @@ import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.features.social.InteractionStyle;
 import dev.friendai.features.trading.TradeAuthority;
 import dev.friendai.features.trading.TradePromptSummary;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.diagnostics.DebugLog;
 import dev.friendai.foundation.diagnostics.LogKind;
@@ -96,6 +97,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import net.minecraft.server.MinecraftServer;
@@ -142,6 +144,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     private final Map<String, TaskToolDefinition> taskTools;
     private final AgentGatewayFactory gateways = new AgentGatewayFactory();
+    /**
+     * One model-request allowance for this whole server: at most {@link dev.friendai.foundation.limits.RequestGate#MAX_TOTAL}
+     * provider requests run at once, at most
+     * {@link dev.friendai.foundation.limits.RequestGate#MAX_PER_OWNER} per owner. Every sibling brain is given this
+     * same gate, so a two-body team order or ten registered companions cannot start a burst of paid requests; a turn
+     * that cannot get a slot keeps its events and retries shortly.
+     */
+    private final dev.friendai.foundation.limits.RequestGate requestGate =
+            new dev.friendai.foundation.limits.RequestGate();
+
     private final DebugService debug;
     private final PlannerAdapter planners;
     private final FreeTimeDriver freeTime;
@@ -177,14 +189,12 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         this.ownerSkills = new OwnerSkillTools(
                 skills,
                 () -> this.config,
-                owner -> {
-                    CompanionSession session = sessions.get(owner);
-                    return session == null ? dev.friendai.agent.turn.SkillTurnSession.NONE : session.skillSession();
-                },
-                owner -> {
-                    CompanionSession session = sessions.get(owner);
-                    return session == null ? null : session.teachingContext();
-                },
+                owner -> primarySession(owner)
+                        .map(CompanionSession::skillSession)
+                        .orElse(dev.friendai.agent.turn.SkillTurnSession.NONE),
+                owner -> primarySession(owner)
+                        .map(CompanionSession::teachingContext)
+                        .orElse(null),
                 this::post,
                 goalOutcomes,
                 gateways.redactor());
@@ -356,7 +366,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 freeTime,
                 goals,
                 this::entryFor,
-                owner -> sessions.get(owner),
+                owner -> primarySession(owner).orElse(null),
                 sessions::snapshot,
                 this::post);
         reload(initial);
@@ -505,17 +515,55 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     public void setGatewayOverride(UUID owner, LlmGateway gateway) {
         session(owner).gatewayOverride(gateway);
     }
+
+    /** Test hook: use this gateway instead of the configured one for one explicitly named companion. */
+    public void setGatewayOverride(CompanionId id, LlmGateway gateway) {
+        sessionForId(id).gatewayOverride(gateway);
+    }
+
     /** Test hook: wrap the speaker of one owner's brain. Must be set before the brain is created. */
     public void setSpeakerWrapper(UUID owner, UnaryOperator<Speaker> wrapper) {
         session(owner).speakerWrapper(wrapper);
     }
 
-    public Optional<CompanionBrain> brainOf(UUID owner) {
-        return Optional.ofNullable(sessions.get(owner)).map(CompanionSession::brain);
+    /** Test hook: wrap the speaker of one explicitly named companion. Must be set before its brain is created. */
+    public void setSpeakerWrapper(CompanionId id, UnaryOperator<Speaker> wrapper) {
+        sessionForId(id).speakerWrapper(wrapper);
     }
 
+    /** One companion's session by identity, created empty when it has none yet; the body supplies its owner. */
+    private CompanionSession sessionForId(CompanionId id) {
+        UUID owner = CompanionManager.get(server)
+                .findById(id)
+                .map(CompanionEntity::ownerUuid)
+                .orElseThrow(() -> new IllegalArgumentException("no loaded companion for " + id));
+        return session(id, owner);
+    }
+
+    /** The owner's primary companion's brain; a caller that names a companion uses {@link #brainOf(CompanionId)}. */
+    public Optional<CompanionBrain> brainOf(UUID owner) {
+        return primarySession(owner).map(CompanionSession::brain);
+    }
+
+    /** One explicitly named companion's brain. */
+    public Optional<CompanionBrain> brainOf(CompanionId id) {
+        return sessions.get(id).map(CompanionSession::brain);
+    }
+
+    /** The owner's primary session; empty when it has no brain attached. */
     public Optional<CompanionSession> find(UUID owner) {
-        return Optional.ofNullable(sessions.get(owner));
+        return primarySession(owner);
+    }
+
+    /** One explicitly named companion's session, empty until something has attached a brain to it. */
+    public Optional<CompanionSession> find(CompanionId id) {
+        return sessions.get(id);
+    }
+
+    /** One explicitly named companion's session, attached to its body now; creates the session when needed. */
+    public Optional<CompanionSession> entryForId(CompanionId id) {
+        return Optional.ofNullable(CompanionManager.get(server).findById(id).orElse(null))
+                .flatMap(this::entryFor);
     }
 
     public DebugService debug() {
@@ -566,14 +614,23 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     /** Runs a local order with the caller's real access; a guest must not inherit the owner's level. */
     public ToolResult runTool(UUID owner, ToolCall call, Caller caller) {
-        Optional<CompanionEntity> companion = CompanionManager.get(server).find(owner);
-        if (companion.isEmpty()) {
+        CompanionEntity companion = CompanionManager.get(server).find(owner).orElse(null);
+        if (companion == null) {
             return ToolResult.error("No companion");
         }
-        entryFor(owner);
+        return runTool(companion, call, caller);
+    }
+
+    /** Runs a local order against one explicitly named body; the caller must already be authorised for its owner. */
+    public ToolResult runTool(CompanionEntity companion, ToolCall call, Caller caller) {
+        UUID owner = companion.ownerUuid();
+        if (owner == null) {
+            return ToolResult.error("No companion");
+        }
+        entryFor(companion);
         DebugLog log = debug.logOf(owner);
         log.add(LogKind.MANUAL, "local " + call.name() + " " + call.rawArguments());
-        ToolResult result = tools.bind(companion.get()).execute(call, caller);
+        ToolResult result = tools.bind(companion).execute(call, caller);
         log.add(LogKind.MANUAL, "result: " + (result.error() ? "ERROR " : "") + result.content());
         return result;
     }
@@ -587,6 +644,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
 
     public void post(UUID owner, BrainEvent event) {
+        post(owner, null, event);
+    }
+
+    /**
+     * Posts one event to one explicitly named companion, or to the owner's primary when {@code target} is null.
+     *
+     * <p>The owner-wide bookkeeping a player line triggers (nudge reset, activity, profile observation) runs once
+     * for the owner whoever hears the line; only the brain that posts it is narrowed to the target.
+     */
+    public void post(UUID owner, CompanionId target, BrainEvent event) {
         if (event instanceof BrainEvent.PlayerSaid said) {
             session(owner).resetNudgeStreak();
             if (owner.equals(said.playerUuid())) {
@@ -601,23 +668,79 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 System.currentTimeMillis());
             }
         }
-        entryFor(owner).ifPresent(session -> session.brain().post(event));
+        Optional<CompanionSession> session = target == null
+                ? entryFor(owner)
+                : CompanionManager.get(server).findById(target).flatMap(this::entryFor);
+        session.ifPresent(entry -> entry.brain().post(event));
     }
 
-    private CompanionSession session(UUID owner) {
-        return sessions.getOrCreate(owner, id -> new CompanionSession(id, memory.book(id)));
+    /** The owner's primary identity from the roster, when it is known and still live. */
+    private Optional<CompanionId> primaryId(UUID owner) {
+        return CompanionManager.get(server).primaryId(owner);
     }
 
-    private Optional<CompanionSession> entryFor(UUID owner) {
-        if (!acceptingWork) return Optional.empty();
-        CompanionSession session = session(owner);
-        Optional<CompanionEntity> companion = CompanionManager.get(server).find(owner);
-        if (companion.isEmpty()) {
-            return Optional.empty();
+    /**
+     * The owner's primary session, for the owner-keyed compatibility adapter. A companion the roster does not know
+     * yet (a world that predates it) resolves through its stable legacy identity, which is what its body's own save
+     * carries, so a migrated world keeps exactly one session.
+     */
+    Optional<CompanionSession> primarySession(UUID owner) {
+        Optional<CompanionId> primary = primaryId(owner);
+        if (primary.isPresent()) {
+            return sessions.get(primary.get());
         }
-        if (session.brain() == null || session.companion() != companion.get()) {
+        return CompanionManager.get(server)
+                .find(owner)
+                .flatMap(body -> body.companionId())
+                .flatMap(sessions::get);
+    }
+
+    /** The owner's primary session, created empty when it does not exist yet (the legacy owner-keyed adapter). */
+    private CompanionSession session(UUID owner) {
+        return session(primaryOrLegacy(owner), owner);
+    }
+
+    /** One companion's session, created empty when it does not exist yet. */
+    private CompanionSession session(CompanionId id, UUID owner) {
+        return sessions.getOrCreate(id, key -> new CompanionSession(key, owner, memory.book(owner)));
+    }
+
+    /** The session of one body the caller already holds, without touching the manager again. */
+    private Optional<CompanionSession> sessionFor(CompanionEntity companion) {
+        if (companion == null || companion.ownerUuid() == null) return Optional.empty();
+        return companion.companionId().flatMap(sessions::get);
+    }
+
+    /** The owner's primary identity, or the deterministic legacy one when the roster does not know the owner yet. */
+    private CompanionId primaryOrLegacy(UUID owner) {
+        return primaryId(owner).orElseGet(() -> CompanionId.legacy(owner));
+    }
+
+    /** The live session for an owner's primary companion, with its brain attached to the current body. */
+    private Optional<CompanionSession> entryFor(UUID owner) {
+        Optional<CompanionEntity> companion = CompanionManager.get(server).find(owner);
+        return companion.isPresent() ? entryFor(companion.get()) : Optional.empty();
+    }
+
+    /** The live session for one explicitly named body, with its brain attached to that body. */
+    private Optional<CompanionSession> entryFor(CompanionEntity companion) {
+        if (!acceptingWork) return Optional.empty();
+        UUID owner = companion.ownerUuid();
+        CompanionId id = companion.companionId().orElse(null);
+        if (owner == null || id == null) return Optional.empty();
+        // A compatibility caller may have prepared an empty session under the owner's provisional legacy id before
+        // this body existed (a test hook, an observer); it must become this identity's session, not be abandoned.
+        sessions.adopt(CompanionId.legacy(owner), id);
+        CompanionSession session = session(id, owner);
+        if (session.owner() == null || !session.owner().equals(owner)) {
+            // The same logical id under a different owner is not this companion; never reuse another owner's state.
+            session.invalidateBrain();
+            sessions.remove(id);
+            session = session(id, owner);
+        }
+        if (session.brain() == null || session.companion() != companion) {
             if (session.brain() != null) session.invalidateBrain();
-            create(session, companion.get());
+            create(session, companion);
         }
         return Optional.of(session);
     }
@@ -676,52 +799,98 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return ownerSkills.teach(owner, caller, args);
     }
 
-    /** Stops the owner's current work and model turn from chat, voice, the menu or the command. */
-    public void stopByOwner(CompanionEntity companion, String reason) {
+    /**
+     * Stops one companion's work and model turn, from chat, voice, the menu, a named command or a named local order.
+     *
+     * <p>The named companion is the whole scope. A sibling keeps its work and its turn: the owner's free-time shift
+     * is ended only when this body is the one carrying it, because free time is owner-scoped and runs on the primary.
+     */
+    public void stopOne(CompanionEntity companion, String reason) {
         UUID owner = companion.ownerUuid();
-        // Release the shift before stopping its task so it is not reported as a failed shift.
-        freeTime.stop(owner, reason);
+        CompanionId id = companion.companionId().orElse(null);
+        if (owner != null && CompanionManager.get(server).find(owner).orElse(null) == companion) {
+            // Release the shift before stopping its task so it is not reported as a failed shift.
+            freeTime.stop(owner, reason);
+        }
         var coordinator = companion.executionCoordinator();
         coordinator.markStoppedByOrder();
         coordinator.stop(reason);
-        cancel(owner);
+        if (id != null) {
+            sessions.get(id).ifPresent(session -> {
+                if (session.brain() != null) session.brain().cancel();
+            });
+        }
     }
 
+    /** Cancels every in-flight turn of the owner's companions; owner-wide, so revocation and logout reach all. */
     public void cancel(UUID owner) {
-        CompanionSession session = sessions.get(owner);
-        if (session != null && session.brain() != null) session.brain().cancel();
+        for (CompanionSession session : sessions.of(owner)) {
+            if (session.brain() != null) session.brain().cancel();
+        }
     }
 
-    /** The owner's companion is gone (death, dismissal, unload): drop its brain and any planner answer for it. */
+    /**
+     * One companion's body is gone (death, dismissal, unload): drop its brain and any planner answer for it.
+     *
+     * <p>The free-time driver is owner-scoped, so it is invalidated only when the owner has no live session left;
+     * a sibling that is still working must not lose its shift because another body unloaded.
+     */
     public void onCompanionRemoved(UUID owner) {
-        CompanionSession session = sessions.get(owner);
-        if (session != null) session.invalidateBrain();
+        for (CompanionSession session : sessions.of(owner)) {
+            session.invalidateBrain();
+        }
         freeTime.onCompanionInvalidated(owner);
     }
 
-    /** Invalidates entity-bound work before a replacement companion receives a new session brain. */
+    /** One explicitly named companion went away; its siblings keep their sessions and work. */
+    public void onCompanionRemoved(UUID owner, CompanionId id) {
+        sessions.get(id).ifPresent(session -> {
+            if (session.owner().equals(owner)) session.invalidateBrain();
+        });
+        // The session outlives its brain (it holds the collected facts), so an empty session says nothing about
+        // whether a body is left; the loaded roster does. With none left, a planner answer still in flight has no
+        // body it could ever reach.
+        if (CompanionManager.get(server).loadedForOwner(owner).isEmpty()) freeTime.onCompanionInvalidated(owner);
+    }
+
+    /** Invalidates every body's entity-bound work; used where the replacement's identity is not known. */
     public void onEntityReplaced(UUID owner) {
         onCompanionRemoved(owner);
+    }
+
+    /** Invalidates one replaced body's work before it receives a new session brain; siblings keep theirs. */
+    public void onEntityReplaced(UUID owner, CompanionId id) {
+        onCompanionRemoved(owner, id);
     }
 
     /** The owner left the game: keep the task (a build can resume), but make no progress while they are away. */
     public void onOwnerLeft(UUID owner) {
         cancel(owner);
+        // A turn already parked behind the gate belongs to nobody now; the owner rejoins with a fresh place in line.
+        requestGate.forget(owner);
         // The checkability view describes one turn's reading of the goal board; a later join captures it again.
         // The collected facts and the session itself stay: the session's task-event sink is what routes an
         // offline free-time result to the driver, and a goal's evidence must survive a logout.
         goalOutcomes.forget(owner);
-        CompanionManager.get(server).find(owner).ifPresent(c -> {
-            if (c.creativeMode()) c.executionCoordinator().cancelForCapabilityChange();
-            c.executionCoordinator().suspend();
-        });
+        suspendEvery(owner);
     }
 
     /** The owner came back to a still-loaded companion. */
     public void onOwnerJoined(UUID owner) {
         CompanionManager.get(server)
-                .find(owner)
-                .ifPresent(c -> c.executionCoordinator().resume());
+                .loadedForOwner(owner)
+                .forEach(c -> c.executionCoordinator().resume());
+    }
+
+    /**
+     * Applies owner-wide policy to every live body of the owner, not only the primary: a sibling holds the same
+     * authority ledger and must leave the world with its owner exactly like the primary does.
+     */
+    private void suspendEvery(UUID owner) {
+        for (CompanionEntity companion : CompanionManager.get(server).loadedForOwner(owner)) {
+            if (companion.creativeMode()) companion.executionCoordinator().cancelForCapabilityChange();
+            companion.executionCoordinator().suspend();
+        }
     }
 
     public TaskRestoreRegistry taskRestoreRegistry() {
@@ -734,13 +903,14 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
 
     /**
-     * The owner's trust book changed: every job admitted under the old grant is rechecked against the live book, so a
-     * revoked player's running, frozen or restored order stops instead of finishing with authority it no longer has.
+     * The owner's trust book changed: every job admitted under the old grant is rechecked against the live book on
+     * every live body, so a revoked player's running, frozen or restored order stops instead of finishing with
+     * authority it no longer has. A sibling is not spared because the primary's queue was the one checked.
      */
     public void authorityChanged(UUID owner) {
         CompanionManager.get(server)
-                .find(owner)
-                .ifPresent(companion -> companion.executionCoordinator().revalidateAuthority());
+                .loadedForOwner(owner)
+                .forEach(companion -> companion.executionCoordinator().revalidateAuthority());
     }
 
     /** Reconstructs a caller from current owner/trust data; queue saves never carry an access level. */
@@ -759,15 +929,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     /** The phrase the owner used in the active player turn; empty when the turn is an event or a panel edit. */
     public String currentOrderText(CompanionEntity companion) {
-        UUID owner = companion == null ? null : companion.ownerUuid();
-        CompanionSession session = owner == null ? null : sessions.get(owner);
-        return session == null || session.brain() == null ? "" : session.brain().currentPlayerText();
+        return sessionFor(companion)
+                .filter(session -> session.brain() != null)
+                .map(session -> session.brain().currentPlayerText())
+                .orElse("");
     }
 
     @Override
     public void goalCreated(CompanionEntity companion, Goal goal) {
         UUID owner = companion.ownerUuid();
-        CompanionSession session = sessions.get(owner);
+        CompanionSession session = sessionFor(companion).orElse(null);
         if (session == null || session.brain() == null) return;
         long turn = session.brain().playerTurnId(owner);
         if (turn > 0) session.noteCreatedGoal(turn, goal.id());
@@ -811,7 +982,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             return Optional.empty();
         }
         if (goalId == null) {
-            CompanionSession session = sessions.get(owner);
+            CompanionSession session = sessionFor(companion).orElse(null);
             if (session == null || session.brain() == null) return Optional.empty();
             long sameTurnGoal = session.goalCreatedInTurn(session.brain().playerTurnId(owner));
             if (sameTurnGoal == 0) return Optional.empty();
@@ -945,6 +1116,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     public void close() {
         stopAcceptingWork();
         sessions.clear();
+        requestGate.reset();
     }
 
     /** Announces the server stream once: boot, scope and the versions an investigator correlates files with. */
@@ -1069,11 +1241,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
      * caller to their own UUID, so one principal's text never enters another principal's history. The transcript is
      * per world, so another world has nothing to restore.
      */
-    private List<Message> recentConversation(UUID owner, Caller caller, int limit) {
-        return recentConversation(owner, caller, limit, false);
-    }
-
-    private List<Message> recentConversation(UUID owner, Caller caller, int limit, boolean privateTurn) {
+    private List<Message> recentConversation(
+            UUID owner, Caller caller, int limit, boolean privateTurn, CompanionId companion) {
         if (caller == null || caller.uuid() == null || config == null || limit < 1) {
             return List.of();
         }
@@ -1083,7 +1252,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         TranscriptLimits limits = config.memory.transcriptLimits();
         long now = System.currentTimeMillis();
         long since = limits.retentionMillis() > 0 ? now - limits.retentionMillis() : 0L;
-        List<TranscriptEntry> rows = transcripts.book(owner).query(caller.uuid(), since, 0, limit, true);
+        List<TranscriptEntry> rows = transcripts.book(owner).query(caller.uuid(), since, 0, limit, true, companion);
         return RecentConversation.messages(rows, limit, privateTurn);
     }
 
@@ -1193,24 +1362,36 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 },
                 toolCatalog);
         brain.setTradingTurnPort(session.tradingAuthority());
+        // Every sibling of every owner asks the same server-wide allowance before spending a provider request.
+        brain.setRequestGate(requestGate);
         // A public turn reads only what others heard; a private turn may also read the whispers it was part of.
         brain.setRecentConversationSource(new dev.friendai.agent.turn.RecentConversationSource() {
             @Override
             public List<Message> recent(Caller principal, int limit) {
-                return recentConversation(owner, principal, limit, false);
+                return recentConversation(
+                        owner, principal, limit, false, companion.companionId().orElse(null));
             }
 
             @Override
             public List<Message> recent(Caller principal, int limit, Audience audience) {
-                return recentConversation(owner, principal, limit, !audience.broadcast());
+                return recentConversation(
+                        owner,
+                        principal,
+                        limit,
+                        !audience.broadcast(),
+                        companion.companionId().orElse(null));
             }
         });
         // The planner grounds a follow-up in the same delivered lines and the same visible facts the reply prompt
         // uses, so "the second one" or "there" is resolved from evidence instead of guessed. A guest sees their own
         // lines and their own facts only; a trusted player never sees the owner's private block.
         session.dialogueEvidence((caller, playerText) -> {
-            List<Message> rows =
-                    recentConversation(owner, caller, dev.friendai.agent.turn.RecentConversationSource.BUDGET_MESSAGES);
+            List<Message> rows = recentConversation(
+                    owner,
+                    caller,
+                    dev.friendai.agent.turn.RecentConversationSource.BUDGET_MESSAGES,
+                    false,
+                    companion.companionId().orElse(null));
             // The line being planned is already the order itself; leaving its own echo in the dialogue would let a
             // reference "resolve" from the sentence that makes it, so the current line is never evidence.
             if (!rows.isEmpty()
@@ -1302,7 +1483,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         uuid -> memory.book(owner)
                                 .player(uuid)
                                 .map(PlayerRecord::lastName)
-                                .orElse(""))));
+                                .orElse(""),
+                        companion.companionId().orElse(null))));
         brain.setPlannerPort(plannersFacade.portFor(owner, companion, session));
         brain.setAgentSettings(() -> new dev.friendai.agent.turn.AgentSettings(
                 config.agent.toolRouting,
@@ -1346,6 +1528,12 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             facts.refresh();
             return board.view(plan, facts, tools, companion.level().getGameTime(), planQueued);
         });
+        // Every finished task lands in two histories: the owner-wide one every legacy reader uses, and the body's own,
+        // so a menu tab showing one companion lists that companion's work and not a sibling's.
+        Consumer<TaskRecord> record = row -> {
+            debug.historyOf(owner).add(row);
+            companion.companionId().ifPresent(id -> debug.historyOf(id).add(row));
+        };
         SessionEvents agent = new SessionEvents(
                 owner,
                 companion,
@@ -1419,7 +1607,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     long execution) {
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.finish; this callback keeps history and speech only.
-                debug.historyOf(owner).add(new TaskRecord(id, toolName, disposition, summary));
+                record.accept(new TaskRecord(id, toolName, disposition, summary));
                 boolean ok = disposition == TaskDisposition.SUCCESS;
                 if (ok && companion.owner().isPresent()) {
                     // A direct job that succeeded while the owner was there is shared work; a free-time shift is a
@@ -1458,7 +1646,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.cancel; this callback keeps history and speech only.
                 agent.cancelled(execution);
-                debug.historyOf(owner).add(new TaskRecord(id, toolName, TaskDisposition.CANCELLED, reason));
+                record.accept(new TaskRecord(id, toolName, TaskDisposition.CANCELLED, reason));
                 postFromSession(session, companion, owner, new BrainEvent.TaskCancelled(id, toolName, reason));
             }
 
@@ -1495,7 +1683,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     Optional<TaskWorkResult> workResult) {
                 if (!isCurrent(session, companion)) return;
                 if (planId != 0) { // direct jobs are recorded through onFinished/onCancelled
-                    debug.historyOf(owner).add(new TaskRecord((int) jobId, toolName, disposition, summary, workResult));
+                    record.accept(new TaskRecord((int) jobId, toolName, disposition, summary, workResult));
                     agent.jobSettled(disposition, execution, planId, jobId, toolName, workResult);
                 }
             }
@@ -1674,13 +1862,14 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
 
     private boolean isCurrent(CompanionSession session, CompanionEntity companion) {
-        return sessions.get(session.owner()) == session && session.companion() == companion;
+        return sessions.get(session.id()).orElse(null) == session && session.companion() == companion;
     }
 
     /** The single runtime authority ledger for this owner; tasks must reuse it and never rebuild scopes. */
     public TradeAuthority tradeAuthorityFor(UUID owner) {
         if (owner == null) throw new IllegalArgumentException("trade authority owner is required");
-        return session(owner).tradingAuthority().authority();
+        CompanionId id = primaryOrLegacy(owner);
+        return session(id, owner).tradingAuthority().authority();
     }
 
     /** Revokes every runtime trading scope when server trading is disabled. */

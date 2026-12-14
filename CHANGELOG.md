@@ -6,10 +6,65 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.242.2] - 2026-12-14
+
+### Fixed
+
+- The `+` in the companion strip now creates a companion even when you do not type a name first: it draws one for you instead of doing nothing.
+- Addressing your whole crew with "everyone", "you all", or the Russian for "all" and "all together" now hands the rest of the sentence over as the order, instead of leaving part of the address in front of it.
+- A companion whose respawn was refused the first time now comes back under its own name and settings instead of taking the first companion's identity.
+- A companion you created under its own name no longer leaves an empty area loaded after a restart.
+- A companion that is loaded twice side by side is still listed and can still be dismissed, instead of quietly dropping out of the roster. If it tries to take the name of a companion you already have, it gets a name of its own, so your spoken orders keep reaching the companion you named.
+- Teleporting a companion to you across dimensions now rebinds it to its new body, so it stops acting through the body the game removed.
+- The menu's Tasks tab now shows the history of the companion whose tab you are on; when that companion no longer exists, it shows your first companion's history instead of a removed companion's.
+- With several companions, a companion keeps its configured speech and answer settings instead of falling back to the defaults.
+
+## [0.242.1] - 2026-12-14
+
+### Fixed
+
+- Paging through a long strip of companion tabs with the square at its end now stops on the page you picked instead of jumping back to the selected companion's tab on the next frame, and the last page always ends on your last companion.
+- Creating or dismissing a companion now adds or removes its tab immediately, instead of leaving the strip on its old membership until the next page turn.
+- With several companions, the menu's tabs now describe the companion whose tab you selected: its own task history, its own goal and control buttons, and its own name in the appearance tab. A skin you upload applies to the selected companion instead of always the first one.
+- Stopping one companion by name no longer ends what your other companions are doing: the named companion stops, its siblings keep working and keep the reply they were waiting for.
+- Creating a companion with a name that contains formatting codes, line breaks or more than 32 characters is now refused with a clear message instead of being accepted and then failing to answer to its name.
+- Dismissing a companion no longer leaves its area loaded after a world restart: the game stops keeping chunks for a companion that no longer exists.
+- `/friendai list` now shows every companion, however many you have, instead of stopping at the first 32.
+- Talking to a companion by the default name no longer goes unanswered when someone else on the server has a companion with the same name: each player's line reaches their own nearby companion, and never another player's.
+
+## [0.242.0] - 2026-12-14
+
 ### Added
+
+- Each new companion gets one of seven outfit colors at random. All seven share the same face, and the companion keeps its color after a reload or respawn.
+
+- Your companion menu now opens with a strip of tabs across the top — one tab per companion — like the tab bar of a browser. Clicking a tab switches the whole panel to that companion (status, vitals, current task, queue, goal, memory, skills, places), the tab shows whether that companion is in the world right now and what it is doing in its tooltip, and an away companion's tab shows its own empty panel instead of another companion's. The `+` at the end of the strip creates a new companion; it is disabled once you reach the server's limit, and a strip with more companions than fit pages through them with the square at its end.
+- You can now create more companions from the menu and from `/friendai create <name>`. The menu shows how many of your allowance you are using and its create button is disabled once the limit is reached; each new companion is admitted by the server before a body appears, so a full roster or an unsafe spot is refused with a clear message instead of a half-created companion.
+
+- Your companion now has a stable identity of its own, separate from its body. You can ask for it by name and keep talking to the same companion after it dies, is replaced or reappears, instead of a fresh one appearing under the old name. A world keeps a list of your companions, and `/friendai list` shows it with who is present and what each one is doing; `/friendai summon <name>`, `/friendai stop <name>` and `/friendai dismiss <name>` act on the one you named and never on a sibling. Dismissing drops what that companion carried, exactly once.
+- The server can cap how many companions one owner may register. `companion.maxPerOwner` in `config/friendai-server.json` is 10 by default, `0` means no cap, and a negative value falls back to 10. A companion that is unloaded or waiting for a respawn still counts, and lowering the cap never removes a companion that already exists — it only blocks new ones until there is room.
+- Your companion now chooses its own name from a large pool of readable names when you do not give one, and two companions of yours can never share a name.
+- A microphone badge now floats above a companion while its voice is playing, so you can tell at a glance which one is speaking. It fades in and out with the reply, breathes gently, and never overlaps the thought bubble or the mood mark.
+- A companion that is not busy with a job now turns toward the player or companion it is answering while it speaks, so a reply is aimed at the person it is meant for. A companion at work keeps its eyes on the job, and one that is walking turns as soon as it stops.
+- Your companion now knows who its teammates are: while several of your companions are loaded nearby, each one's prompt lists the others in the same world, nearest first and at most eight, with name, distance and whether each is idle, working, paused or down. A teammate's own order and conversation are never shown to another companion, and another player's companion is never listed.
+
+### Changed
+
+- A typed or spoken line addressed to the whole crew ("everyone", "team", "all of you", "ребята") now reaches your companions as one order instead of being read as chatter. If exactly one companion can hear it, that companion takes it as its own. If several can hear it, you are told in one line that team work is not available yet and nothing is started, rather than one companion quietly doing whatever it picked. A name inside the line still takes priority.
+- Asking where something is stored now separates what your companion re-read for that question from containers it only remembers, so the two totals are never added together. Remembered stock is described as a lead rather than a promise, and looking inside the container updates the answer.
+- Renaming a companion now goes through the same name list chat and commands use, so a name another of your companions already has is refused with a clear message instead of silently creating a second one under the same address. The name tag and the saved name always follow the same value.
+- Talking to one of several companions now stays with that one. A typed or spoken line that opens with a companion's name reaches only that companion, even when a sibling stands nearer, and the name is stripped before the order is read. A name two of your companions share, or one that cannot hear you, gets a message instead of falling through to whoever happens to be closest, and each companion keeps its own conversation: a private line to one never shows up in another's history.
+- A felling now reports the wood it actually brought in: only the logs that felling itself put in the bag, so stock your companion already carried, a lost drop or a neighbour's drop never counts as the tree's yield. A felling given a reserved tree fells exactly that tree and fails if it is gone instead of cutting the next one.
+
+### Fixed
+
+- Saving the server settings no longer renames your companions: a companion whose name you never changed now keeps the name the game gave it instead of every companion of one owner taking the default name, which made each of them answer to a name nobody could tell apart.
+- After your companion dies and comes back, it now finds its own dropped items again and clears the recovery record once the trip ends. A recovery the owner refused stays refused, and the last death still reaches the prompt.
+- A companion brought back by a summon, a respawn or a return from another dimension keeps the name, inventory and follow behaviour of the companion that left, instead of appearing as a stranger with a saved bag.
 
 - Your companion now checks what a trip actually needs before it leaves, and says what is missing in one sentence instead of starting under-equipped: food and free room, a pickaxe with enough life left that is carried or held (a pickaxe left in the offhand is named as such), torches for a deep mine, arrows for a bow it carries, and fire resistance or water breathing for the Nether and the ocean. Armor that is better for the trip is put on from the bag before the check, and armor you deliberately enchanted for the trip (fire protection, respiration and the like) is no longer swapped out for plain gear just because it has more armor points. An item an expedition needs is kept while the trip is planned, and a routine job or an unload no longer spends it. A short search nearby asks for less food than a long expedition.
 - Your companion now checks a build and a live goal only where it really is: the place a structure was meant to stand is remembered together with its dimension, and a goal's block check is bound to the world it was set in. The same coordinates in the Nether or the End no longer prove a build or a finished stage in the Overworld, and a plan's conditional step that names a position in another dimension simply waits instead of choosing a branch.
+- An order that points at something ("the second version", "over there") is now questioned instead of planned unless the conversation already offered the alternatives, a remembered place in the current dimension matches, or you are actually aiming at something. Unrelated chatter, a place in another dimension and a look at empty sky no longer count as proof of what you meant.
 
 ### Fixed
 
@@ -31,6 +86,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A provider reply that the model cut off at its output limit is no longer treated as a finished answer: the companion runs none of the cut-off actions, does not repeat half a sentence, tells you the reply was cut, and is ready for your next message. A provider that reports a failure inside a successful response is now reported as a provider error instead of ending the turn in silence.
 - A provider reply that numbers two tool calls the same way can no longer run one of them twice or leave the conversation in a state the next request rejects; a call the provider sent without an identifier is refused instead of running unrecognized.
 - A delivery your companion made for an order it is still working on is now remembered across a world reload, and stays provable even after many later hand-overs. An older delivery from before the order still proves nothing, and the record is dropped once the order that needed it is finished.
+- Asking for iron no longer turns into a walk around the meadow: a resource whose known depth is far below your companion is now dug for, and a search step that says "down" starts a shaft instead of a surface sweep.
+- A search no longer puts its target in the sky or inside a hill. Every candidate is brought down to the ground of its own column before anything is measured, so the search looks at the terrain your companion can actually stand on.
+- A stair your companion digs now keeps the direction it started and never cuts out the floor beneath a step it has already left. The tunnel comes out straight, and the way back stays walkable.
+- A mining search now counts the blocks it has already broken while it is still walking to the next target, so a run that dug through rock no longer reports nothing broken and gives up for lack of progress.
+- A step down that the planner offered but your companion could not climb back out of no longer ends a mining leg in retries: a descent onto a ladder or into a shaft with no walkable return is refused before the first block is broken.
 
 ## [0.237.24] - 2026-12-03
 

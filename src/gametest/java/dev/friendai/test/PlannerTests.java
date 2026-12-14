@@ -384,20 +384,34 @@ public class PlannerTests {
         java.util.List<String> prompts = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
         brains.setGatewayOverride(player.getUUID(), (system, messages, tools) -> {
             prompts.add(system);
-            return CompletableFuture.completedFuture(
-                    new LlmResponse("Which one do you mean?", List.of(), StopReason.END, new Usage(0, 0)));
+            return CompletableFuture.completedFuture(new LlmResponse(
+                    "Which one do you mean — the flat version or the pitched version?",
+                    List.of(),
+                    StopReason.END,
+                    new Usage(0, 0)));
         });
         CompanionEntity c = CompanionManager.get(server).summon(player);
         var queue = c.executionCoordinator().queue();
         int[] ticks = {0};
         String[] phase = {"cold"};
+        // The turn carries an aim that hit nothing: a NONE referent must not be mistaken for a target.
         brains.post(
                 player.getUUID(),
                 new BrainEvent.PlayerSaid(
                         player.getUUID(),
                         "Steve",
                         "build the second version over there and bring me 16 oak planks",
-                        BrainEvent.Source.CHAT));
+                        BrainEvent.Source.CHAT,
+                        null,
+                        new dev.friendai.agent.turn.UtteranceReferent(
+                                player.getUUID(),
+                                h.getLevel().dimension().identifier().toString(),
+                                player.getBlockX(),
+                                player.getBlockY(),
+                                player.getBlockZ(),
+                                "",
+                                dev.friendai.agent.turn.UtteranceReferent.Kind.NONE,
+                                h.getLevel().getGameTime())));
         h.succeedWhen(() -> {
             ticks[0]++;
             if (phase[0].equals("cold")) {
@@ -418,7 +432,7 @@ public class PlannerTests {
                         new BrainEvent.PlayerSaid(
                                 player.getUUID(),
                                 "Steve",
-                                "the second one, same spot, and bring 8 oak planks",
+                                "the second one, and bring 8 oak planks",
                                 BrainEvent.Source.CHAT));
                 return;
             }
@@ -426,6 +440,80 @@ public class PlannerTests {
             h.assertTrue(
                     !queue.plans().isEmpty() || !queue.archives().isEmpty(),
                     "the intended plan was queued: plans=" + queue.plans());
+        });
+    }
+
+    /**
+     * A remembered place grounds "over there" only when it is in the companion's current dimension. A home in
+     * another dimension proves nothing about where the owner means today.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void only_a_place_in_the_current_dimension_grounds_a_location_reference(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        CompanionSessions brains = state.sessions();
+        AtomicInteger asked = new AtomicInteger();
+        brains.setPlannerOverride(player.getUUID(), jumpPlanner(asked));
+        java.util.List<String> prompts = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        brains.setGatewayOverride(player.getUUID(), (system, messages, tools) -> {
+            prompts.add(system);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        CompanionManager.get(server).summon(player);
+        long tick = h.getLevel().getGameTime();
+        state.places()
+                .book(player.getUUID())
+                .remember(
+                        new dev.friendai.foundation.places.PlaceValues(
+                                "nether camp",
+                                dev.friendai.foundation.places.PlaceKind.HOUSE,
+                                "house",
+                                "minecraft:the_nether",
+                                dev.friendai.foundation.spatial.Pos.of(4, 2, 4),
+                                4,
+                                java.util.Set.of(),
+                                dev.friendai.foundation.places.PlaceSource.MANUAL,
+                                player.getUUID(),
+                                ""),
+                        tick);
+        brains.post(
+                player.getUUID(),
+                new BrainEvent.PlayerSaid(
+                        player.getUUID(), "Steve", "bring me 8 oak planks over there", BrainEvent.Source.CHAT));
+        String[] phase = {"foreign"};
+        h.succeedWhen(() -> {
+            if (phase[0].equals("foreign")) {
+                if (prompts.isEmpty()) return;
+                h.assertTrue(
+                        asked.get() == 0,
+                        "a place in another dimension must not ground the reference, asked=" + asked.get());
+                state.places()
+                        .book(player.getUUID())
+                        .remember(
+                                new dev.friendai.foundation.places.PlaceValues(
+                                        "home",
+                                        dev.friendai.foundation.places.PlaceKind.HOUSE,
+                                        "house",
+                                        h.getLevel().dimension().identifier().toString(),
+                                        dev.friendai.foundation.spatial.Pos.of(4, 2, 4),
+                                        4,
+                                        java.util.Set.of(),
+                                        dev.friendai.foundation.places.PlaceSource.MANUAL,
+                                        player.getUUID(),
+                                        ""),
+                                tick);
+                phase[0] = "local";
+                brains.post(
+                        player.getUUID(),
+                        new BrainEvent.PlayerSaid(
+                                player.getUUID(), "Steve", "bring me 8 oak planks over there", BrainEvent.Source.CHAT));
+                return;
+            }
+            h.assertTrue(
+                    asked.get() == 1, "a place in the current dimension grounds the reference, asked=" + asked.get());
         });
     }
 

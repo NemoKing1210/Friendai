@@ -399,8 +399,15 @@ public final class MiningSession {
         return companion.level().getBlockState(pos).isAir() ? "air" : "solid";
     }
 
+    /**
+     * Every block this leg has removed, including the ones the running executor has already broken.
+     *
+     * <p>The executor's count only folds into the settled total when the walk ends, so a leg that is stopped mid-walk
+     * — the search finds the target through the opening the last break made — used to report nothing dug and the
+     * bounded session recorded no excavation at all.
+     */
     public int brokenBlocks() {
-        return brokenBlocks;
+        return brokenBlocks + (executor == null ? 0 : executor.brokenBlocks());
     }
 
     /** Whether a route, a break or a catch platform is already running; a stalled planning phase is not work. */

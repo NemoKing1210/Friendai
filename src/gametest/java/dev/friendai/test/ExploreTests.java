@@ -14,6 +14,8 @@ import dev.friendai.world.block.BlockMatcher;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
 public final class ExploreTests {
@@ -95,6 +97,43 @@ public final class ExploreTests {
                 "missing mining state/phase: " + result.debug);
         h.assertTrue(result.debug.contains("broken=0"), "missing broken block count: " + result.debug);
         h.succeed();
+    }
+
+    /**
+     * The bug behind a companion that walked about instead of digging: a downward explore must actually open the
+     * ground once the body has landed, and the stone hidden under the dirt must be found from the companion's own
+     * dig rather than from an earlier sighting.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void undergroundExploreDigsDownWhenTheCompanionSettles(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 2; x <= 8; x++) {
+            for (int z = 2; z <= 8; z++) {
+                h.setBlock(x, 1, z, Blocks.STONE);
+                h.setBlock(x, 2, z, Blocks.DIRT);
+                h.setBlock(x, 3, z, Blocks.DIRT);
+            }
+        }
+        var owner = GameTestSupport.mockPlayerAt(h, 12, 2, 12);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 5, 4, 5);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().addItem(new ItemStack(Items.IRON_PICKAXE));
+        companion.inventory().addItem(new ItemStack(Items.IRON_SHOVEL));
+        double startY = companion.getY();
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 2000, () -> false);
+        runner.setEventSink(result);
+        runner.start(
+                new ExploreTask(BlockMatcher.parse("minecraft:stone").orElseThrow(), true, 1, 8, 64, 900), "explore");
+        TaskTrace.of(h, runner, companion).succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status != null && result.status != TaskStatus.RUNNING, "explore is still running");
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS, "the stone under the dirt was not found: " + result.summary);
+            h.assertTrue(
+                    companion.getY() < startY - 0.5,
+                    "the search never descended: y=" + companion.getY() + " from " + startY);
+        });
     }
 
     @GameTest(

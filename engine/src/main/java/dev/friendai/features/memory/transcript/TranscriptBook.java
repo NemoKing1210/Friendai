@@ -1,5 +1,6 @@
 package dev.friendai.features.memory.transcript;
 
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.conversation.Audience;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -36,6 +37,24 @@ public final class TranscriptBook {
     /** Appends one line with its audience, then prunes by age and count. */
     public synchronized TranscriptEntry add(
             UUID playerUuid, String playerName, Speaker speaker, String text, long now, Audience audience) {
+        return add(playerUuid, playerName, speaker, text, now, audience, null);
+    }
+
+    /**
+     * Appends one line with its audience and the companion it belongs to.
+     *
+     * <p>A line with no companion is the owner's own single-companion history, read by every companion; a line with
+     * one belongs to that companion alone, so a sibling's private conversation is never restored into another
+     * companion's prompt.
+     */
+    public synchronized TranscriptEntry add(
+            UUID playerUuid,
+            String playerName,
+            Speaker speaker,
+            String text,
+            long now,
+            Audience audience,
+            CompanionId companion) {
         if (playerUuid == null || speaker == null) {
             return null;
         }
@@ -50,7 +69,8 @@ public final class TranscriptBook {
                 playerName == null ? "" : playerName.strip(),
                 speaker,
                 truncate(normalized),
-                audience);
+                audience,
+                companion);
         entries.put(entry.id(), entry);
         pruneLocked(now);
         dirty = true;
@@ -109,11 +129,24 @@ public final class TranscriptBook {
     /** Entries of one player inside the window, oldest first unless {@code newestFirst}. */
     public synchronized List<TranscriptEntry> query(
             UUID playerUuid, long sinceMillis, long beforeId, int limit, boolean newestFirst) {
+        return query(playerUuid, sinceMillis, beforeId, limit, newestFirst, null);
+    }
+
+    /**
+     * The same query narrowed to one companion: its own lines plus the owner-wide lines that predate per-companion
+     * transcripts. A {@code null} companion reads everything, which is what the owner's overview and the memory
+     * panel do.
+     */
+    public synchronized List<TranscriptEntry> query(
+            UUID playerUuid, long sinceMillis, long beforeId, int limit, boolean newestFirst, CompanionId companion) {
         if (playerUuid == null || limit < 1) {
             return List.of();
         }
         List<TranscriptEntry> matching = new ArrayList<>();
         for (TranscriptEntry entry : entries.values()) {
+            if (companion != null && entry.companion() != null && !companion.equals(entry.companion())) {
+                continue;
+            }
             if (!playerUuid.equals(entry.playerUuid()) || entry.atMillis() < sinceMillis) {
                 continue;
             }
@@ -238,6 +271,7 @@ public final class TranscriptBook {
                         entry.playerName(),
                         entry.speaker(),
                         text,
-                        entry.audience());
+                        entry.audience(),
+                        entry.companion());
     }
 }

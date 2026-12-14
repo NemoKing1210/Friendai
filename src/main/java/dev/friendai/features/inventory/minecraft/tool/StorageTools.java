@@ -182,8 +182,10 @@ public final class StorageTools implements FeatureToolContributor {
 
             @Override
             public String description() {
-                return "Report where you last saw an item in a container you opened. Use it before take_items or "
-                        + "store_items when you do not know which container holds the item.";
+                return "Report where you last saw an item in a container you opened, separating stock checked now"
+                        + " from containers you only remember. Use it before take_items or store_items when you do not"
+                        + " know which container holds the item; remembered stock is a lead, not a promise, so"
+                        + " check_container first when it matters.";
             }
 
             @Override
@@ -216,9 +218,13 @@ public final class StorageTools implements FeatureToolContributor {
                 if (rows.isEmpty()) {
                     return ToolResult.ok(StorageText.foundFreshOnly(label, all));
                 }
+                int verified = rows.stream()
+                        .filter(StoredCandidate::verified)
+                        .mapToInt(StoredCandidate::count)
+                        .sum();
                 int total = rows.stream().mapToInt(StoredCandidate::count).sum();
                 List<StoredCandidate> capped = rows.size() > MAX_ROWS ? rows.subList(0, MAX_ROWS) : rows;
-                return ToolResult.ok(StorageText.found(label, total, capped));
+                return ToolResult.ok(StorageText.found(label, verified, total - verified, capped));
             }
         };
     }

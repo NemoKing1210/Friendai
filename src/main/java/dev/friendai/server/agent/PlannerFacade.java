@@ -125,6 +125,10 @@ final class PlannerFacade {
      * The same consultation under an explicit identity: the instructions, profile and description are assembled as
      * the request's or repaired plan's own principal, while the provider settings stay scoped to the companion owner.
      * A null identity is the owner's own consultation (a free-time shift or a direct drive).
+     *
+     * <p>This path is outside a chat turn (a free-time shift or a direct drive), and each caller already carries its
+     * own retry budget and cancellation; a request slot for the <em>turn</em> loop is taken by the brain when a turn
+     * starts, so this call does not take one. A shift is at most one request per owner at a time.
      */
     CompletableFuture<PlanProposal> propose(
             UUID owner, PlannerInput input, boolean autonomous, BooleanSupplier cancelled, Caller consultAs) {
@@ -294,18 +298,28 @@ final class PlannerFacade {
                 dev.friendai.agent.plan.PlanSubject.OwnerOrder order,
                 Caller caller,
                 dev.friendai.agent.turn.UtteranceReferent referent) {
-            boolean hasPlaces = config.get().places.enabled
+            String dimension = companion.level() instanceof net.minecraft.server.level.ServerLevel level
+                    ? level.dimension().identifier().toString()
+                    : "";
+            // A place in another dimension is not somewhere the order can mean "there" today.
+            boolean matchingPlace = config.get().places.enabled
                     && caller.access().allows(AccessLevel.TRUSTED)
-                    && !places.book(owner).all().isEmpty();
+                    && places.book(owner).all().stream()
+                            .anyMatch(place -> place.dimension().equals(dimension));
+            // A look into the sky, or an aim taken in another dimension, is not a target.
+            boolean pointedTarget = referent != null
+                    && referent.hasTarget()
+                    && referent.speaker().equals(caller.uuid())
+                    && referent.dimension().equals(dimension);
             CompanionSession.Dialogue evidence = session.dialogueFor(caller, order.text());
             return dev.friendai.agent.plan.PlanReferencePolicy.unresolved(
                     order.text(),
-                    !evidence.dialogue().isEmpty(),
+                    String.join("\n", evidence.dialogue()),
                     // Only a retrieval hit proves memory speaks to this line; a block that merely exists (the
                     // learned language, a player's nickname) settles nothing about "the second version".
                     evidence.memoryGrounds(),
-                    hasPlaces,
-                    referent != null);
+                    matchingPlace,
+                    pointedTarget);
         }
 
         /**

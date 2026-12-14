@@ -331,6 +331,24 @@ class MiningSafetyTest {
                 .isEmpty());
     }
 
+    @Test
+    void descentOntoALadderIsNotReversibleByTheOneStepClimbTheGeneratorOffers() {
+        // The landing's support is a ladder, so the generator answers with a CLIMB up its own column and never offers
+        // the lateral jump back to the stance above. The planner used to offer this descent anyway, and the live
+        // return probe refused it at the landing: a leg of retries on a route that could not be walked back.
+        GridCellView withLadder =
+                new GridCellView("#####/##H##/#####", "...../.#.../.....", "...../...../.....", "...../...../.....");
+        PathStep ontoLadder =
+                new PathStep(new Node(1, 2, 1), new Node(2, 1, 1), Move.DESCEND, List.of(), List.of(), 6, 0);
+
+        GridCellView dryStair =
+                new GridCellView("#####/#####/#####", "...../.#.../.....", "...../...../.....", "...../...../.....");
+        PathStep dry = new PathStep(new Node(1, 2, 1), new Node(2, 1, 1), Move.DESCEND, List.of(), List.of(), 6, 0);
+
+        assertFalse(MiningSafety.reversible(withLadder, ontoLadder));
+        assertTrue(MiningSafety.reversible(dryStair, dry), "the same stair over a block floor stays reversible");
+    }
+
     private static GridCellView miningFloor() {
         return new GridCellView("#####/#####/#####", "#####/#####/#####", "...../...../.....", "...../...../.....");
     }

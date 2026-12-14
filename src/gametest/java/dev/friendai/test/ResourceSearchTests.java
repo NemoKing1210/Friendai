@@ -7,6 +7,9 @@ import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.queue.QueueSave;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.features.acquisition.ObtainStep;
+import dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory;
+import dev.friendai.features.acquisition.minecraft.search.SearchFrontierFacts;
 import dev.friendai.features.acquisition.minecraft.task.ExploreTaskFactory;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.ResourceSearchDriver;
@@ -1202,6 +1205,69 @@ public final class ResourceSearchTests {
                     "the selected second site should be mined after its visit");
             h.assertValueEqual(companion.inventory().countItem(Items.COBBLESTONE), 6, "verified stone output");
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
+    public void aDownwardObtainStepStartsAMiningSearch(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 3, 2, 3);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().setItem(0, Items.IRON_PICKAXE.getDefaultInstance());
+        var factory = new MinecraftObtainSubtaskFactory();
+        var created = factory.create(
+                new TaskContext(companion, h.getLevel()),
+                new ObtainStep.Explore("minecraft:iron_ore", true, 16),
+                new ObtainSubtaskFactory.Options(
+                        "local",
+                        new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER),
+                        null,
+                        16,
+                        64,
+                        200));
+        Result result = new Result();
+        var runner = companion.executionCoordinator();
+        runner.setEventSink(result);
+        runner.start(created.task(), "obtain_item");
+        runner.tick();
+
+        h.assertTrue(result.status == TaskStatus.FAILED, "the unequipped search should refuse: " + result.summary);
+        h.assertTrue(
+                result.summary != null && result.summary.contains("16 torches"),
+                "a downward ore step must dig and name the light it needs instead of walking the surface: "
+                        + result.summary);
+        h.assertTrue(
+                GameTestSupport.runtime(h.getLevel().getServer())
+                        .knowledge()
+                        .book(owner.getUUID())
+                        .searchLedger()
+                        .snapshot()
+                        .isEmpty(),
+                "a departure refused for its gear must not acquire a search session");
+        h.succeed();
+    }
+
+    /**
+     * A surface frontier is built at the origin's height, which names a point in the air over a valley or inside a
+     * hillside; the leg then walks to a marker it cannot stand at and inspects nothing. The frontier has to land on
+     * the ground of its own column.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void aSurfaceFrontierLandsOnTheGroundOfItsColumn(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        BlockPos ground = h.absolutePos(new BlockPos(6, 2, 6));
+
+        Pos inTheAir = SearchFrontierFacts.ground(companion, new Pos(ground.getX(), ground.getY() + 6, ground.getZ()));
+        Pos underTheSurface =
+                SearchFrontierFacts.ground(companion, new Pos(ground.getX(), ground.getY() - 1, ground.getZ()));
+
+        h.assertValueEqual(inTheAir.y(), ground.getY(), "an airborne frontier must land on the column's ground");
+        h.assertValueEqual(
+                underTheSurface.y(), ground.getY(), "a frontier inside the rock must land on the ground above it");
+        h.succeed();
     }
 
     private static final class Result implements TaskEventSink {

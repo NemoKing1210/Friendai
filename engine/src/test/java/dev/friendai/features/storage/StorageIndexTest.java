@@ -57,6 +57,28 @@ class StorageIndexTest {
     }
 
     @Test
+    void onlyTheRecheckedKeysAreVerified() {
+        var index = new StorageIndex(new StorageLimits(16, 8, 600));
+        var here = new StorageKey("minecraft:overworld", 0, 64, 0);
+        var away = new StorageKey("minecraft:the_nether", 0, 64, 0);
+        index.observe(new ContainerRecord(here, "chest", 900, 1, 27, Map.of("minecraft:iron_ingot", 12)));
+        index.observe(new ContainerRecord(away, "chest", 900, 1, 27, Map.of("minecraft:iron_ingot", 8)));
+        var rows = index.find(Set.of("minecraft:iron_ingot"), 1, 1_000, Set.of(here));
+        var hereRow = rows.stream()
+                .filter(candidate -> candidate.record().key().equals(here))
+                .findFirst()
+                .orElseThrow();
+        var awayRow = rows.stream()
+                .filter(candidate -> candidate.record().key().equals(away))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(hereRow.verified());
+        assertEquals(12, hereRow.count());
+        assertFalse(awayRow.verified());
+        assertEquals(8, awayRow.count());
+    }
+
+    @Test
     void kindsBeyondTheLimitKeepTheHighestCounts() {
         var index = new StorageIndex(new StorageLimits(16, 8, 600));
         Map<String, Integer> counts = new LinkedHashMap<>();

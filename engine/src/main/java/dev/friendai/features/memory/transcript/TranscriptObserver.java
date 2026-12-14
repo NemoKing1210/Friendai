@@ -3,6 +3,7 @@ package dev.friendai.features.memory.transcript;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.BrainObserver;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.conversation.Audience;
 import java.util.UUID;
 import java.util.function.Function;
@@ -20,6 +21,8 @@ public final class TranscriptObserver implements BrainObserver {
     private final LongSupplier clock;
     private final UnaryOperator<String> redactor;
     private final Function<UUID, String> nameOf;
+    /** Which companion's conversation this observer records; null keeps the owner-wide single-companion history. */
+    private final CompanionId companion;
 
     public TranscriptObserver(
             TranscriptBook book,
@@ -27,11 +30,22 @@ public final class TranscriptObserver implements BrainObserver {
             LongSupplier clock,
             UnaryOperator<String> redactor,
             Function<UUID, String> nameOf) {
+        this(book, owner, clock, redactor, nameOf, null);
+    }
+
+    public TranscriptObserver(
+            TranscriptBook book,
+            UUID owner,
+            LongSupplier clock,
+            UnaryOperator<String> redactor,
+            Function<UUID, String> nameOf,
+            CompanionId companion) {
         this.book = book;
         this.owner = owner;
         this.clock = clock;
         this.redactor = redactor == null ? text -> text : redactor;
         this.nameOf = nameOf == null ? uuid -> "" : nameOf;
+        this.companion = companion;
     }
 
     @Override
@@ -68,7 +82,7 @@ public final class TranscriptObserver implements BrainObserver {
         }
         try {
             String clean = redactor.apply(text);
-            book.add(player, name, speaker, clean, clock.getAsLong(), audience);
+            book.add(player, name, speaker, clean, clock.getAsLong(), audience, companion);
         } catch (RuntimeException ignored) {
             // Observers must never break a turn.
         }

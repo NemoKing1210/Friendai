@@ -87,7 +87,7 @@ public final class MoveGenerator {
      * sits one cell above its support, so a full block puts the feet at the node's level, while a slab, a carpet or a
      * snow layer leaves them lower. A body in water floats at its own cell's level.
      */
-    static double feetHeight(CellView view, Node n) {
+    public static double feetHeight(CellView view, Node n) {
         if (view.at(n.pos()).kind() == Cell.Kind.WATER) {
             return n.y();
         }

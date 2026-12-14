@@ -32,7 +32,8 @@ public final class ConfigStores {
                     ADDITIVE, // 19 -> 20: ambient speech, enabled by default
                     ADDITIVE, // 20 -> 21: logging, normal by default
                     ADDITIVE, // 21 -> 22: lexical memory retrieval, off by default
-                    ConfigStores::plannerModeAndTimeout)); // 22 -> 23: planner mode and a 20 s timeout
+                    ConfigStores::plannerModeAndTimeout, // 22 -> 23: planner mode and a 20 s timeout
+                    ADDITIVE)); // 23 -> 24: companions per owner, ten by default
     private static final ConfigMigration CLIENT = new ConfigMigration(
             1,
             List.of(

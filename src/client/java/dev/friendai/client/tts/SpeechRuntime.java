@@ -4,6 +4,7 @@ import dev.friendai.agent.llm.stream.SpeechStreamBuffer;
 import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.audio.LocalTtsEngine;
 import dev.friendai.client.audio.VoiceModelManager;
+import dev.friendai.client.render.SpeakingIndicator;
 import dev.friendai.client.ui.ClientToasts;
 import dev.friendai.client.voice.VoiceRuntime;
 import dev.friendai.common.Components;
@@ -93,6 +94,8 @@ public final class SpeechRuntime {
     private static long streamSession = -1;
     private static long currentStreamId = -1;
     private static final java.util.List<String> deferredSpeech = new java.util.ArrayList<>();
+    /** Companions whose reply this client is playing, so each gets a microphone mark above its head. Guarded by LOCK. */
+    private static final java.util.Set<UUID> speakingCompanions = new java.util.HashSet<>();
 
     private SpeechRuntime() {}
 
@@ -200,7 +203,9 @@ public final class SpeechRuntime {
         synchronized (LOCK) {
             generation++;
             QUEUE.clear();
+            speakingCompanions.clear();
         }
+        SpeakingIndicator.clear();
         reportIncompleteStream();
         STREAM.invalidate();
         streamSession = -1;
@@ -243,7 +248,9 @@ public final class SpeechRuntime {
             sessionId = connectedSession;
             generation++;
             QUEUE.clear();
+            speakingCompanions.clear();
         }
+        SpeakingIndicator.clear();
         cancelPendingSynthesis();
         OUTPUT.stop();
     }
@@ -403,6 +410,22 @@ public final class SpeechRuntime {
         }
     }
 
+    /**
+     * Marks the companion whose clip just started playing, so the renderer can show a microphone over its head. The
+     * mark stays for the whole drain and is released when the last queued sentence has played.
+     */
+    private static void markSpeaking(UUID companionId) {
+        if (companionId == null) {
+            return;
+        }
+        synchronized (LOCK) {
+            if (!speakingCompanions.add(companionId)) {
+                return;
+            }
+        }
+        SpeakingIndicator.begin(companionId);
+    }
+
     private static void enqueue(List<String> chunks, Plan plan, ClientSessionId expectedSession) {
         synchronized (LOCK) {
             if (closed || expectedSession == null || !expectedSession.equals(sessionId)) return;
@@ -454,11 +477,19 @@ public final class SpeechRuntime {
             }
         } finally {
             boolean resubmit;
+            java.util.List<UUID> ended = java.util.List.of();
             synchronized (LOCK) {
                 resubmit = QUEUE.size() > 0;
                 if (!resubmit) {
                     draining = false;
+                    if (!speakingCompanions.isEmpty()) {
+                        ended = new java.util.ArrayList<>(speakingCompanions);
+                        speakingCompanions.clear();
+                    }
                 }
+            }
+            for (UUID companionId : ended) {
+                SpeakingIndicator.end(companionId);
             }
             if (resubmit) {
                 WORKER.execute(SpeechRuntime::drain);
@@ -517,6 +548,7 @@ public final class SpeechRuntime {
                 return;
             }
         }
+        markSpeaking(plan.companionId());
         playingPlan = plan;
         try {
             OUTPUT.play(

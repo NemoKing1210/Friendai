@@ -127,6 +127,9 @@ public class GoalTickTests {
         h.assertTrue(saved.stoppedByOrder(), "the stop must travel with the save");
         manager.dismiss(player);
         CompanionEntity reopened = manager.summon(player);
+        // A dismissal retires the identity, so the replacement body is a new companion with its own session: the
+        // scripted gateway is armed on the identity that will actually wake.
+        brains.setGatewayOverride(reopened.companionId().orElseThrow(), recorder);
         persistence.restore(reopened, saved);
         h.assertTrue(
                 reopened.executionCoordinator().stoppedByOrder(),

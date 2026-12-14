@@ -44,6 +44,10 @@ public final class ServerProtocolConnections implements AutoCloseable {
     private RateLimiter controlLimiter = new RateLimiter(300, System::currentTimeMillis);
     private RateLimiter skinLimiter = new RateLimiter(300, System::currentTimeMillis);
     private RateLimiter voiceLimiter = new RateLimiter(1_000, System::currentTimeMillis);
+    /** Paging is user-driven and cheap, so a page may follow another quickly; a create is a world change. */
+    private RateLimiter rosterLimiter = new RateLimiter(50, System::currentTimeMillis);
+
+    private RateLimiter createLimiter = new RateLimiter(500, System::currentTimeMillis);
     private final dev.friendai.presentation.companion.MenuOpenCoalescer menuOpenCoalescer =
             new dev.friendai.presentation.companion.MenuOpenCoalescer();
 
@@ -162,6 +166,13 @@ public final class ServerProtocolConnections implements AutoCloseable {
                 .orElse(false);
     }
 
+    /** Whether this accepted connection negotiated one capability, such as {@code friendai:control.roster}. */
+    public boolean supports(ServerPlayer player, String capability) {
+        return current(player)
+                .map(connection -> connection.gate().supports(capability))
+                .orElse(false);
+    }
+
     public Optional<UUID> sessionId(ServerPlayer player) {
         return current(player).map(Connection::sessionId);
     }
@@ -175,6 +186,16 @@ public final class ServerProtocolConnections implements AutoCloseable {
 
     public RateLimiter controlLimiter() {
         return controlLimiter;
+    }
+
+    /** Limits paged roster reads per owner; a page is read-only and the tab asks again only after a response. */
+    public boolean allowRosterRequest(UUID owner) {
+        return rosterLimiter.tryAcquire(owner);
+    }
+
+    /** Limits new-companion creation per owner, because every admitted create spawns a body. */
+    public boolean allowCreateRequest(UUID owner) {
+        return createLimiter.tryAcquire(owner);
     }
 
     public dev.friendai.presentation.companion.MenuOpenCoalescer menuOpenCoalescer() {
@@ -251,6 +272,8 @@ public final class ServerProtocolConnections implements AutoCloseable {
         skinLimiter.forget(owner);
         voiceLimiter.forget(owner);
         skillLastTick.remove(owner);
+        rosterLimiter.forget(owner);
+        createLimiter.forget(owner);
         tradeLastAction.remove(owner);
         activeTradeQueries.remove(owner);
     }

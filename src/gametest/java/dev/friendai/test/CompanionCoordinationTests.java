@@ -3,13 +3,17 @@ package dev.friendai.test;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.coordination.HandoffRequest;
 import dev.friendai.agent.coordination.HelpRequest;
+import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.execution.TaskDisposition;
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.queue.FailurePolicy;
 import dev.friendai.execution.queue.Guard;
 import dev.friendai.execution.queue.GuardAction;
 import dev.friendai.execution.queue.Job;
+import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.execution.queue.JobState;
 import dev.friendai.execution.queue.PlanDefinition;
 import dev.friendai.execution.queue.PlanFingerprint;
@@ -18,14 +22,23 @@ import dev.friendai.execution.queue.PlanOptions;
 import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.memory.minecraft.tool.MemoryAccess;
+import dev.friendai.features.mining.minecraft.tool.GatheringTools;
 import dev.friendai.server.agent.coordination.ServerCoordination;
+import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.server.runtime.ServerRuntime;
+import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.ClickEvent;
@@ -35,7 +48,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-/** Claims are derived from the other companion's live queue; help requests are bounded and decline cleanly. */
+/**
+ * Claims are derived from the other companion's live queue; help requests are bounded and decline cleanly. A team
+ * order reaches two worker queues through the real tools once the assignment policy splits it.
+ */
 public class CompanionCoordinationTests {
     private static Job candidate(String tool, String item) {
         JsonObject args = new JsonObject();
@@ -602,5 +618,321 @@ public class CompanionCoordinationTests {
                 .execute(
                         new ToolCall("coordination", tool, args, args.toString(), null),
                         new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
+    }
+
+    /**
+     * Two workers take one team order through the real {@code fell_tree} tool: the policy's single decision yields two
+     * disjoint reserved trees, each worker's queue holds exactly its own exact-target job, the two receipts stay
+     * separate and the aggregate is verified. A team is not a second dispatcher: every job here is an ordinary direct
+     * job the tool created, and an independent order on another tree is never touched.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void twoWorkersHarvestDifferentTreesAndReportExactCollectedQuantity(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-harvest", 7, 2, 8, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(
+                second.created(),
+                "a second worker is admitted: " + second.reason().orElse("ok"));
+        CompanionEntity secondBody = second.body().orElseThrow();
+        h.assertTrue(first != secondBody, "the two workers are distinct bodies");
+
+        BlockPos firstTree = new BlockPos(3, 2, 3);
+        BlockPos secondTree = new BlockPos(12, 2, 11);
+        BlockPos independentTree = new BlockPos(12, 2, 2);
+        ReservedWorkRestartFixtures.oak(h, firstTree);
+        ReservedWorkRestartFixtures.oak(h, secondTree);
+        ReservedWorkRestartFixtures.oak(h, independentTree);
+        TeamAssignment.WorkTarget firstTarget = reservedTarget(h, firstTree);
+        TeamAssignment.WorkTarget secondTarget = reservedTarget(h, secondTree);
+
+        // The single acknowledgement: one decision over both bodies and both reserved footprints.
+        TeamAssignment.Decision decision = TeamAssignment.allocate(
+                new TeamAssignment.TeamOrder(TeamAssignment.Workload.TREE_FELLING, 8),
+                List.of(facts(first, 10.0, 1), facts(secondBody, 10.0, 2)),
+                List.of(firstTarget, secondTarget));
+        h.assertValueEqual(decision.kind(), TeamAssignment.Decision.Kind.ASSIGNED, "one acknowledgement, split in two");
+        h.assertValueEqual(decision.assignments().size(), 2, "one tree per worker");
+
+        Map<CompanionEntity, TeamAssignment.Assignment> assignments = new LinkedHashMap<>();
+        for (TeamAssignment.Assignment assignment : decision.assignments()) {
+            CompanionEntity worker =
+                    assignment.worker().equals(first.companionId().orElseThrow()) ? first : secondBody;
+            assignments.put(worker, assignment);
+        }
+        h.assertValueEqual(assignments.size(), 2, "each assignment lands on its own worker");
+
+        Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
+        // The decision reached the real tool: without it the second worker's tree is never named and this call fails.
+        long firstJob = startAssigned(first, caller, answeredTarget(assignments.get(first), firstTree, h));
+        long secondJob = startAssigned(secondBody, caller, answeredTarget(assignments.get(secondBody), secondTree, h));
+        h.assertTrue(
+                !assignments
+                        .get(first)
+                        .target()
+                        .key()
+                        .equals(assignments.get(secondBody).target().key()),
+                "the one decision handed each worker a different reserved tree");
+        h.assertTrue(queueOf(first).job(firstJob).isPresent(), "the first worker queued its own exact-target job");
+        h.assertTrue(
+                queueOf(secondBody).job(secondJob).isPresent(), "the second worker queued its own exact-target job");
+        h.assertValueEqual(
+                TeamAssignment.targetOf(queueOf(first).job(firstJob).orElseThrow()),
+                assignments.get(first).target(),
+                "the first job carries exactly its assignment's reserved footprint");
+        h.assertValueEqual(
+                TeamAssignment.targetOf(queueOf(secondBody).job(secondJob).orElseThrow()),
+                assignments.get(secondBody).target(),
+                "the second job carries exactly its assignment's reserved footprint");
+
+        List<Receipt> receipts = new ArrayList<>();
+        first.executionCoordinator().setEventSink(receiptSink(receipts, first));
+        secondBody.executionCoordinator().setEventSink(receiptSink(receipts, secondBody));
+
+        h.succeedWhen(() -> {
+            first.executionCoordinator().tick();
+            secondBody.executionCoordinator().tick();
+            // The independent tree stands: the team order never named it and nothing extends an assignment to it.
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, reservedTarget(h, independentTree)),
+                    4,
+                    "an unnamed tree is never harvested with a team order");
+            List<Receipt> mine;
+            synchronized (receipts) {
+                mine = List.copyOf(receipts);
+            }
+            h.assertValueEqual(mine.size(), 2, "each worker reports one receipt, got " + mine.size());
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, firstTarget), 0, "the first reserved tree fell exactly");
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, secondTarget), 0, "the second reserved tree fell exactly");
+
+            Map<CompanionEntity, Receipt> byWorker = new LinkedHashMap<>();
+            for (Receipt receipt : mine) byWorker.put(receipt.worker(), receipt);
+            h.assertValueEqual(byWorker.size(), 2, "each worker settled only its own job");
+            h.assertValueEqual(
+                    byWorker.get(first).jobId(), firstJob, "the first worker's receipt names its own local job");
+            h.assertValueEqual(
+                    byWorker.get(secondBody).jobId(), secondJob, "the second worker's receipt names its own local job");
+
+            List<TeamAssignment.Outcome> outcomes = new ArrayList<>();
+            for (CompanionEntity worker : List.of(first, secondBody)) {
+                TeamAssignment.Assignment assignment = assignments.get(worker);
+                long job = worker == first ? firstJob : secondJob;
+                Receipt receipt = byWorker.get(worker);
+                h.assertValueEqual(
+                        receipt.status(),
+                        TaskStatus.SUCCESS,
+                        "the four-log reservation succeeded: " + receipt.summary());
+                TaskWorkResult work = receipt.work();
+                h.assertValueEqual(work.lines().size(), 1, "one product line per receipt");
+                TaskWorkResult.Line line = work.lines().getFirst();
+                h.assertValueEqual(line.itemId(), "minecraft:oak_log", "the receipt names the harvested wood");
+                h.assertValueEqual(line.evidence(), TaskWorkResult.Evidence.PICKED_UP, "a verified pickup");
+                h.assertValueEqual(line.requested(), 4, "the whole reserved tree was asked for");
+                h.assertValueEqual(line.verified(), 4, "all four logs of the reservation were collected");
+                outcomes.addAll(TeamAssignment.receipts(assignment.withJob(job), work, false));
+            }
+            // Each receipt keeps its own scope; only the aggregate sums them.
+            h.assertValueEqual(outcomes.size(), 2, "two separately scoped outcomes");
+            h.assertFalse(
+                    outcomes.get(0).ref().worker().equals(outcomes.get(1).ref().worker()),
+                    "the two receipts belong to two different workers");
+            TeamAssignment.Report report = TeamAssignment.summarize(outcomes);
+            h.assertValueEqual(report.requested(), 8, "two four-log trees were asked for");
+            h.assertValueEqual(report.verified(), 8, "eight logs were verified across the two jobs");
+            h.assertValueEqual(report.workers(), 2, "two workers, counted once each");
+            h.assertTrue(report.complete(), "the aggregate is verified and complete: " + report);
+            h.assertValueEqual(
+                    carried(first) + carried(secondBody), 8, "the two bags together carry exactly the eight logs");
+        });
+    }
+
+    /**
+     * The team stop reaches only the jobs the order named: each worker's own reserved row closes with the team, while
+     * a third independent order already running on the same crew keeps going and finishes untouched.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void stoppingTheTeamLeavesAThirdIndependentOrderRunning(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-stop", 7, 2, 8, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity secondBody = manager.create(owner, "Second").body().orElseThrow();
+
+        BlockPos firstTree = new BlockPos(3, 2, 3);
+        BlockPos secondTree = new BlockPos(12, 2, 11);
+        BlockPos independentTree = new BlockPos(12, 2, 2);
+        ReservedWorkRestartFixtures.oak(h, firstTree);
+        ReservedWorkRestartFixtures.oak(h, secondTree);
+        ReservedWorkRestartFixtures.oak(h, independentTree);
+        TeamAssignment.WorkTarget firstTarget = reservedTarget(h, firstTree);
+        TeamAssignment.WorkTarget thirdTarget = reservedTarget(h, independentTree);
+
+        Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
+        long firstJob = startAssigned(first, caller, firstTarget);
+        long secondJob = startAssigned(secondBody, caller, reservedTarget(h, secondTree));
+        // A third order the team never named, already running on the first worker's body.
+        JsonObject independentArgs = assignedArgs(thirdTarget);
+        ToolResult independent = workerTools(first)
+                .execute(new ToolCall("test", "fell_tree", independentArgs, independentArgs.toString(), null), caller);
+        h.assertTrue(!independent.error(), "the independent order starts against its own tree");
+        long independentJob = queueOf(first).jobs().stream()
+                .filter(job -> thirdTarget.equals(TeamAssignment.targetOf(job)))
+                .findFirst()
+                .orElseThrow()
+                .id();
+        h.assertTrue(independentJob != firstJob, "the independent order is its own job");
+
+        // The team stop: each named assignment closes with Job.TEAM_STOPPED through the coordinator's cancel path, so
+        // a running activation stops on its next tick boundary and only the named job is closed.
+        first.executionCoordinator().cancelJob(firstJob, Job.TEAM_STOPPED);
+        secondBody.executionCoordinator().cancelJob(secondJob, Job.TEAM_STOPPED);
+        // A direct job is removed from the queue once it is cancelled; what must survive is the world's answer.
+        h.assertTrue(
+                queueOf(first)
+                        .job(firstJob)
+                        .filter(job -> !JobQueue.terminal(job))
+                        .isEmpty(),
+                "the first assignment closed");
+        h.assertTrue(
+                queueOf(secondBody)
+                        .job(secondJob)
+                        .filter(job -> !JobQueue.terminal(job))
+                        .isEmpty(),
+                "the second assignment closed");
+        h.assertTrue(
+                queueOf(first)
+                        .job(independentJob)
+                        .filter(job -> !JobQueue.terminal(job))
+                        .isPresent(),
+                "the independent order survives the team stop: "
+                        + queueOf(first).job(independentJob).orElse(null));
+
+        h.succeedWhen(() -> {
+            first.executionCoordinator().tick();
+            secondBody.executionCoordinator().tick();
+            h.assertTrue(
+                    queueOf(first).job(independentJob).isEmpty()
+                            || queueOf(first)
+                                    .job(independentJob)
+                                    .filter(job -> job.state() == JobState.DONE)
+                                    .isPresent(),
+                    "the third order finished its own tree despite the team stop: "
+                            + queueOf(first).job(independentJob).orElse(null));
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, thirdTarget), 0, "the independent tree was felled");
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, firstTarget), 4, "the stopped team tree still stands");
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, reservedTarget(h, secondTree)),
+                    4,
+                    "the other stopped team tree still stands");
+        });
+    }
+
+    /** A reserved-target {@code fell_tree} call through the real tool: the test-only admission the plan asks for. */
+    private static long startAssigned(CompanionEntity worker, Caller caller, TeamAssignment.WorkTarget target) {
+        ToolExecutor tools = workerTools(worker);
+        JsonObject args = GatheringTools.assignedFellArgs(
+                target.dimension(),
+                new BlockPos(target.base().x(), target.base().y(), target.base().z()),
+                logsOf(target),
+                "minecraft:oak_log");
+        ToolResult started = tools.execute(new ToolCall("test", "fell_tree", args, args.toString(), null), caller);
+        if (started.error()) throw new IllegalStateException("fell_tree refused: " + started.content());
+        return queueOf(worker).jobs().stream()
+                .filter(job -> target.equals(TeamAssignment.targetOf(job)))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("no job was queued for " + target.key()))
+                .id();
+    }
+
+    private static TeamAssignment.WorkTarget answeredTarget(
+            TeamAssignment.Assignment assignment, BlockPos tree, GameTestHelper h) {
+        TeamAssignment.WorkTarget expected = reservedTarget(h, tree);
+        if (!expected.equals(assignment.target())) {
+            throw new IllegalStateException("the split gave worker " + assignment.worker() + " "
+                    + assignment.target().key() + " instead of the tree it was given " + expected.key());
+        }
+        return assignment.target();
+    }
+
+    private static List<BlockPos> logsOf(TeamAssignment.WorkTarget target) {
+        List<BlockPos> logs = new ArrayList<>();
+        for (TeamAssignment.Cell cell : target.footprint()) logs.add(new BlockPos(cell.x(), cell.y(), cell.z()));
+        return logs;
+    }
+
+    private static JsonObject assignedArgs(TeamAssignment.WorkTarget target) {
+        return GatheringTools.assignedFellArgs(
+                target.dimension(),
+                new BlockPos(target.base().x(), target.base().y(), target.base().z()),
+                logsOf(target),
+                "minecraft:oak_log");
+    }
+
+    private static TeamAssignment.WorkTarget reservedTarget(GameTestHelper h, BlockPos relativeBase) {
+        BlockPos base = h.absolutePos(relativeBase);
+        TeamAssignment.Cell origin = new TeamAssignment.Cell(base.getX(), base.getY(), base.getZ());
+        List<TeamAssignment.Cell> footprint = new ArrayList<>();
+        for (int dy = 0; dy <= 3; dy++) {
+            footprint.add(new TeamAssignment.Cell(base.getX(), base.getY() + dy, base.getZ()));
+        }
+        return new TeamAssignment.WorkTarget(
+                h.getLevel().dimension().identifier().toString(), origin, footprint);
+    }
+
+    private static TeamAssignment.WorkerFacts facts(CompanionEntity companion, double distance, long creationOrder) {
+        return new TeamAssignment.WorkerFacts(
+                companion.companionId().orElseThrow(), true, false, false, distance, creationOrder, List.of());
+    }
+
+    private static JobQueue queueOf(CompanionEntity companion) {
+        return companion.executionCoordinator().queue();
+    }
+
+    /** The real tool set, bound to one worker, with the server's live dependencies. */
+    private static ToolExecutor workerTools(CompanionEntity companion) {
+        return GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+    }
+
+    private static int carried(CompanionEntity companion) {
+        return companion.inventory().countItem(Items.OAK_LOG);
+    }
+
+    /** One worker's job settlement as a test reads it: the body that reported, its local job and the measured work. */
+    private record Receipt(
+            CompanionEntity worker, long jobId, TaskStatus status, String summary, TaskWorkResult work) {}
+
+    private static TaskEventSink receiptSink(List<Receipt> receipts, CompanionEntity worker) {
+        return new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String toolName, TaskStatus status, String summary) {}
+
+            @Override
+            public void onCancelled(int id, String toolName, String reason) {}
+
+            @Override
+            public void onJobFinished(
+                    long jobId,
+                    long planId,
+                    String toolName,
+                    TaskDisposition disposition,
+                    String summary,
+                    long execution,
+                    Optional<TaskWorkResult> workResult) {
+                if (disposition != TaskDisposition.SUCCESS) return;
+                workResult.ifPresent(work -> {
+                    synchronized (receipts) {
+                        receipts.add(new Receipt(worker, jobId, TaskStatus.SUCCESS, summary, work));
+                    }
+                });
+            }
+        };
     }
 }

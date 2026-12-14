@@ -13,7 +13,7 @@ import dev.friendai.execution.tool.StopScope;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.combat.minecraft.CombatController;
-import dev.friendai.features.memory.CompanionName;
+import dev.friendai.foundation.companion.CompanionName;
 import dev.friendai.features.memory.CompanionProfileRepository;
 import dev.friendai.menu.FriendaiMenus;
 import dev.friendai.task.Task;
@@ -190,6 +190,7 @@ public final class ControlTools implements FeatureToolContributor {
         return switch (result.outcome()) {
             case INVALID_NAME -> ToolResult.error("Invalid name. " + CompanionName.PROBLEM);
             case NO_OWNER -> ToolResult.error("I don't have an owner.");
+            case NAME_TAKEN -> ToolResult.error("That name is already used by another companion of yours.");
             case RENAMED -> ToolResult.ok("my name is now " + result.name());
         };
     }

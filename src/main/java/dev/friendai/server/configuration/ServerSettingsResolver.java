@@ -67,6 +67,7 @@ public final class ServerSettingsResolver {
                 config.autonomy.toSettings(),
                 trading,
                 config.places.autoMineMinBlocks,
-                mining);
+                mining,
+                config.companion.maxPerOwner);
     }
 }

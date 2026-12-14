@@ -2,6 +2,7 @@ package dev.friendai.debug;
 
 import dev.friendai.execution.history.TaskHistory;
 import dev.friendai.execution.log.TaskLogCorrelation;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.diagnostics.DebugLog;
 import dev.friendai.foundation.diagnostics.LogPipeline;
 import dev.friendai.foundation.diagnostics.LogRecord;
@@ -27,6 +28,7 @@ public final class DebugService implements LogSink {
     private final LogPipeline pipeline;
     private final Map<UUID, DebugLog> logs = new HashMap<>();
     private final Map<UUID, TaskHistory> histories = new HashMap<>();
+    private final Map<CompanionId, TaskHistory> companionHistories = new HashMap<>();
     private final Map<UUID, Long> subscribers = new HashMap<>();
     private final Set<UUID> movementViewers = new HashSet<>();
     private final Map<UUID, TaskLogCorrelation> correlations = new HashMap<>();
@@ -80,6 +82,14 @@ public final class DebugService implements LogSink {
 
     public synchronized TaskHistory historyOf(UUID owner) {
         return histories.computeIfAbsent(owner, o -> new TaskHistory(HISTORY_CAPACITY));
+    }
+
+    /**
+     * One companion's own task history, so the menu's Tasks tab describes the body its tab shows rather than every
+     * sibling's work mixed together. A caller that names no body keeps reading the owner-wide {@link #historyOf}.
+     */
+    public synchronized TaskHistory historyOf(CompanionId companion) {
+        return companionHistories.computeIfAbsent(companion, c -> new TaskHistory(HISTORY_CAPACITY));
     }
 
     public synchronized void subscribe(UUID owner) {

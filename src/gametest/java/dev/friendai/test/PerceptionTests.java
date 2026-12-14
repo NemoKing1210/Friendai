@@ -15,7 +15,12 @@ public class PerceptionTests {
     private static PerceptionSnapshot brief(CompanionEntity companion) {
         var state = GameTestSupport.runtime(companion.level().getServer());
         return PerceptionBuilder.brief(
-                companion, new PerceptionContext(state.resourceCandidates(), state.settings(), state.freeTime()));
+                companion,
+                new PerceptionContext(
+                        state.resourceCandidates(),
+                        state.settings(),
+                        state.freeTime(),
+                        dev.friendai.server.agent.perception.TeammateSource.managers()));
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
@@ -231,5 +236,113 @@ public class PerceptionTests {
             PerceptionSnapshot p = brief(c);
             h.assertTrue(!p.self().seesSky(), p.toPromptText());
         });
+    }
+
+    private static void placeAt(CompanionEntity companion, GameTestHelper h, int x, int y, int z) {
+        var pos = h.absolutePos(new net.minecraft.core.BlockPos(x, y, z));
+        companion.snapTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void teammatesAreTheOwnersOtherBodiesInThisDimension(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner =
+                GameTestSupport.onlinePlayer(h, "teammate-owner", 2, 2, 2, true).player();
+        var manager = dev.friendai.entity.CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity near = manager.create(owner, null).body().orElseThrow();
+        CompanionEntity far = manager.create(owner, null).body().orElseThrow();
+        placeAt(near, h, 8, 2, 2);
+        placeAt(far, h, 2, 2, 8);
+        var other = GameTestSupport.onlinePlayer(h, "teammate-stranger", 12, 2, 12, true)
+                .player();
+        CompanionEntity stranger = manager.summon(other);
+        placeAt(stranger, h, 3, 2, 3);
+
+        PerceptionSnapshot p = brief(first);
+        java.util.List<String> names = p.teammates().stream()
+                .map(dev.friendai.agent.perception.TeammateView::name)
+                .toList();
+        h.assertValueEqual(names.size(), 2, "only the owner's two siblings are teammates: " + names);
+        h.assertTrue(!names.contains(stranger.getName().getString()), "another owner's companion is not a teammate");
+        h.assertTrue(p.toPromptText().contains("Teammates: "), p.toPromptText());
+        h.succeed();
+    }
+
+    /**
+     * Teammates are the owner's loaded bodies in this dimension, nearest first. A sibling in another dimension, a
+     * roster slot with no body and another owner's companion are all outside the view.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void onlyNearbyLoadedSiblingsInThisDimensionBecomeTeammates(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner =
+                GameTestSupport.onlinePlayer(h, "teammate-scope", 2, 2, 2, true).player();
+        var manager = dev.friendai.entity.CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity near = manager.create(owner, null).body().orElseThrow();
+        CompanionEntity far = manager.create(owner, null).body().orElseThrow();
+        placeAt(near, h, 5, 2, 2);
+        placeAt(far, h, 10, 2, 2);
+        // A roster slot with no loaded body must never appear, even though it belongs to the owner.
+        var reserved = dev.friendai.foundation.companion.CompanionId.create();
+        h.assertTrue(
+                manager.roster()
+                        .reserve(owner.getUUID(), reserved, "Dormant", reserved, 0)
+                        .admitted(),
+                "the isolated roster slot is admitted");
+        var nether = h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+        if (nether != null) {
+            // A body standing elsewhere is not visible to a body here, whatever its owner.
+            CompanionEntity away = dev.friendai.entity.FriendaiEntities.COMPANION.create(
+                    nether, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+            away.setOwner(owner.getUUID());
+            away.snapTo(4.5, 70.0, 4.5, 0, 0);
+            nether.addFreshEntity(away);
+            manager.register(away);
+            h.assertTrue(away.level() == nether, "the away sibling stays in its own dimension");
+        }
+        var other = GameTestSupport.onlinePlayer(h, "teammate-outsider", 11, 2, 11, true)
+                .player();
+        CompanionEntity stranger = manager.summon(other);
+
+        PerceptionSnapshot p = brief(first);
+        List<String> names = p.teammates().stream()
+                .map(dev.friendai.agent.perception.TeammateView::name)
+                .toList();
+        h.assertValueEqual(names.size(), 2, "only the two loaded siblings are teammates: " + names);
+        h.assertTrue(!names.contains(stranger.getName().getString()), "another owner's companion is not a teammate");
+        h.assertTrue(!names.contains("Dormant"), "a reserved slot with no body is not a teammate");
+        h.assertTrue(names.getFirst().equals(near.getName().getString()), "the nearest sibling comes first: " + names);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aTeammateLineCarriesNoPrivateTaskText(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.onlinePlayer(h, "teammate-private", 2, 2, 2, true)
+                .player();
+        var manager = dev.friendai.entity.CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity sibling = manager.create(owner, null).body().orElseThrow();
+        sibling.executionCoordinator()
+                .start(
+                        new dev.friendai.features.navigation.minecraft.task.StayTask(),
+                        "stay",
+                        null,
+                        false,
+                        dev.friendai.server.execution.ExecutionCoordinator.ORIGIN_COMMAND);
+        PerceptionSnapshot p = brief(first);
+        h.assertTrue(p.teammates().size() == 1, p.toPromptText());
+        h.assertValueEqual(p.teammates().getFirst().activity(), "working", "a queued order shows as work");
+        h.assertTrue(
+                !p.teammates()
+                        .getFirst()
+                        .toPromptText()
+                        .toLowerCase(java.util.Locale.ROOT)
+                        .contains("stay"),
+                "the sibling's own order never enters the observer's prompt: "
+                        + p.teammates().getFirst().toPromptText());
+        h.succeed();
     }
 }

@@ -23,7 +23,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 23;
+    public static final int VERSION = 24;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -102,6 +102,12 @@ public class ServerConfig {
     }
 
     public static class CompanionSection {
+        /**
+         * How many companions one owner may register. 0 means unlimited. Counted slots include unloaded bodies,
+         * pending creations and bodies awaiting respawn; lowering it preserves every existing slot.
+         */
+        public int maxPerOwner = 10;
+
         public String name = "Friendai";
         public String description = "A friendly and resourceful Minecraft companion. Keeps answers short and helpful.";
         public String language = "auto";
@@ -394,6 +400,10 @@ public class ServerConfig {
         }
         companion.chunkLoading.radius =
                 clamp(problems, "companion.chunkLoading.radius", companion.chunkLoading.radius, 0, 4);
+        if (companion.maxPerOwner < 0) {
+            problems.add("companion.maxPerOwner must be 0 (unlimited) or a positive count, using 10");
+            companion.maxPerOwner = 10;
+        }
         InteractionStyle interactionStyle = InteractionStyle.fromName(companion.interactionStyle);
         if (interactionStyle == null) {
             problems.add("companion.interactionStyle " + companion.interactionStyle

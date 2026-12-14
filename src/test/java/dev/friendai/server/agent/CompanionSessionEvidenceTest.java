@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.friendai.agent.verify.VerifiedEvidence;
 import dev.friendai.features.memory.MemoryBook;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,7 @@ class CompanionSessionEvidenceTest {
 
     @Test
     void onlyTheOwningGoalAndPlanSeeAReceipt() {
-        CompanionSession session = new CompanionSession(UUID.randomUUID(), new MemoryBook());
+        CompanionSession session = new CompanionSession(CompanionId.create(), UUID.randomUUID(), new MemoryBook());
         session.noteVerified(delivered("minecraft:stick", 7L, 41L));
 
         assertEquals(List.of("handed_over 4/4 minecraft:stick"), session.verifiedFacts(7L, 0L, NOW));
@@ -33,7 +34,7 @@ class CompanionSessionEvidenceTest {
 
     @Test
     void anUnownedReceiptIsNotKept() {
-        CompanionSession session = new CompanionSession(UUID.randomUUID(), new MemoryBook());
+        CompanionSession session = new CompanionSession(CompanionId.create(), UUID.randomUUID(), new MemoryBook());
         session.noteVerified(delivered("minecraft:stone_pickaxe", 7L, 0L));
         for (int i = 0; i < VerifiedEvidence.MAX_ITEMS + 3; i++) {
             session.noteVerified(
@@ -48,7 +49,7 @@ class CompanionSessionEvidenceTest {
 
     @Test
     void theStoreKeepsOnlyTheNewestReceipts() {
-        CompanionSession session = new CompanionSession(UUID.randomUUID(), new MemoryBook());
+        CompanionSession session = new CompanionSession(CompanionId.create(), UUID.randomUUID(), new MemoryBook());
         for (int i = 0; i < VerifiedEvidence.MAX_ITEMS + 3; i++) {
             session.noteVerified(delivered("/minecraft/item_" + i, 7L, 41L));
         }

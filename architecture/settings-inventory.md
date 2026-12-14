@@ -113,6 +113,7 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Skills | skills.totalChars | int | 96_000 | 4000..96000 | skills.total_chars | yes |
 | Companion | companion.chunkLoading.enabled | boolean | true |  | companion.chunk_loading | no |
 | Companion | companion.chunkLoading.radius | int | 1 | 0..4 | companion.chunk_radius | yes |
+| Companion | companion.maxPerOwner | int | 10 | 0..unbounded; negative repaired to 10 | — | — |
 
 ## Default review (TODO 67.2, 2026-11-04)
 

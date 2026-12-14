@@ -50,6 +50,28 @@ class StorageToolsTest {
         assertTrue(result.content().contains("5 in a chest at 4 64 0"), result.content());
     }
 
+    @Test
+    void findStoredItemMarksRecheckedStockAsVerified() {
+        var access = new FakeAccess();
+        access.ids = Set.of("minecraft:iron_ingot");
+        access.matches = List.of(new StoredCandidate(
+                new ContainerRecord(
+                        new StorageKey("minecraft:overworld", 4, 64, 0),
+                        "barrel",
+                        90,
+                        1,
+                        27,
+                        Map.of("minecraft:iron_ingot", 12)),
+                12,
+                10,
+                false,
+                true));
+        var tool = StorageTools.findStoredItem(access);
+        var result = tool.execute(null, args("{\"item\":\"minecraft:iron_ingot\"}"));
+        assertFalse(result.error());
+        assertTrue(result.content().startsWith("12 minecraft:iron_ingot verified: "), result.content());
+    }
+
     private static JsonObject args(String json) {
         return JsonParser.parseString(json).getAsJsonObject();
     }

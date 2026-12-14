@@ -4,21 +4,22 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Visits at most {@code allowance} keys per call, in a stable order, continuing after the last key it visited.
  *
- * <p>This is the pure half of the companion chunk-restoration sweep: the loader owns the tickets and the world, while
- * this class owns only the fair rotation, so its bound and progress can be tested without a server.
+ * <p>This is the pure half of a bounded per-tick sweep: the caller owns the tickets and the world, while this class
+ * owns only the fair rotation, so its bound and progress can be tested without a server. The class is generic so the
+ * same rotation can bound a chunk-anchor sweep keyed by companion identity and a terrain sweep keyed by owner; a
+ * {@code BoundedRotation<UUID>} keeps the original behaviour, including natural ordering.
  */
-public final class BoundedRotation {
+public final class BoundedRotation<K extends Comparable<K>> {
     private static final int UNSET = -1;
 
     private final int allowance;
-    private UUID cursor;
+    private K cursor;
     private int cursorIndex = UNSET;
-    private List<UUID> cached = List.of();
+    private List<K> cached = List.of();
     private int cachedSize = UNSET;
     private boolean membershipChanged;
 
@@ -41,7 +42,7 @@ public final class BoundedRotation {
     }
 
     /** The bounds check plus the visit order for one call: at most {@code allowance} keys, always a subset of {@code keys}. */
-    public List<UUID> next(Collection<UUID> keys) {
+    public List<K> next(Collection<K> keys) {
         if (keys.isEmpty()) {
             cached = List.of();
             cachedSize = 0;
@@ -50,7 +51,7 @@ public final class BoundedRotation {
             membershipChanged = false;
             return List.of();
         }
-        List<UUID> sorted = new ArrayList<>(keys);
+        List<K> sorted = new ArrayList<>(keys);
         sorted.sort(Comparator.naturalOrder());
         if (membershipChanged || cachedSize != sorted.size() || !cached.equals(sorted)) {
             cached = sorted;
@@ -79,7 +80,7 @@ public final class BoundedRotation {
             from = 0;
         }
         int count = Math.min(allowance, cached.size() - from);
-        List<UUID> batch = new ArrayList<>(count);
+        List<K> batch = new ArrayList<>(count);
         for (int offset = 0; offset < count; offset++) {
             int index = from + offset;
             batch.add(cached.get(index));

@@ -159,8 +159,12 @@ public final class ContainerAccess {
      * what happens inside, the owner's own changes included, without another trip. Re-reads every live record of this
      * level whose chunk is loaded and forgets one whose container is gone. The window is never renewed here: only
      * opening the container again starts a new one. Server thread only.
+     *
+     * @return the locations this call re-read; only those counts are verified for the query that asked
      */
-    public static void refreshLive(ServerLevel level, CompanionEntity companion, ResourceKnowledge book) {
+    public static Set<ResourceObservation.Location> refreshLive(
+            ServerLevel level, CompanionEntity companion, ResourceKnowledge book) {
+        Set<ResourceObservation.Location> refreshed = new LinkedHashSet<>();
         long now = level.getServer().overworld().getGameTime();
         String dimension = level.dimension().identifier().toString();
         for (ResourceKnowledge.ContainerObservation observation : book.containerObservations()) {
@@ -180,7 +184,9 @@ public final class ContainerAccess {
             }
             Contents contents = contents(container.get());
             book.refreshContainer(observation.location(), contents.items(), contents.used());
+            refreshed.add(observation.location());
         }
+        return refreshed;
     }
 
     /** True when the container at a canonical position was opened within the live window. */
