@@ -272,7 +272,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** Test restart before and after a crossing, death in the Nether/End, expired or lost drops, and resume after partial activation. Nothing duplicates already committed material consumption or loot. An impossible retrieval returns a specific blocker and ends automatic retries.
 
-- [ ] **261. Add exact block use and redstone commissioning.**
+- [x] **261. Add exact block use and redstone commissioning.**
 
   **Files and steps.** `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:69` and `src/main/java/dev/friendai/features/interaction/minecraft/task/UseBlockTask.java:194` own the public tool and its restricted block-state handling. Extend them with narrow, typed desired states. Reuse permission-checked vanilla clicks, read state before and after, keep attempts bounded, and keep blueprint placement in its existing task. Expose allowed state and signal evidence to the planner.
 
