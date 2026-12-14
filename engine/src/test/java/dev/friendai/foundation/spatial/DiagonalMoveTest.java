@@ -39,6 +39,23 @@ class DiagonalMoveTest {
     }
 
     @Test
+    void diagonalAscendNeedsHeadroomOverBothCorners() {
+        // The destination cell clears a standing body, but while the body climbs diagonally its head crosses both
+        // corner columns at the destination's head level. A ring of blocks around the opening there leaves the
+        // destination itself free and still stops the body, so the search must not offer the rise.
+        GridCellView open = new GridCellView("###/###/###", ".../.../..#", ".../.../...", ".../.../...", ".../.../...");
+        assertTrue(
+                stepTo(stepsFrom(open, new Node(1, 1, 1)), 2, 2, 2) != null,
+                "free corners above the opening still let the diagonal rise through");
+
+        GridCellView ringed =
+                new GridCellView("###/###/###", ".../.../..#", ".../.../...", ".../..#/.#.", ".../.../...");
+        assertNull(
+                stepTo(stepsFrom(ringed, new Node(1, 1, 1)), 2, 2, 2),
+                "a ring of blocks at the destination's head level must refuse the diagonal rise");
+    }
+
+    @Test
     void diagonalDescendIsOneMove() {
         GridCellView view = new GridCellView("###/###/###", ".../.../...", "###/###/##.", ".../.../...", ".../.../...");
         PathStep step = stepTo(stepsFrom(view, new Node(1, 3, 1)), 2, 1, 2);

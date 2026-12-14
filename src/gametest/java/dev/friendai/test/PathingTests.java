@@ -1600,6 +1600,51 @@ public class PathingTests {
         });
     }
 
+    @GameTest(structure = ARENA, maxTicks = 100)
+    public void diagonalAscentRefusesACornerBlockAtHeadHeight(GameTestHelper h) {
+        int base = 300;
+        GameTestSupport.platformAt(h, base, 12);
+        // The destination cell and both corner columns clear a standing body, but the body's head crosses those
+        // corners one level higher while it climbs diagonally. A ring block there used to be a jump the body could
+        // only head-bump into: the executor must give the step up instead of replaying it.
+        h.setBlock(new BlockPos(3, base + 1, 3), Blocks.STONE);
+        h.setBlock(new BlockPos(3, base + 3, 2), Blocks.BARRIER);
+        h.setBlock(new BlockPos(2, base + 3, 3), Blocks.BARRIER);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2.5f, base + 1, 2.5f);
+        BlockPos from = h.absolutePos(new BlockPos(2, base + 1, 2));
+        BlockPos to = h.absolutePos(new BlockPos(3, base + 2, 3));
+        PathStep step = new PathStep(
+                new Node(from.getX(), from.getY(), from.getZ()),
+                new Node(to.getX(), to.getY(), to.getZ()),
+                Move.ASCEND,
+                List.of(),
+                List.of(),
+                6.0,
+                0);
+        PathExecutor executor = new PathExecutor(
+                new Path(List.of(step), step.cost(), 0, 0, false),
+                new MaterialPicker(PathingConfig.DEFAULTS),
+                PathingConfig.DEFAULTS);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        double startY = c.getY();
+        double[] highest = {startY};
+        PathExecutor.State[] state = {PathExecutor.State.RUNNING};
+        h.onEachTick(() -> {
+            highest[0] = Math.max(highest[0], c.getY());
+            if (state[0] == PathExecutor.State.RUNNING) {
+                state[0] = executor.tick(context);
+            }
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    state[0] == PathExecutor.State.FAILED,
+                    "an impossible diagonal rise must fail instead of jumping: " + state[0] + " at " + c.position());
+            h.assertTrue(
+                    highest[0] <= startY + 0.2,
+                    "the body jumped into the ring: rose to " + highest[0] + " from " + startY);
+        });
+    }
+
     @GameTest(structure = ARENA, maxTicks = 400)
     public void followClimbsOutOfAnOverhungPitWithoutReplayingTheRoute(GameTestHelper h) {
         int base = 175;

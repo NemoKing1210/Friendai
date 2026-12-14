@@ -626,7 +626,24 @@ public final class PathExecutor {
      */
     private boolean ascentClear(TaskContext c, CompanionEntity companion, PathStep step) {
         double rise = step.move() == Move.PILLAR ? PILLAR_CLEAR_RISE : 1.0;
-        return BodyClearance.rise(liveView, companion.getX(), companion.getY(), companion.getZ(), rise);
+        if (!BodyClearance.rise(liveView, companion.getX(), companion.getY(), companion.getZ(), rise)) {
+            return false;
+        }
+        return step.move() != Move.ASCEND || cornerHeadsClear(step);
+    }
+
+    /**
+     * Whether the two corner columns a diagonal climb carries the body's head through are still clear at the
+     * destination's head level. The body's box overlaps both while it rises and crosses them diagonally, so a ring of
+     * blocks around the opening stops it even though the destination cell itself is clear.
+     */
+    private boolean cornerHeadsClear(PathStep step) {
+        if (step.from().x() == step.to().x() || step.from().z() == step.to().z()) {
+            return true;
+        }
+        int headY = Math.max(step.from().y(), step.to().y()) + 1;
+        return liveView.at(step.to().x(), headY, step.from().z()).free()
+                && liveView.at(step.from().x(), headY, step.to().z()).free();
     }
 
     /**

@@ -237,6 +237,7 @@ public final class MoveGenerator {
             if (standable(view, to)
                     && view.at(to.pos()).kind() != Cell.Kind.WATER
                     && cornersClear(from, d)
+                    && cornerHeadsClear(from, d)
                     && canRise(fromFeet, to)) {
                 emit(from, to, Move.ASCEND, costs.walk() + costs.jump(), 0, out);
             }
@@ -246,6 +247,18 @@ public final class MoveGenerator {
     private boolean cornersClear(Node from, int[] d) {
         return cornerClear(new Pos(from.x() + d[0], from.y(), from.z()))
                 && cornerClear(new Pos(from.x(), from.y(), from.z() + d[1]));
+    }
+
+    /**
+     * Whether the two corner columns a diagonal climb crosses are clear where the body's head passes through them:
+     * the destination's head level, one level above {@link #cornersClear}'s check. A ring of blocks around the
+     * opening at that level leaves the destination cell itself free, but the head of a body wider than a cell edge
+     * cannot rise through it, so the search must not offer the climb.
+     */
+    private boolean cornerHeadsClear(Node from, int[] d) {
+        int headY = from.y() + 2;
+        return view.at(from.x() + d[0], headY, from.z()).free()
+                && view.at(from.x(), headY, from.z() + d[1]).free();
     }
 
     private void descend(Node from, Consumer<PathStep> out) {

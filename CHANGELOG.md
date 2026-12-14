@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.244.2] - 2026-12-15
+
+### Fixed
+
+- A companion no longer tries to step diagonally up into an opening that a ring of blocks closes at head height, where it could only hit its head; it finds another route or reports the place as unreachable.
+
 ## [0.244.1] - 2026-12-15
 
 ### Changed
