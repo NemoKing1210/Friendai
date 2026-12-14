@@ -2,8 +2,10 @@ package dev.friendai.client.ui;
 
 import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.skin.SkinSources;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.presentation.companion.CompanionSnapshot;
+import dev.friendai.protocol.control.ControlRequest;
 import java.net.URI;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
@@ -71,7 +73,7 @@ final class AppearanceTab extends StatefulMenuTab {
                 FIELD,
                 Component.translatable("friendai.menu.appearance.rename"),
                 Ui.GOOD,
-                () -> CompanionRequests.rename(name.getValue())));
+                this::rename));
 
         y += FIELD + gap + heading;
         file = host.add(new FlatButton(
@@ -167,6 +169,18 @@ final class AppearanceTab extends StatefulMenuTab {
     private static void openSkinSite() {
         Minecraft minecraft = Minecraft.getInstance();
         ConfirmLinkScreen.confirmLinkNow(minecraft.gui.screen(), URI.create(SKIN_SITE));
+    }
+
+    /**
+     * Renames the companion the strip selected, naming it explicitly so a click on one tab's editor can never land on
+     * a sibling's roster row. Without the roster the legacy operation renames the only companion there is.
+     */
+    private void rename() {
+        String value = name.getValue();
+        CompanionId target =
+                CompanionRequests.rosterSupported() ? state.rosterTabModel().selectedId() : null;
+        CompanionRequests.send(
+                target == null ? new ControlRequest.Rename(value) : new ControlRequest.RenameNamed(target, value));
     }
 
     private String currentName() {

@@ -18,6 +18,12 @@ interface MenuTab {
          * control into view with this, so Tab can walk the whole page without a mouse.
          */
         GuiEventListener focused();
+
+        /**
+         * Tells the screen the roster's membership changed — a companion was created or dismissed — so the strip asks
+         * for the roster again and shows the new or removed tab at once instead of on the next page request.
+         */
+        void rosterChanged();
     }
 
     void init(Host host, int left, int top, int width, int height);

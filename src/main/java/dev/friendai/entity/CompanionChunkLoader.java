@@ -178,9 +178,12 @@ public final class CompanionChunkLoader {
         ticketByCompanion.clear();
         loadedTickets.clear();
         // Every reference must be released through the delta queues, or stop() would underflow the counts and leak
-        // the vanilla tickets it is supposed to drop.
-        for (CompanionTicketSet.Key key : new ArrayList<>(desired.keySet())) {
-            release(key);
+        // the vanilla tickets it is supposed to drop. The set is reference-counted, so two companions in one chunk
+        // share a key: releasing it once would leave the ticket armed for good.
+        for (Map.Entry<CompanionTicketSet.Key, Integer> entry : new HashMap<>(desired).entrySet()) {
+            for (int reference = 0; reference < entry.getValue(); reference++) {
+                release(entry.getKey());
+            }
         }
         sweepKeys.clear();
         knownRevision = -1;
@@ -254,21 +257,19 @@ public final class CompanionChunkLoader {
     }
 
     /**
-     * Moves a pre-roster anchor from the owner key to the deterministic legacy companion identity once, and keeps the
-     * owner row in step so an older build can still read it. Idempotent: after the first tick there is nothing left.
+     * Keeps the owner row of a legacy companion in step so an older build can still read it, once. Idempotent: after
+     * the first tick there is nothing left.
+     *
+     * <p>An owner row is not turned back into a companion row here. A pre-roster file is migrated by the
+     * {@code CompanionAnchors} constructor, which sees its version; every owner row this loader writes afterwards is
+     * the primary's mirror ({@link CompanionAnchors#mirrorOwner}), and for a primary created under its own random
+     * identity that mirror would come back as a phantom companion row the sweep then tickets and every save keeps.
      */
     private void normalizeLegacyRows(CompanionAnchors anchors) {
         if (legacyRowsMigrated) {
             return;
         }
         legacyRowsMigrated = true;
-        for (Map.Entry<UUID, CompanionAnchors.Anchor> entry :
-                anchors.allOwners().entrySet()) {
-            CompanionId legacy = CompanionId.legacy(entry.getKey());
-            if (anchors.get(legacy).isEmpty()) {
-                anchors.put(legacy, entry.getValue());
-            }
-        }
         for (Map.Entry<UUID, CompanionAnchors.Anchor> entry : anchors.all().entrySet()) {
             CompanionId companion = new CompanionId(entry.getKey());
             // A companion row that is exactly some owner's legacy identity gets that owner row back, so the old build
@@ -298,10 +299,12 @@ public final class CompanionChunkLoader {
             loadedTickets.put(id, ticket);
             CompanionAnchors.Anchor anchor = new CompanionAnchors.Anchor(level.dimension(), companion.chunkPosition());
             anchors.put(id, anchor);
-            // The primary keeps the legacy owner row in step so an older build can still restore it.
+            // The primary keeps the legacy owner row in step so an older build can still restore it. The row is
+            // written alone: a primary created under its own random identity must not also plant a companion row
+            // under the deterministic legacy id, which no companion would ever claim.
             UUID owner = companion.ownerUuid();
             if (owner != null && id.equals(manager.primaryId(owner).orElse(null))) {
-                anchors.put(owner, anchor);
+                anchors.mirrorOwner(owner, anchor);
             }
             resolve(id);
         }

@@ -166,4 +166,41 @@ class CompanionCreationPolicyTest {
         assertEquals(0, roster.countedSlots(OWNER), "a read-only refusal must not reserve a slot");
         assertFalse(roster.entry(refused.id()).isPresent());
     }
+
+    @Test
+    void anEmptyRequestDrawsANameAndWhitespaceOnlyStaysMalformed() {
+        // The menu's plus button sends Create("") to mean "choose a name for me"; the wire record normalises a null
+        // name to the same empty string, so a create that refused it would refuse every menu create.
+        CompanionRoster roster = new CompanionRoster();
+        CompanionCreationPolicy.Decision drawn =
+                CompanionCreationPolicy.decide(roster, OWNER, "", 10, new Random(1), false);
+        assertTrue(drawn.admitted(), "an empty request draws a name instead of being refused");
+        assertFalse(drawn.name().isBlank(), "a drawn name is a real address");
+        assertTrue(roster.holdsName(OWNER, drawn.name()), "the drawn name is reserved on the roster");
+        // A name made only of whitespace is still a malformed request: the owner typed something, and nothing in
+        // it can be an address.
+        CompanionCreationPolicy.Decision malformed =
+                CompanionCreationPolicy.decide(roster, OWNER, "   ", 10, new Random(1), false);
+        assertEquals(CompanionCreationPolicy.Outcome.INVALID_NAME, malformed.outcome());
+        assertEquals(1, roster.countedSlots(OWNER), "the malformed request took no slot");
+    }
+
+    @Test
+    void aCreateRefusesANameThatRenameWouldRefuse() {
+        CompanionRoster roster = new CompanionRoster();
+        for (String bad : Set.of("§cBob", "   ", "a".repeat(CompanionName.MAX_LENGTH + 1))) {
+            CompanionCreationPolicy.Decision refused =
+                    CompanionCreationPolicy.decide(roster, OWNER, bad, 10, new Random(1), false);
+            assertEquals(
+                    CompanionCreationPolicy.Outcome.INVALID_NAME,
+                    refused.outcome(),
+                    "a name the tag and the roster page cannot carry is refused: " + bad);
+            assertEquals(0, roster.countedSlots(OWNER), "a refused create takes no slot");
+        }
+        // The same text through the parser is admitted and normalised, so the pool never receives a raw string.
+        CompanionCreationPolicy.Decision ok =
+                CompanionCreationPolicy.decide(roster, OWNER, "  Ada   Lovelace ", 10, new Random(1), false);
+        assertTrue(ok.admitted(), "a plain name is still admitted");
+        assertEquals("Ada Lovelace", ok.name(), "runs of whitespace are collapsed like rename does");
+    }
 }

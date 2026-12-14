@@ -1,7 +1,6 @@
 package dev.friendai.features.inventory.minecraft.task;
 
 import dev.friendai.entity.CompanionEntity;
-import dev.friendai.server.companion.CompanionPickup;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -69,7 +68,7 @@ public final class CollectOwnerGiftTask implements Task {
             return walk(c, drop);
         }
         if (atReach(companion, drop)) {
-            int moved = CompanionPickup.takeOwnerGift(companion, drop);
+            int moved = companion.takeOwnerGift(drop);
             if (moved > 0) {
                 summary =
                         "picked up the owner's " + drop.getItem().getHoverName().getString();

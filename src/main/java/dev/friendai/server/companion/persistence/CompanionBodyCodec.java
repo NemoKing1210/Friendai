@@ -1,6 +1,7 @@
 package dev.friendai.server.companion.persistence;
 
 import com.mojang.serialization.Codec;
+import dev.friendai.entity.BundledCompanionSkin;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.combat.CombatSettings;
 import dev.friendai.features.inventory.DeliveredLedger;
@@ -22,6 +23,7 @@ public final class CompanionBodyCodec {
         entity.inventory().storeAsItemList(output.list("Inventory", ItemStack.CODEC));
         output.putString("CombatSettings", entity.combatSettings().encode());
         output.putString("PaceMode", entity.paceMode().label());
+        output.store("BundledSkin", BundledCompanionSkin.CODEC, entity.syncedBundledSkin());
         output.putInt("Food", entity.hunger().food());
         output.putFloat("Saturation", entity.hunger().saturation());
         output.putFloat("Exhaustion", entity.hunger().exhaustion());
@@ -53,6 +55,8 @@ public final class CompanionBodyCodec {
                 .map(CombatSettings::decodeOrDefault)
                 .orElseGet(CombatSettings::defaults));
         entity.setPaceMode(PaceMode.parse(input.getString("PaceMode").orElse(null)));
+        entity.setBundledSkin(
+                input.read("BundledSkin", BundledCompanionSkin.CODEC).orElse(BundledCompanionSkin.GREEN));
         entity.hunger()
                 .load(
                         input.getInt("Food").orElse(HungerModel.MAX_FOOD),

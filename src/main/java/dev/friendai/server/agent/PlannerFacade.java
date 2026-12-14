@@ -125,6 +125,10 @@ final class PlannerFacade {
      * The same consultation under an explicit identity: the instructions, profile and description are assembled as
      * the request's or repaired plan's own principal, while the provider settings stay scoped to the companion owner.
      * A null identity is the owner's own consultation (a free-time shift or a direct drive).
+     *
+     * <p>This path is outside a chat turn (a free-time shift or a direct drive), and each caller already carries its
+     * own retry budget and cancellation; a request slot for the <em>turn</em> loop is taken by the brain when a turn
+     * starts, so this call does not take one. A shift is at most one request per owner at a time.
      */
     CompletableFuture<PlanProposal> propose(
             UUID owner, PlannerInput input, boolean autonomous, BooleanSupplier cancelled, Caller consultAs) {

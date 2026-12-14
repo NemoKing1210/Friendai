@@ -33,13 +33,12 @@ import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Renders the companion with the player model and its bundled default skin, plus a thought indicator while it thinks.
+ * Renders the companion with the player model and its selected skin, plus a thought indicator while it thinks.
  */
 public class CompanionRenderer
         extends HumanoidMobRenderer<CompanionEntity, CompanionRenderState, HumanoidModel<CompanionRenderState>> {
     private final HumanoidModel<CompanionRenderState> wideModel;
     private final HumanoidModel<CompanionRenderState> slimModel;
-    private static final Identifier TEXTURE = FriendaiMod.id("textures/entity/companion.png");
     /** The colour of the glow silhouette; the same cyan the old box used, drawn around every model part. */
     private static final int OUTLINE_COLOR = 0xFF7FE0FF;
     /** How long one dot of the thinking animation stays on screen. */
@@ -82,10 +81,12 @@ public class CompanionRenderer
         state.thinking = companion.isThinking();
         state.mood = companion.syncedMood();
         state.speakingAlpha = SpeakingIndicator.alpha(companion.getUUID());
-        state.skin = SkinCache.textureFor(companion.getSkinHash());
+        Identifier customSkin = SkinCache.textureFor(companion.getSkinHash());
+        state.skin =
+                customSkin != null ? customSkin : companion.syncedBundledSkin().texture();
         showPlacedBlock(companion, state);
         // The model is only read while this entity is drawn, so picking the arm shape here is safe.
-        this.model = state.skin != null && companion.isSlimSkin() ? slimModel : wideModel;
+        this.model = customSkin != null && companion.isSlimSkin() ? slimModel : wideModel;
         if (outlineVisible(companion)) {
             // The render state's outline colour makes the vanilla pass draw the glow silhouette around the model's
             // own parts, which is what the owner sees through terrain.
@@ -271,7 +272,7 @@ public class CompanionRenderer
 
     @Override
     public Identifier getTextureLocation(CompanionRenderState state) {
-        return state.skin != null ? state.skin : TEXTURE;
+        return state.skin;
     }
 
     /**

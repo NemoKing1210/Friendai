@@ -44,13 +44,14 @@ final class SessionRegistry {
     }
 
     /**
-     * Moves one settings-only session to the identity its body actually carries.
+     * Merges one settings-only session into the identity its body actually carries.
      *
      * <p>A compatibility caller may prepare a session under the owner's provisional legacy id before the roster has
      * published the body (a test hook, an early observer), and owner-wide bookkeeping may have created an empty
-     * session under the real id in between. The prepared session is the one that carries the per-companion settings,
-     * so it takes the real id and any brainless placeholder for that id is dropped. A session that already holds a
-     * brain is never displaced: it is bound to whatever it was created with.
+     * session under the real id in between. Whichever row the body attaches to survives — the real one when it
+     * exists, because a brain may already be bound to it — and it takes every setting the other row collected but
+     * does not already carry. A session that already holds a brain is never displaced: it is bound to whatever it
+     * was created with.
      */
     void adopt(CompanionId placeholder, CompanionId actual) {
         if (placeholder.equals(actual)) return;
@@ -58,15 +59,16 @@ final class SessionRegistry {
         if (prepared == null || sessions.get(actual) == prepared) return;
         CompanionSession existing = sessions.get(actual);
         if (prepared.brain() != null) return;
-        if (existing != null && existing.brain() != null) {
-            // The real identity already has a live brain, so the provisional empty session has nothing left to carry.
+        if (existing != null) {
+            // The real identity's row is the one the body will attach to, so it absorbs what the provisional row
+            // collected instead of being discarded with it; a setting it already carries wins.
+            existing.absorbSettingsFrom(prepared);
             sessions.remove(placeholder);
             return;
         }
         // The session answers to its own id, so moving the map entry alone would leave it unreachable from every
         // isCurrent check; the session itself must carry the real identity too.
         prepared.rebind(actual);
-        sessions.remove(actual);
         sessions.remove(placeholder);
         sessions.put(actual, prepared);
     }

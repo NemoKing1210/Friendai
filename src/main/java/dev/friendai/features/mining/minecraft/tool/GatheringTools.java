@@ -374,7 +374,7 @@ public final class GatheringTools implements FeatureToolContributor {
 
     private Task createFellTask(CompanionEntity c, Caller caller, JsonObject a) {
         rejectUnknown(a, "type", "near", "x", "y", "z", "radius", "limit", "collect", "structures", "target");
-        if (a.has("target") && !a.get("target").isJsonNull()) {
+        if (isAssignedFell(a)) {
             return createAssignedFellTask(c, a);
         }
         BlockPos origin = NearResolver.resolve(places, c, caller, a).pos();
@@ -442,6 +442,36 @@ public final class GatheringTools implements FeatureToolContributor {
             return new FellTreeSearchTask(matcher, origin, radius, limit, collect, treesOnly);
         }
         return new FellTreeTask(found.get(0), logs, limit, collect);
+    }
+
+    /**
+     * Whether {@code args} names a reserved tree rather than letting the tool choose one. A team assignment uses this
+     * branch; the owner's own {@code fell_tree} never sets {@code target} and keeps its search fallback.
+     */
+    public static boolean isAssignedFell(JsonObject args) {
+        return args != null && args.has("target") && !args.get("target").isJsonNull();
+    }
+
+    /** The exact-target request one assignment sends: the reserved footprint and the wood it names, nothing else. */
+    public static JsonObject assignedFellArgs(String dimension, BlockPos base, List<BlockPos> logs, String type) {
+        JsonObject args = new JsonObject();
+        if (type != null && !type.isBlank()) args.addProperty("type", type);
+        JsonObject target = new JsonObject();
+        target.addProperty("dimension", dimension == null ? "" : dimension);
+        target.addProperty("base_x", base.getX());
+        target.addProperty("base_y", base.getY());
+        target.addProperty("base_z", base.getZ());
+        var array = new com.google.gson.JsonArray();
+        for (BlockPos log : logs) {
+            JsonObject entry = new JsonObject();
+            entry.addProperty("x", log.getX());
+            entry.addProperty("y", log.getY());
+            entry.addProperty("z", log.getZ());
+            array.add(entry);
+        }
+        target.add("logs", array);
+        args.add("target", target);
+        return args;
     }
 
     /**

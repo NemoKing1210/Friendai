@@ -41,7 +41,7 @@ public final class LocalOrderExecutor {
         ToolCall call = parsed.get();
         ToolResult result;
         if (caller.access() == AccessLevel.OWNER && "stop".equals(call.name())) {
-            runtime.sessions().stopByOwner(companion.get(), "stopped by owner order");
+            runtime.sessions().stopOne(companion.get(), "stopped by owner order");
             result = ToolResult.ok("stopped");
         } else {
             result = runtime.sessions().runTool(companion.get(), call, caller);

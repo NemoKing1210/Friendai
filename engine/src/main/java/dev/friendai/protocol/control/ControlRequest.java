@@ -33,7 +33,8 @@ public sealed interface ControlRequest extends ClientRequest
                 ControlRequest.DismissNamed,
                 ControlRequest.RenameNamed,
                 ControlRequest.StopNamed,
-                ControlRequest.TeleportNamed {
+                ControlRequest.TeleportNamed,
+                ControlRequest.SelectCompanion {
     @Override
     default ProtocolFamily family() {
         return ProtocolFamily.CONTROL;
@@ -293,6 +294,23 @@ public sealed interface ControlRequest extends ClientRequest
         @Override
         public int operationId() {
             return 26;
+        }
+    }
+
+    /**
+     * Tells the server which companion this connection's menu shows, so the next snapshot, the terrain map and every
+     * per-companion control describe and act on that companion instead of the owner's primary. The server validates
+     * the target against the caller's own live roster and falls back to the primary for anything it cannot serve; a
+     * client that never sends this keeps the primary exactly as before.
+     */
+    record SelectCompanion(CompanionId target) implements ControlRequest {
+        public SelectCompanion {
+            if (target == null) throw new IllegalArgumentException("target");
+        }
+
+        @Override
+        public int operationId() {
+            return 27;
         }
     }
 }

@@ -61,9 +61,13 @@ public final class VoiceTranscriptHandler {
             return;
         }
         // A spoken line may name one companion, exactly like a typed one: the name is stripped before the order is
-        // read, and a name that two candidates share asks instead of reaching whoever happens to be nearest.
+        // read, and a name that two candidates share asks instead of reaching whoever happens to be nearest. The
+        // configured default name is the crew address rather than one body's name, so it routes by proximity exactly
+        // as an unaddressed line does; every default summon carries that tag, and reading it as an explicit name
+        // would make it ambiguous for every owner on a server with two of them.
         String addressed = leadingName(runtime, player, clean);
-        CompanionRouting.Picked picked = CompanionRouting.pick(runtime, player, addressed);
+        boolean byDefaultName = !addressed.isBlank() && CompanionRouting.isConfiguredName(runtime, addressed);
+        CompanionRouting.Picked picked = CompanionRouting.pick(runtime, player, byDefaultName ? null : addressed);
         Optional<UUID> owner = picked.owner();
         if (owner.isEmpty()) {
             boolean hasOwn = CompanionRouting.candidates(runtime, player).stream()

@@ -62,6 +62,117 @@ public class CompanionChunkLoadingTests {
     }
 
     /**
+     * A companion created after the roster keeps a random identity, so its anchor row is keyed by that identity and
+     * not by the owner's legacy key. Dismissing it must drop that row too, or a restart re-arms chunk tickets for a
+     * companion nobody owns any more.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void dismissingACreatedCompanionDropsItsOwnAnchor(GameTestHelper h) {
+        int floor = 2;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, floor + 1, 4);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        var result = manager.create(player, "Anchor");
+        h.assertTrue(
+                result.created(),
+                "a created companion is admitted: " + result.reason().orElse("ok"));
+        CompanionEntity created = result.body().orElseThrow();
+        CompanionId id = created.companionId().orElseThrow();
+        h.assertTrue(
+                !id.equals(CompanionId.legacy(player.getUUID())),
+                "precondition: a created companion has its own identity");
+        h.runAfterDelay(5, () -> {
+            var loader = GameTestSupport.runtime(h.getLevel().getServer()).chunkLoader();
+            h.assertTrue(
+                    loader.anchorFor(id).isPresent(), "precondition: the loader recorded the companion's own anchor");
+            manager.dismiss(player);
+            h.runAfterDelay(5, () -> {
+                h.assertTrue(
+                        loader.anchorFor(id).isEmpty(),
+                        "dismissing a created companion drops the anchor of its own identity");
+                h.succeed();
+            });
+        });
+    }
+
+    /**
+     * The owner row mirrors the owner's primary only. A legacy owner-keyed write used to also plant a companion row
+     * under the deterministic legacy identity, so a primary with a random identity left a phantom anchor behind: a
+     * restart arms chunk tickets for an identity no companion ever had.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void aPrimaryCreatedUnderItsOwnIdentityLeavesNoPhantomAnchor(GameTestHelper h) {
+        int floor = 2;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 4, floor + 1, 4);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity created = manager.create(owner, "Anchor").body().orElseThrow();
+        CompanionId id = created.companionId().orElseThrow();
+        h.assertTrue(
+                !id.equals(CompanionId.legacy(owner.getUUID())),
+                "precondition: a created companion has a random identity of its own");
+        CompanionChunkLoader loader =
+                GameTestSupport.runtime(h.getLevel().getServer()).chunkLoader();
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(loader.anchorFor(id).isPresent(), "precondition: the primary's own anchor is recorded");
+            h.assertTrue(
+                    loader.anchorFor(CompanionId.legacy(owner.getUUID())).isEmpty(),
+                    "a primary with its own identity must leave no phantom anchor under the legacy id");
+            h.assertTrue(
+                    loader.anchorFor(owner.getUUID()).isPresent(),
+                    "the owner row still mirrors the primary for an older build");
+            h.succeed();
+        });
+    }
+
+    /**
+     * The next server start must not read the primary's legacy owner mirror as a companion anchor. The mirror exists
+     * so an older build still restores the owner's companion; a fresh loader that migrates every owner row back into
+     * a companion row would arm chunk tickets for an identity no companion ever had, and every save would keep it.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, environment = "friendai-gametest:chunk_loading_radius_zero")
+    public void aRestartDoesNotTurnTheOwnerMirrorIntoAPhantomCompanion(GameTestHelper h) {
+        int floor = 70;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 4, floor + 1, 4);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity created = manager.create(owner, "Anchor").body().orElseThrow();
+        CompanionId id = created.companionId().orElseThrow();
+        h.assertTrue(
+                !id.equals(CompanionId.legacy(owner.getUUID())),
+                "precondition: a created companion has a random identity of its own");
+        CompanionAnchors anchors = h.getLevel().getServer().getDataStorage().computeIfAbsent(CompanionAnchors.TYPE);
+        // The private config batch keeps this fixture's radius local and cheap; it must not generate neighbours.
+        GameTestSupport.runtime(h.getLevel().getServer()).config().companion.chunkLoading.radius = 0;
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(anchors.get(id).isPresent(), "precondition: the primary's own anchor is saved");
+            h.assertTrue(
+                    anchors.allOwners().containsKey(owner.getUUID()),
+                    "precondition: the owner mirror of the primary is saved");
+            // A new loader over the same saved rows is what the next server start builds.
+            CompanionChunkLoader restarted = new CompanionChunkLoader(
+                    h.getLevel().getServer(),
+                    () -> GameTestSupport.runtime(h.getLevel().getServer()).config());
+            try {
+                restarted.tick();
+                h.assertTrue(
+                        anchors.get(CompanionId.legacy(owner.getUUID())).isEmpty(),
+                        "a restart must not read the owner mirror back as a companion anchor");
+                h.assertTrue(
+                        restarted.anchorFor(CompanionId.legacy(owner.getUUID())).isEmpty(),
+                        "no chunk anchor may be armed for the phantom identity");
+                h.assertTrue(anchors.get(id).isPresent(), "the primary keeps its own saved anchor across a restart");
+                h.assertTrue(
+                        anchors.allOwners().containsKey(owner.getUUID()),
+                        "the owner mirror is kept for an older build");
+            } finally {
+                restarted.stop();
+            }
+            h.succeed();
+        });
+    }
+
+    /**
      * An anchor points to previously visited terrain. Generate the two chunks before exercising the ticket and
      * let them unload so the test measures restoration of saved chunks rather than the speed of new world generation.
      */
@@ -178,6 +289,10 @@ public class CompanionChunkLoadingTests {
     /**
      * World close is the loader's last chance to drop runtime tickets: a stopped loader must hold none, and a later
      * tick must not resurrect work it just released.
+     *
+     * <p>The quit path runs before this fixture's own forget, so the loader is stopped with both of its planted
+     * anchors still live. The runtime's own bootstrap advertises a quit listener when the world closes; a test may
+     * not close the shared server, so the fixture drives a private loader through its full desired set instead.
      */
     @GameTest(environment = "friendai-gametest:chunk_loading_radius_zero")
     public void worldCloseReleasesEveryTicket(GameTestHelper h) {
@@ -187,23 +302,31 @@ public class CompanionChunkLoadingTests {
                 h.getLevel().getServer(),
                 () -> GameTestSupport.runtime(h.getLevel().getServer()).config());
         CompanionAnchors anchors = h.getLevel().getServer().getDataStorage().computeIfAbsent(CompanionAnchors.TYPE);
-        UUID owner = UUID.randomUUID();
-        anchors.put(owner, new CompanionAnchors.Anchor(h.getLevel().dimension(), farChunk(h)));
+        ChunkPos shared = farChunk(h);
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        anchors.put(first, new CompanionAnchors.Anchor(h.getLevel().dimension(), shared));
+        anchors.put(second, new CompanionAnchors.Anchor(h.getLevel().dimension(), shared));
         loader.restore();
         h.startSequence()
                 .thenWaitUntil(() -> {
                     // A private loader is not on the tick pipeline, so the fixture drives its bounded pass itself.
                     loader.tick();
-                    h.assertTrue(loader.hasAnchorTicket(owner), "the private loader never admitted");
+                    h.assertTrue(loader.hasAnchorTicket(first) && loader.hasAnchorTicket(second), "never admitted");
                 })
                 .thenExecute(() -> {
-                    loader.forget(owner);
-                    anchors.remove(owner);
+                    // Both anchors share one chunk, so the loader holds one key with two references alongside any
+                    // ticket it follows for a loaded body in the shared world. A stop that released each key once
+                    // would drop the first reference and leave that shared key armed for good.
                     int held = loader.ticketCount();
-                    h.assertTrue(held >= 1, "the private loader should hold at least one ticket before stop");
+                    h.assertTrue(held >= 1, "the private loader should hold its planted anchors' tickets");
                     loader.stop();
                     h.assertValueEqual(loader.ticketCount(), 0, "a stopped loader must hold no tickets");
                     h.assertTrue(loader.pendingCount() == 0, "a stopped loader must hold no pending anchors");
+                    loader.tick();
+                    h.assertValueEqual(loader.ticketCount(), 0, "a later tick must not resurrect a released ticket");
+                    anchors.remove(first);
+                    anchors.remove(second);
                     h.succeed();
                 });
     }

@@ -46,6 +46,9 @@ public interface RosterSource {
     /** True while a page is in flight. */
     boolean loading();
 
+    /** Whether the last page said more companions exist past the ones loaded. */
+    boolean hasMore();
+
     /** A translation key describing the last failure, or empty. */
     Optional<String> errorKey();
 
@@ -99,6 +102,11 @@ public interface RosterSource {
 
             @Override
             public boolean loading() {
+                return false;
+            }
+
+            @Override
+            public boolean hasMore() {
                 return false;
             }
 

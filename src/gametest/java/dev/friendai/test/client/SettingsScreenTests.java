@@ -135,6 +135,9 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                             railLabels.contains(Component.translatable("friendai.menu.tab.feeling")
                                     .getString()),
                             locale + " companion rail is missing Feeling: " + railLabels);
+                    require(
+                            !railLabels.contains("Companions") && !railLabels.contains("Компаньоны"),
+                            locale + " companions are still a rail tab instead of the strip: " + railLabels);
                     for (var child : menu.children()) {
                         if (child instanceof AbstractButton button && button.visible) {
                             int width = mc.font.width(button.getMessage());

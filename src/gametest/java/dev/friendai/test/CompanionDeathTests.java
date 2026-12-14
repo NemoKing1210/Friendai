@@ -3,6 +3,7 @@ package dev.friendai.test;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.NeedKind;
+import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
@@ -25,6 +26,7 @@ import dev.friendai.features.memory.MemoryLimits;
 import dev.friendai.features.memory.Subject;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.features.survival.DeathRecord;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.movement.PaceMode;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceSource;
@@ -121,6 +123,37 @@ public class CompanionDeathTests {
 
     private static Optional<CompanionEntity> replacement(CompanionManager manager, UUID owner, UUID dead) {
         return manager.find(owner).filter(entity -> !entity.getUUID().equals(dead));
+    }
+
+    /**
+     * A refused respawn attempt keeps the dead body's identity for the next one. The identity used to be forgotten
+     * when the attempt began, so a world that refused the replacement left the retry to fall back to the owner's
+     * primary and put a sibling's saved state on the wrong body.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aFailedRespawnRetriesWithTheDeadBodysIdentity(GameTestHelper h) {
+        ServerPlayer owner = ready(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity primary = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Second").body().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        CompanionId primaryId = primary.companionId().orElseThrow();
+        h.assertTrue(!secondId.equals(primaryId), "the sibling has its own identity");
+        UUID deadBody = second.getUUID();
+
+        manager.failNextRespawnForTest(secondId);
+        kill(second, h);
+
+        // The first attempt is refused, and the body stays unindexed until a replacement exists. The second
+        // attempt must respawn the identity the dead body carried rather than fall back to the primary.
+        h.succeedWhen(() -> {
+            Optional<CompanionEntity> back = manager.findById(secondId);
+            h.assertTrue(back.isPresent(), "the retry respawned the identity the dead body carried");
+            h.assertTrue(!back.get().getUUID().equals(deadBody), "the retry built a new body");
+            h.assertTrue(
+                    !back.get().companionId().orElseThrow().equals(primaryId),
+                    "the retry must never fall back to the owner's primary");
+        });
     }
 
     /**
@@ -585,6 +618,111 @@ public class CompanionDeathTests {
                                 .anyMatch(item -> item.getItem().is(Items.OAK_LOG)),
                         "logs that did not fit stay on the ground");
             }
+        });
+    }
+
+    /**
+     * One owner's two companions die and respawn independently: the sibling that was not killed keeps its body,
+     * its settings and its bag, and the replacement that appears belongs to the identity that died, carrying that
+     * body's own state. Before the identity-keyed respawn, a sibling's death could replace the owner's primary.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aSiblingDeathReplacesOnlyTheNamedBody(GameTestHelper h) {
+        ServerPlayer owner = ready(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        dev.friendai.foundation.companion.CompanionId secondId =
+                second.companionId().orElseThrow();
+        first.setPaceMode(PaceMode.RUN);
+        first.inventory().addItem(new ItemStack(Items.OAK_LOG, 3));
+        second.setPaceMode(PaceMode.WALK);
+        second.setCombatSettings(second.combatSettings().withProtection(ProtectionPolicy.SELF_ONLY));
+        second.inventory().addItem(new ItemStack(Items.STONE, 6));
+        UUID firstBody = first.getUUID();
+        UUID dead = second.getUUID();
+        AABB aroundDead = second.getBoundingBox().inflate(6.0);
+        int firstFirstId = first.inventory().countItem(Items.OAK_LOG);
+
+        kill(second, h);
+
+        h.succeedWhen(() -> {
+            Optional<CompanionEntity> back = manager.findById(secondId);
+            h.assertTrue(back.isPresent(), "the identity that died should be back under its own id");
+            CompanionEntity revived = back.get();
+            h.assertTrue(!revived.getUUID().equals(dead), "the replacement is a new body");
+            h.assertValueEqual(revived.paceMode(), PaceMode.WALK, "the dead body's own pace comes back");
+            h.assertValueEqual(
+                    revived.combatSettings().protection(),
+                    ProtectionPolicy.SELF_ONLY,
+                    "the dead body's own combat settings come back");
+            // Death drops the bag at the death spot; the replacement is a fresh body, exactly as a single companion's
+            // death leaves one, so the sibling's carry must not be the bag the respawn restored.
+            h.assertTrue(
+                    h.getLevel().getEntitiesOfClass(ItemEntity.class, aroundDead).stream()
+                            .anyMatch(item -> item.getItem().is(Items.STONE)
+                                    && item.getItem().getCount() == 6),
+                    "the dead body's own bag lies where it died");
+            h.assertValueEqual(revived.inventory().countItem(Items.STONE), 0, "the replacement's bag starts empty");
+            h.assertValueEqual(
+                    first.inventory().countItem(Items.OAK_LOG),
+                    3,
+                    "the sibling's bag is not the bag the carry restored");
+            h.assertValueEqual(first.paceMode(), PaceMode.RUN, "the sibling keeps its own pace");
+            h.assertValueEqual(
+                    first.inventory().countItem(Items.OAK_LOG),
+                    firstFirstId,
+                    "the sibling's bag was not disturbed by the death");
+            h.assertTrue(
+                    manager.findById(first.companionId().orElseThrow())
+                            .filter(body -> body.getUUID().equals(firstBody))
+                            .isPresent(),
+                    "the sibling was never replaced");
+        });
+    }
+
+    /** A team stop closes the assignments it stopped and says so durably. After a real death and respawn, the stopped
+     * reservation is not re-queued from whatever part of its tree still stands, while an independent order that the
+     * stop never named runs on the same replacement body.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void teamStopDoesNotResumeAfterRestart(GameTestHelper h) {
+        ServerPlayer owner = ready(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity companion = manager.summon(owner);
+        ReservedWorkRestartFixtures.oak(h, new BlockPos(10, 2, 10));
+        BlockPos base = h.absolutePos(new BlockPos(10, 2, 10));
+        long reserved = ReservedWorkRestartFixtures.reserve(companion, base, owner.getUUID());
+        long independent = ReservedWorkRestartFixtures.stay(companion, owner.getUUID(), 60);
+        // The owner's team stop reaches the reserved row: the marker is what a restart must keep reading, however
+        // much of its tree still stands for an ordinary re-check to find.
+        companion.executionCoordinator().queue().cancel(reserved, dev.friendai.execution.queue.Job.TEAM_STOPPED);
+        TeamAssignment.WorkTarget target =
+                TeamAssignment.targetOf(ReservedWorkRestartFixtures.job(companion, reserved));
+        UUID dead = companion.getUUID();
+
+        kill(companion, h);
+
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            ticks[0]++;
+            Optional<CompanionEntity> back = replacement(manager, owner.getUUID(), dead);
+            h.assertTrue(back.isPresent(), "the companion should respawn automatically");
+            if (ticks[0] < 40) return;
+            CompanionEntity respawned = back.orElseThrow();
+            var queue = respawned.executionCoordinator().queue();
+            var stopped = queue.job(reserved).orElseThrow(() -> new AssertionError("the stopped row vanished"));
+            h.assertTrue(
+                    dev.friendai.execution.queue.Job.TEAM_STOPPED.equals(stopped.result()),
+                    "a stopped reservation stays stopped across a respawn: " + stopped.state() + " / "
+                            + stopped.result());
+            h.assertTrue(
+                    queue.job(independent).isPresent(), "an independent order the stop never named is still there");
+            // Whatever a restart decided to do with the row, the closed order never cuts the tree it reserved.
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, target),
+                    4,
+                    "the stopped assignment's tree still stands after the respawn");
         });
     }
 

@@ -36,6 +36,7 @@ import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.trading.TradingTurnPort;
 import dev.friendai.foundation.conversation.Audience;
+import dev.friendai.foundation.limits.RequestGate;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -90,6 +91,8 @@ public final class CompanionBrain {
     private static final int MAX_AUTHORITY_QUESTION_KEYS = 64;
     /** Plan tools worth naming when the model's attempts on one incident are shown back to it. */
     private static final Set<String> PLANNING_TOOLS = Set.of("queue_add", "queue_edit", "plan_patch", "replan_plan");
+    /** How long a turn waits for a provider-request slot before asking the gate again. */
+    static final long REQUEST_RETRY_MS = 250L;
 
     private final Supplier<Persona> persona;
     private final Supplier<BrainSettings> settings;
@@ -101,6 +104,16 @@ public final class CompanionBrain {
     private final AccessResolver access;
     private final MemorySource memorySource;
     private final int historyMessages;
+    /**
+     * The server-wide model-request allowance this brain shares with its siblings. A turn takes one slot before its
+     * first request and gives it back when the turn ends, so several bodies of one owner cannot start a burst of
+     * provider calls at once; a refused turn keeps its queued events and retries after {@link #REQUEST_RETRY_MS}.
+     */
+    private RequestGate requestGate = RequestGate.unbounded();
+    /** The slot this brain's running turn holds, or null when no turn is admitted. */
+    private RequestGate.Lease requestLease;
+    /** True when a turn is waiting for a gate slot, so only one retry timer is scheduled. */
+    private boolean gateRetryScheduled;
     /** Principal-scoped conversations, least recently used first; the map access order is the LRU order. */
     private final Map<ConversationKey, PrincipalHistory> histories = new LinkedHashMap<>(16, 0.75f, true);
     /** Last model-turn attempt for a blocked action, bounded and keyed by blocker rather than transient job id. */
@@ -366,6 +379,7 @@ public final class CompanionBrain {
         skillSession = SkillTurnSession.NONE;
         streamInFlight = false;
         thinking = false;
+        releaseRequestSlot();
         activePrincipal = null;
         turnReferent = Optional.empty();
         speakSafely("thinking", () -> speaker.thinking(false));
@@ -500,6 +514,12 @@ public final class CompanionBrain {
         recoveryTurn = false;
         turnMemoryQuery = "";
         streamInFlight = false;
+        releaseRequestSlot();
+        // A turn cancelled while it waited behind the gate gives its owner's place in the line back with the slot.
+        // The gate serves the head of the line and turns everyone behind it away, so a place nobody will ask about
+        // again would block every other owner on the server for as long as this brain lives. Any retry already
+        // scheduled stays; it finds an empty queue and stops.
+        if (access.owner() != null) requestGate.forget(access.owner());
         if (thinking) {
             thinking = false;
             speakSafely("thinking", () -> speaker.thinking(false));
@@ -517,6 +537,20 @@ public final class CompanionBrain {
 
     public void setObserver(BrainObserver observer) {
         this.observer = java.util.Objects.requireNonNull(observer);
+    }
+
+    /**
+     * Shares one server-wide model-request allowance with this brain. The server installs the same gate on every
+     * sibling brain, so the bound is per server and per owner whatever the roster size. A brain keeps the unbounded
+     * gate until a server installs one, which is what a standalone brain and a unit test want.
+     */
+    public void setRequestGate(RequestGate gate) {
+        this.requestGate = java.util.Objects.requireNonNull(gate);
+    }
+
+    /** The gate this brain asks for a request slot; the server-wide one once it has been installed. */
+    public RequestGate requestGate() {
+        return requestGate;
     }
 
     public void setAgentSettings(Supplier<AgentSettings> agentSettings) {
@@ -816,6 +850,30 @@ public final class CompanionBrain {
         }
     }
 
+    /**
+     * Asks again for a request slot after a short delay. Only one timer runs at a time: a burst of posted events while
+     * the gate is full must not schedule a wake-up per event.
+     */
+    private void scheduleGateRetry() {
+        if (gateRetryScheduled) {
+            return;
+        }
+        gateRetryScheduled = true;
+        scheduler.schedule(
+                () -> {
+                    gateRetryScheduled = false;
+                    maybeStartTurn();
+                },
+                REQUEST_RETRY_MS);
+    }
+
+    /** Gives the running turn's request slot back; a turn that never held one releases nothing. */
+    private void releaseRequestSlot() {
+        RequestGate.Lease lease = requestLease;
+        requestLease = null;
+        if (lease != null) requestGate.release(lease);
+    }
+
     private void maybeStartTurn() {
         if (thinking || queue.isEmpty()) {
             return;
@@ -832,6 +890,16 @@ public final class CompanionBrain {
                         wait);
             }
             return;
+        }
+        // One turn spends provider requests, and several bodies of one owner must not start a burst of them at once.
+        // A turn that cannot get a slot keeps its queued events and asks again shortly; nothing is dropped.
+        if (requestLease == null) {
+            RequestGate.Lease lease = requestGate.admit(access.owner());
+            if (lease == null) {
+                scheduleGateRetry();
+                return;
+            }
+            requestLease = lease;
         }
         UUID principal = principalOf(queue.peekFirst());
         // A turn never mixes a public line with a private one: a private voice line and a later typed line of the
@@ -2156,6 +2224,7 @@ public final class CompanionBrain {
         reportTurnEnd(turnReplyDelivered ? "delivered" : "silent");
         teachingContext = null;
         thinking = false;
+        releaseRequestSlot();
         if (clearConversationOnTurnEnd) {
             clearConversationOnTurnEnd = false;
             for (PrincipalHistory history : histories.values()) {

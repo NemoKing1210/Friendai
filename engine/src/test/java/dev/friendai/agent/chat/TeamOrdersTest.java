@@ -14,7 +14,10 @@ class TeamOrdersTest {
         assertEquals(Optional.of("gather wood"), TeamOrders.parse("everyone gather wood"));
         assertEquals(Optional.of("come here"), TeamOrders.parse("Everyone, come here"));
         assertEquals(Optional.of("gather wood"), TeamOrders.parse("all of you gather wood"));
-        assertEquals(Optional.of("стоп"), TeamOrders.parse("пожалуйста, все стоп"));
+        assertEquals(
+                Optional.of("\u0441\u0442\u043e\u043f"),
+                TeamOrders.parse(
+                        "\u043f\u043e\u0436\u0430\u043b\u0443\u0439\u0441\u0442\u0430, \u0432\u0441\u0435 \u0441\u0442\u043e\u043f"));
     }
 
     @Test
@@ -29,6 +32,29 @@ class TeamOrdersTest {
         assertTrue(TeamOrders.parse("everyone").isEmpty(), "nothing is ordered");
         assertTrue(TeamOrders.parse("everyone!").isEmpty(), "nothing is ordered");
         assertTrue(TeamOrders.isTeamAddress("everyone"), "the line still addressed the crew");
+    }
+
+    @Test
+    void aLongerCrewAddressWinsOverTheWordItBeginsWith() {
+        // The Russian for "all together" begins with the Russian for "all"; the shorter address must not claim the
+        // line and leave the rest of the longer address as the order. Set iteration order is unspecified, so the
+        // parser has to pick the longest opening whole address.
+        assertEquals(
+                Optional.of("\u0438\u0434\u0438\u0442\u0435 \u0434\u043e\u043c\u043e\u0439"),
+                TeamOrders.parse(
+                        "\u0432\u0441\u0435 \u0432\u043c\u0435\u0441\u0442\u0435 \u0438\u0434\u0438\u0442\u0435 \u0434\u043e\u043c\u043e\u0439"));
+        assertEquals(
+                Optional.of("\u0441\u0442\u0440\u043e\u0439 \u0441\u0442\u0435\u043d\u0443"),
+                TeamOrders.parse(
+                        "\u0432\u0441\u0435 \u0432\u043c\u0435\u0441\u0442\u0435, \u0441\u0442\u0440\u043e\u0439 \u0441\u0442\u0435\u043d\u0443"));
+        assertEquals(
+                Optional.of("\u0438\u0434\u0438\u0442\u0435 \u0434\u043e\u043c\u043e\u0439"),
+                TeamOrders.parse("\u0432\u0441\u0435 \u0438\u0434\u0438\u0442\u0435 \u0434\u043e\u043c\u043e\u0439"));
+        assertTrue(
+                TeamOrders.parse(
+                                "\u0432\u0441\u0435\u0433\u043e \u043f\u044f\u0442\u044c \u0431\u0440\u0451\u0432\u0435\u043d")
+                        .isEmpty(),
+                "the Russian for 'only' is not the crew address");
     }
 
     @Test

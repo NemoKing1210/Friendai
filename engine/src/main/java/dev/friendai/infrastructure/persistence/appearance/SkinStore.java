@@ -60,7 +60,7 @@ public final class SkinStore {
     }
 
     /** Validates an uploaded PNG and returns the published revision, or empty for a rejected image. */
-    public synchronized Optional<Stored> save(UUID owner, byte[] png, boolean slim) {
+    public synchronized Optional<Stored> save(UUID key, byte[] png, boolean slim) {
         if (!(SkinImage.validate(png) instanceof SkinImage.Valid valid)) return Optional.empty();
         byte[] canonical = valid.png();
         String hash = SkinHash.of(canonical);
@@ -71,30 +71,41 @@ public final class SkinStore {
                 .put(canonical)
                 .array();
         try {
-            publish(revision(owner), revision);
+            publish(revision(key), revision);
             return Optional.of(new Stored(hash, slim, canonical));
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
     }
 
-    public synchronized Optional<Stored> load(UUID owner) {
+    /** Reads one stored appearance; a key with no revision falls back to the legacy owner-keyed files. */
+    public synchronized Optional<Stored> load(UUID key) {
         try {
-            byte[] revision = readBounded(revision(owner), HEADER_SIZE + SkinImage.MAX_CANONICAL);
-            return revision == null ? loadLegacy(owner) : decode(revision);
+            byte[] revision = readBounded(revision(key), HEADER_SIZE + SkinImage.MAX_CANONICAL);
+            return revision == null ? loadLegacy(key) : decode(revision);
         } catch (IOException failure) {
-            LOGGER.warn("Could not read companion appearance for {}", owner, failure);
+            LOGGER.warn("Could not read companion appearance for {}", key, failure);
             return Optional.empty();
         }
     }
 
-    public synchronized void clear(UUID owner) {
-        Path revision = revision(owner);
-        Path legacyPng = dir.resolve(owner + ".png");
+    /**
+     * Reads one companion's appearance, preferring its own revision and falling back to the owner-keyed files a world
+     * from before the roster still has. The fallback is read-only: the next upload writes the companion's own key, so
+     * a legacy primary keeps its look while every sibling owns a separate one.
+     */
+    public synchronized Optional<Stored> load(UUID key, UUID legacyOwner) {
+        Optional<Stored> stored = load(key);
+        return stored.isPresent() || key.equals(legacyOwner) ? stored : load(legacyOwner);
+    }
+
+    public synchronized void clear(UUID key) {
+        Path revision = revision(key);
+        Path legacyPng = dir.resolve(key + ".png");
         try {
             if (Files.notExists(legacyPng)) {
                 Files.deleteIfExists(revision);
-                removeLegacyMetadata(owner);
+                removeLegacyMetadata(key);
                 return;
             }
             // A reset marker hides the legacy PNG even if deleting it after publication fails.
@@ -105,30 +116,30 @@ public final class SkinStore {
                 Files.deleteIfExists(legacyPng);
                 Files.deleteIfExists(revision);
             } catch (IOException failure) {
-                LOGGER.warn("Could not remove old companion skin files for {}", owner, failure);
+                LOGGER.warn("Could not remove old companion skin files for {}", key, failure);
             }
-            removeLegacyMetadata(owner);
+            removeLegacyMetadata(key);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
     }
 
-    private void removeLegacyMetadata(UUID owner) {
+    private void removeLegacyMetadata(UUID key) {
         try {
-            Files.deleteIfExists(dir.resolve(owner + ".json"));
+            Files.deleteIfExists(dir.resolve(key + ".json"));
         } catch (IOException failure) {
-            LOGGER.warn("Could not remove old companion skin metadata for {}", owner, failure);
+            LOGGER.warn("Could not remove old companion skin metadata for {}", key, failure);
         }
     }
 
-    private Path revision(UUID owner) {
-        return dir.resolve(owner + ".skin");
+    private Path revision(UUID key) {
+        return dir.resolve(key + ".skin");
     }
 
-    private Optional<Stored> loadLegacy(UUID owner) throws IOException {
-        byte[] png = readBounded(dir.resolve(owner + ".png"), SkinImage.MAX_CANONICAL);
+    private Optional<Stored> loadLegacy(UUID key) throws IOException {
+        byte[] png = readBounded(dir.resolve(key + ".png"), SkinImage.MAX_CANONICAL);
         if (png == null || !(SkinImage.validate(png) instanceof SkinImage.Valid)) return Optional.empty();
-        return Optional.of(new Stored(SkinHash.of(png), legacySlim(dir.resolve(owner + ".json")), png));
+        return Optional.of(new Stored(SkinHash.of(png), legacySlim(dir.resolve(key + ".json")), png));
     }
 
     private static boolean legacySlim(Path path) {

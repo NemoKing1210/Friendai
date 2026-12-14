@@ -67,9 +67,21 @@ public final class CompanionCreationPolicy {
         }
         String name;
         if (requestedName == null || requestedName.isBlank()) {
+            // An absent or empty request draws a name: the menu's create button sends the empty string to mean
+            // "choose one", and the wire record normalises a null name to it. Only a name the owner actually typed
+            // — whitespace with nothing in it — is malformed, because nothing in it can be an address.
+            if (requestedName != null && !requestedName.isEmpty()) {
+                return new Decision(Outcome.INVALID_NAME, id, "", Optional.empty());
+            }
             name = pickFreeName(roster, owner, random);
         } else {
-            name = requestedName.strip();
+            // Creation draws the same address rules as a rename: an over-long, formatting-code or control-character
+            // name would make the name tag and every roster page unusable, so it is refused before a slot is taken.
+            Optional<String> parsed = CompanionName.parse(requestedName);
+            if (parsed.isEmpty()) {
+                return new Decision(Outcome.INVALID_NAME, id, requestedName.strip(), Optional.empty());
+            }
+            name = parsed.get();
         }
         CompanionRoster.Admission admission = roster.reserve(owner, id, name, id, cap);
         if (!admission.admitted()) {

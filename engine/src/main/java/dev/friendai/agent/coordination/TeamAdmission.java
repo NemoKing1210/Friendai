@@ -36,20 +36,23 @@ public final class TeamAdmission {
             tick = tickId;
             used = 0;
         }
-        if (used >= MAX_PER_TICK) {
-            remember(owner, count);
-            return 0;
-        }
-        // Owners already waiting go first, in the order they were turned away.
-        if (!waiting.isEmpty() && !waiting.containsKey(owner)) {
+        // The head of the line is served first, and only the head. An owner that is already in line does not
+        // overtake whoever was turned away before it just because it asks again; the caller re-asks every tick for
+        // the work it still has pending, so a repeat request while waiting adds nothing.
+        if (!waiting.isEmpty() && !rotation.getFirst().equals(owner)) {
             remember(owner, count);
             return 0;
         }
         int granted = Math.min(count, MAX_PER_TICK - used);
+        if (granted <= 0) {
+            remember(owner, count);
+            return 0;
+        }
         used += granted;
         int left = count - granted;
         if (left > 0) {
-            remember(owner, left);
+            waiting.put(owner, left);
+            if (!rotation.contains(owner)) rotation.add(owner);
         } else {
             waiting.remove(owner);
             rotation.remove(owner);
@@ -79,6 +82,8 @@ public final class TeamAdmission {
      * count again: the waiting number is that owner's whole remaining batch, so asking twice cannot inflate it.
      */
     private void remember(UUID owner, int count) {
+        // The caller re-asks every tick for what it still has pending, so a repeat request never adds to the place
+        // the owner already holds; only the first request creates one.
         if (!waiting.containsKey(owner)) {
             waiting.put(owner, count);
             rotation.add(owner);

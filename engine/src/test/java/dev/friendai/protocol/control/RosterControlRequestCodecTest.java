@@ -42,6 +42,7 @@ final class RosterControlRequestCodecTest {
         assertRoundTrip(new ControlRequest.RenameNamed(TARGET, "Bo"));
         assertRoundTrip(new ControlRequest.StopNamed(TARGET));
         assertRoundTrip(new ControlRequest.TeleportNamed(TARGET));
+        assertRoundTrip(new ControlRequest.SelectCompanion(TARGET));
     }
 
     @Test
@@ -53,11 +54,12 @@ final class RosterControlRequestCodecTest {
             new ControlRequest.DismissNamed(TARGET).operationId(),
             new ControlRequest.RenameNamed(TARGET, "Bo").operationId(),
             new ControlRequest.StopNamed(TARGET).operationId(),
-            new ControlRequest.TeleportNamed(TARGET).operationId()
+            new ControlRequest.TeleportNamed(TARGET).operationId(),
+            new ControlRequest.SelectCompanion(TARGET).operationId()
         };
-        assertEquals(7, java.util.Arrays.stream(operations).distinct().count());
+        assertEquals(8, java.util.Arrays.stream(operations).distinct().count());
         for (int operationId : operations) {
-            assertTrue(operationId >= 20 && operationId <= 26, "new operations start at 20");
+            assertTrue(operationId >= 20 && operationId <= 27, "new operations start at 20");
             assertTrue(ProtocolFamily.CONTROL.supports(ProtocolDirection.CLIENT_TO_SERVER, operationId));
         }
         assertTrue(ProtocolFamily.CONTROL.supports(ProtocolDirection.SERVER_TO_CLIENT, 130));

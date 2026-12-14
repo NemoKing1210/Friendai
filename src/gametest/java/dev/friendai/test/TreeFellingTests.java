@@ -1,11 +1,14 @@
 package dev.friendai.test;
 
 import com.google.gson.JsonParser;
+import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.log.TaskLogEvent;
+import dev.friendai.execution.queue.Job;
+import dev.friendai.execution.queue.JobState;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
@@ -23,9 +26,11 @@ import dev.friendai.task.TaskStatus;
 import dev.friendai.world.block.BlockMatcher;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -1968,6 +1973,160 @@ public class TreeFellingTests {
             }
             h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
             h.assertTrue(trace.length() > 0, "no break observed");
+        });
+    }
+
+    /**
+     * A cut landed before the restart but never reached the queue's receipt: the tree was felled and the body carried
+     * the logs, yet the saved row still says RUNNING and the world no longer holds the trunk. Nothing measurable
+     * survives that says the effect already happened, so the reservation must be parked — not re-queued, and above
+     * all not felled again wherever an ordinary search would find the next oak.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void restartAfterEffectBeforeAckDoesNotHarvestTwice(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ReservedWorkRestartFixtures.oak(h, new BlockPos(9, 2, 9));
+        // A neighbour an ordinary search would pick as soon as the reserved row turned into a plain fell_tree call.
+        ReservedWorkRestartFixtures.oak(h, new BlockPos(4, 2, 12));
+        BlockPos base = h.absolutePos(new BlockPos(9, 2, 9));
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity original = ReservedWorkRestartFixtures.wired(h, new BlockPos(4, 2, 4), owner.getUUID());
+        long jobId = ReservedWorkRestartFixtures.reserve(original, base, owner.getUUID());
+        TeamAssignment.WorkTarget target =
+                ReservedWorkRestartFixtures.targetOf(ReservedWorkRestartFixtures.job(original, jobId));
+
+        // The effect happened, then the body died before it could write the receipt: the row is still running, the
+        // task never saved a checkpoint, and the world no longer holds the trunk. Nothing measurable survives that
+        // says the effect landed, so the reservation must be parked rather than repeated somewhere.
+        original.executionCoordinator().queue().markRunning(jobId);
+        ReservedWorkRestartFixtures.clear(h, ReservedWorkRestartFixtures.column(base));
+        h.assertTrue(ReservedWorkRestartFixtures.standing(h, target) == 0, "the fixture's tree is gone");
+        String stored = ReservedWorkRestartFixtures.save(original);
+        original.discard();
+
+        ReservedWorkRestartFixtures.Loaded loaded =
+                ReservedWorkRestartFixtures.reload(h, owner.getUUID(), new BlockPos(4, 2, 4), stored);
+        CompanionEntity restored = loaded.body();
+        Job row = ReservedWorkRestartFixtures.byTarget(restored, target);
+        h.assertTrue(
+                row.state() == JobState.CANCELLED && Job.UNREADABLE_PROGRESS_RESULT.equals(row.result()),
+                "a reservation whose effect cannot be proven is parked for the owner: " + row.state() + " / "
+                        + row.result());
+        h.assertTrue(
+                loaded.report().rejected().stream().anyMatch(line -> line.contains("needs a decision")),
+                "the restore says why the work is held: " + loaded.report().rejected());
+        h.assertTrue(restored.executionCoordinator().current().isEmpty(), "nothing is felled in the tree's place");
+        h.succeedWhen(() -> {
+            restored.executionCoordinator().tick();
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.carriedOak(restored),
+                    0,
+                    "the reloaded body harvested nothing, so the neighbour stands and no second harvest happened");
+            h.assertValueEqual(
+                    h.getBlockState(new BlockPos(4, 2, 12)).is(Blocks.OAK_LOG), true, "the neighbour still stands");
+        });
+    }
+
+    /**
+     * A saved reservation whose world the restore cannot read: the recorded target names another dimension, exactly
+     * like a worker whose body is not in the tree's world (an unloaded worker re-checked from elsewhere). "Cannot
+     * tell" is never "gone", so the reservation is parked for the owner, the row keeps its exact footprint, and no
+     * tree of this world is felled in its place.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void reloadReconcilesUnloadedWorkerBeforeReplacement(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ReservedWorkRestartFixtures.oak(h, new BlockPos(10, 2, 10));
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity original = ReservedWorkRestartFixtures.wired(h, new BlockPos(4, 2, 4), owner.getUUID());
+        BlockPos base = h.absolutePos(new BlockPos(10, 2, 10));
+        String elsewhere = h.getLevel().dimension().identifier().toString().equals("minecraft:overworld")
+                ? "minecraft:the_nether"
+                : "minecraft:overworld";
+        long jobId = original.executionCoordinator()
+                .queue()
+                .addDirect(new dev.friendai.execution.queue.QueuedStep(
+                        "fell_tree",
+                        dev.friendai.features.mining.minecraft.tool.GatheringTools.assignedFellArgs(
+                                elsewhere, base, ReservedWorkRestartFixtures.column(base), "minecraft:oak_log"),
+                        null,
+                        List.of(),
+                        dev.friendai.execution.queue.GuardAction.WAIT,
+                        dev.friendai.execution.queue.FailurePolicy.STOP_PLAN,
+                        1,
+                        List.of(),
+                        owner.getUUID(),
+                        false))
+                .id();
+        TeamAssignment.WorkTarget target =
+                ReservedWorkRestartFixtures.targetOf(ReservedWorkRestartFixtures.job(original, jobId));
+        String stored = ReservedWorkRestartFixtures.save(original);
+        original.discard();
+
+        ReservedWorkRestartFixtures.Loaded loaded =
+                ReservedWorkRestartFixtures.reload(h, owner.getUUID(), new BlockPos(4, 2, 4), stored);
+        Job row = ReservedWorkRestartFixtures.byTarget(loaded.body(), target);
+        h.assertTrue(
+                row.state() == JobState.CANCELLED && Job.UNREADABLE_PROGRESS_RESULT.equals(row.result()),
+                "an unreadable reservation is parked, never reclaimed: " + row.state() + " / " + row.result());
+        h.assertValueEqual(
+                ReservedWorkRestartFixtures.standing(h, target),
+                4,
+                "nothing of the standing tree is cut while the reservation waits for its own world");
+        h.assertTrue(
+                loaded.report().rejected().stream().anyMatch(line -> line.contains("needs a decision")),
+                "the restore says why the work waits: " + loaded.report().rejected());
+        h.succeedWhen(() -> {
+            loaded.body().executionCoordinator().tick();
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.carriedOak(loaded.body()),
+                    0,
+                    "no tree of this world stands in for the one the reservation named");
+        });
+    }
+
+    /**
+     * A body that died keeps its reserved assignment on the replacement: the death carry is the same body codec a
+     * reload uses, so the reserved row arrives with the queue, is reconciled against the still-standing tree and
+     * comes back as work the new body may start on its own. A separate independent order on the same body rides
+     * along untouched.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void coordinatorRespawnKeepsWorkerAssignments(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "respawn-worker", 2, 2, 2, true).player();
+        ReservedWorkRestartFixtures.oak(h, new BlockPos(10, 2, 10));
+        UUID body = owner.getUUID();
+        CompanionEntity original = ReservedWorkRestartFixtures.wired(h, new BlockPos(4, 2, 4), body);
+        BlockPos base = h.absolutePos(new BlockPos(10, 2, 10));
+        long reserved = ReservedWorkRestartFixtures.reserve(original, base, body);
+        TeamAssignment.WorkTarget target =
+                ReservedWorkRestartFixtures.targetOf(ReservedWorkRestartFixtures.job(original, reserved));
+        long independent = ReservedWorkRestartFixtures.stay(original, body, 60);
+        net.minecraft.nbt.CompoundTag carry = original.captureCarry();
+        original.discard();
+
+        CompanionEntity respawned = ReservedWorkRestartFixtures.wired(h, new BlockPos(3, 2, 3), body);
+        respawned.restoreCarry(carry);
+        Job restored = ReservedWorkRestartFixtures.byTarget(respawned, target);
+        h.assertTrue(
+                restored.state() == JobState.PENDING || restored.state() == JobState.RUNNING,
+                "the respawned worker keeps its reserved assignment: " + restored.state());
+        h.assertTrue(
+                respawned.executionCoordinator().queue().job(independent).isPresent(),
+                "an independent order on the same body survives the death untouched");
+        // The restored factory is the real fell_tree one, so the replacement body can finish the reservation itself.
+        h.succeedWhen(() -> {
+            respawned.executionCoordinator().tick();
+            Job row = respawned.executionCoordinator().queue().job(reserved).orElseThrow();
+            h.assertTrue(
+                    row.state() != JobState.FAILED && row.state() != JobState.CANCELLED,
+                    "the new body refused its assignment: " + row.result());
+            if (row.state() != JobState.DONE) return;
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, target), 0, "the reserved tree was felled by the new body");
+            h.assertTrue(ReservedWorkRestartFixtures.carriedOak(respawned) > 0, "the new body carries its logs");
         });
     }
 

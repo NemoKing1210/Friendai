@@ -322,11 +322,14 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Places tab: Delete asks "Sure?" and removes the place only on the second click; the row disappears and the status line names what was forgotten.
 - [ ] Places tab at GUI scales 1-4 in English and Russian: badges, rows, the rename field and both buttons do not overlap, and every label is translated.
 - [ ] Places turned off on the server (`places.enabled: false`, `/friendai reload`): the tab shows the notice instead of rows.
-- [ ] Companions tab with two or more companions: every row shows its outfit dot, name, whether it is in the world and its activity; the arrow keys move the selection, a row scrolls into view, a long name is clipped with the full text in a tooltip, and the tab is readable at GUI scales 1–4 in English and Russian.
-- [ ] Companions tab: Call on an away companion brings it or says it is loading; Teleport on a present one moves only that one; Dismiss asks "Dismiss <name>? This cannot be undone." and removes only that one after Confirm.
-- [ ] Companions tab: with the roster at the server limit (`companion.maxPerOwner`), the Create button is disabled and the count line reads "10 of 10 companions"; at the limit of 0 it reads "N companions, no limit" and Create stays enabled.
-- [ ] Companions tab: with more than 32 companions, scrolling to the end loads the next page; creating a companion while the tab is open refreshes the rows without losing the selected one.
-- [ ] Companions tab against an older server without the roster capability: the tab is absent and every other tab works as before.
+- [ ] Companion strip with two or more companions: one tab per companion sits across the top of the menu with a presence dot and the name; the selected tab carries an accent underline; hovering shows the full name and its state; a long name is clipped and the strip is readable at GUI scales 1–4 in English and Russian.
+- [ ] Companion strip: clicking another tab switches the whole panel to that companion (name, vitals, task, queue, goal); switching while one is working keeps both working.
+- [ ] Companion strip: Overview's Summon/Teleport/Dismiss/Stop act on the companion whose tab is selected, never on the primary; an away companion's Summon calls it or says it is loading; Dismiss asks "Dismiss <name>? This cannot be undone." and removes only that one after Confirm.
+- [ ] Companion strip: the `+` creates a companion with the next free name; at the server limit (`companion.maxPerOwner`) it is disabled and nothing is created.
+- [ ] Companion strip: with more than ten companions, the last square with `»` pages to the next tab page and wraps to the first; creating a companion while the strip is open adds its tab without losing the selected one.
+- [ ] Companion strip: after a page turn with `»`, the row stays on the page you turned to (it does not snap back to the selected companion's tab on the next frame), and the last page ends on your last companion.
+- [ ] Companion strip: the Tasks tab lists the selected companion's own finished work, and the Appearance tab renames and uploads a skin for the selected companion, not always the first one.
+- [ ] Companion strip against an older server without the roster capability: no strip is drawn and every tab shows the primary exactly as before.
 
 ## Debug overlay
 
@@ -1018,8 +1021,30 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       silence.
 - [ ] Name one companion first ("Ember, everyone come here" is not a crew line; "Everyone, Ember, come here" is
       Ember's order): the named companion takes it and no refusal appears.
+- [ ] With two players online, each leaving their companion at its default name, type "Friendai, hello" as each one:
+      each player's own nearby companion answers and the other player's does not, and neither line is dropped as
+      ambiguous.
 
 ## Saving settings keeps companion names
 
 - [ ] Create two companions whose names differ, open the settings screen, change one unrelated field and save: open
       the companion menu and check both name tags and `/friendai list`; each still shows its own name.
+
+## Two companions by voice at once, and one team line
+
+- [ ] Stand two companions side by side a few blocks apart, put on a headset, and press push-to-talk for the first
+      while the second is mid-reply: the second finishes what it was saying, the first answers in its own voice, and
+      neither reply plays from the other's position. Do the same with the roles swapped.
+- [ ] With both companions idle, say "everyone, where are you?": exactly one line says team work is not available
+      yet, and neither companion speaks or moves.
+- [ ] Address one by name by voice while the other is nearer: the named companion answers and the nearer one stays
+      silent, in both chat and speech.
+- [ ] Turn on a wake word and repeat the named order from across the room: the wake indicator arms, the line is
+      accepted under the wake word, and the same one companion answers.
+
+## An older client against a new server
+
+- [ ] Join a dedicated server running this build from a client running the previous release: the menu still opens,
+      the roster tab is absent rather than empty with broken actions, and a typed order reaches the primary companion.
+- [ ] Join with this build while the server runs the previous release: the roster tab reports the server does not
+      support it instead of sending requests, and every ordinary order still works.

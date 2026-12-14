@@ -487,6 +487,8 @@ public final class ClientRequestCodec {
             out.writeUuid(stop.target().value());
         else if (request instanceof ControlRequest.TeleportNamed teleport)
             out.writeUuid(teleport.target().value());
+        else if (request instanceof ControlRequest.SelectCompanion select)
+            out.writeUuid(select.target().value());
         else if (!(request instanceof ControlRequest.Subscribe
                 || request instanceof ControlRequest.Unsubscribe
                 || request instanceof ControlRequest.Summon
@@ -534,6 +536,7 @@ public final class ClientRequestCodec {
             case 24 -> new ControlRequest.RenameNamed(new CompanionId(in.readUuid()), in.readString(256));
             case 25 -> new ControlRequest.StopNamed(new CompanionId(in.readUuid()));
             case 26 -> new ControlRequest.TeleportNamed(new CompanionId(in.readUuid()));
+            case 27 -> new ControlRequest.SelectCompanion(new CompanionId(in.readUuid()));
             default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         };
         in.requireEnd();

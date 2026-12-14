@@ -250,9 +250,26 @@ public final class CompanionRoster {
         }
         long order = nextCreationOrder.merge(owner, 1L, Long::sum) - 1;
         String displayName = name == null || name.isBlank() ? "companion-" + order : name;
-        names.computeIfAbsent(owner, ignored -> new HashMap<>()).put(normalize(displayName), id);
+        // A load-time reconciliation must not take an address another live companion already holds: overwriting the
+        // name index would send the owner's spoken orders to the newcomer and leave the named companion unreachable.
+        // The newcomer still gets a row and its quota slot, under a name nobody answers to.
+        Map<String, CompanionId> index = names.computeIfAbsent(owner, ignored -> new HashMap<>());
+        if (index.containsKey(normalize(displayName))) {
+            displayName = unusedName(owner, index);
+        }
+        index.put(normalize(displayName), id);
         entries.put(id, new Entry(id, owner, displayName, State.PUBLISHED, order, Optional.ofNullable(body)));
         primary.putIfAbsent(owner, id);
+    }
+
+    /** A name this owner's index does not hold yet; deterministic and bounded, so exhaustion never silently fails. */
+    private String unusedName(UUID owner, Map<String, CompanionId> index) {
+        for (int suffix = 2; ; suffix++) {
+            String candidate = owner.toString().substring(0, 8) + "-" + suffix;
+            if (!index.containsKey(normalize(candidate))) {
+                return candidate;
+            }
+        }
     }
 
     /** Renames a companion, refusing a name another slot of the same owner already holds. */
