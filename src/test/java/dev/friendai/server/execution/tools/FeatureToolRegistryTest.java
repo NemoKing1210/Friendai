@@ -105,9 +105,12 @@ class FeatureToolRegistryTest {
                 "interact_entity",
                 "mount",
                 "dismount",
-                "use_block");
-        Set<String> taskNames = Set.of("turn", "emote", "sit", "wait", "interact_entity", "mount", "use_block");
-        Set<String> plannableNames = Set.of("turn", "emote", "wait", "interact_entity", "mount", "use_block");
+                "use_block",
+                "use_bucket");
+        Set<String> taskNames =
+                Set.of("turn", "emote", "sit", "wait", "interact_entity", "mount", "use_block", "use_bucket");
+        Set<String> plannableNames =
+                Set.of("turn", "emote", "wait", "interact_entity", "mount", "use_block", "use_bucket");
         Set<String> runtimeNames =
                 tools.specs().stream().map(spec -> spec.name()).collect(java.util.stream.Collectors.toSet());
         Set<String> metadataNames = registry.catalogMetadata().stream()

@@ -484,6 +484,7 @@
   "friendai.debug.step.mine_block_at": "сломать блок",
   "friendai.debug.step.place_block": "поставить блок",
   "friendai.debug.step.use_block": "использовать блок",
+  "friendai.debug.step.use_bucket": "использовать ведро",
   "friendai.debug.step.build_structure": "построить",
   "friendai.debug.step.build_special": "собрать структуру",
   "friendai.debug.step.craft_item": "скрафтить",

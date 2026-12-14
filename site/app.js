@@ -95,7 +95,7 @@ const CATS = [
     desc: "Expression and contact: looking, gesturing, sitting, riding and using entities.",
     items: [
       "look_at|Look at a target.", "point_at|Point at something.", "turn|Turn the body.", "sneak|Sneak.", "emote|Play an emote.", "sit|Sit down.",
-      "stand|Stand up.", "wait|Wait some ticks.", "swap_hands|Swap main and off hand.", "interact_entity|Use an entity.", "mount|Ride a mount.",
+      "stand|Stand up.", "wait|Wait some ticks.", "swap_hands|Swap main and off hand.", "interact_entity|Use an entity.", "use_bucket|Fill a bucket from a water source or pour it into a prepared field cell.", "mount|Ride a mount.",
       "dismount|Get off.", "set_idle_behavior|What to do when idle.", "~Single facing policy|One writer for body yaw, head and pitch." ] },
   { id: "creative", domain: "hands", name: "Creative Mode", icon: "🌟", color: COLORS.sand,
     desc: "Gated abilities for creative worlds. The owner decides; the mode revision is checked on every action.",
@@ -291,6 +291,7 @@ const CODE = {
   "wait": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/BodyTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/WaitTask.java"],
   "swap_hands": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/BodyTools.java"],
   "interact_entity": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/InteractEntityTask.java"],
+  "use_bucket": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/BucketTask.java"],
   "mount": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/MountTask.java"],
   "dismount": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java"],
   "set_idle_behavior": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/BodyTools.java"],

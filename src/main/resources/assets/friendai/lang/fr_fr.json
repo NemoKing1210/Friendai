@@ -484,6 +484,7 @@
   "friendai.debug.step.mine_block_at": "casser un bloc",
   "friendai.debug.step.place_block": "poser un bloc",
   "friendai.debug.step.use_block": "utiliser un bloc",
+  "friendai.debug.step.use_bucket": "utiliser un seau",
   "friendai.debug.step.build_structure": "construire une structure",
   "friendai.debug.step.build_special": "construire une structure spéciale",
   "friendai.debug.step.craft_item": "fabriquer un objet",

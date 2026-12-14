@@ -326,6 +326,7 @@ const RU = {
   "Wait some ticks.": "Подождать несколько тиков.",
   "Swap main and off hand.": "Поменять руки.",
   "Use an entity.": "Взаимодействовать с сущностью.",
+  "Fill a bucket from a water source or pour it into a prepared field cell.": "Набрать воду в ведро из источника или вылить её в подготовленную клетку поля.",
   "Ride a mount.": "Сесть верхом.",
   "Get off.": "Слезть.",
   "What to do when idle.": "Что делать в простое.",

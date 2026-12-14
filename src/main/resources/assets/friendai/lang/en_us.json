@@ -484,6 +484,7 @@
   "friendai.debug.step.mine_block_at": "break block",
   "friendai.debug.step.place_block": "place block",
   "friendai.debug.step.use_block": "use block",
+  "friendai.debug.step.use_bucket": "use bucket",
   "friendai.debug.step.build_structure": "build structure",
   "friendai.debug.step.build_special": "build special structure",
   "friendai.debug.step.craft_item": "craft item",

@@ -379,7 +379,15 @@ public final class ToolCatalog {
                 "swap_hands",
                 "set_idle_behavior",
                 "set_follow_distance");
-        group(metas, ToolGroup.INTERACTION, Cost.MEDIUM, "interact_entity", "mount", "dismount", "throw_item");
+        group(
+                metas,
+                ToolGroup.INTERACTION,
+                Cost.MEDIUM,
+                "interact_entity",
+                "mount",
+                "dismount",
+                "throw_item",
+                "use_bucket");
         hint(
                 metas,
                 "fell_tree",
