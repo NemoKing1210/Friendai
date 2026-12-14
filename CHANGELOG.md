@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Creating a companion with a name that contains formatting codes, line breaks or more than 32 characters is now refused with a clear message instead of being accepted and then failing to answer to its name.
 - Dismissing a companion no longer leaves its area loaded after a world restart: the game stops keeping chunks for a companion that no longer exists.
 - `/friendai list` now shows every companion, however many you have, instead of stopping at the first 32.
+- Talking to a companion by the default name no longer goes unanswered when someone else on the server has a companion with the same name: each player's line reaches their own nearby companion, and never another player's.
 
 ## [0.242.0] - 2026-12-14
 

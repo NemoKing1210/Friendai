@@ -107,11 +107,13 @@ public final class CompanionRouting {
     }
 
     /**
-     * Whether {@code name} is the companion addressed by the configured default name rather than a roster name.
+     * Whether {@code name} is the configured default name, which addresses the speaker's crew rather than one body.
      *
-     * <p>The configured name stays addressable after companions receive roster names of their own: a player who says
-     * "Friendai, follow me" is addressing their crew, not a companion called Friendai. Such a line routes by
-     * proximity exactly like an unaddressed one, and is still reported as addressed when nobody can hear it.
+     * <p>A player who says "Friendai, follow me" addresses their crew, not a companion called Friendai, and the line
+     * routes by proximity exactly like an unaddressed one. That must hold even when a body literally carries the
+     * configured name, because every default summon does: two owners on one server then always share the tag, and an
+     * explicit-address reading would make it ambiguous for both of them and drop every line either one addresses to
+     * their companion. Naming one body's own address therefore means renaming it to a roster name.
      */
     public static boolean isConfiguredName(ServerRuntime runtime, String name) {
         if (name == null || name.isBlank()) {
@@ -119,11 +121,7 @@ public final class CompanionRouting {
         }
         ServerConfig cfg = runtime.config();
         String configured = cfg == null || cfg.companion == null ? "" : cfg.companion.name;
-        if (configured == null || configured.isBlank() || !configured.strip().equalsIgnoreCase(name.strip())) {
-            return false;
-        }
-        return candidates(runtime, null).stream()
-                .noneMatch(candidate -> candidate.name().equalsIgnoreCase(name));
+        return configured != null && !configured.isBlank() && configured.strip().equalsIgnoreCase(name.strip());
     }
 
     /**

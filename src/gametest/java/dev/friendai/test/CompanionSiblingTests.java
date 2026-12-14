@@ -107,11 +107,21 @@ public class CompanionSiblingTests {
         GameTestSupport.OnlinePlayer owner = GameTestSupport.onlinePlayer(h, "sibling-owner", 2, floor + 1, 2, true);
         CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
         CompanionEntity first = manager.summon(owner.player());
+        // A default summon carries the configured crew name, which addresses the crew by proximity rather than one
+        // body. These tests address a single sibling, so the fixture gives each body a roster name of its own.
+        h.assertTrue(
+                manager.rename(owner.id(), first.companionId().orElseThrow(), "Ash")
+                        instanceof CompanionControlResult.Ok,
+                "the first body takes a name of its own");
         var second = manager.create(owner.player(), null);
         h.assertTrue(
                 second.created(),
                 "the second companion must be admitted: " + second.reason().orElse("ok"));
         CompanionEntity secondBody = second.body().orElseThrow();
+        h.assertTrue(
+                manager.rename(owner.id(), secondBody.companionId().orElseThrow(), "Briar")
+                        instanceof CompanionControlResult.Ok,
+                "the second body takes a name of its own");
         h.assertValueEqual(secondBody.ownerUuid(), owner.id(), "the sibling belongs to the same owner");
         h.assertTrue(first != secondBody, "the two companions are distinct bodies");
         return new Crew(new Pair(owner.player(), first, secondBody), owner);
@@ -197,6 +207,46 @@ public class CompanionSiblingTests {
             h.assertTrue(ownScript.requests.isEmpty(), "an ambiguous address reached the speaker's namesake");
             h.assertTrue(otherScript.requests.isEmpty(), "an ambiguous address reached the other owner's namesake");
             h.succeed();
+        });
+    }
+
+    /**
+     * The configured name is a crew address even when bodies literally bear it. Every default summon takes the
+     * owner's configured name, so two owners on one server necessarily have companions with the same tag; if that
+     * name counted as an explicit address, "Friendai, hi" would be ambiguous for everyone and no default-named
+     * companion could ever be spoken to. Each speaker must reach their own body, and nobody else's.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void theConfiguredNameReachesTheSpeakersOwnCrewDespiteTheSharedTag(GameTestHelper h) {
+        int floor = 42;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer speaker = GameTestSupport.onlinePlayer(h, "crew-name-speaker", 2, floor + 1, 2, true)
+                .player();
+        ServerPlayer neighbour = GameTestSupport.onlinePlayer(h, "crew-name-neighbour", 5, floor + 1, 5, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity own = manager.summon(speaker);
+        CompanionEntity other = manager.summon(neighbour);
+        String configured = runtime(h).companionName(speaker.getUUID());
+        h.assertValueEqual(own.getName().getString(), configured, "a default summon takes the configured name");
+        h.assertValueEqual(other.getName().getString(), configured, "the other owner's default summon shares that tag");
+        Script ownScript = new Script("own");
+        Script otherScript = new Script("other");
+        RecordingSpeaker ownHeard = new RecordingSpeaker();
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(own.companionId().orElseThrow(), ownScript);
+        sessions.setSpeakerWrapper(own.companionId().orElseThrow(), real -> ownHeard);
+        sessions.setGatewayOverride(other.companionId().orElseThrow(), otherScript);
+        sessions.setSpeakerWrapper(other.companionId().orElseThrow(), real -> new RecordingSpeaker());
+        String order = "tell me what you see";
+
+        ChatRouter.onChat(runtime(h), speaker, configured + ", " + order);
+
+        h.succeedWhen(() -> {
+            h.assertValueEqual(carrying(ownScript.requests, order), 1L, "the speaker's own body hears the line once");
+            h.assertValueEqual(
+                    carrying(otherScript.requests, order), 0L, "the name must never reach another owner's body");
+            h.assertTrue(!ownHeard.said.isEmpty(), "the addressed body answers instead of being dropped as ambiguous");
         });
     }
 
