@@ -616,6 +616,7 @@ public final class CompanionManager {
         companion.setOwner(ownerId);
         companion.bindCompanionId(id);
         companion.applyName(name);
+        companion.setBundledSkin(BundledCompanionSkin.random(companion.getRandom()));
         // Record the body the slot expects before insertion, so a load callback from anything else is refused.
         store.expectBody(id, companion.getUUID());
         BlockPos spot = requireSafeSpot ? createSpawnSpot(level, owner) : spawnSpot(level, owner);

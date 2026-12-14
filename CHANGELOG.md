@@ -17,6 +17,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Each new companion gets one of seven outfit colors at random. All seven share the same face, and the companion keeps its color after a reload or respawn.
+
 - Your companion menu has a new **Companions** tab: every companion you have, one row each, with an outfit dot, whether it is in the world right now and what it is doing (idle, working, paused or not loaded). Pick a row with the pointer or the arrow keys and use Call, Teleport or Dismiss on that one companion; Dismiss asks for confirmation first. The tab pages through a large roster rather than loading it all at once, and a change to the list, such as a new companion or a rename, refreshes the rows without losing your place.
 - You can now create more companions from the menu and from `/friendai create <name>`. The tab shows how many of your allowance you are using and offers a Create button that is disabled once the limit is reached; each new companion is admitted by the server before a body appears, so a full roster or an unsafe spot is refused with a clear message instead of a half-created companion.
 

@@ -1,7 +1,9 @@
 package dev.friendai.test;
 
+import dev.friendai.entity.BundledCompanionSkin;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.appearance.SkinHash;
 import dev.friendai.features.appearance.SkinImage;
 import dev.friendai.foundation.limits.RateLimiter;
@@ -14,12 +16,17 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
 
 /** Menu rename and custom skins: the requests a player sends from the Appearance tab. */
 public class SkinRenameTests {
@@ -108,6 +115,47 @@ public class SkinRenameTests {
     }
 
     // --- skins ---
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void new_companions_get_random_bundled_skins(GameTestHelper h) {
+        GameTestSupport.platformAt(h, FLOOR, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 8, FLOOR + 1, 8);
+        var manager = GameTestSupport.runtime(h).companions();
+        var seen = EnumSet.noneOf(BundledCompanionSkin.class);
+        for (int attempt = 0; attempt < 16 && seen.size() < 2; attempt++) {
+            CompanionEntity companion = manager.create(owner, null).body().orElseThrow();
+            seen.add(companion.syncedBundledSkin());
+            h.assertTrue(manager.dismiss(owner), "the new companion can be dismissed before the next creation");
+        }
+        h.assertTrue(seen.size() > 1, "creation can choose more than one bundled skin");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void bundled_skin_survives_save_and_replacement(GameTestHelper h) {
+        CompanionEntity companion = FriendaiEntities.COMPANION.create(h.getLevel(), EntitySpawnReason.COMMAND);
+        companion.setBundledSkin(BundledCompanionSkin.VIOLET);
+        TagValueOutput output = TagValueOutput.createWithContext(
+                ProblemReporter.DISCARDING, h.getLevel().registryAccess());
+        companion.saveWithoutId(output);
+        var tag = output.buildResult();
+
+        CompanionEntity loaded = FriendaiEntities.COMPANION.create(h.getLevel(), EntitySpawnReason.COMMAND);
+        loaded.load(
+                TagValueInput.create(ProblemReporter.DISCARDING, h.getLevel().registryAccess(), tag));
+        h.assertValueEqual(loaded.syncedBundledSkin(), BundledCompanionSkin.VIOLET, "the world save keeps the skin");
+
+        CompanionEntity replacement = FriendaiEntities.COMPANION.create(h.getLevel(), EntitySpawnReason.COMMAND);
+        replacement.restoreCarry(loaded.captureCarry());
+        h.assertValueEqual(
+                replacement.syncedBundledSkin(), BundledCompanionSkin.VIOLET, "a replacement body keeps the skin");
+
+        tag.remove("BundledSkin");
+        loaded.load(
+                TagValueInput.create(ProblemReporter.DISCARDING, h.getLevel().registryAccess(), tag));
+        h.assertValueEqual(loaded.syncedBundledSkin(), BundledCompanionSkin.GREEN, "old saves keep the original skin");
+        h.succeed();
+    }
 
     private record Sent(ServerPlayer player, SkinS2CPayload payload) {}
 
@@ -211,11 +259,13 @@ public class SkinRenameTests {
     public void skin_reset_clears_hash_and_store(GameTestHelper h) {
         ServerPlayer owner = skinOwner(h);
         CompanionEntity companion = GameTestSupport.runtime(h).companions().summon(owner);
+        BundledCompanionSkin bundledSkin = companion.syncedBundledSkin();
         upload(h, owner, skinPng(30), true);
         upload(h, owner, new byte[0], false);
 
         afterSkinWork(h, () -> {
             h.assertTrue(companion.getSkinHash().isEmpty(), "the hash is cleared");
+            h.assertValueEqual(companion.syncedBundledSkin(), bundledSkin, "reset reveals the assigned bundled skin");
             h.assertFalse(companion.isSlimSkin(), "the model is cleared");
             h.assertTrue(
                     GameTestSupport.runtime(h).skins().load(owner.getUUID()).isEmpty(), "the stored skin is removed");

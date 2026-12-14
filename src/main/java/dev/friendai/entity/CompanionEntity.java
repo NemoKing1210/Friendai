@@ -138,6 +138,9 @@ public class CompanionEntity extends PathfinderMob {
     private static final EntityDataAccessor<Boolean> DATA_OUTLINE =
             SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.BOOLEAN);
 
+    private static final EntityDataAccessor<Integer> DATA_BUNDLED_SKIN =
+            SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
+
     private final dev.friendai.features.social.MoodModel moodModel = new dev.friendai.features.social.MoodModel();
     private final dev.friendai.features.social.BondLedger bondLedger = new dev.friendai.features.social.BondLedger();
     /** The bond is read from the owner's memory book once, on first use, and written back after every change. */
@@ -283,6 +286,7 @@ public class CompanionEntity extends PathfinderMob {
         builder.define(DATA_OWNER, "");
         builder.define(DATA_MOOD, 0);
         builder.define(DATA_OUTLINE, false);
+        builder.define(DATA_BUNDLED_SKIN, BundledCompanionSkin.GREEN.ordinal());
     }
     /** The companion's experience; after changing it directly call {@link #syncExperience()}. */
     public ExperienceModel experience() {
@@ -354,6 +358,14 @@ public class CompanionEntity extends PathfinderMob {
     public void setSkin(String hash, boolean slim) {
         entityData.set(DATA_SKIN, hash);
         entityData.set(DATA_SLIM, slim);
+    }
+
+    public BundledCompanionSkin syncedBundledSkin() {
+        return BundledCompanionSkin.byIndex(entityData.get(DATA_BUNDLED_SKIN));
+    }
+
+    public void setBundledSkin(BundledCompanionSkin skin) {
+        entityData.set(DATA_BUNDLED_SKIN, skin.ordinal());
     }
     /** True while the brain is waiting for the model; the client draws a thought bubble above the head. */
     public boolean isThinking() {

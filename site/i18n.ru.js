@@ -568,7 +568,7 @@ const RU = {
   "Hold reason": "Причина простоя",
   "The Control tab says why nothing runs: your pause, owner away, your stop, or a temporary hold such as combat.": "Вкладка «Контроль» объясняет, почему ничего не выполняется: ваша пауза, хозяин не в игре, ваша остановка или временное удержание, например бой.",
   "Appearance": "Внешний вид",
-  "Name and custom skin.": "Имя и свой скин.",
+  "Name, a random bundled outfit color for each new companion, and custom skins.": "Имя, случайный цвет одежды у каждого нового компаньона и возможность загрузить свой скин.",
   "Traders": "Торговцы",
   "Known trades.": "Известные сделки.",
   "Log and Debug": "Лог и отладка",

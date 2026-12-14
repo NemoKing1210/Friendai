@@ -156,7 +156,7 @@ const CATS = [
     desc: "A tabbed control screen. The companion keeps working while it is open. The separate inventory view holds the companion until it closes.",
     items: [
       "~Overview|Status, health, hunger, task.", "~Toggles|Per-companion switches.", "~Tasks|Queue and history.", "~Memory|Browse and forget.", "~Skills|Instruction skills.",
-      "~Places|Rename or forget places.", "~Map|Explored cells, sites and roads, never the full grid.", "~Plan controls|Pause, resume or defer the first plan from the menu.", "~Hold reason|The Control tab says why nothing runs: your pause, owner away, your stop, or a temporary hold such as combat.", "~Appearance|Name and custom skin.", "~Traders|Known trades.", "~Log and Debug|Operator-only brain log with trace and execution prefixes, plus the incident bundle.", "~Settings screen|YACL, optional." ] }
+      "~Places|Rename or forget places.", "~Map|Explored cells, sites and roads, never the full grid.", "~Plan controls|Pause, resume or defer the first plan from the menu.", "~Hold reason|The Control tab says why nothing runs: your pause, owner away, your stop, or a temporary hold such as combat.", "~Appearance|Name, a random bundled outfit color for each new companion, and custom skins.", "~Traders|Known trades.", "~Log and Debug|Operator-only brain log with trace and execution prefixes, plus the incident bundle.", "~Settings screen|YACL, optional." ] }
 ];
 
 /* ================= CODE LOCATIONS ================= */
