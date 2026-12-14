@@ -88,6 +88,12 @@ tasks.named('runGameTest') {
 	if (gameTestFilter.isPresent()) {
 		systemProperty "fabric-api.gametest.filter", gameTestFilter.get()
 	}
+	// Opt-in benchmark harnesses (TeamBenchmarkTests) read this like the engine's FRIENDAI_BENCHMARK harnesses; the
+	// GameTest JVM is a separate process, so the Gradle property has to cross the boundary explicitly.
+	def benchmark = providers.systemProperty("friendai.benchmark")
+	if (benchmark.isPresent()) {
+		systemProperty "friendai.benchmark", benchmark.get()
+	}
 	// Mock players have no client to negotiate the Friendai protocol with; see ServerProtocolConnections.join.
 	systemProperty "friendai.gametest.tolerateUnnegotiatedPeers", "true"
 }

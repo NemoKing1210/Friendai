@@ -152,7 +152,8 @@
 				"SoakTests",
 				"SocialBondTests",
 				"SocialOpeningTests",
-				"MetricsSoakTests"
+				"MetricsSoakTests",
+				"TeamBenchmarkTests"
 			]
 		}
 	]

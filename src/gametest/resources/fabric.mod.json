@@ -127,6 +127,7 @@
 			"dev.friendai.test.SocialBondTests",
 			"dev.friendai.test.SocialOpeningTests",
 			"dev.friendai.test.MetricsSoakTests",
+			"dev.friendai.test.TeamBenchmarkTests",
 			"dev.friendai.test.TaskFaceTests",
 			"dev.friendai.test.PauseWorkTests",
 			"dev.friendai.test.MovementHandoffTests",
