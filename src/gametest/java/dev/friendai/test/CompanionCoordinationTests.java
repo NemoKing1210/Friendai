@@ -2,6 +2,7 @@ package dev.friendai.test;
 
 import com.google.gson.JsonObject;
 import dev.friendai.agent.coordination.HandoffRequest;
+import dev.friendai.agent.coordination.HandoffRun;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.llm.model.ToolCall;
@@ -24,9 +25,11 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.coordination.minecraft.task.HandoffThrowTask;
 import dev.friendai.features.memory.minecraft.tool.MemoryAccess;
 import dev.friendai.features.mining.minecraft.tool.GatheringTools;
 import dev.friendai.server.agent.coordination.ServerCoordination;
+import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.task.TaskStatus;
@@ -45,8 +48,10 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Claims are derived from the other companion's live queue; help requests are bounded and decline cleanly. A team
@@ -308,24 +313,23 @@ public class CompanionCoordinationTests {
         h.succeed();
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 80)
-    public void aConsentedHandoffMovesTheExactQuantityOnce(GameTestHelper h) {
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aConsentedHandoffThrowsTheExactQuantityAndTheOtherPicksItUp(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
-        ServerPlayer a =
-                GameTestSupport.onlinePlayer(h, "handoff-a", 2, 2, 2, true).player();
-        ServerPlayer b =
-                GameTestSupport.onlinePlayer(h, "handoff-b", 5, 2, 2, true).player();
+        GameTestSupport.OnlinePlayer a = GameTestSupport.onlinePlayer(h, "handoff-a", 2, 2, 2, true);
+        GameTestSupport.OnlinePlayer b = GameTestSupport.onlinePlayer(h, "handoff-b", 6, 2, 2, true);
         CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
-        manager.summon(a);
-        manager.summon(b);
-        var source = manager.find(a.getUUID()).orElseThrow();
-        var target = manager.find(b.getUUID()).orElseThrow();
+        CompanionEntity source = manager.summon(a.player());
+        CompanionEntity target = manager.summon(b.player());
+        // Both bodies stand at the meeting point with a gap the giver must close on foot before it throws.
+        teleport(h, source, 2, 2, 2);
+        teleport(h, target, 5, 2, 2);
         source.inventory().addItem(new ItemStack(Items.OAK_LOG, 10));
         ItemMatcher logs = ItemMatcher.parse("minecraft:oak_log").orElseThrow();
 
-        com.google.gson.JsonObject offer = new com.google.gson.JsonObject();
-        offer.addProperty("owner", b.getName().getString());
+        JsonObject offer = new JsonObject();
+        offer.addProperty("owner", b.player().getName().getString());
         offer.addProperty("item", "minecraft:oak_log");
         offer.addProperty("count", 6);
         offer.addProperty("x", source.blockPosition().getX());
@@ -334,46 +338,61 @@ public class CompanionCoordinationTests {
         ToolResult offered = GameTestToolRegistry.create(source, () -> 16, MemoryAccess.DISABLED)
                 .bind(source)
                 .execute(
-                        new dev.friendai.agent.llm.model.ToolCall(
-                                "test", "offer_handoff", offer, offer.toString(), null),
-                        new Caller(a.getUUID(), a.getName().getString(), AccessLevel.OWNER));
+                        new ToolCall("test", "offer_handoff", offer, offer.toString(), null),
+                        new Caller(a.id(), a.player().getName().getString(), AccessLevel.OWNER));
         h.assertFalse(offered.error(), offered.content());
         h.assertValueEqual(
                 runtime.coordination()
-                        .openHandoffsFor(b.getUUID(), runtime.coordination().clock())
+                        .openHandoffsFor(b.id(), runtime.coordination().clock())
                         .size(),
                 1,
                 "one open handoff");
 
-        com.google.gson.JsonObject accept = new com.google.gson.JsonObject();
-        accept.addProperty("owner", a.getName().getString());
+        JsonObject accept = new JsonObject();
+        accept.addProperty("owner", a.player().getName().getString());
         ToolResult accepted = GameTestToolRegistry.create(target, () -> 16, MemoryAccess.DISABLED)
                 .bind(target)
                 .execute(
-                        new dev.friendai.agent.llm.model.ToolCall(
-                                "test", "accept_handoff", accept, accept.toString(), null),
-                        new Caller(b.getUUID(), b.getName().getString(), AccessLevel.OWNER));
+                        new ToolCall("test", "accept_handoff", accept, accept.toString(), null),
+                        new Caller(b.id(), b.player().getName().getString(), AccessLevel.OWNER));
         h.assertFalse(accepted.error(), accepted.content());
-        h.assertValueEqual(InventoryOps.count(source.inventory(), logs), 4, "source keeps the rest");
-        h.assertValueEqual(InventoryOps.count(target.inventory(), logs), 6, "target receives exactly six");
         h.assertTrue(
                 runtime.coordination()
-                        .openHandoffsFor(b.getUUID(), runtime.coordination().clock())
+                        .openHandoffsFor(b.id(), runtime.coordination().clock())
                         .isEmpty(),
-                "the offer is consumed");
-        ToolResult retried = GameTestToolRegistry.create(target, () -> 16, MemoryAccess.DISABLED)
-                .bind(target)
-                .execute(
-                        new dev.friendai.agent.llm.model.ToolCall(
-                                "test", "accept_handoff", accept, accept.toString(), null),
-                        new Caller(b.getUUID(), b.getName().getString(), AccessLevel.OWNER));
-        h.assertTrue(retried.error(), "a consumed handoff cannot be replayed");
-        h.assertValueEqual(InventoryOps.count(source.inventory(), logs), 4, "a retry does not move more");
-        h.assertValueEqual(InventoryOps.count(target.inventory(), logs), 6, "a retry does not move more");
-        h.succeed();
+                "the offer is consumed when the physical attempt starts");
+        // Nothing has moved yet: the giving companion still walks over with its stock.
+        h.assertValueEqual(
+                InventoryOps.count(source.inventory(), logs), 10, "the source keeps its stock until it throws");
+        h.assertValueEqual(
+                InventoryOps.count(target.inventory(), logs), 0, "the target bag is untouched before pickup");
+
+        boolean[] retried = {false};
+        TaskTrace.of(h, source.executionCoordinator(), source).succeedWhen(() -> {
+            source.executionCoordinator().tick();
+            target.executionCoordinator().tick();
+            h.assertValueEqual(
+                    InventoryOps.count(target.inventory(), logs), 6, "the other companion picked up exactly six");
+            h.assertValueEqual(InventoryOps.count(source.inventory(), logs), 4, "the source paid exactly six once");
+            h.assertTrue(
+                    h.getLevel()
+                            .getEntitiesOfClass(
+                                    ItemEntity.class,
+                                    source.getBoundingBox().inflate(12),
+                                    e -> e.getItem().is(Items.OAK_LOG))
+                            .isEmpty(),
+                    "no handover log stayed on the ground");
+            if (!retried[0]) {
+                ToolResult again = call(target, b.player(), "accept_handoff", accept);
+                h.assertTrue(again.error(), "a consumed handoff cannot be replayed");
+                retried[0] = true;
+            }
+            h.assertValueEqual(InventoryOps.count(source.inventory(), logs), 4, "a retry does not move more");
+            h.assertValueEqual(InventoryOps.count(target.inventory(), logs), 6, "a retry does not move more");
+        });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void handoffFailuresKeepBothInventoriesAndTheOffer(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         var runtime = GameTestSupport.runtime(h);
@@ -381,6 +400,8 @@ public class CompanionCoordinationTests {
         var b = GameTestSupport.onlinePlayer(h, "transfer-to", 5, 2, 2, true);
         var source = runtime.companions().summon(a.player());
         var target = runtime.companions().summon(b.player());
+        teleport(h, source, 2, 2, 2);
+        teleport(h, target, 4, 2, 2);
         long now = runtime.coordination().clock();
         var pos = source.blockPosition();
         var logs = ItemMatcher.parse("minecraft:oak_log").orElseThrow();
@@ -419,7 +440,7 @@ public class CompanionCoordinationTests {
         target.inventory().setItem(1, new ItemStack(Items.OAK_LOG, 61));
         h.assertTrue(
                 call(target, b.player(), "accept_handoff", accept).error(),
-                "three compatible slots cannot hold six logs");
+                "a free slot is needed beside two full named stacks");
         h.assertValueEqual(InventoryOps.count(source.inventory(), logs), 10, "partial room moves nothing");
         h.assertValueEqual(InventoryOps.count(target.inventory(), logs), 123, "neither destination stack changes");
         h.assertTrue(
@@ -430,10 +451,54 @@ public class CompanionCoordinationTests {
         h.assertFalse(
                 call(target, b.player(), "accept_handoff", accept).error(),
                 "freeing enough compatible space allows retry");
-        h.assertValueEqual(source.inventory().getItem(0).getCount(), 4, "source paid exactly six");
-        h.assertValueEqual(target.inventory().getItem(1).getCount(), 63, "target got exactly six");
-        h.assertTrue(ItemStack.matches(target.inventory().getItem(0), named), "named stack stays separate");
-        h.assertTrue(call(target, b.player(), "accept_handoff", accept).error(), "successful transfer cannot replay");
+        h.assertTrue(call(target, b.player(), "accept_handoff", accept).error(), "successful attempt cannot replay");
+        TaskTrace.of(h, source.executionCoordinator(), source).succeedWhen(() -> {
+            source.executionCoordinator().tick();
+            target.executionCoordinator().tick();
+            h.assertValueEqual(source.inventory().getItem(0).getCount(), 4, "source paid exactly six");
+            h.assertValueEqual(InventoryOps.count(target.inventory(), logs), 125, "target picked up exactly six");
+            h.assertTrue(ItemStack.matches(target.inventory().getItem(0), named), "named stack stays separate");
+        });
+    }
+
+    /** A creative giver refuses before the offer is consumed, so the same handoff can still be accepted later. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
+    public void creativeGiverRefusesWithoutEatingTheOffer(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var a = GameTestSupport.onlinePlayer(h, "creative-from", 2, 2, 2, true);
+        var b = GameTestSupport.onlinePlayer(h, "creative-to", 5, 2, 2, true);
+        var source = runtime.companions().summon(a.player());
+        var target = runtime.companions().summon(b.player());
+        source.inventory().setItem(0, new ItemStack(Items.OAK_LOG, 10));
+        var pos = source.blockPosition();
+        long now = runtime.coordination().clock();
+        var offer = new HandoffRequest(
+                a.id(),
+                b.id(),
+                "minecraft:oak_log",
+                6,
+                h.getLevel().dimension().identifier().toString(),
+                pos.getX(),
+                pos.getY(),
+                pos.getZ(),
+                now + 100);
+        h.assertTrue(runtime.coordination().offerHandoff(offer), "offer is open");
+
+        runtime.companionLife().setCreativeMode(a.id(), true);
+        source.syncCreativeModePreference();
+        h.assertTrue(source.creativeMode(), "the giving companion is in creative mode");
+        var accept = new JsonObject();
+        accept.addProperty("owner", a.player().getName().getString());
+        h.assertTrue(call(target, b.player(), "accept_handoff", accept).error(), "creative mode refuses the throw");
+        h.assertTrue(
+                runtime.coordination().openHandoffsFor(b.id(), now).contains(offer),
+                "the refusal leaves the offer open for a later acceptance");
+        h.assertValueEqual(source.inventory().countItem(Items.OAK_LOG), 10, "the source paid nothing");
+        h.assertTrue(
+                !source.executionCoordinator().hasWork(),
+                "no throw starts after the refusal: "
+                        + source.executionCoordinator().currentToolName());
         h.succeed();
     }
 
@@ -516,7 +581,7 @@ public class CompanionCoordinationTests {
         h.succeed();
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
     public void liveHandoffNoticesAllowAnExplicitDecisionButNeverReplay(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         var runtime = GameTestSupport.runtime(h);
@@ -524,6 +589,8 @@ public class CompanionCoordinationTests {
         var b = GameTestSupport.onlinePlayer(h, "decide-to", 5, 2, 2, true);
         var source = runtime.companions().summon(a.player());
         var target = runtime.companions().summon(b.player());
+        teleport(h, source, 2, 2, 2);
+        teleport(h, target, 4, 2, 2);
         source.inventory().setItem(0, new ItemStack(Items.OAK_LOG, 10));
         long now = runtime.coordination().clock();
         var expiring = offer(a, b, source, now + 1);
@@ -558,15 +625,226 @@ public class CompanionCoordinationTests {
             h.assertValueEqual(details[7], 5L, "notice shows seconds before expiry");
             String accept = action(liveNotice, "accept");
             command(b.player(), accept);
-            h.assertValueEqual(target.inventory().getItem(0).getCount(), 6, "explicit acceptance transfers the offer");
-            h.assertValueEqual(source.inventory().getItem(0).getCount(), 4, "the sender retains the balance");
-            command(b.player(), accept);
-            var reloaded = new ServerCoordination(runtime);
-            h.assertFalse(
-                    reloaded.answer(b.player(), live.id(), true), "a fresh coordination book rejects a live stale id");
-            h.assertValueEqual(target.inventory().getItem(0).getCount(), 6, "replay and restart move nothing");
+            h.assertValueEqual(
+                    source.inventory().getItem(0).getCount(), 10, "acceptance starts the walk without moving items");
+            h.assertTrue(target.inventory().isEmpty(), "acceptance moves nothing into the target bag");
+            boolean[] replayed = {false};
+            TaskTrace.of(h, source.executionCoordinator(), source).succeedWhen(() -> {
+                source.executionCoordinator().tick();
+                target.executionCoordinator().tick();
+                h.assertValueEqual(target.inventory().getItem(0).getCount(), 6, "the receiver picked up the offer");
+                h.assertValueEqual(source.inventory().getItem(0).getCount(), 4, "the sender retains the balance");
+                if (!replayed[0]) {
+                    command(b.player(), accept);
+                    var reloaded = new ServerCoordination(runtime);
+                    h.assertFalse(reloaded.answer(b.player(), live.id(), true), "a fresh book rejects a live stale id");
+                    replayed[0] = true;
+                }
+                h.assertValueEqual(target.inventory().getItem(0).getCount(), 6, "replay and restart move nothing");
+            });
+        });
+    }
+
+    /**
+     * An accepted offer stopped before the throw leaves both bags untouched and places nothing: the task only debits
+     * the bag at the instant the world accepts the drops.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void aStoppedHandoffNeverDebitsTheGivingBag(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var a = GameTestSupport.onlinePlayer(h, "stop-from", 2, 2, 2, true);
+        var b = GameTestSupport.onlinePlayer(h, "stop-to", 6, 2, 2, true);
+        var source = runtime.companions().summon(a.player());
+        var target = runtime.companions().summon(b.player());
+        teleport(h, source, 2, 2, 2);
+        teleport(h, target, 6, 2, 2);
+        source.inventory().setItem(0, new ItemStack(Items.OAK_LOG, 10));
+        long now = runtime.coordination().clock();
+        var live = offer(a, b, source, now + 100);
+        h.assertTrue(runtime.coordination().offerHandoff(live), "offer is open");
+        var accept = new JsonObject();
+        accept.addProperty("owner", a.player().getName().getString());
+        h.assertFalse(call(target, b.player(), "accept_handoff", accept).error(), "the attempt starts");
+
+        // The giving body is stopped before it can close the gap to the receiver and throw.
+        h.runAfterDelay(1, () -> source.executionCoordinator().stop("the owner stopped the handoff"));
+        h.runAfterDelay(60, () -> {
+            h.assertValueEqual(source.inventory().getItem(0).getCount(), 10, "a stopped attempt debits nothing");
+            var logs = ItemMatcher.parse("minecraft:oak_log").orElseThrow();
+            h.assertValueEqual(InventoryOps.count(target.inventory(), logs), 0, "the receiver gains nothing");
+            int ground = h.getLevel()
+                    .getEntitiesOfClass(
+                            ItemEntity.class,
+                            source.getBoundingBox().inflate(16),
+                            e -> e.getItem().is(Items.OAK_LOG))
+                    .size();
+            h.assertValueEqual(ground, 0, "nothing was placed in the world");
             h.succeed();
         });
+    }
+
+    /**
+     * A drop that disappears before it can be picked up does not become a receipt: the throw is a committed world
+     * action, the giving bag is debited once, the receiver's bag stays untouched and the owners hear a partial
+     * receipt, never a successful one.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void aVanishedDropIsNeverReportedAsAReceipt(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var a = GameTestSupport.onlinePlayer(h, "vanish-from", 2, 2, 2, true);
+        var b = GameTestSupport.onlinePlayer(h, "vanish-to", 4, 2, 2, true);
+        var source = runtime.companions().summon(a.player());
+        var target = runtime.companions().summon(b.player());
+        teleport(h, source, 2, 2, 2);
+        teleport(h, target, 4, 2, 2);
+        source.inventory().setItem(0, new ItemStack(Items.OAK_LOG, 10));
+        ItemMatcher logs = ItemMatcher.parse("minecraft:oak_log").orElseThrow();
+        long now = runtime.coordination().clock();
+        var live = offer(a, b, source, now + 100);
+        h.assertTrue(runtime.coordination().offerHandoff(live), "offer is open");
+        var accept = new JsonObject();
+        accept.addProperty("owner", a.player().getName().getString());
+        h.assertFalse(call(target, b.player(), "accept_handoff", accept).error(), "the attempt starts");
+
+        // The giving body throws on its first tick. The drops carry the vanilla pickup delay, so the receiver cannot
+        // take them before this test removes them from the world, the way a fire or a despawn would.
+        boolean[] vanished = {false};
+        TaskTrace.of(h, source.executionCoordinator(), source).succeedWhen(() -> {
+            source.executionCoordinator().tick();
+            target.executionCoordinator().tick();
+            List<ItemEntity> placed = h.getLevel()
+                    .getEntitiesOfClass(
+                            ItemEntity.class,
+                            source.getBoundingBox().inflate(8),
+                            e -> e.getItem().is(Items.OAK_LOG));
+            if (!vanished[0] && !placed.isEmpty()) {
+                for (ItemEntity drop : placed) {
+                    drop.discard();
+                }
+                vanished[0] = true;
+            }
+            h.assertValueEqual(
+                    InventoryOps.count(source.inventory(), logs), 4, "the throw debited the bag exactly once");
+            h.assertValueEqual(InventoryOps.count(target.inventory(), logs), 0, "a vanished drop is not a receipt");
+            a.channel().flushOutbound();
+            String keys = a.drainSystemMessages().stream()
+                    .map(message -> message.getContents() instanceof TranslatableContents text ? text.getKey() : "?")
+                    .toList()
+                    .toString();
+            h.assertTrue(
+                    keys.contains("friendai.coordination.handoff_partly_received"),
+                    "the owners hear what actually arrived: "
+                            + keys
+                            + "; receiver "
+                            + target.executionCoordinator()
+                                    .current()
+                                    .map(task -> task.type() + " " + task.debugStatus())
+                                    .orElse("idle"));
+            h.assertTrue(
+                    !keys.contains("friendai.coordination.handoff_received"),
+                    "no successful receipt is claimed: " + keys);
+        });
+    }
+
+    /** A drop a bystander takes is not a receipt: the intended companion gains nothing and no receipt is claimed. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aBystanderTakingTheDropIsNotAReceipt(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var a = GameTestSupport.onlinePlayer(h, "by-from", 2, 2, 2, true);
+        var b = GameTestSupport.onlinePlayer(h, "by-to", 4, 2, 2, true);
+        var c = GameTestSupport.onlinePlayer(h, "by-other", 10, 2, 2, true);
+        var source = runtime.companions().summon(a.player());
+        var target = runtime.companions().summon(b.player());
+        teleport(h, source, 2, 2, 2);
+        teleport(h, target, 4, 2, 2);
+        source.inventory().setItem(0, new ItemStack(Items.OAK_LOG, 10));
+        ItemMatcher logs = ItemMatcher.parse("minecraft:oak_log").orElseThrow();
+        long now = runtime.coordination().clock();
+        var live = offer(a, b, source, now + 100);
+        h.assertTrue(runtime.coordination().offerHandoff(live), "offer is open");
+        var accept = new JsonObject();
+        accept.addProperty("owner", a.player().getName().getString());
+        h.assertFalse(call(target, b.player(), "accept_handoff", accept).error(), "the attempt starts");
+
+        // The giving body throws on its first tick. The drops carry the vanilla pickup delay, so the receiver's own
+        // collector cannot take them before this test hands them to an unrelated player.
+        boolean[] taken = {false};
+        TaskTrace.of(h, source.executionCoordinator(), source).succeedWhen(() -> {
+            source.executionCoordinator().tick();
+            target.executionCoordinator().tick();
+            List<ItemEntity> placed = h.getLevel()
+                    .getEntitiesOfClass(
+                            ItemEntity.class,
+                            source.getBoundingBox().inflate(8),
+                            e -> e.getItem().is(Items.OAK_LOG));
+            if (!taken[0] && !placed.isEmpty()) {
+                for (ItemEntity drop : placed) {
+                    drop.setNoPickUpDelay();
+                    drop.playerTouch(c.player());
+                }
+                taken[0] = true;
+            }
+            h.assertTrue(taken[0], "the giving companion has not placed the logs yet");
+            h.assertValueEqual(c.player().getInventory().countItem(Items.OAK_LOG), 6, "the bystander took the drop");
+            h.assertTrue(
+                    target.executionCoordinator()
+                            .current()
+                            .map(task -> task.type().equals("handoff_receive"))
+                            .orElse(false),
+                    "the receiver is still trying to collect something that is gone");
+            h.assertValueEqual(
+                    InventoryOps.count(target.inventory(), logs), 0, "the intended companion gained nothing");
+            h.assertValueEqual(
+                    InventoryOps.count(source.inventory(), logs), 4, "the giving bag was still debited once");
+        });
+    }
+
+    /** A refused spawn returns every withdrawn stack and leaves no drop in the world. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void aRefusedSpawnLeavesTheGivingBagWhole(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var a = GameTestSupport.onlinePlayer(h, "spawn-from", 2, 2, 2, true);
+        var b = GameTestSupport.onlinePlayer(h, "spawn-to", 5, 2, 2, true);
+        var source = runtime.companions().summon(a.player());
+        var target = runtime.companions().summon(b.player());
+        teleport(h, source, 2, 2, 2);
+        teleport(h, target, 4, 2, 2);
+        source.inventory().setItem(0, new ItemStack(Items.OAK_LOG, 10));
+        long now = runtime.coordination().clock();
+        var live = offer(a, b, source, now + 100);
+
+        HandoffRun run = new HandoffRun(live, source.getUUID(), target.getUUID());
+        HandoffThrowTask refusing = new HandoffThrowTask(run, target, (level, drop) -> false);
+        ExecutionCoordinator runner = new ExecutionCoordinator(source, () -> 300, () -> false);
+        runner.start(refusing, "handoff_throw");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(run.abandoned(), "a refused spawn abandons the run");
+        });
+        h.assertValueEqual(
+                InventoryOps.count(
+                        source.inventory(),
+                        ItemMatcher.parse("minecraft:oak_log").orElseThrow()),
+                10,
+                "every withdrawn stack went back");
+        h.assertValueEqual(
+                h.getLevel()
+                        .getEntitiesOfClass(
+                                ItemEntity.class,
+                                source.getBoundingBox().inflate(6),
+                                e -> e.getItem().is(Items.OAK_LOG))
+                        .size(),
+                0,
+                "no refused drop stayed in the world");
+    }
+
+    private static void teleport(GameTestHelper h, CompanionEntity companion, double x, double y, double z) {
+        Vec3 spot = h.absoluteVec(new Vec3(x, y, z));
+        companion.teleportTo(spot.x, spot.y, spot.z);
     }
 
     private static HandoffRequest offer(

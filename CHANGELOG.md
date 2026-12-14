@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.246.0] - 2026-12-14
+
+### Changed
+
+- Handoffs between companions happen in the world now. Accepting an offer no longer teleports items from one bag to another: the giving companion walks over, faces the other one and puts the exact quantity on the ground, and the receiving companion walks to those drops and picks them up with the normal pickup delay, reach and room. You are told separately that the items were thrown and that they were received, and a drop another player takes or that you leave behind is not reported as received.
+
 ## [0.245.0] - 2026-12-14
 
 ### Fixed

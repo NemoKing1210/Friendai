@@ -654,7 +654,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** With two failed jobs in history, pressing retry on the older one continues only that job. After a transfer has withdrawn items, it continues with the same stock and withdraws nothing twice. Cover expired history, an outcome changed between render and click, and a job whose progress cannot safely be reconstructed. None may accidentally retry the latest job.
 
-- [ ] **305. Use world drops and normal pickup for companion handovers.**
+- [x] **305. Use world drops and normal pickup for companion handovers.**
 
   **Existing behavior and gap.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:87` calls `HandoffTransfer.move` when a handoff is accepted. `src/main/java/dev/friendai/features/coordination/minecraft/tool/HandoffTransfer.java:15` checks the meeting point and both bags, then writes directly to both inventories in the same operation. That bypasses the standard in-world interaction requested by the maintainer. `src/main/java/dev/friendai/features/inventory/minecraft/task/GiveItemsTask.java:504` already tosses a real `ItemEntity` toward the owner. The same inventory feature provides `ThrowItemTask`, `DropItemsTask` and `PickupItemsTask`. Preserve the standard player-facing behavior there and extend the existing physical item path for companion-to-companion handovers.
 

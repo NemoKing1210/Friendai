@@ -404,7 +404,7 @@ const RU = {
   "Accept the named help only.": "Принять только названную помощь.",
   "Decline with no transfer.": "Отклонить без передачи.",
   "Offer an exact item quantity at a meeting point.": "Предложить точное количество предметов в точке встречи.",
-  "Move the exact offered quantity after checking space and the meeting.": "Передать точное предложенное количество после проверки места и точки встречи.",
+  "Send the giving companion to place the exact offered quantity on the ground; the other walks over and picks it up.": "Отправить отдающего компаньона положить предложенное количество на землю; второй подойдёт и подберёт его.",
   "Ask the planner to repair one stalled plan.": "Попросить планировщика починить один застрявший план.",
   "Lower trust.": "Понизить доверие.",
   "Rename the companion.": "Переименовать компаньона.",
