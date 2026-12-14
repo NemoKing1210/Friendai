@@ -47,12 +47,12 @@ public final class SkinHandler {
 
     public void restore(CompanionEntity companion) {
         var target = new CompanionRef(companion);
-        if (accepting && !submitRestore(target)) restoreRetries.put(target.owner(), target);
+        if (accepting && !submitRestore(target)) restoreRetries.put(target.key(), target);
     }
 
     private boolean submitRestore(CompanionRef target) {
         return runtime.storeWriter().trySubmit(() -> {
-            Optional<Stored> stored = load(target.owner());
+            Optional<Stored> stored = load(target);
             runtime.server().execute(() -> {
                 if (current(target)) apply(target.companion(), stored);
             });
@@ -60,7 +60,7 @@ public final class SkinHandler {
     }
 
     public void onRemoved(CompanionEntity companion) {
-        restoreRetries.remove(companion.ownerUuid(), new CompanionRef(companion));
+        restoreRetries.remove(new CompanionRef(companion).key());
     }
 
     public void retryRestore() {
@@ -81,7 +81,13 @@ public final class SkinHandler {
     public void upload(ServerPlayer player, SkinUploadC2SPayload payload) {
         UUID owner = player.getUUID();
         if (!accepting || !runtime.protocolConnections().skinLimiter().tryAcquire(owner)) return;
-        CompanionEntity companion = runtime.companions().find(owner).orElse(null);
+        // The appearance panel describes the companion the menu is showing, so a skin upload follows the same
+        // selection the snapshot does; a client that never selects anything keeps uploading to the primary.
+        CompanionEntity companion = CompanionRosterRequests.menuBody(
+                        runtime.companions(),
+                        owner,
+                        runtime.debugStream().viewedCompanion(owner).orElse(null))
+                .orElse(null);
         if (companion == null) {
             player.sendSystemMessage(Component.translatable("friendai.menu.no_companion"));
             return;
@@ -89,7 +95,7 @@ public final class SkinHandler {
         var target = new CompanionRef(companion);
         var requester = new PlayerRef(player, runtime);
         if (runtime.storeWriter().trySubmit(() -> update(target, requester, payload))) {
-            writes.merge(owner, 1, Integer::sum);
+            writes.merge(target.key(), 1, Integer::sum);
         } else {
             FriendaiMod.LOGGER.warn("Could not queue companion appearance update for {}", owner);
             player.sendSystemMessage(Component.translatable("friendai.error.unknown"));
@@ -97,19 +103,19 @@ public final class SkinHandler {
     }
 
     private void update(CompanionRef target, PlayerRef requester, SkinUploadC2SPayload payload) {
-        UUID owner = target.owner();
+        UUID key = target.key();
         try {
             if (payload.png().length == 0) {
-                runtime.skins().clear(owner);
-                images.remove(owner);
+                runtime.skins().clear(key);
+                images.remove(key);
                 finishUpdate(target, requester, Optional.empty(), null);
             } else {
-                Optional<Stored> stored = runtime.skins().save(owner, payload.png(), payload.slim());
-                stored.ifPresent(revision -> remember(owner, revision));
+                Optional<Stored> stored = runtime.skins().save(key, payload.png(), payload.slim());
+                stored.ifPresent(revision -> remember(key, revision));
                 finishUpdate(target, requester, stored, stored.isPresent() ? null : "friendai.skin.error.rejected");
             }
         } catch (UncheckedIOException failure) {
-            FriendaiMod.LOGGER.warn("Could not update companion appearance for {}", owner, failure);
+            FriendaiMod.LOGGER.warn("Could not update companion appearance for {}", target.owner(), failure);
             finishUpdate(target, requester, Optional.empty(), "friendai.error.unknown");
         }
     }
@@ -117,7 +123,7 @@ public final class SkinHandler {
     private void finishUpdate(CompanionRef target, PlayerRef requester, Optional<Stored> stored, String error) {
         runtime.server().execute(() -> {
             if (!accepting) return;
-            writes.computeIfPresent(target.owner(), (owner, count) -> count == 1 ? null : count - 1);
+            writes.computeIfPresent(target.key(), (key, count) -> count == 1 ? null : count - 1);
             if (!current(target)) return;
             if (error == null) {
                 apply(target.companion(), stored);
@@ -136,18 +142,18 @@ public final class SkinHandler {
         var viewer = new PlayerRef(player, runtime);
         if (viewer.session() == null) return;
         for (CompanionEntity companion : runtime.companions().all()) {
+            var target = new CompanionRef(companion);
             if (!hash.equals(companion.getSkinHash())
                     || companion.ownerUuid() == null
-                    || writes.containsKey(companion.ownerUuid())) continue;
-            var target = new CompanionRef(companion);
+                    || writes.containsKey(target.key())) continue;
             boolean slim = companion.isSlimSkin();
             runtime.storeWriter()
-                    .trySubmit(() -> load(target.owner())
+                    .trySubmit(() -> load(target)
                             .filter(stored -> hash.equals(stored.hash()) && slim == stored.slim())
                             .ifPresent(stored -> runtime.server().execute(() -> {
                                 if (current(viewer)
                                         && current(target)
-                                        && !writes.containsKey(target.owner())
+                                        && !writes.containsKey(target.key())
                                         && hash.equals(companion.getSkinHash())
                                         && slim == companion.isSlimSkin()) {
                                     sender.accept(player, new SkinS2CPayload(hash, slim, stored.png()));
@@ -157,16 +163,17 @@ public final class SkinHandler {
         }
     }
 
-    private Optional<Stored> load(UUID owner) {
-        Stored cached = images.get(owner);
+    private Optional<Stored> load(CompanionRef target) {
+        UUID key = target.key();
+        Stored cached = images.get(key);
         if (cached != null) return Optional.of(cached);
-        Optional<Stored> stored = runtime.skins().load(owner);
-        stored.ifPresent(revision -> remember(owner, revision));
+        Optional<Stored> stored = runtime.skins().load(key, target.owner());
+        stored.ifPresent(revision -> remember(key, revision));
         return stored;
     }
 
-    private void remember(UUID owner, Stored stored) {
-        images.put(owner, stored);
+    private void remember(UUID key, Stored stored) {
+        images.put(key, stored);
         if (images.size() > CACHE_SIZE) images.pollFirstEntry();
     }
 
@@ -178,7 +185,11 @@ public final class SkinHandler {
     private boolean current(CompanionRef target) {
         return accepting
                 && target.companion().level() == target.level()
-                && runtime.companions().find(target.owner()).orElse(null) == target.companion();
+                && target.companion()
+                                .companionId()
+                                .flatMap(id -> runtime.companions().findById(id))
+                                .orElse(null)
+                        == target.companion();
     }
 
     private boolean current(PlayerRef player) {
@@ -201,6 +212,11 @@ public final class SkinHandler {
     private record CompanionRef(UUID owner, CompanionEntity companion, Level level) {
         private CompanionRef(CompanionEntity companion) {
             this(companion.ownerUuid(), companion, companion.level());
+        }
+
+        /** The appearance key: the companion's own identity, so two siblings never share one stored look. */
+        private UUID key() {
+            return companion.companionId().map(id -> id.value()).orElse(owner);
         }
     }
 

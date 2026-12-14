@@ -147,10 +147,6 @@ public final class CompanionRequests {
         }
     }
 
-    public static void rename(String name) {
-        send(new dev.friendai.protocol.control.ControlRequest.Rename(name));
-    }
-
     /** Sends a validated skin; an empty array resets the companion to the default look. */
     public static boolean uploadSkin(ClientSessionId expectedSession, byte[] png, boolean slim) {
         if (!skinsSupported(expectedSession)) return false;

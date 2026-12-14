@@ -102,6 +102,14 @@ public final class ChatRouter {
                         BrainEvent.Source.CHAT,
                         AudienceOrigin.of(false));
             }
+            return;
+        }
+        // The configured name is a crew address, so nobody reached it. Its owner still learns why instead of
+        // silence when a body of theirs exists but stands out of earshot, exactly as a typed companion name says.
+        if (byDefaultName
+                && CompanionRouting.candidates(runtime, player).stream()
+                        .anyMatch(candidate -> candidate.owner().equals(player.getUUID()))) {
+            player.sendSystemMessage(Component.translatable("friendai.companion.too_far"));
         }
     }
 

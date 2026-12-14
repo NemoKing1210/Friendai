@@ -6,10 +6,46 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Fixed
+
+- Throwing an item to your companion now makes it walk over and pick the item up properly: the item stays on the ground until the companion reaches it and the normal pickup delay has passed, instead of being snapped into its bag from a few blocks away. An item thrown where your companion cannot get to stays where it is.
+- Handing items over no longer picks up matching items from the ground around your companion. A delivery spends what the companion carries, so a drop beside it — a neighbour's or a tool it set down — stays where it is; ask it to pick something up first if that is what you want.
+
+
+## [0.242.2] - 2026-12-14
+
+### Fixed
+
+- The `+` in the companion strip now creates a companion even when you do not type a name first: it draws one for you instead of doing nothing.
+- Addressing your whole crew with "everyone", "you all", or the Russian for "all" and "all together" now hands the rest of the sentence over as the order, instead of leaving part of the address in front of it.
+- A companion whose respawn was refused the first time now comes back under its own name and settings instead of taking the first companion's identity.
+- A companion you created under its own name no longer leaves an empty area loaded after a restart.
+- A companion that is loaded twice side by side is still listed and can still be dismissed, instead of quietly dropping out of the roster. If it tries to take the name of a companion you already have, it gets a name of its own, so your spoken orders keep reaching the companion you named.
+- Teleporting a companion to you across dimensions now rebinds it to its new body, so it stops acting through the body the game removed.
+- The menu's Tasks tab now shows the history of the companion whose tab you are on; when that companion no longer exists, it shows your first companion's history instead of a removed companion's.
+- With several companions, a companion keeps its configured speech and answer settings instead of falling back to the defaults.
+
+## [0.242.1] - 2026-12-14
+
+### Fixed
+
+- Paging through a long strip of companion tabs with the square at its end now stops on the page you picked instead of jumping back to the selected companion's tab on the next frame, and the last page always ends on your last companion.
+- Creating or dismissing a companion now adds or removes its tab immediately, instead of leaving the strip on its old membership until the next page turn.
+- With several companions, the menu's tabs now describe the companion whose tab you selected: its own task history, its own goal and control buttons, and its own name in the appearance tab. A skin you upload applies to the selected companion instead of always the first one.
+- Stopping one companion by name no longer ends what your other companions are doing: the named companion stops, its siblings keep working and keep the reply they were waiting for.
+- Creating a companion with a name that contains formatting codes, line breaks or more than 32 characters is now refused with a clear message instead of being accepted and then failing to answer to its name.
+- Dismissing a companion no longer leaves its area loaded after a world restart: the game stops keeping chunks for a companion that no longer exists.
+- `/friendai list` now shows every companion, however many you have, instead of stopping at the first 32.
+- Talking to a companion by the default name no longer goes unanswered when someone else on the server has a companion with the same name: each player's line reaches their own nearby companion, and never another player's.
+
+## [0.242.0] - 2026-12-14
+
 ### Added
 
-- Your companion menu has a new **Companions** tab: every companion you have, one row each, with an outfit dot, whether it is in the world right now and what it is doing (idle, working, paused or not loaded). Pick a row with the pointer or the arrow keys and use Call, Teleport or Dismiss on that one companion; Dismiss asks for confirmation first. The tab pages through a large roster rather than loading it all at once, and a change to the list, such as a new companion or a rename, refreshes the rows without losing your place.
-- You can now create more companions from the menu and from `/friendai create <name>`. The tab shows how many of your allowance you are using and offers a Create button that is disabled once the limit is reached; each new companion is admitted by the server before a body appears, so a full roster or an unsafe spot is refused with a clear message instead of a half-created companion.
+- Each new companion gets one of seven outfit colors at random. All seven share the same face, and the companion keeps its color after a reload or respawn.
+
+- Your companion menu now opens with a strip of tabs across the top — one tab per companion — like the tab bar of a browser. Clicking a tab switches the whole panel to that companion (status, vitals, current task, queue, goal, memory, skills, places), the tab shows whether that companion is in the world right now and what it is doing in its tooltip, and an away companion's tab shows its own empty panel instead of another companion's. The `+` at the end of the strip creates a new companion; it is disabled once you reach the server's limit, and a strip with more companions than fit pages through them with the square at its end.
+- You can now create more companions from the menu and from `/friendai create <name>`. The menu shows how many of your allowance you are using and its create button is disabled once the limit is reached; each new companion is admitted by the server before a body appears, so a full roster or an unsafe spot is refused with a clear message instead of a half-created companion.
 
 - Your companion now has a stable identity of its own, separate from its body. You can ask for it by name and keep talking to the same companion after it dies, is replaced or reappears, instead of a fresh one appearing under the old name. A world keeps a list of your companions, and `/friendai list` shows it with who is present and what each one is doing; `/friendai summon <name>`, `/friendai stop <name>` and `/friendai dismiss <name>` act on the one you named and never on a sibling. Dismissing drops what that companion carried, exactly once.
 - The server can cap how many companions one owner may register. `companion.maxPerOwner` in `config/friendai-server.json` is 10 by default, `0` means no cap, and a negative value falls back to 10. A companion that is unloaded or waiting for a respawn still counts, and lowering the cap never removes a companion that already exists — it only blocks new ones until there is room.
@@ -29,8 +65,6 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
-- Throwing an item to your companion now makes it walk over and pick the item up properly: the item stays on the ground until the companion reaches it and the normal pickup delay has passed, instead of being snapped into its bag from a few blocks away. An item thrown where your companion cannot get to stays where it is.
-- Handing items over no longer picks up matching items from the ground around your companion. A delivery spends what the companion carries, so a drop beside it — a neighbour's or a tool it set down — stays where it is; ask it to pick something up first if that is what you want.
 - Saving the server settings no longer renames your companions: a companion whose name you never changed now keeps the name the game gave it instead of every companion of one owner taking the default name, which made each of them answer to a name nobody could tell apart.
 - After your companion dies and comes back, it now finds its own dropped items again and clears the recovery record once the trip ends. A recovery the owner refused stays refused, and the last death still reaches the prompt.
 - A companion brought back by a summon, a respawn or a return from another dimension keeps the name, inventory and follow behaviour of the companion that left, instead of appearing as a stranger with a saved bag.

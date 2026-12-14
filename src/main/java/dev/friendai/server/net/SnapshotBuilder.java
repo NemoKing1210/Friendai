@@ -6,6 +6,8 @@ import dev.friendai.agent.goal.Goal;
 import dev.friendai.agent.goal.GoalBoard;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.history.TaskRecord;
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.companion.CompanionRoster;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.CompanionVitals;
@@ -29,12 +31,36 @@ public final class SnapshotBuilder {
     private SnapshotBuilder() {}
 
     public static CompanionSnapshot build(ServerRuntime runtime, ServerPlayer player, long afterLogId) {
+        return build(runtime, player, null, afterLogId);
+    }
+
+    /**
+     * Builds the menu of one selected companion, or the owner's primary when {@code target} is null, missing or
+     * loaded away. The name comes from the roster even while the body is unloaded, so a strip tab never shows an
+     * empty title over another companion's data.
+     */
+    public static CompanionSnapshot build(
+            ServerRuntime runtime, ServerPlayer player, CompanionId target, long afterLogId) {
         var server = runtime.server();
         CompanionSessions brains = runtime.sessions();
         UUID owner = player.getUUID();
         boolean operator = Operators.isOperator(player);
-        Optional<CompanionEntity> companion = runtime.companions().find(owner);
-        List<TaskRecord> history = brains.debug().historyOf(owner).recent();
+        Optional<CompanionEntity> companion = CompanionRosterRequests.menuBody(runtime.companions(), owner, target);
+        String rosterName = target == null
+                ? ""
+                : runtime.companions()
+                        .roster()
+                        .roster()
+                        .entry(target)
+                        .map(CompanionRoster.Entry::name)
+                        .orElse("");
+        // The Tasks tab describes the body this tab shows, which is `menuBody`'s answer — not the raw selection. A
+        // selection that no longer resolves falls back to the primary, and reading history by the stale id would put
+        // a removed companion's work under the living body's panel.
+        Optional<CompanionId> shownId = companion.flatMap(CompanionEntity::companionId);
+        List<TaskRecord> history = shownId.map(
+                        id -> brains.debug().historyOf(id).recent())
+                .orElseGet(() -> brains.debug().historyOf(owner).recent());
         List<LogEntry> log = operator ? brains.debug().logOf(owner).after(afterLogId, MAX_LOG_ENTRIES) : List.of();
         List<String> toolNames = operator ? brains.toolNames() : List.of();
         boolean autoRespawn = runtime.companionLife().autoRespawn(owner) && !server.isHardcore();
@@ -49,7 +75,7 @@ public final class SnapshotBuilder {
             return new CompanionSnapshot(
                     false,
                     operator,
-                    "",
+                    rosterName,
                     brains.activeProvider(),
                     brains.activeModel(),
                     false,

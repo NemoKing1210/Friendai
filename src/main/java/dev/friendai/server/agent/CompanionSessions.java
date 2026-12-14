@@ -97,6 +97,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import net.minecraft.server.MinecraftServer;
@@ -143,6 +144,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     private final Map<String, TaskToolDefinition> taskTools;
     private final AgentGatewayFactory gateways = new AgentGatewayFactory();
+    /**
+     * One model-request allowance for this whole server: at most {@link dev.friendai.foundation.limits.RequestGate#MAX_TOTAL}
+     * provider requests run at once, at most
+     * {@link dev.friendai.foundation.limits.RequestGate#MAX_PER_OWNER} per owner. Every sibling brain is given this
+     * same gate, so a two-body team order or ten registered companions cannot start a burst of paid requests; a turn
+     * that cannot get a slot keeps its events and retries shortly.
+     */
+    private final dev.friendai.foundation.limits.RequestGate requestGate =
+            new dev.friendai.foundation.limits.RequestGate();
+
     private final DebugService debug;
     private final PlannerAdapter planners;
     private final FreeTimeDriver freeTime;
@@ -788,15 +799,27 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return ownerSkills.teach(owner, caller, args);
     }
 
-    /** Stops the owner's current work and model turn from chat, voice, the menu or the command. */
-    public void stopByOwner(CompanionEntity companion, String reason) {
+    /**
+     * Stops one companion's work and model turn, from chat, voice, the menu, a named command or a named local order.
+     *
+     * <p>The named companion is the whole scope. A sibling keeps its work and its turn: the owner's free-time shift
+     * is ended only when this body is the one carrying it, because free time is owner-scoped and runs on the primary.
+     */
+    public void stopOne(CompanionEntity companion, String reason) {
         UUID owner = companion.ownerUuid();
-        // Release the shift before stopping its task so it is not reported as a failed shift.
-        freeTime.stop(owner, reason);
+        CompanionId id = companion.companionId().orElse(null);
+        if (owner != null && CompanionManager.get(server).find(owner).orElse(null) == companion) {
+            // Release the shift before stopping its task so it is not reported as a failed shift.
+            freeTime.stop(owner, reason);
+        }
         var coordinator = companion.executionCoordinator();
         coordinator.markStoppedByOrder();
         coordinator.stop(reason);
-        cancel(owner);
+        if (id != null) {
+            sessions.get(id).ifPresent(session -> {
+                if (session.brain() != null) session.brain().cancel();
+            });
+        }
     }
 
     /** Cancels every in-flight turn of the owner's companions; owner-wide, so revocation and logout reach all. */
@@ -824,7 +847,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         sessions.get(id).ifPresent(session -> {
             if (session.owner().equals(owner)) session.invalidateBrain();
         });
-        if (primarySession(owner).isEmpty()) freeTime.onCompanionInvalidated(owner);
+        // The session outlives its brain (it holds the collected facts), so an empty session says nothing about
+        // whether a body is left; the loaded roster does. With none left, a planner answer still in flight has no
+        // body it could ever reach.
+        if (CompanionManager.get(server).loadedForOwner(owner).isEmpty()) freeTime.onCompanionInvalidated(owner);
     }
 
     /** Invalidates every body's entity-bound work; used where the replacement's identity is not known. */
@@ -840,6 +866,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     /** The owner left the game: keep the task (a build can resume), but make no progress while they are away. */
     public void onOwnerLeft(UUID owner) {
         cancel(owner);
+        // A turn already parked behind the gate belongs to nobody now; the owner rejoins with a fresh place in line.
+        requestGate.forget(owner);
         // The checkability view describes one turn's reading of the goal board; a later join captures it again.
         // The collected facts and the session itself stay: the session's task-event sink is what routes an
         // offline free-time result to the driver, and a goal's evidence must survive a logout.
@@ -1088,6 +1116,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     public void close() {
         stopAcceptingWork();
         sessions.clear();
+        requestGate.reset();
     }
 
     /** Announces the server stream once: boot, scope and the versions an investigator correlates files with. */
@@ -1333,6 +1362,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 },
                 toolCatalog);
         brain.setTradingTurnPort(session.tradingAuthority());
+        // Every sibling of every owner asks the same server-wide allowance before spending a provider request.
+        brain.setRequestGate(requestGate);
         // A public turn reads only what others heard; a private turn may also read the whispers it was part of.
         brain.setRecentConversationSource(new dev.friendai.agent.turn.RecentConversationSource() {
             @Override
@@ -1497,6 +1528,12 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             facts.refresh();
             return board.view(plan, facts, tools, companion.level().getGameTime(), planQueued);
         });
+        // Every finished task lands in two histories: the owner-wide one every legacy reader uses, and the body's own,
+        // so a menu tab showing one companion lists that companion's work and not a sibling's.
+        Consumer<TaskRecord> record = row -> {
+            debug.historyOf(owner).add(row);
+            companion.companionId().ifPresent(id -> debug.historyOf(id).add(row));
+        };
         SessionEvents agent = new SessionEvents(
                 owner,
                 companion,
@@ -1570,7 +1607,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     long execution) {
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.finish; this callback keeps history and speech only.
-                debug.historyOf(owner).add(new TaskRecord(id, toolName, disposition, summary));
+                record.accept(new TaskRecord(id, toolName, disposition, summary));
                 boolean ok = disposition == TaskDisposition.SUCCESS;
                 if (ok && companion.owner().isPresent()) {
                     // A direct job that succeeded while the owner was there is shared work; a free-time shift is a
@@ -1609,7 +1646,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.cancel; this callback keeps history and speech only.
                 agent.cancelled(execution);
-                debug.historyOf(owner).add(new TaskRecord(id, toolName, TaskDisposition.CANCELLED, reason));
+                record.accept(new TaskRecord(id, toolName, TaskDisposition.CANCELLED, reason));
                 postFromSession(session, companion, owner, new BrainEvent.TaskCancelled(id, toolName, reason));
             }
 
@@ -1646,7 +1683,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     Optional<TaskWorkResult> workResult) {
                 if (!isCurrent(session, companion)) return;
                 if (planId != 0) { // direct jobs are recorded through onFinished/onCancelled
-                    debug.historyOf(owner).add(new TaskRecord((int) jobId, toolName, disposition, summary, workResult));
+                    record.accept(new TaskRecord((int) jobId, toolName, disposition, summary, workResult));
                     agent.jobSettled(disposition, execution, planId, jobId, toolName, workResult);
                 }
             }

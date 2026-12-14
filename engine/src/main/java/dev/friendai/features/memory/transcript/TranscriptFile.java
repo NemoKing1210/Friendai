@@ -41,7 +41,8 @@ public final class TranscriptFile {
             record.speaker = entry.speaker().name();
             record.text = entry.text();
             record.audience = entry.audience().name();
-            record.companion = entry.companion() == null ? null : entry.companion().toString();
+            record.companion =
+                    entry.companion() == null ? null : entry.companion().toString();
             file.entries.add(record);
         }
         return file;

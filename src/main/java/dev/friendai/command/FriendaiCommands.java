@@ -20,6 +20,7 @@ import dev.friendai.execution.tool.InventoryAccess;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.memory.MemoryReport;
 import dev.friendai.features.memory.PlayerRecord;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.menu.FriendaiMenus;
@@ -41,6 +42,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 public final class FriendaiCommands {
+    /** How many roster entries {@code /friendai list} prints before asking for the next page. */
+    private static final int LIST_PAGE_SIZE = 32;
+
     private FriendaiCommands() {}
 
     public static void register() {
@@ -192,6 +196,8 @@ public final class FriendaiCommands {
                         ctx.getSource()
                                 .sendFailure(Component.translatable(
                                         "friendai.command.create.name_taken", CompanionNames.styled(refused.name())));
+                    case INVALID_NAME ->
+                        ctx.getSource().sendFailure(Component.translatable("friendai.command.create.invalid_name"));
                     case READ_ONLY, ID_EXISTS ->
                         ctx.getSource().sendFailure(Component.translatable("friendai.command.create.unavailable"));
                 }
@@ -212,32 +218,42 @@ public final class FriendaiCommands {
     private static int list(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
         CompanionManager manager = CompanionManager.get(ctx.getSource().getServer());
-        var page = manager.roster().roster().page(player.getUUID(), java.util.Optional.empty(), 32);
+        var page = manager.roster().roster().page(player.getUUID(), java.util.Optional.empty(), LIST_PAGE_SIZE);
         if (page.entries().isEmpty()) {
             ctx.getSource().sendSuccess(() -> Component.translatable("friendai.command.list.empty"), false);
             return 0;
         }
+        int shown = manager.countedFor(player.getUUID());
         ctx.getSource()
                 .sendSuccess(
                         () -> Component.translatable(
                                 "friendai.command.list.header",
-                                Component.literal(
-                                        Integer.toString(page.entries().size())),
+                                Component.literal(Integer.toString(shown)),
                                 Component.literal(
                                         manager.limitPerOwner() == 0
                                                 ? "\u221e"
                                                 : Integer.toString(manager.limitPerOwner()))),
                         false);
-        for (var entry : page.entries()) {
-            var loaded = manager.findById(entry.id());
-            Component line = loaded.map(body -> Component.translatable(
-                            "friendai.command.list.loaded",
-                            CompanionNames.styled(entry.name()),
-                            Component.literal(body.executionCoordinator().queueSummary())))
-                    .orElse(Component.translatable("friendai.command.list.away", CompanionNames.styled(entry.name())));
-            ctx.getSource().sendSuccess(() -> line, false);
+        // A roster above one page is read to its end: the default quota of ten fits, but a raised or unlimited cap
+        // must still list every member rather than silently hiding the rest.
+        int listed = 0;
+        java.util.Optional<CompanionId> cursor = java.util.Optional.empty();
+        while (page != null) {
+            for (var entry : page.entries()) {
+                var loaded = manager.findById(entry.id());
+                Component line = loaded.map(body -> Component.translatable(
+                                "friendai.command.list.loaded",
+                                CompanionNames.styled(entry.name()),
+                                Component.literal(body.executionCoordinator().queueSummary())))
+                        .orElse(Component.translatable(
+                                "friendai.command.list.away", CompanionNames.styled(entry.name())));
+                ctx.getSource().sendSuccess(() -> line, false);
+                listed++;
+            }
+            cursor = page.next();
+            page = cursor.isEmpty() ? null : manager.roster().roster().page(player.getUUID(), cursor, LIST_PAGE_SIZE);
         }
-        return page.entries().size();
+        return listed;
     }
 
     private static int summonNamed(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
@@ -309,7 +325,7 @@ public final class FriendaiCommands {
             ctx.getSource().sendFailure(Component.translatable("friendai.command.companion_unloaded", name));
             return 0;
         }
-        ServerRuntimeRegistry.getOrCreate(server).sessions().stopByOwner(companion.get(), "stopped by command");
+        ServerRuntimeRegistry.getOrCreate(server).sessions().stopOne(companion.get(), "stopped by command");
         ctx.getSource().sendSuccess(() -> Component.translatable("friendai.command.stopped"), false);
         return 1;
     }
@@ -626,7 +642,7 @@ public final class FriendaiCommands {
             ctx.getSource().sendFailure(Component.translatable("friendai.command.no_companion"));
             return 0;
         }
-        ServerRuntimeRegistry.getOrCreate(server).sessions().stopByOwner(companion.get(), "stopped by command");
+        ServerRuntimeRegistry.getOrCreate(server).sessions().stopOne(companion.get(), "stopped by command");
         ctx.getSource().sendSuccess(() -> Component.translatable("friendai.command.stopped"), false);
         return 1;
     }

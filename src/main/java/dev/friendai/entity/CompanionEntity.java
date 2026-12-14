@@ -20,6 +20,7 @@ import dev.friendai.features.survival.minecraft.selfcare.SelfCareReflex;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
 import dev.friendai.foundation.body.Difficulty;
 import dev.friendai.foundation.body.HungerModel;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.movement.Facing;
 import dev.friendai.foundation.movement.PaceMode;
 import dev.friendai.menu.FriendaiMenus;
@@ -136,6 +137,9 @@ public class CompanionEntity extends PathfinderMob {
      */
     private static final EntityDataAccessor<Boolean> DATA_OUTLINE =
             SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.BOOLEAN);
+
+    private static final EntityDataAccessor<Integer> DATA_BUNDLED_SKIN =
+            SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
 
     private final dev.friendai.features.social.MoodModel moodModel = new dev.friendai.features.social.MoodModel();
     private final dev.friendai.features.social.BondLedger bondLedger = new dev.friendai.features.social.BondLedger();
@@ -283,6 +287,7 @@ public class CompanionEntity extends PathfinderMob {
         builder.define(DATA_OWNER, "");
         builder.define(DATA_MOOD, 0);
         builder.define(DATA_OUTLINE, false);
+        builder.define(DATA_BUNDLED_SKIN, BundledCompanionSkin.GREEN.ordinal());
     }
     /** The companion's experience; after changing it directly call {@link #syncExperience()}. */
     public ExperienceModel experience() {
@@ -354,6 +359,14 @@ public class CompanionEntity extends PathfinderMob {
     public void setSkin(String hash, boolean slim) {
         entityData.set(DATA_SKIN, hash);
         entityData.set(DATA_SLIM, slim);
+    }
+
+    public BundledCompanionSkin syncedBundledSkin() {
+        return BundledCompanionSkin.byIndex(entityData.get(DATA_BUNDLED_SKIN));
+    }
+
+    public void setBundledSkin(BundledCompanionSkin skin) {
+        entityData.set(DATA_BUNDLED_SKIN, skin.ordinal());
     }
     /** True while the brain is waiting for the model; the client draws a thought bubble above the head. */
     public boolean isThinking() {
@@ -1791,9 +1804,18 @@ public class CompanionEntity extends PathfinderMob {
                 && ownerUuid != null
                 && !level().isClientSide()
                 && level() instanceof ServerLevel serverLevel) {
-            ServerRuntimeRegistry.getOrCreate(serverLevel.getServer())
-                    .chunkLoader()
-                    .forget(ownerUuid);
+            // The anchor is the companion's, not the owner's: forgetting by owner key alone leaves a created
+            // companion's own row behind, and the loader then re-arms chunk tickets for a dismissed identity after
+            // a restart. The owner-keyed rows mirror whichever body is primary, so they go with it and stay with
+            // a sibling that is only unloading.
+            CompanionId identity = companionId().orElse(CompanionId.legacy(ownerUuid));
+            var runtime = ServerRuntimeRegistry.getOrCreate(serverLevel.getServer());
+            var loader = runtime.chunkLoader();
+            loader.forget(identity);
+            if (!CompanionId.legacy(ownerUuid).equals(identity)
+                    && runtime.companions().primaryId(ownerUuid).equals(Optional.of(identity))) {
+                loader.forget(ownerUuid);
+            }
         }
         super.remove(reason);
     }

@@ -8,9 +8,12 @@ import java.util.Set;
  * Recognizes an order the owner addresses to the whole crew rather than to one companion.
  *
  * <p>A team order has to be explicit. "Come here" spoken to the nearest companion stays that companion's order; the
- * team forms below name more than one body in words — "everyone", "all of you", "team", "both of you" — and are the
+ * team forms below name more than one body in words \u2014 "everyone", "all of you", "team", "both of you" \u2014 and are the
  * only lines this grammar claims. What it returns is the order with the crew address removed, so the brain that
  * interprets it reads work and not a receiver list.
+ *
+ * <p>Russian forms are written as unicode escapes so the repository stays English-only, the same way
+ * {@code agent/intents_ru.json} carries its words.
  */
 public final class TeamOrders {
     /** Words that address the whole crew; matched case-insensitively and only as the opening whole word(s). */
@@ -23,16 +26,21 @@ public final class TeamOrders {
             "team",
             "crew",
             "guys",
-            "все",
-            "все вместе",
-            "обе",
-            "оба",
-            "ребята",
-            "команда",
-            "экипаж");
+            "\u0432\u0441\u0435",
+            "\u0432\u0441\u0435 \u0432\u043c\u0435\u0441\u0442\u0435",
+            "\u043e\u0431\u0435",
+            "\u043e\u0431\u0430",
+            "\u0440\u0435\u0431\u044f\u0442\u0430",
+            "\u043a\u043e\u043c\u0430\u043d\u0434\u0430",
+            "\u044d\u043a\u0438\u043f\u0430\u0436");
 
     private static final String[] POLITE_PREFIXES = {
-        "please ", "please, ", "пожалуйста ", "пожалуйста, ", "can you all ", "could you all "
+        "please ",
+        "please, ",
+        "\u043f\u043e\u0436\u0430\u043b\u0443\u0439\u0441\u0442\u0430 ",
+        "\u043f\u043e\u0436\u0430\u043b\u0443\u0439\u0441\u0442\u0430, ",
+        "can you all ",
+        "could you all "
     };
 
     private TeamOrders() {}
@@ -47,39 +55,41 @@ public final class TeamOrders {
             return Optional.empty();
         }
         String stripped = stripPolite(text.strip());
-        String lower = stripped.toLowerCase(Locale.ROOT);
-        for (String address : ADDRESSES) {
-            if (!lower.startsWith(address)) {
-                continue;
-            }
-            String rest = stripped.substring(address.length());
-            if (!rest.isEmpty() && !startsWithSeparator(rest)) {
-                // "Everyday" opens with "every" but not with the word "everyone"; only the whole word addresses the
-                // crew.
-                continue;
-            }
-            String order = stripSeparators(rest);
-            return order.isEmpty() ? Optional.empty() : Optional.of(order);
+        int addressLength = matchLength(stripped);
+        if (addressLength < 0) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        String order = stripSeparators(stripped.substring(addressLength));
+        return order.isEmpty() ? Optional.empty() : Optional.of(order);
     }
 
     /** Whether a line opens by addressing the crew at all, with or without an order after it. */
     public static boolean isTeamAddress(String text) {
-        return text != null && opensWithTeamAddress(stripPolite(text.strip()));
+        return text != null && matchLength(stripPolite(text.strip())) >= 0;
     }
 
-    private static boolean opensWithTeamAddress(String text) {
+    /**
+     * The length of the crew address that opens {@code text}, or -1 when none does.
+     *
+     * <p>One address can begin another \u2014 Russian for "all" opens "all together" \u2014 and a set has no order, so the
+     * longest opening whole address wins. Taking the shorter one would pass the rest of the longer address through
+     * as the order (" together go home"), which reads as work the crew was never given.
+     */
+    private static int matchLength(String text) {
         String lower = text.toLowerCase(Locale.ROOT);
+        int best = -1;
         for (String address : ADDRESSES) {
-            if (lower.startsWith(address)) {
-                String rest = text.substring(address.length());
-                if (rest.isEmpty() || startsWithSeparator(rest)) {
-                    return true;
-                }
+            if (address.length() <= best || !lower.startsWith(address)) {
+                continue;
+            }
+            String rest = text.substring(address.length());
+            // A longer word that merely starts with the address ("everyday", the Russian for "only") addresses
+            // nobody; only the whole word, or punctuation right after it, does.
+            if (rest.isEmpty() || startsWithSeparator(rest)) {
+                best = address.length();
             }
         }
-        return false;
+        return best;
     }
 
     private static String stripPolite(String text) {

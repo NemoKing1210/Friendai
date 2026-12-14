@@ -1,11 +1,13 @@
 package dev.friendai.features.mining.minecraft.task;
 
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.world.block.BlockMatcher;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 
@@ -143,6 +145,16 @@ public final class AssignedFellTask implements Task {
     @Override
     public String resultSummary() {
         return summary;
+    }
+
+    /**
+     * The measured receipt of the felling this task performed: a team assignment reports each worker's verified
+     * quantity from the same evidence an ordinary felling does, so the order's aggregate is derived from work results
+     * and never from a second accounting. Before the inner task exists there is nothing measured.
+     */
+    @Override
+    public Optional<TaskWorkResult> workResult() {
+        return inner == null ? Optional.empty() : inner.workResult();
     }
 
     @Override

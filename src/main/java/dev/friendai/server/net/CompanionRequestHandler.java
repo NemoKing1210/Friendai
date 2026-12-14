@@ -2,6 +2,7 @@ package dev.friendai.server.net;
 
 import com.google.gson.JsonObject;
 import dev.friendai.debug.DebugAccess;
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.CompanionRenamer;
 import dev.friendai.execution.queue.HoldKey;
@@ -83,6 +84,22 @@ public final class CompanionRequestHandler {
             runtime.placeViewStream().close(runtime, player);
             return;
         }
+        if (!runtime.protocolConnections().supports(player, "friendai:control.roster") && isRosterOperation(request)) {
+            // A client that did not negotiate the roster family keeps the legacy handlers and is never served these.
+            return;
+        }
+        if (request instanceof ControlRequest.SelectCompanion select) {
+            // Same validation the named actions use: a foreign or retired identity is never selected, and a target
+            // that stops resolving later falls back to the primary on the next snapshot.
+            if (CompanionRosterRequests.resolve(runtime.companions(), owner, select.target())
+                    .isEmpty()) return;
+            // The selection is remembered even when the snapshot throttle refuses this click: the strip already
+            // shows the new tab, and dropping the selection would leave the panel describing the previous body.
+            runtime.debugStream().selectCompanion(runtime, owner, select.target());
+            if (!runtime.protocolConnections().controlLimiter().tryAcquire(owner)) return;
+            runtime.debugStream().sendNow(runtime, player, requestId);
+            return;
+        }
         if (request instanceof ControlRequest.Roster roster) {
             // A page is read-only: it skips the general menu gate and has its own, generous limit.
             if (!runtime.protocolConnections().allowRosterRequest(owner)) return;
@@ -101,13 +118,16 @@ public final class CompanionRequestHandler {
         CompanionManager companions = runtime.companions();
         MenuStatus memoryStatus = null;
         MenuStatus placeStatus = null;
+        // The legacy operations below carry no target, so they act on the companion this connection's menu shows.
+        // A client that never selects anything reads the primary, exactly as before the strip existed; a rejected or
+        // vanished selection falls back to the primary in the same way the snapshot does.
+        Optional<CompanionEntity> shown = CompanionRosterRequests.menuBody(
+                companions, owner, runtime.debugStream().viewedCompanion(owner).orElse(null));
 
         if (request instanceof ControlRequest.Summon) {
             companions.summon(player);
         } else if (request instanceof ControlRequest.Teleport) {
-            companions
-                    .find(owner)
-                    .ifPresent(c -> c.executionCoordinator().stopWithoutCleanup("teleported to the owner"));
+            shown.ifPresent(c -> c.executionCoordinator().stopWithoutCleanup("teleported to the owner"));
             brains.cancel(owner);
             brains.freeTime().invalidatePlanning(owner);
             if (companions.teleportToOwner(player)) brains.onEntityReplaced(owner);
@@ -115,52 +135,48 @@ public final class CompanionRequestHandler {
             brains.freeTime().stop(owner, "dismissed");
             companions.dismiss(player);
         } else if (request instanceof ControlRequest.Rename rename) {
-            companions
-                    .find(owner)
-                    .ifPresentOrElse(
-                            c -> {
-                                if (CompanionRenamer.rename(runtime.profiles(), c, rename.name())
-                                                .outcome()
-                                        != CompanionRenamer.Outcome.RENAMED) {
-                                    player.sendSystemMessage(Component.translatable("friendai.menu.rename.invalid"));
-                                }
-                            },
-                            () -> player.sendSystemMessage(Component.translatable("friendai.menu.no_companion")));
+            shown.ifPresentOrElse(
+                    c -> {
+                        if (CompanionRenamer.rename(runtime.profiles(), c, rename.name())
+                                        .outcome()
+                                != CompanionRenamer.Outcome.RENAMED) {
+                            player.sendSystemMessage(Component.translatable("friendai.menu.rename.invalid"));
+                        }
+                    },
+                    () -> player.sendSystemMessage(Component.translatable("friendai.menu.no_companion")));
         } else if (request instanceof ControlRequest.SetAutoRespawn toggle) {
             if (companions.find(owner).isEmpty() || (server.isHardcore() && toggle.enabled())) return;
             runtime.companionLife().setAutoRespawn(owner, toggle.enabled());
         } else if (request instanceof ControlRequest.SetCreativeMode toggle) {
-            var companion = companions.find(owner);
-            if (companion.isEmpty()) {
+            if (shown.isEmpty()) {
                 player.sendSystemMessage(Component.translatable("friendai.menu.no_companion"));
                 return;
             }
             CreativeModeService.Result result =
-                    CreativeModeService.requestMode(runtime, companion.get(), player, toggle.enabled());
+                    CreativeModeService.requestMode(runtime, shown.get(), player, toggle.enabled());
             if (result == CreativeModeService.Result.DENIED) {
                 player.sendSystemMessage(Component.translatable("friendai.menu.creative.denied"));
                 runtime.debugStream().sendNow(runtime, player, requestId);
                 return;
             }
         } else if (request instanceof ControlRequest.SetFollowMode toggle) {
-            if (companions.find(owner).isEmpty()) return;
+            if (companions.loadedForOwner(owner).isEmpty()) return;
             runtime.companionLife().setFollowMode(owner, toggle.enabled());
         } else if (request instanceof ControlRequest.ToggleOutline) {
-            var companion = companions.find(owner);
-            if (companion.isEmpty()) return;
+            // The outline is a world switch: flipping it never needs the body to rewrite the stored preference.
+            if (shown.isEmpty()) return;
             boolean on = !runtime.companionLife().outline(owner);
-            companion.get().setOutline(on);
+            shown.get().setOutline(on);
             player.sendSystemMessage(Component.translatable(on ? "friendai.outline.on" : "friendai.outline.off"), true);
         } else if (request instanceof ControlRequest.FreeTimeToggle) {
-            var companion = companions.find(owner);
-            if (companion.isEmpty() || brains.freeTime().disabled()) return;
+            if (shown.isEmpty() || brains.freeTime().disabled()) return;
             if (brains.freeTime().state(owner).on()) {
                 brains.freeTime().stop(owner, "owner ended free time");
             } else {
-                brains.freeTime().start(companion.get(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+                brains.freeTime().start(shown.get(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
             }
         } else if (request instanceof ControlRequest.SetPaused paused) {
-            companions.find(owner).ifPresent(c -> c.executionCoordinator().setManualPause(paused.paused()));
+            shown.ifPresent(c -> c.executionCoordinator().setManualPause(paused.paused()));
         } else if (request instanceof ControlRequest.UpdateGoal edit) {
             // The owner owns their goals, and the same mutation the model's tools use persists the edit: a refused
             // one leaves the board and the file untouched and is named back to the panel's owner.
@@ -178,7 +194,7 @@ public final class CompanionRequestHandler {
                 player.sendSystemMessage(Component.translatable("friendai.menu.goal.refused"));
             }
         } else if (request instanceof ControlRequest.QueueEdit edit) {
-            companions.find(owner).ifPresent(c -> {
+            shown.ifPresent(c -> {
                 var q = c.executionCoordinator().queue();
                 long id = edit.planId() > 0 ? edit.planId() : edit.jobId();
                 boolean plan = edit.planId() > 0;
@@ -196,11 +212,11 @@ public final class CompanionRequestHandler {
                 c.executionCoordinator().wakeQueue();
             });
         } else if (request instanceof ControlRequest.RetryLast) {
-            companions.find(owner).ifPresent(c -> retry(c, player, 0, ""));
+            shown.ifPresent(c -> retry(c, player, 0, ""));
         } else if (request instanceof ControlRequest.RetryJob retry) {
-            companions.find(owner).ifPresent(c -> retry(c, player, retry.jobId(), retry.expectedStatus()));
+            shown.ifPresent(c -> retry(c, player, retry.jobId(), retry.expectedStatus()));
         } else if (request instanceof ControlRequest.Stop) {
-            companions.find(owner).ifPresent(c -> brains.stopByOwner(c, "stopped from menu"));
+            shown.ifPresent(c -> brains.stopOne(c, "stopped from menu"));
         } else if (request instanceof ControlRequest.Call call) {
             CompanionRosterActions.call(runtime, player, call);
         } else if (request instanceof ControlRequest.DismissNamed dismiss) {
@@ -272,7 +288,8 @@ public final class CompanionRequestHandler {
         if (request instanceof ControlRequest.FreeTimeToggle) return DebugAccess.Action.SET_FREE_TIME;
         if (request instanceof ControlRequest.SendChat) return DebugAccess.Action.SEND_MESSAGE;
         if (request instanceof ControlRequest.InvokeTool) return DebugAccess.Action.RUN_TOOL;
-        if (request instanceof ControlRequest.Roster) return DebugAccess.Action.VIEW_STATUS;
+        if (request instanceof ControlRequest.Roster || request instanceof ControlRequest.SelectCompanion)
+            return DebugAccess.Action.VIEW_STATUS;
         if (request instanceof ControlRequest.Create) return DebugAccess.Action.SUMMON;
         if (request instanceof ControlRequest.Call) return DebugAccess.Action.SUMMON;
         if (request instanceof ControlRequest.DismissNamed) return DebugAccess.Action.DISMISS;
@@ -447,5 +464,17 @@ public final class CompanionRequestHandler {
         return online == null
                 ? Optional.empty()
                 : Optional.of(new PlayerRef(uuid, online.getName().getString()));
+    }
+
+    /** The control operations the roster capability introduced; an older client never sends them. */
+    private static boolean isRosterOperation(dev.friendai.protocol.ClientRequest request) {
+        return request instanceof ControlRequest.Roster
+                || request instanceof ControlRequest.SelectCompanion
+                || request instanceof ControlRequest.Create
+                || request instanceof ControlRequest.Call
+                || request instanceof ControlRequest.DismissNamed
+                || request instanceof ControlRequest.RenameNamed
+                || request instanceof ControlRequest.StopNamed
+                || request instanceof ControlRequest.TeleportNamed;
     }
 }
