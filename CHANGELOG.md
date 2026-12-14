@@ -28,6 +28,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Handing items over no longer picks up matching items from the ground around your companion. A delivery spends what the companion carries, so a drop beside it — a neighbour's or a tool it set down — stays where it is; ask it to pick something up first if that is what you want.
 - Saving the server settings no longer renames your companions: a companion whose name you never changed now keeps the name the game gave it instead of every companion of one owner taking the default name, which made each of them answer to a name nobody could tell apart.
 - After your companion dies and comes back, it now finds its own dropped items again and clears the recovery record once the trip ends. A recovery the owner refused stays refused, and the last death still reaches the prompt.
 - A companion brought back by a summon, a respawn or a return from another dimension keeps the name, inventory and follow behaviour of the companion that left, instead of appearing as a stranger with a saved bag.

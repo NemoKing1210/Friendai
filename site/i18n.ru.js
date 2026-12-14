@@ -239,7 +239,7 @@ const RU = {
   "Equip gear.": "Надеть снаряжение.",
   "Hand items to a player.": "Передать предметы игроку.",
   "Hand items to a player, and finish work the owner asked for without asking again.": "Передать предметы игроку и завершить работу, которую просил владелец, не переспрашивая.",
-  "Hand items to a player; strict orders can reserve the companion's share and wait for a safe handover.": "Передать предметы игроку; строгий заказ может сохранить долю компаньона и дождаться безопасной передачи.",
+  "Hand items to a player from what the companion carries; strict orders can reserve the companion's share and wait for a safe handover.": "Передать предметы игроку из того, что компаньон несёт с собой; строгий заказ может сохранить долю компаньона и дождаться безопасной передачи.",
   "Drop items.": "Выбросить предметы.",
   "Throw an item.": "Бросить предмет.",
   "Store up to two stacks in one call.": "Положить до двух стаков за один вызов.",
