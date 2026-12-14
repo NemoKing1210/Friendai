@@ -6,6 +6,19 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.242.2] - 2026-12-14
+
+### Fixed
+
+- The `+` in the companion strip now creates a companion even when you do not type a name first: it draws one for you instead of doing nothing.
+- Addressing your whole crew with "everyone", "you all", or the Russian for "all" and "all together" now hands the rest of the sentence over as the order, instead of leaving part of the address in front of it.
+- A companion whose respawn was refused the first time now comes back under its own name and settings instead of taking the first companion's identity.
+- A companion you created under its own name no longer leaves an empty area loaded after a restart.
+- A companion that is loaded twice side by side is still listed and can still be dismissed, instead of quietly dropping out of the roster. If it tries to take the name of a companion you already have, it gets a name of its own, so your spoken orders keep reaching the companion you named.
+- Teleporting a companion to you across dimensions now rebinds it to its new body, so it stops acting through the body the game removed.
+- The menu's Tasks tab now shows the history of the companion whose tab you are on; when that companion no longer exists, it shows your first companion's history instead of a removed companion's.
+- With several companions, a companion keeps its configured speech and answer settings instead of falling back to the defaults.
+
 ## [0.242.1] - 2026-12-14
 
 ### Fixed

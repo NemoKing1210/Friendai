@@ -740,7 +740,7 @@ const RU = {
   "Carry data": "Данные переноски",
   "Body captured at death + last five deaths, per companion; the old per-owner row still mirrors the primary.": "Тело, снятое при смерти, и последние пять смертей, для каждого компаньона; старая строка владельца по-прежнему зеркалит основного.",
   "Anchors": "Якоря",
-  "Owner to chunk, used to load on startup; restored eight at a time per tick.": "Владелец → чанк, для загрузки при старте; восстановление по восемь за тик.",
+  "One row per companion and one legacy owner row for the primary, used to load a companion on startup; restored eight at a time per tick.": "Строка на каждого компаньона и одна старая строка владельца для основного, для загрузки компаньона при старте; восстановление по восемь за тик.",
   "Settings & caches": "Настройки и кэши",
   "config/ and the game directory": "config/ и каталог игры",
   "Settings": "Настройки",
