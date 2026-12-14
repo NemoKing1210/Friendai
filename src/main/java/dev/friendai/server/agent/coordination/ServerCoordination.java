@@ -8,10 +8,13 @@ import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.coordination.HelpRequestBook;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.queue.Job;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.coordination.minecraft.task.HandoffReceiveTask;
 import dev.friendai.features.coordination.minecraft.task.HandoffThrowTask;
 import dev.friendai.features.coordination.minecraft.tool.HandoffValidation;
+import dev.friendai.server.creative.CreativeModeService;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;
@@ -101,15 +104,22 @@ public final class ServerCoordination {
         if (refusal != null) return ToolResult.error(refusal);
         String busy = busyReason(source, target);
         if (busy != null) return ToolResult.error(busy);
+        // A creative giving companion only throws for its own online operator owner; the check runs before the offer
+        // is consumed, so a refusal leaves the handoff open for a later acceptance instead of eating it.
+        if (!CreativeModeService.mayStartWorldChangingTask(source, fromOwner)) {
+            return ToolResult.error(
+                    "Creative mode is active; only its online operator owner can request world-changing tasks.");
+        }
         // The offer is consumed when the physical attempt starts, so a second acceptance cannot start it twice; the
         // attempt itself commits the world effect and never replays what a stop, retry or reload ended.
         handoffs.take(fromOwner, toOwner, now);
         HandoffRun run = new HandoffRun(offer, source.getUUID(), target.getUUID());
+        // The giver's owner is the principal: the throw withdraws that owner's own stock from that owner's companion.
         source.executionCoordinator()
                 .start(
                         new HandoffThrowTask(run, target),
                         "handoff_throw",
-                        null,
+                        new Caller(fromOwner, "", AccessLevel.OWNER),
                         true,
                         ExecutionCoordinator.ORIGIN_COMMAND);
         target.executionCoordinator()

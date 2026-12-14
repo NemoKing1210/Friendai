@@ -461,6 +461,47 @@ public class CompanionCoordinationTests {
         });
     }
 
+    /** A creative giver refuses before the offer is consumed, so the same handoff can still be accepted later. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
+    public void creativeGiverRefusesWithoutEatingTheOffer(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var a = GameTestSupport.onlinePlayer(h, "creative-from", 2, 2, 2, true);
+        var b = GameTestSupport.onlinePlayer(h, "creative-to", 5, 2, 2, true);
+        var source = runtime.companions().summon(a.player());
+        var target = runtime.companions().summon(b.player());
+        source.inventory().setItem(0, new ItemStack(Items.OAK_LOG, 10));
+        var pos = source.blockPosition();
+        long now = runtime.coordination().clock();
+        var offer = new HandoffRequest(
+                a.id(),
+                b.id(),
+                "minecraft:oak_log",
+                6,
+                h.getLevel().dimension().identifier().toString(),
+                pos.getX(),
+                pos.getY(),
+                pos.getZ(),
+                now + 100);
+        h.assertTrue(runtime.coordination().offerHandoff(offer), "offer is open");
+
+        runtime.companionLife().setCreativeMode(a.id(), true);
+        source.syncCreativeModePreference();
+        h.assertTrue(source.creativeMode(), "the giving companion is in creative mode");
+        var accept = new JsonObject();
+        accept.addProperty("owner", a.player().getName().getString());
+        h.assertTrue(call(target, b.player(), "accept_handoff", accept).error(), "creative mode refuses the throw");
+        h.assertTrue(
+                runtime.coordination().openHandoffsFor(b.id(), now).contains(offer),
+                "the refusal leaves the offer open for a later acceptance");
+        h.assertValueEqual(source.inventory().countItem(Items.OAK_LOG), 10, "the source paid nothing");
+        h.assertTrue(
+                !source.executionCoordinator().hasWork(),
+                "no throw starts after the refusal: "
+                        + source.executionCoordinator().currentToolName());
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
     public void handoffInAnotherDimensionRemainsOpen(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
