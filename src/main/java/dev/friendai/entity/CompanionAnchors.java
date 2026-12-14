@@ -4,7 +4,6 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.friendai.FriendaiMod;
 import dev.friendai.foundation.companion.CompanionId;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -86,16 +85,17 @@ public final class CompanionAnchors extends SavedData {
         return Optional.ofNullable(companions.get(companion.value()));
     }
 
-    /** Stores a companion's anchor; only marks the data dirty when it actually changed. */
+    /**
+     * Stores a companion's anchor; only marks the data dirty when it actually changed.
+     *
+     * <p>The legacy owner row is written separately by {@link #mirrorOwner} for the owner's primary only, so this
+     * method allocates nothing on a steady tick even though the loader calls it for every loaded companion.
+     */
     public void put(CompanionId companion, Anchor anchor) {
         Anchor previous = companions.put(companion.value(), anchor);
         if (!anchor.equals(previous)) {
             revision++;
             setDirty();
-        } else {
-            // The companion row did not change, but a legacy owner mirror of this identity may be out of date; it
-            // only has to advance the revision when the mirror itself is stale.
-            syncOwnerMirror(companion, anchor);
         }
     }
 
@@ -103,18 +103,6 @@ public final class CompanionAnchors extends SavedData {
         if (companions.remove(companion.value()) != null) {
             revision++;
             setDirty();
-        }
-    }
-
-    /** Keeps an owner row in step with a companion's anchor; a no-op when it already agrees or has no owner row. */
-    private void syncOwnerMirror(CompanionId companion, Anchor anchor) {
-        for (Map.Entry<UUID, Anchor> row : new ArrayList<>(owners.entrySet())) {
-            if (CompanionId.legacy(row.getKey()).equals(companion) && !anchor.equals(row.getValue())) {
-                owners.put(row.getKey(), anchor);
-                revision++;
-                setDirty();
-                return;
-            }
         }
     }
 
@@ -127,6 +115,20 @@ public final class CompanionAnchors extends SavedData {
         Anchor previous = companions.put(CompanionId.legacy(owner).value(), anchor);
         Anchor previousOwner = owners.put(owner, anchor);
         if (!anchor.equals(previous) || !anchor.equals(previousOwner)) {
+            revision++;
+            setDirty();
+        }
+    }
+
+    /**
+     * Writes the legacy owner mirror row alone, for the owner's primary whose identity is not the deterministic
+     * legacy id. The legacy {@link #put(UUID, Anchor)} also plants a companion row under {@link
+     * CompanionId#legacy(UUID)}, which would be a phantom anchor for a primary created under its own random
+     * identity: a restart would arm chunk tickets for a companion that never existed.
+     */
+    public void mirrorOwner(UUID owner, Anchor anchor) {
+        Anchor previous = owners.put(owner, anchor);
+        if (!anchor.equals(previous)) {
             revision++;
             setDirty();
         }
