@@ -1,8 +1,12 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import dev.friendai.agent.goal.Criterion;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.BrainEvent;
@@ -11,10 +15,13 @@ import dev.friendai.entity.CompanionControlResult;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.queue.FailurePolicy;
+import dev.friendai.execution.queue.Guard;
 import dev.friendai.execution.queue.GuardAction;
 import dev.friendai.execution.queue.QueueSave;
 import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
+import dev.friendai.features.inventory.DeliveredLedger;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.server.agent.chat.ChatRouter;
@@ -23,10 +30,12 @@ import dev.friendai.server.net.VoiceTranscriptHandler;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
+import dev.friendai.task.TaskStatus;
 import dev.friendai.testutil.RecordingSpeaker;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -178,6 +187,95 @@ public class CompanionSiblingTests {
             h.assertTrue(
                     !secondHeard.said.contains("first says yes"), "a sibling's reply crossed into the second body");
         });
+    }
+
+    /** A direct task that fails on its first tick and reports why. */
+    private static final class FailingTask implements Task {
+        @Override
+        public String type() {
+            return "test_fail";
+        }
+
+        @Override
+        public void start(TaskContext context) {}
+
+        @Override
+        public TaskStatus tick(TaskContext context) {
+            return TaskStatus.FAILED;
+        }
+
+        @Override
+        public void stop(TaskContext context) {}
+
+        @Override
+        public String describe() {
+            return "failing on purpose";
+        }
+
+        @Override
+        public String resultSummary() {
+            return "boom";
+        }
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aFailedTaskOnOneSiblingNeverWakesTheOtherBrain(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 50);
+        Script firstScript = new Script("first");
+        Script secondScript = new Script("second");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> new RecordingSpeaker());
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+        h.assertTrue(sessions.entryForId(pair.firstId()).isPresent(), "the primary brain attaches");
+        h.assertTrue(sessions.entryForId(pair.secondId()).isPresent(), "the sibling brain attaches");
+
+        long job = enqueueTrusted(pair.second(), pair.owner().getUUID(), new FailingTask());
+        h.assertTrue(running(pair.second(), job), "the sibling's task starts");
+        h.succeedWhen(() -> {
+            pair.second().executionCoordinator().tick();
+            h.assertTrue(!secondScript.requests.isEmpty(), "the sibling's own brain never heard its failed task");
+            h.assertTrue(firstScript.requests.isEmpty(), "the primary body answered a sibling's failed task");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void queueAddRefusesAGoalWhoseCriteriaAreAlreadyProven(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 52);
+        ServerPlayer owner = pair.owner();
+        var sessions = runtime(h).sessions();
+        sessions.entryForId(pair.firstId());
+        long now = h.getLevel().getGameTime();
+        var board = runtime(h).goals().board(owner.getUUID());
+        var set = board.set(
+                "Bring logs",
+                List.of(new Criterion(
+                        "hand over 2 logs", Optional.of(new Guard.HandedOver("minecraft:oak_log", 2, now)))),
+                false,
+                now);
+        h.assertTrue(set.ok(), "the goal is recorded: " + set.error());
+        pair.first().recordDelivery(new DeliveredLedger.Entry("minecraft:oak_log", 2, now, UUID.randomUUID(), 0));
+
+        JsonObject args = new JsonObject();
+        args.addProperty("goal", "Bring logs");
+        args.addProperty("goal_id", set.value().id());
+        JsonArray steps = new JsonArray();
+        JsonObject step = new JsonObject();
+        step.addProperty("tool", "wait");
+        step.addProperty("args", "{\"seconds\":1}");
+        steps.add(step);
+        args.add("steps", steps);
+        var result = GameTestToolRegistry.create(pair.first(), () -> 16)
+                .bind(pair.first())
+                .execute(
+                        new ToolCall("test", "queue_add", args, args.toString(), null),
+                        new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
+
+        h.assertTrue(result.error(), "a plan for an already-proven goal must be refused: " + result.content());
+        h.assertTrue(result.content().contains("already complete"), result.content());
+        h.assertTrue(pair.first().executionCoordinator().queue().plans().isEmpty(), "no plan was queued");
+        h.succeed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)

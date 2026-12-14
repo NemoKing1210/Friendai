@@ -126,6 +126,29 @@ class QueueParserTest {
     }
 
     @Test
+    void actionArgumentsMayBeAJsonObjectOrItsStringForm() {
+        JsonArray object =
+                JsonParser.parseString("[{\"tool\":\"go_to\",\"args\":{}}]").getAsJsonArray();
+        JsonArray string =
+                JsonParser.parseString("[{\"tool\":\"go_to\",\"args\":\"{}\"}]").getAsJsonArray();
+
+        var fromObject = QueueParser.parsePlan(object, SCHEMAS, Set.of("go_to"), 8, 8192, 49152);
+        var fromString = QueueParser.parsePlan(string, SCHEMAS, Set.of("go_to"), 8, 8192, 49152);
+
+        assertTrue(fromObject.ok(), fromObject.errors().toString());
+        assertTrue(fromString.ok(), fromString.errors().toString());
+        assertEquals(fromString.plan(), fromObject.plan(), "an object argument behaves like its JSON string");
+        for (String bad : new String[] {"[]", "4", "true", "null"}) {
+            JsonArray shape = JsonParser.parseString("[{\"tool\":\"go_to\",\"args\":" + bad + "}]")
+                    .getAsJsonArray();
+            assertFalse(
+                    QueueParser.parsePlan(shape, SCHEMAS, Set.of("go_to"), 8, 8192, 49152)
+                            .ok(),
+                    bad + " is not an argument object");
+        }
+    }
+
+    @Test
     void reportsEveryNestedErrorWithItsPathAndRejectsExcessExpansionAndCharacters() {
         JsonArray invalid = JsonParser.parseString("""
                 [

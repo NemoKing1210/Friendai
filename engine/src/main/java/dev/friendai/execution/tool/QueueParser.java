@@ -232,20 +232,23 @@ public final class QueueParser {
         JsonObject args = new JsonObject();
         if (obj.has("args")) {
             JsonElement argsElement = obj.get("args");
-            if (!argsElement.isJsonPrimitive()
-                    || !argsElement.getAsJsonPrimitive().isString()) {
-                errors.add(path(path, "args must be a JSON object string"));
-                return null;
-            }
-            String raw = argsElement.getAsString();
-            try {
-                if (!raw.isBlank()) {
-                    JsonElement parsed = JsonParser.parseString(raw);
-                    if (!parsed.isJsonObject()) throw new IllegalArgumentException();
-                    args = parsed.getAsJsonObject().deepCopy();
+            if (argsElement.isJsonObject()) {
+                args = argsElement.getAsJsonObject().deepCopy();
+            } else if (argsElement.isJsonPrimitive()
+                    && argsElement.getAsJsonPrimitive().isString()) {
+                String raw = argsElement.getAsString();
+                try {
+                    if (!raw.isBlank()) {
+                        JsonElement parsed = JsonParser.parseString(raw);
+                        if (!parsed.isJsonObject()) throw new IllegalArgumentException();
+                        args = parsed.getAsJsonObject().deepCopy();
+                    }
+                } catch (RuntimeException ex) {
+                    errors.add(path(path, "args is not a JSON object"));
+                    return null;
                 }
-            } catch (RuntimeException ex) {
-                errors.add(path(path, "args is not a JSON object"));
+            } else {
+                errors.add(path(path, "args must be a JSON object or a JSON object string"));
                 return null;
             }
         }

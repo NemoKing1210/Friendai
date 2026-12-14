@@ -131,6 +131,15 @@ class GoalTickPolicyTest {
     }
 
     @Test
+    void onlyTheBodyHoldingTheLinkedPlanDrivesTheGoal() {
+        assertTrue(GoalTickPolicy.drivesGoal(false, 7, true), "the body holding the goal's plan drives it");
+        assertFalse(GoalTickPolicy.drivesGoal(true, 7, false), "the primary body leaves a sibling's plan alone");
+        assertFalse(GoalTickPolicy.drivesGoal(false, 7, false), "a body without the plan does not drive it");
+        assertTrue(GoalTickPolicy.drivesGoal(true, 0, false), "an unlinked goal is driven by the primary body");
+        assertFalse(GoalTickPolicy.drivesGoal(false, 0, false), "a sibling does not plan an unlinked goal");
+    }
+
+    @Test
     void eventLineHasGoalAndUnmetCriteria() {
         assertEquals(
                 "[event] goal \"iron armor\" is not finished; unmet: 12 ingots; full set worn; the queue is idle. "

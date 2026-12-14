@@ -34,7 +34,7 @@ public class FriendaiClient implements ClientModInitializer {
         return RUNTIME;
     }
 
-    private static dev.friendai.debug.LogWriterService fileLog;
+    private static volatile dev.friendai.debug.LogWriterService fileLog;
 
     private static void startFileLog() {
         try {
@@ -78,6 +78,41 @@ public class FriendaiClient implements ClientModInitializer {
                 .getModContainer(id)
                 .map(container -> container.getMetadata().getVersion().getFriendlyString())
                 .orElse("unknown");
+    }
+
+    /**
+     * Writes one bounded client speech record into the client log tree. The writer applies the configured level,
+     * categories and redaction; without an open client writer the call is a no-op. Callers pass metadata only,
+     * never spoken text or provider credentials.
+     */
+    public static void logSpeech(
+            dev.friendai.foundation.diagnostics.LogLevel level,
+            String event,
+            String message,
+            java.util.UUID companionId,
+            java.util.Map<String, String> data) {
+        dev.friendai.debug.LogWriterService writer = fileLog;
+        if (writer == null) return;
+        writer.accept(new dev.friendai.foundation.diagnostics.LogRecord(
+                0L,
+                System.currentTimeMillis(),
+                level,
+                dev.friendai.foundation.diagnostics.LogCategory.SPEECH,
+                null,
+                event,
+                null,
+                companionId,
+                "",
+                0L,
+                0L,
+                0L,
+                0L,
+                "",
+                0L,
+                -1L,
+                message,
+                data,
+                null));
     }
 
     public static dev.friendai.infrastructure.config.ClientConfig clientConfig() {

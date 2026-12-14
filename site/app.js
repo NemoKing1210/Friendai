@@ -36,7 +36,7 @@ const CATS = [
   { id: "building", domain: "hands", name: "Building", icon: "🧱", color: COLORS.oak,
     desc: "Places blocks through a fake player so vanilla rules and protection apply. Blueprints up to 32x32x32.",
     items: [
-      "place_block|Place one block.", "use_block|Use a block or wait for a powered button to release.", "light_area|Place torches to stop mob spawns.",
+      "place_block|Place one block.", "use_block|Use a block, wait for a powered button to release, or set a repeater's delay and a comparator's mode.", "light_area|Place torches to stop mob spawns.",
       "clear_area|Clear vegetation, snow and stray blocks, up to 256 cells per call.", "preview_structure|Show a ghost preview of exactly the build and options you will authorize.", "build_structure|Build from a generated or saved layout, build exactly the last preview with use_preview, or resume a started build with revised options.",
       "save_blueprint|Store a layout as JSON.", "list_blueprints|List saved blueprints.", "blueprint_help|Explain the blueprint format.",
       "build_special|Build an iron golem, snow golem or nether portal.", "plan_special|Dry-run a special structure.",
@@ -150,7 +150,7 @@ const CATS = [
   { id: "voiceout", domain: "senses", name: "Speech Output", icon: "🔊", color: COLORS.gold,
     desc: "Replies can be spoken locally or through a cloud voice, panned and attenuated by where the companion is.",
     items: [
-      "~Streamed sentences|Ordered per stream and session, with one cut-off report.", "~Early sentence|Only ordinary conversation speaks its first safe sentence before the provider finishes; a claim about work waits for the tool result.", "~Grounded reply|A reply that arrives with tool calls is spoken only after every call is accepted, so a refused order is answered by what really happened.", "~One line per plan|A successful step inside a plan stays quiet; the plan's final result is what the owner hears.", "~Local Piper voices|Five catalogued voices via sherpa-onnx.", "~OpenAI TTS|Cloud speech.", "~ElevenLabs|Cloud speech.", "~Yandex SpeechKit|Cloud speech.",
+      "~Streamed sentences|Each companion's sentences are ordered separately, so two companions speaking at once never cut each other off; one cut-off notice per interruption.", "~Early sentence|Only ordinary conversation speaks its first safe sentence before the provider finishes; a claim about work waits for the tool result.", "~Grounded reply|A reply that arrives with tool calls is spoken only after every call is accepted, so a refused order is answered by what really happened.", "~One line per plan|A successful step inside a plan stays quiet; the plan's final result is what the owner hears.", "~Local Piper voices|Five catalogued voices via sherpa-onnx.", "~OpenAI TTS|Cloud speech.", "~ElevenLabs|Cloud speech.", "~Yandex SpeechKit|Cloud speech.",
       "~Spatial audio|Equal-power pan and distance level.", "~Voice chat|Optional: with Simple Voice Chat installed the voice plays through it from the companion, so Sound Physics Remastered can shape it, and the wake word listens to what you say in voice chat; without it the built-in output and microphone are used.", "~Stop speaking key|Cuts playback instantly.", "~Off by default|Opt in from settings." ] },
   { id: "menu", domain: "senses", name: "Companion Menu", icon: "🖥️", color: COLORS.iron,
     desc: "A tabbed control screen. The companion keeps working while it is open. The separate inventory view holds the companion until it closes.",

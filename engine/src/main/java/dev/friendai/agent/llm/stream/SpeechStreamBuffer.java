@@ -2,15 +2,19 @@ package dev.friendai.agent.llm.stream;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * Ordered, session-scoped speech delivery for streamed replies. A stream belongs to one client session; a sentence is
- * spoken only once and only after every earlier sentence of that stream. Out-of-order sentences are buffered up to a
- * bound; a stale session, a gap beyond the bound and a duplicate are rejected. Invalidation (stop, new message,
- * disconnect) drops every buffered sentence and marks open streams incomplete rather than replaying them.
+ * Ordered speech delivery for streamed replies. Each stream id is independent: concurrent streams from different
+ * companions buffer, deliver and complete separately, and each stream remembers the session identity it opened with
+ * so an id reused by a newer request starts fresh. A sentence is spoken only once and only after every earlier
+ * sentence of its stream. Out-of-order sentences are buffered up to a bound; a gap beyond the bound and a duplicate
+ * are rejected. Invalidation (stop, disconnect) drops every buffered sentence and rejects later offers until the
+ * buffer is activated again.
  */
 public final class SpeechStreamBuffer {
     public static final int MAX_STREAMS = 16;
@@ -40,46 +44,55 @@ public final class SpeechStreamBuffer {
     }
 
     private static final class Stream {
+        final long sessionId;
         long next = 0;
         final Map<Long, Sentence> pending = new HashMap<>();
         boolean complete;
         long lastSequence = -1;
+
+        Stream(long sessionId) {
+            this.sessionId = sessionId;
+        }
     }
 
-    private final Map<Long, Stream> streams = new HashMap<>();
-    private long sessionId = -1;
+    private final Map<Long, Stream> streams = new LinkedHashMap<>();
+    private boolean active;
 
-    /** Starts a new client session; any buffered stream from the previous one is gone. */
-    public void beginSession(long sessionId) {
-        this.sessionId = sessionId;
+    /** Opens the buffer for a new client session; any buffered stream from before is gone. */
+    public void activate() {
+        active = true;
         streams.clear();
     }
 
-    public long sessionId() {
-        return sessionId;
+    public boolean isOpen() {
+        return active;
     }
 
-    /** Rejects every later sentence from the old session and drops buffered text. */
+    /** Rejects every later sentence until the next activation and drops buffered text. */
     public void invalidate() {
-        sessionId = -1;
+        active = false;
         streams.clear();
     }
 
     /** Accepts one sentence, releasing as many ordered sentences as the buffer now allows. */
     public Result offer(Sentence sentence) {
         if (sentence == null) return new Result(Status.DUPLICATE, List.of(), false);
-        if (sentence.sessionId() != sessionId) {
+        if (!active) {
             return new Result(Status.STALE_SESSION, List.of(), false);
         }
         Stream stream = streams.get(sentence.streamId());
+        if (stream != null && stream.sessionId != sentence.sessionId()) {
+            // An id reused by a newer request does not continue the older stream's state.
+            stream = null;
+        }
         if (stream == null) {
-            if (streams.size() >= MAX_STREAMS) {
+            if (!makeRoom()) {
                 return new Result(Status.UNKNOWN_STREAM, List.of(), false);
             }
-            stream = new Stream();
+            stream = new Stream(sentence.sessionId());
             streams.put(sentence.streamId(), stream);
         }
-        if (sentence.sequence() <= stream.lastSequence) {
+        if (stream.complete || sentence.sequence() <= stream.lastSequence) {
             return new Result(Status.DUPLICATE, List.of(), streamIncomplete(stream));
         }
         if (sentence.sequence() > stream.next + MAX_PENDING) {
@@ -97,6 +110,14 @@ public final class SpeechStreamBuffer {
         }
         if (stream.complete) stream.pending.clear();
         return new Result(ready.isEmpty() ? Status.BUFFERED : Status.DELIVERED, ready, streamIncomplete(stream));
+    }
+
+    /** True when any opened stream has not yet delivered its final sentence. */
+    public boolean hasIncomplete() {
+        for (Stream stream : streams.values()) {
+            if (streamIncomplete(stream)) return true;
+        }
+        return false;
     }
 
     /** True when a stream was opened but its final sentence has not been delivered. */
@@ -117,6 +138,24 @@ public final class SpeechStreamBuffer {
     public int buffered(long streamId) {
         Stream stream = streams.get(streamId);
         return stream == null ? 0 : stream.pending.size();
+    }
+
+    private boolean makeRoom() {
+        while (streams.size() >= MAX_STREAMS) {
+            if (!evictCompleted()) return false;
+        }
+        return true;
+    }
+
+    private boolean evictCompleted() {
+        Iterator<Map.Entry<Long, Stream>> iterator = streams.entrySet().iterator();
+        while (iterator.hasNext()) {
+            if (iterator.next().getValue().complete) {
+                iterator.remove();
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean streamIncomplete(Stream stream) {

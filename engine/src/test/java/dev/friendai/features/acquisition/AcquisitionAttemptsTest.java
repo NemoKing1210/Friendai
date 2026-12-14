@@ -148,6 +148,30 @@ class AcquisitionAttemptsTest {
     }
 
     @Test
+    void noRouteIsATypedBlockerAndStopsAfterTwoAttempts() {
+        AcquisitionAttempts attempts = new AcquisitionAttempts();
+
+        attempts.recordFailure(
+                "tool_materials",
+                "minecraft:stone",
+                "no minecraft:stone within 64 blocks (why=no-route x177 cand=0 ex=7/8 feet=4,2,2)");
+        assertEquals("", attempts.repeatedBlocker(), "one refusal is not yet a blocked way");
+
+        attempts.recordFailure(
+                "tool_materials",
+                "minecraft:deepslate",
+                "dug 3 blocks down without finding minecraft:stone (why=no-route x12 cand=2 ex=1/8)");
+
+        assertEquals("no-route", attempts.repeatedBlocker());
+        assertEquals(2, attempts.repeatedBlockerAttempts());
+        assertEquals(
+                "no-route",
+                AcquisitionAttempts.blockerKey(
+                        "underground explore failed state=DOWN phase=none broken=3 why=no-route x4"));
+        assertEquals("", AcquisitionAttempts.blockerKey("why=no-route-extended"), "the token must end as a whole word");
+    }
+
+    @Test
     void aBlankSourceIsIgnoredAndClearForgetsEverything() {
         AcquisitionAttempts attempts = new AcquisitionAttempts();
         attempts.recordFailure("family", "  ", "failed");

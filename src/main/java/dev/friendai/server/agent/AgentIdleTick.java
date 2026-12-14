@@ -31,7 +31,7 @@ final class AgentIdleTick {
     private final Function<UUID, CompanionSession> lookup;
 
     private final Supplier<List<CompanionSession>> sessions;
-    private final BiConsumer<UUID, BrainEvent> poster;
+    private final BiConsumer<CompanionSession, BrainEvent> poster;
 
     private long lastAgentCheck;
 
@@ -44,7 +44,7 @@ final class AgentIdleTick {
             Function<UUID, Optional<CompanionSession>> entryFor,
             Function<UUID, CompanionSession> lookup,
             Supplier<List<CompanionSession>> sessions,
-            BiConsumer<UUID, BrainEvent> poster) {
+            BiConsumer<CompanionSession, BrainEvent> poster) {
         this.server = server;
         this.config = config;
         this.routines = routines;
@@ -93,13 +93,21 @@ final class AgentIdleTick {
         for (CompanionSession session : sessions.get()) {
             UUID owner = session.owner();
             if (session.brain() == null) continue;
-            CompanionEntity companion = CompanionManager.get(server).find(owner).orElse(null);
+            CompanionEntity companion = session.companion();
             if (companion == null) {
                 continue;
             }
             var board = goals.board(owner);
             var primary = board.primary();
             boolean active = primary.isPresent() && primary.get().status() == dev.friendai.agent.goal.GoalStatus.ACTIVE;
+            long linkedPlan = active ? primary.get().planId() : 0L;
+            boolean holdsPlan = linkedPlan > 0
+                    && companion.executionCoordinator().queue().plan(linkedPlan).isPresent();
+            CompanionEntity primaryBody =
+                    CompanionManager.get(server).find(owner).orElse(null);
+            if (!dev.friendai.agent.tick.GoalTickPolicy.drivesGoal(primaryBody == companion, linkedPlan, holdsPlan)) {
+                continue;
+            }
             long last = session.lastGoalTick();
             if (last == 0L) {
                 last = now;
@@ -131,14 +139,14 @@ final class AgentIdleTick {
             if (dev.friendai.agent.tick.GoalTickPolicy.shouldAskWhatNext(facts)) {
                 session.lastGoalTick(now);
                 session.incrementNudgeStreak();
-                poster.accept(owner, new BrainEvent.IdleNudge());
+                poster.accept(session, new BrainEvent.IdleNudge());
             } else if (dev.friendai.agent.tick.GoalTickPolicy.shouldTick(facts)) {
                 session.lastGoalTick(now);
                 session.incrementNudgeStreak();
                 var guard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
                 guard.refresh();
                 poster.accept(
-                        owner,
+                        session,
                         new BrainEvent.GoalTick(
                                 primary.get().text(),
                                 board.unmet(primary.get().id(), guard).stream()

@@ -368,7 +368,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 this::entryFor,
                 owner -> primarySession(owner).orElse(null),
                 sessions::snapshot,
-                this::post);
+                (session, event) -> post(session.owner(), session.id(), event));
         reload(initial);
         emitStreamStart(fileLog instanceof dev.friendai.debug.LogWriterService writer ? writer.boot() : "");
     }
@@ -1868,7 +1868,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
                 .ifPresent(runtime -> runtime.socialDirector()
                         .workReported(owner, runtime.server().overworld().getGameTime()));
-        post(owner, event);
+        post(owner, session.id(), event);
     }
 
     private void emitTask(dev.friendai.foundation.diagnostics.LogRecord record) {
