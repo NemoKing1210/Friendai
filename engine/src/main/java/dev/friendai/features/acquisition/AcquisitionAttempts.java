@@ -124,16 +124,24 @@ public final class AcquisitionAttempts {
     }
 
     /**
-     * The route refusal a cause carries as {@code why=return-…}, with the failed leg's coordinates cut off so two
-     * attempts refused at different cells count together. A transient search failure ({@code why=unreachable}) or any
-     * other cause yields an empty key: only the mining session's verification of the way back says the way itself is
-     * blocked, and only that is worth stopping the whole acquisition for.
+     * The route refusal a cause carries as {@code why=return-…} or {@code why=no-route}, with the failed leg's
+     * coordinates cut off so two attempts refused at different cells count together. {@code why=no-route} is the
+     * mining session saying it found no way to the block at all; both are a blocked way, not a transient search
+     * failure. Any other cause ({@code why=unreachable} and so on) yields an empty key.
      */
     static String blockerKey(String cause) {
         if (cause == null) return "";
         int at = cause.indexOf("why=");
         if (at < 0) return "";
         int start = at + "why=".length();
+        if (cause.startsWith("no-route", start)) {
+            int end = start + "no-route".length();
+            if (end < cause.length()) {
+                char next = cause.charAt(end);
+                if (Character.isLetterOrDigit(next) || next == '-') return "";
+            }
+            return "no-route";
+        }
         if (!cause.startsWith("return-", start)) return "";
         int end = start;
         while (end < cause.length()) {

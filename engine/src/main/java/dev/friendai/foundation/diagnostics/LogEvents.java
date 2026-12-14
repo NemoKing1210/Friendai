@@ -60,6 +60,10 @@ public final class LogEvents {
     public static final String SERVER_WARN = "server.warn";
     public static final String SERVER_ERROR = "server.error";
     public static final String CLIENT_ERROR = "client.error";
+    public static final String SPEECH_STREAM = "speech.stream";
+    public static final String SPEECH_PLAY = "speech.play";
+    public static final String SPEECH_DROP = "speech.drop";
+    public static final String SPEECH_ERROR = "speech.error";
     public static final String STREAM_START = "stream.start";
     public static final String RESOURCE_DECISION = "resource.decision";
     public static final String CRAFT_DECISION = "craft.decision";
@@ -124,6 +128,10 @@ public final class LogEvents {
             SERVER_WARN,
             SERVER_ERROR,
             CLIENT_ERROR,
+            SPEECH_STREAM,
+            SPEECH_PLAY,
+            SPEECH_DROP,
+            SPEECH_ERROR,
             STREAM_START,
             RESOURCE_DECISION,
             CRAFT_DECISION,

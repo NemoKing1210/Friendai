@@ -20,6 +20,8 @@ import dev.friendai.features.speech.tts.SpeechText;
 import dev.friendai.features.speech.tts.TtsClip;
 import dev.friendai.features.speech.tts.VoiceModel;
 import dev.friendai.features.speech.tts.VoiceModels;
+import dev.friendai.foundation.diagnostics.LogEvents;
+import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
@@ -32,7 +34,10 @@ import dev.friendai.protocol.speech.CompanionSpeechStreamView;
 import dev.friendai.protocol.speech.CompanionSpeechView;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -91,9 +96,20 @@ public final class SpeechRuntime {
     private static ClientSessionId sessionId;
     private static boolean closed;
     private static final SpeechStreamBuffer STREAM = new SpeechStreamBuffer();
-    private static long streamSession = -1;
-    private static long currentStreamId = -1;
-    private static final java.util.List<String> deferredSpeech = new java.util.ArrayList<>();
+    /** Metadata of one streamed reply, kept per stream so two companions cannot repoint each other's sentences. */
+    private record StreamMeta(String companion, UUID addressee, UUID companionId, int range) {}
+
+    /** Sentences held back while {@code streamReplies} is off, waiting for their own stream's last sentence. */
+    private static final class PendingReply {
+        final StreamMeta meta;
+        final List<String> texts = new ArrayList<>();
+
+        PendingReply(StreamMeta meta) {
+            this.meta = meta;
+        }
+    }
+
+    private static final Map<Long, PendingReply> deferredReplies = new HashMap<>();
     /** Companions whose reply this client is playing, so each gets a microphone mark above its head. Guarded by LOCK. */
     private static final java.util.Set<UUID> speakingCompanions = new java.util.HashSet<>();
 
@@ -208,8 +224,7 @@ public final class SpeechRuntime {
         SpeakingIndicator.clear();
         reportIncompleteStream();
         STREAM.invalidate();
-        streamSession = -1;
-        deferredSpeech.clear();
+        deferredReplies.clear();
         playingPlan = null;
         mix = SpatialAudio.CENTER;
         cancelPendingSynthesis();
@@ -251,6 +266,8 @@ public final class SpeechRuntime {
             speakingCompanions.clear();
         }
         SpeakingIndicator.clear();
+        STREAM.activate();
+        deferredReplies.clear();
         cancelPendingSynthesis();
         OUTPUT.stop();
     }
@@ -262,8 +279,7 @@ public final class SpeechRuntime {
         }
         reportIncompleteStream();
         STREAM.invalidate();
-        streamSession = -1;
-        deferredSpeech.clear();
+        deferredReplies.clear();
         invalidate();
     }
 
@@ -296,50 +312,99 @@ public final class SpeechRuntime {
     }
 
     /**
-     * A streamed sentence. Sessions are separated; {@link SpeechStreamBuffer} drops duplicates and keeps order.
-     * With {@code streamReplies} off the sentences wait locally and are spoken together at the stream's last
-     * sentence, so the owner hears one buffered reply rather than a server-side buffer.
+     * A streamed sentence. Each stream id is delivered independently so two companions can speak at once;
+     * {@link SpeechStreamBuffer} drops duplicates and keeps each stream's order. With {@code streamReplies} off the
+     * sentences wait locally and are spoken together when that stream's last sentence is delivered.
      */
     public static void onCompanionStreamSentence(ClientSessionId expectedSession, CompanionSpeechStreamView payload) {
         if (!isCurrentSession(expectedSession)) return;
         ClientConfig.TtsSection cfg = section();
         if (cfg == null || !cfg.enabled) return;
-        if (payload.sessionId() != streamSession) {
-            streamSession = payload.sessionId();
-            currentStreamId = payload.streamId();
-            STREAM.beginSession(payload.sessionId());
-            deferredSpeech.clear();
-        }
+        long streamId = payload.streamId();
+        boolean knownBefore = STREAM.known(streamId);
         SpeechStreamBuffer.Result result = STREAM.offer(new SpeechStreamBuffer.Sentence(
-                payload.streamId(), payload.sessionId(), payload.sequence(), payload.text(), payload.last()));
-        boolean streaming = streamReplies();
-        for (SpeechStreamBuffer.Sentence sentence : result.ready()) {
-            if (sentence.text().isBlank()) {
-                continue;
-            }
-            if (streaming) {
-                speak(
-                        payload.companion(),
-                        sentence.text(),
-                        payload.addressee(),
-                        payload.companionId(),
-                        payload.audibleRange(),
-                        expectedSession);
-            } else {
-                deferredSpeech.add(sentence.text());
-            }
+                streamId, payload.sessionId(), payload.sequence(), payload.text(), payload.last()));
+        if (!knownBefore && STREAM.known(streamId)) {
+            logSpeech(
+                    LogLevel.INFO,
+                    LogEvents.SPEECH_STREAM,
+                    "stream started",
+                    payload.companionId(),
+                    Map.of(
+                            "stream", Long.toString(streamId),
+                            "session", Long.toString(payload.sessionId()),
+                            "streaming", Boolean.toString(streamReplies())));
         }
-        if (payload.last() && !streaming) {
-            for (String text : deferredSpeech) {
-                speak(
-                        payload.companion(),
-                        text,
-                        payload.addressee(),
-                        payload.companionId(),
-                        payload.audibleRange(),
-                        expectedSession);
+        if (result.status() != SpeechStreamBuffer.Status.DELIVERED
+                && result.status() != SpeechStreamBuffer.Status.BUFFERED) {
+            logSpeech(
+                    LogLevel.INFO,
+                    LogEvents.SPEECH_DROP,
+                    "sentence " + result.status().name().toLowerCase(java.util.Locale.ROOT),
+                    payload.companionId(),
+                    Map.of(
+                            "stream", Long.toString(streamId),
+                            "session", Long.toString(payload.sessionId()),
+                            "sequence", Long.toString(payload.sequence()),
+                            "status", result.status().name()));
+        } else if (result.status() == SpeechStreamBuffer.Status.BUFFERED) {
+            logSpeech(
+                    LogLevel.DEBUG,
+                    LogEvents.SPEECH_STREAM,
+                    "sentence buffered",
+                    payload.companionId(),
+                    Map.of(
+                            "stream", Long.toString(streamId),
+                            "sequence", Long.toString(payload.sequence()),
+                            "buffered", Integer.toString(result.ready().isEmpty() ? STREAM.buffered(streamId) : 0)));
+        }
+        boolean streaming = streamReplies();
+        StreamMeta meta = new StreamMeta(
+                payload.companion(),
+                payload.addressee(),
+                payload.companionId(),
+                Math.max(1, Math.min(128, payload.audibleRange())));
+        boolean completed = false;
+        for (SpeechStreamBuffer.Sentence sentence : result.ready()) {
+            if (!sentence.text().isBlank()) {
+                if (streaming) {
+                    speak(
+                            meta.companion(),
+                            sentence.text(),
+                            meta.addressee(),
+                            meta.companionId(),
+                            meta.range(),
+                            expectedSession);
+                } else {
+                    deferredReplies
+                            .computeIfAbsent(streamId, id -> new PendingReply(meta))
+                            .texts
+                            .add(sentence.text());
+                }
             }
-            deferredSpeech.clear();
+            if (sentence.last()) completed = true;
+        }
+        if (completed) {
+            PendingReply pending = deferredReplies.remove(streamId);
+            if (pending != null) {
+                for (String text : pending.texts) {
+                    speak(
+                            pending.meta.companion(),
+                            text,
+                            pending.meta.addressee(),
+                            pending.meta.companionId(),
+                            pending.meta.range(),
+                            expectedSession);
+                }
+            }
+            logSpeech(
+                    LogLevel.INFO,
+                    LogEvents.SPEECH_STREAM,
+                    "stream finished",
+                    payload.companionId(),
+                    Map.of(
+                            "stream", Long.toString(streamId),
+                            "session", Long.toString(payload.sessionId())));
         }
     }
 
@@ -384,6 +449,15 @@ public final class SpeechRuntime {
             mix = SpatialAudio.CENTER;
         }
         enqueue(chunks, resolve(cfg, source != null, companionId, range), expectedSession);
+        FriendaiClient.logSpeech(
+                LogLevel.INFO,
+                LogEvents.SPEECH_PLAY,
+                "reply queued for speech",
+                companionId,
+                Map.of(
+                        "chunks", Integer.toString(chunks.size()),
+                        "spatial", Boolean.toString(source != null),
+                        "range", Integer.toString(range)));
     }
 
     /**
@@ -463,6 +537,7 @@ public final class SpeechRuntime {
                     synchronized (LOCK) {
                         QUEUE.clear();
                     }
+                    logSpeechError(e.userMessage().key(), chunk);
                     toastOnce(e.userMessage(), gen, chunk.sessionId());
                 } catch (RuntimeException e) {
                     if (!isCurrent(gen, chunk.sessionId())) continue;
@@ -470,6 +545,7 @@ public final class SpeechRuntime {
                     synchronized (LOCK) {
                         QUEUE.clear();
                     }
+                    logSpeechError(e.getClass().getSimpleName(), chunk);
                     toastOnce(UserMessage.of("friendai.voice.tts.error.failed"), gen, chunk.sessionId());
                 } finally {
                     playingPlan = null;
@@ -653,15 +729,30 @@ public final class SpeechRuntime {
     }
 
     private static void reportIncompleteStream() {
-        if (currentStreamId >= 0 && STREAM.incomplete(currentStreamId)) {
+        if (STREAM.hasIncomplete()) {
+            FriendaiClient.logSpeech(
+                    LogLevel.WARN,
+                    LogEvents.SPEECH_DROP,
+                    "stream interrupted before its last sentence",
+                    null,
+                    Map.of());
             ClientToasts.show(Components.of(UserMessage.of("friendai.voice.stream_incomplete")));
         }
-        currentStreamId = -1;
     }
 
     private static boolean streamReplies() {
         ClientConfig config = FriendaiClient.clientConfig();
         return config == null || config.voice == null || config.voice.streamReplies;
+    }
+
+    private static void logSpeech(
+            LogLevel level, String event, String message, UUID companionId, Map<String, String> data) {
+        FriendaiClient.logSpeech(level, event, message, companionId, data);
+    }
+
+    private static void logSpeechError(String error, Chunk chunk) {
+        UUID companionId = chunk.plan() == null ? null : chunk.plan().companionId();
+        logSpeech(LogLevel.WARN, LogEvents.SPEECH_ERROR, "speech failed", companionId, Map.of("error", error));
     }
 
     private static Plan resolve(ClientConfig.TtsSection cfg, boolean spatial, UUID companionId, int range) {

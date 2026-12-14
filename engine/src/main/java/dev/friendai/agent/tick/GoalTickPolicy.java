@@ -10,6 +10,16 @@ public final class GoalTickPolicy {
     public static final int IDLE_ASK_FACTOR = 4;
 
     /**
+     * Which body drives the owner's primary goal on this idle tick. A goal linked to a queued plan is driven only by
+     * the body whose queue holds that plan, so a sibling never plans the same goal a second time; a goal with no
+     * linked plan, and the ask-what-next nudge when there is no active goal, belong to the primary body.
+     */
+    public static boolean drivesGoal(boolean primaryBody, long linkedPlanId, boolean holdsLinkedPlan) {
+        if (linkedPlanId > 0) return holdsLinkedPlan;
+        return primaryBody;
+    }
+
+    /**
      * An autonomous companion with no goal and nothing to do may ask its owner a question, never act on its own.
      * Only the {@code AUTONOMOUS} level ever does this.
      */

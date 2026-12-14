@@ -203,7 +203,7 @@ public final class QueueTools implements FeatureToolContributor {
     private static JsonObject stepSchema(Map<String, TaskToolDefinition> tools) {
         JsonObject schema = SchemaBuilder.object()
                 .enumeration("tool", "Task tool", tools.keySet().toArray(String[]::new))
-                .string("args", "JSON object arguments")
+                .string("args", "JSON object arguments (object or JSON string)")
                 .integer("priority", "Priority", -10, 10)
                 .enumeration("on_unmet", "Guard behavior", "wait", "skip")
                 .enumeration("on_failure", "Failure policy", "ask", "skip", "stop_plan")
@@ -467,6 +467,17 @@ public final class QueueTools implements FeatureToolContributor {
                 return ToolResult.error("Invalid plan: use the exact objective of the selected goal");
         }
         var goalToAttach = selected.filter(chosen -> chosen.text().strip().equalsIgnoreCase(goal.strip()));
+        if (goalToAttach.isPresent()
+                && c != null
+                && !goalToAttach.get().criteria().isEmpty()) {
+            CompanionGuardFacts facts = new CompanionGuardFacts(c);
+            facts.refresh();
+            var criteria = goalToAttach.get().criteria();
+            if (dev.friendai.agent.goal.GoalCoverage.proven(criteria, facts).size() == criteria.size()) {
+                return ToolResult.error("Invalid plan: goal #"
+                        + goalToAttach.get().id() + " is already complete; nothing is left to queue for it.");
+            }
+        }
         // One admission rule for every path that queues an owner's order: the order is the goal's own stored order
         // when the plan links one, and the line the order answers otherwise. A repair, a shift or a repeat plan is not
         // a new order and is never re-judged as one; a path that is not the owner's tool (free time, a routine) says
