@@ -666,7 +666,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** Replace the direct-inventory assertions in `src/gametest/java/dev/friendai/test/CompanionCoordinationTests.java` with an observed handover. After the source throws, the source bag has been debited exactly once, the items exist as world entities and the target bag is unchanged until normal pickup. Cover successful companion pickup, the existing player handover path, a full recipient bag, the wrong dimension or unreachable target, a failed spawn, and stop and retry around the throw. When a bystander picks up the drop or the drop disappears, the intended receipt is not reported as successful. Use `DropPickupTests` for the established pickup-delay and duplicate-pickup scenarios. No invitation, command or tool call may perform a direct inventory-to-inventory handover between actors.
 
-- [~] **306. Keep deliveries from taking nearby ground drops automatically.**
+- [x] **306. Keep deliveries from taking nearby ground drops automatically.**
 
   **Existing behavior and gap.** `src/main/java/dev/friendai/features/inventory/minecraft/task/GiveItemsTask.java:139` and `:275` call `absorbNearby` when carried stock is short. At `:452` the helper takes matching world items from up to four blocks away by modifying the drop and the companion's inventory directly. It checks neither the thrower nor the pickup delay or physical reach. A delivery can use a bystander's drop or take one through a wall. The existing `src/main/java/dev/friendai/task/inventory/DropCollector.java` already approaches eligible drops and checks pickup readiness.
 
