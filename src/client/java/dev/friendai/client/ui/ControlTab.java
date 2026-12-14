@@ -33,11 +33,25 @@ final class ControlTab extends StatefulMenuTab {
     private static final int PAD = 8;
     private static final int GOAL_HEIGHT = 20;
     private static final int GOAL_BUTTON = 64;
+    /** Room a button keeps beside its label. */
+    private static final int BUTTON_TEXT_PAD = 6;
+    /** Every label these buttons can show; the widest one decides how many fit side by side. */
+    private static final String[] BUTTON_KEYS = {
+        "friendai.menu.summon",
+        "friendai.menu.teleport",
+        "friendai.menu.dismiss",
+        "friendai.menu.stop",
+        "friendai.menu.pause",
+        "friendai.menu.resume",
+        "friendai.menu.retry",
+        "friendai.menu.plan_pause",
+        "friendai.menu.plan_resume"
+    };
 
-    // The owner's unsent edit, kept across tab switches and screen rebuilds.
-    private static String goalDraft = "";
-    private static String goalSource = "";
-    private static long goalDraftId = Long.MIN_VALUE;
+    // The unsent edit belongs to this companion's Overview page.
+    private String goalDraft = "";
+    private String goalSource = "";
+    private long goalDraftId = Long.MIN_VALUE;
 
     private FlatButton summon;
     private FlatButton teleport;
@@ -54,9 +68,10 @@ final class ControlTab extends StatefulMenuTab {
 
     @Override
     public void init(Host host, int left, int top, int width, int height) {
-        // Six buttons, laid out by how many fit side by side: never narrower than 70 pixels each.
+        // Six buttons, laid out by how many fit side by side; each must hold its own translated label.
         int buttons = 6;
-        int columns = width >= buttons * 70 + (buttons - 1) * GAP ? buttons : 2;
+        int perButton = widestLabel(host) + BUTTON_TEXT_PAD;
+        int columns = columnsFor(width, buttons, perButton);
         int rows = (buttons + columns - 1) / columns;
         int buttonWidth = (width - (columns - 1) * GAP) / columns;
         buttonsTop = top + height - rows * BUTTON_HEIGHT - (rows - 1) * GAP;
@@ -137,6 +152,25 @@ final class ControlTab extends StatefulMenuTab {
                 Component.translatable(key),
                 color,
                 action));
+    }
+
+    /** The widest button label this locale can show, so a language with long words gets fewer, wider buttons. */
+    private static int widestLabel(Host host) {
+        int widest = 0;
+        for (String key : BUTTON_KEYS) {
+            widest = Math.max(widest, host.font().width(Component.translatable(key)));
+        }
+        return widest;
+    }
+
+    /** How many buttons fit side by side when each needs {@code perButton} pixels, never fewer than two. */
+    private static int columnsFor(int width, int buttons, int perButton) {
+        for (int columns = buttons; columns > 2; columns--) {
+            if (columns * perButton + (columns - 1) * GAP <= width) {
+                return columns;
+            }
+        }
+        return 2;
     }
 
     /**

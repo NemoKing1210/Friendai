@@ -14,6 +14,7 @@ import dev.friendai.features.memory.MemoryView;
 import dev.friendai.features.memory.OwnerProfile;
 import dev.friendai.features.places.PlaceView;
 import dev.friendai.features.trading.TradeView;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.session.ClientSessionId;
@@ -120,6 +121,77 @@ class CompanionViewStateTest {
         assertEquals("", state.prompt());
         assertFalse(state.onPrompt(FIRST, "late operator prompt"));
         assertEquals("", state.prompt());
+    }
+
+    @Test
+    void rapidSwitchIgnoresEarlierSnapshotsEvenIfTheyMatchTheCompanionId() {
+        CompanionViewState state = new CompanionViewState(FIRST);
+        CompanionId ada = CompanionId.create();
+        CompanionId beck = CompanionId.create();
+        CompanionSnapshot snapshot = snapshot(false);
+
+        state.beginCompanionSelection(ada, 1, true, 1_000);
+        assertTrue(state.onSnapshot(FIRST, snapshot, ada.value(), 1, 1_100));
+
+        state.beginCompanionSelection(beck, 2, true, 1_200);
+        state.beginCompanionSelection(ada, 3, true, 1_300);
+
+        assertFalse(state.onSnapshot(FIRST, snapshot, ada.value(), 1, 1_400));
+        assertFalse(state.onSnapshot(FIRST, snapshot, beck.value(), 2, 1_500));
+        assertTrue(state.companionSelectionPending());
+        assertTrue(state.snapshot().isEmpty());
+        assertFalse(state.takeRosterRefreshNeeded());
+
+        assertTrue(state.onSnapshot(FIRST, snapshot, ada.value(), 3, 1_600));
+        assertEquals(snapshot, state.snapshot().orElseThrow());
+        assertFalse(state.companionSelectionPending());
+    }
+
+    @Test
+    void aRemovedSelectionRefusesFallbackDataAndAsksForOneRosterRefresh() {
+        CompanionViewState state = new CompanionViewState(FIRST);
+        CompanionId ada = CompanionId.create();
+        CompanionId beck = CompanionId.create();
+        CompanionSnapshot snapshot = snapshot(false);
+
+        state.beginCompanionSelection(beck, 3, true, 1_000);
+        assertTrue(state.onSnapshot(FIRST, snapshot, beck.value(), 3, 1_100));
+        assertFalse(state.onSnapshot(FIRST, snapshot, ada.value(), 3, 1_200));
+        assertTrue(state.companionSelectionPending());
+        assertTrue(state.takeRosterRefreshNeeded());
+        assertFalse(state.onSnapshot(FIRST, snapshot, ada.value(), 3, 1_300));
+        assertFalse(state.takeRosterRefreshNeeded());
+
+        state.beginCompanionSelection(ada, 4, true, 1_400);
+        assertTrue(state.onSnapshot(FIRST, snapshot, ada.value(), 4, 1_500));
+        assertFalse(state.companionSelectionPending());
+    }
+
+    @Test
+    void aLatePromptCannotCrossToAnotherCompanion() {
+        CompanionViewState state = new CompanionViewState(FIRST);
+        CompanionId ada = CompanionId.create();
+        CompanionId beck = CompanionId.create();
+
+        state.beginCompanionSelection(ada, 1, true, 1_000);
+        assertTrue(state.onSnapshot(FIRST, snapshot(true), ada.value(), 1, 1_200));
+        assertTrue(state.onPrompt(FIRST, "Ada's prompt", 2));
+
+        state.beginCompanionSelection(beck, 4, true, 1_300);
+        assertTrue(state.onSnapshot(FIRST, snapshot(true), beck.value(), 4, 1_400));
+        assertFalse(state.onPrompt(FIRST, "Ada's late prompt", 3));
+        assertEquals("", state.prompt());
+        assertTrue(state.onPrompt(FIRST, "Beck's prompt", 5));
+        assertEquals("Beck's prompt", state.prompt());
+    }
+
+    @Test
+    void aLegacyServerCanConfirmASelectionWithoutTargetMetadata() {
+        CompanionViewState state = new CompanionViewState(FIRST);
+        state.beginCompanionSelection(CompanionId.create(), 1, false, 1_000);
+        assertTrue(state.companionSelectionPending());
+        assertTrue(state.onSnapshot(FIRST, snapshot(false), 1_100));
+        assertFalse(state.companionSelectionPending());
     }
 
     @Test

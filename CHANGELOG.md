@@ -6,6 +6,42 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.245.0] - 2026-12-14
+
+### Fixed
+
+- Throwing an item to your companion now makes it walk over and pick the item up properly: the item stays on the ground until the companion reaches it and the normal pickup delay has passed, instead of being snapped into its bag from a few blocks away. An item thrown where your companion cannot get to stays where it is.
+- Handing items over no longer picks up matching items from the ground around your companion. A delivery spends what the companion carries, so a drop beside it — a neighbour's or a tool it set down — stays where it is; ask it to pick something up first if that is what you want.
+- The companion menu's Overview buttons stay wide enough for their labels in every language, so the French plan controls are no longer cut off.
+
+## [0.244.0] - 2026-12-14
+
+### Added
+
+- Your companion can now set a repeater's delay and switch a comparator between compare and subtract mode, and its result reports the live output signal, so it can finish redstone work it built itself.
+
+## [0.243.1] - 2026-12-14
+
+### Fixed
+
+- Companions can speak at the same time without cutting each other off: each reply keeps its own speech stream, so one companion's voice no longer disappears while another is still talking.
+- With several companions, a finished task or an idle goal check now goes to the companion it belongs to instead of the first companion, so one companion no longer reacts to another's work or sends the wrong body to do a goal.
+- Queuing a plan for a goal that is already complete is now refused with a clear message instead of adding work that has nothing left to do.
+- A companion that cannot find a route to a material now gives up after repeated attempts instead of trying forever, and failed gathering steps count toward the step limit so a stuck gather job ends instead of looping.
+- A queue action given as a JSON object or as its JSON text now works either way instead of rejecting the object.
+- When a proposed plan is rejected, the turn record now keeps the reason the model was told, so the logs explain why nothing ran.
+- Client logs now record speech streaming, playback, dropped sentences and speech errors for diagnosing voice problems; the logged text never includes what was spoken or any provider key.
+
+### Changed
+
+- When a batch gathering job stops without all its items, its message lists the missing items instead of only a count.
+
+## [0.243.0] - 2026-12-14
+
+### Changed
+
+- Switch between companions from the tab bar across the top of the menu. Each companion remembers its last open page while the menu stays open. Use `+` to create another companion.
+
 ## [0.242.2] - 2026-12-14
 
 ### Fixed

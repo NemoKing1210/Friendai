@@ -114,6 +114,17 @@ public final class CompanionRosterRequests {
         return manager.find(owner);
     }
 
+    /**
+     * Resolves the mutation target without substituting a sibling when an explicit menu selection is gone.
+     * With no selection, legacy controls still address the primary.
+     */
+    public static Optional<CompanionEntity> menuActionBody(
+            CompanionManager manager, UUID owner, CompanionId selectedOrNull) {
+        return selectedOrNull == null
+                ? manager.find(owner)
+                : resolve(manager, owner, selectedOrNull).flatMap(entry -> manager.findById(entry.id()));
+    }
+
     /** Calls the selected companion on foot or restores it; a body-less target keeps its typed pending outcome. */
     public static CompanionControlResult call(CompanionManager manager, UUID owner, CompanionId target) {
         Objects.requireNonNull(target, "target");

@@ -272,7 +272,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** Test restart before and after a crossing, death in the Nether/End, expired or lost drops, and resume after partial activation. Nothing duplicates already committed material consumption or loot. An impossible retrieval returns a specific blocker and ends automatic retries.
 
-- [ ] **261. Add exact block use and redstone commissioning.**
+- [x] **261. Add exact block use and redstone commissioning.**
 
   **Files and steps.** `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:69` and `src/main/java/dev/friendai/features/interaction/minecraft/task/UseBlockTask.java:194` own the public tool and its restricted block-state handling. Extend them with narrow, typed desired states. Reuse permission-checked vanilla clicks, read state before and after, keep attempts bounded, and keep blueprint placement in its existing task. Expose allowed state and signal evidence to the planner.
 
@@ -666,7 +666,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** Replace the direct-inventory assertions in `src/gametest/java/dev/friendai/test/CompanionCoordinationTests.java` with an observed handover. After the source throws, the source bag has been debited exactly once, the items exist as world entities and the target bag is unchanged until normal pickup. Cover successful companion pickup, the existing player handover path, a full recipient bag, the wrong dimension or unreachable target, a failed spawn, and stop and retry around the throw. When a bystander picks up the drop or the drop disappears, the intended receipt is not reported as successful. Use `DropPickupTests` for the established pickup-delay and duplicate-pickup scenarios. No invitation, command or tool call may perform a direct inventory-to-inventory handover between actors.
 
-- [ ] **306. Keep deliveries from taking nearby ground drops automatically.**
+- [x] **306. Keep deliveries from taking nearby ground drops automatically.**
 
   **Existing behavior and gap.** `src/main/java/dev/friendai/features/inventory/minecraft/task/GiveItemsTask.java:139` and `:275` call `absorbNearby` when carried stock is short. At `:452` the helper takes matching world items from up to four blocks away by modifying the drop and the companion's inventory directly. It checks neither the thrower nor the pickup delay or physical reach. A delivery can use a bystander's drop or take one through a wall. The existing `src/main/java/dev/friendai/task/inventory/DropCollector.java` already approaches eligible drops and checks pickup readiness.
 
@@ -674,7 +674,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** In a GameTest, a short-stock delivery leaves matching drops untouched, including a bystander's drop within reach and a drop across a wall. An explicitly requested, eligible pickup can be followed by delivery of what entered the bag. Cover a drop still under pickup delay, exact delivery with a retained share, and a failed collection that cannot count toward delivery. Use `DropPickupTests` as the reference for movement and pickup delay.
 
-- [ ] **307. Pick up owner gifts by walking to the physical drop.**
+- [x] **307. Pick up owner gifts by walking to the physical drop.**
 
   **Existing behavior and gap.** `src/main/java/dev/friendai/entity/CompanionEntity.java:1442` calls `src/main/java/dev/friendai/server/companion/CompanionPickup.java:26` to collect the owner's thrown items from within three blocks. The gift path matches the thrower and moves the stack into the bag without requiring the companion to get within pickup reach or checking the pickup delay. `src/gametest/java/dev/friendai/test/HungerTests.java:304` already covers automatically accepting an owner gift. The neighboring tests cover stranger throws and a full inventory.
 

@@ -326,7 +326,8 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Companion strip: clicking another tab switches the whole panel to that companion (name, vitals, task, queue, goal); switching while one is working keeps both working.
 - [ ] Companion strip: Overview's Summon/Teleport/Dismiss/Stop act on the companion whose tab is selected, never on the primary; an away companion's Summon calls it or says it is loading; Dismiss asks "Dismiss <name>? This cannot be undone." and removes only that one after Confirm.
 - [ ] Companion strip: the `+` creates a companion with the next free name; at the server limit (`companion.maxPerOwner`) it is disabled and nothing is created.
-- [ ] Companion strip: with more than ten companions, the last square with `»` pages to the next tab page and wraps to the first; creating a companion while the strip is open adds its tab without losing the selected one.
+- [ ] Fill the companion strip so some tabs no longer fit. The overflow button reaches every companion and wraps to the first group. A long name fits within its tab and appears in full on hover.
+- [ ] In a world with no companions, open the menu and create two with `+`. Give each companion a different task. Leave the first on Tasks and the second on Feelings, then switch between them. Each returns to its last page, and the Tasks page shows the selected companion's own work.
 - [ ] Companion strip: after a page turn with `»`, the row stays on the page you turned to (it does not snap back to the selected companion's tab on the next frame), and the last page ends on your last companion.
 - [ ] Companion strip: the Tasks tab lists the selected companion's own finished work, and the Appearance tab renames and uploads a skin for the selected companion, not always the first one.
 - [ ] Companion strip against an older server without the roster capability: no strip is drawn and every tab shows the primary exactly as before.

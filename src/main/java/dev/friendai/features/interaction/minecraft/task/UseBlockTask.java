@@ -10,29 +10,53 @@ import dev.friendai.world.movement.Approach;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ComparatorBlock;
+import net.minecraft.world.level.block.entity.ComparatorBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.ComparatorMode;
 
-/** Uses a door, trapdoor, fence gate, lever or button and verifies any requested state. */
+/**
+ * Uses a door, trapdoor, fence gate, lever or button and verifies any requested state, or commissions a repeater's
+ * delay and a comparator's mode through the same permission-checked vanilla clicks.
+ */
 public final class UseBlockTask implements Task {
     // Vanilla buttons normally release in 20 or 30 ticks. An arrow can hold a wooden button longer.
     private static final int BUTTON_RELEASE_LIMIT_TICKS = 40;
+    // A repeater reaches any other delay in at most three clicks; one spare click keeps the bound honest.
+    private static final int MAX_DELAY_USES = 4;
 
     private final BlockPos pos;
     private final String want;
+    private final int delay;
+    private final ComparatorMode mode;
 
     private Approach approach;
     private Block buttonAwaitingRelease;
     private int buttonWaitTicks;
+    private int delayUses;
     private String summary = "";
 
     public UseBlockTask(BlockPos pos, String want) {
+        this(pos, want, 0, null);
+    }
+
+    /** Sets a repeater's delay (1..4) or a comparator's mode; exactly one requested state is accepted. */
+    public UseBlockTask(BlockPos pos, String want, int delay, ComparatorMode mode) {
+        if (delay != 0 && (delay < 1 || delay > 4)) throw new IllegalArgumentException("repeater delay must be 1 to 4");
+        if (delay != 0 && mode != null)
+            throw new IllegalArgumentException("use_block takes a repeater delay or a comparator mode, not both");
+        if (want != null && (delay != 0 || mode != null))
+            throw new IllegalArgumentException("use_block takes want or a redstone setting, not both");
         this.pos = pos;
         this.want = want;
+        this.delay = delay;
+        this.mode = mode;
     }
 
     @Override
@@ -42,7 +66,7 @@ public final class UseBlockTask implements Task {
 
     @Override
     public List<DebugTarget> debugTargets() {
-        return List.of(new DebugTarget(pos.getX(), pos.getY(), pos.getZ(), DebugAction.USE, want == null ? "" : want));
+        return List.of(new DebugTarget(pos.getX(), pos.getY(), pos.getZ(), DebugAction.USE, settingLabel()));
     }
 
     @Override
@@ -53,6 +77,12 @@ public final class UseBlockTask implements Task {
         BlockState state = c.level().getBlockState(pos);
         if (buttonAwaitingRelease != null) {
             return awaitButtonRelease(state);
+        }
+        if (delay != 0) {
+            return tickDelay(c, state);
+        }
+        if (mode != null) {
+            return tickMode(c, state);
         }
         if (!whitelisted(state)) {
             summary = "I can only use doors, trapdoors, fence gates, levers and buttons; " + coords() + " is "
@@ -128,6 +158,132 @@ public final class UseBlockTask implements Task {
             summary = "used " + id + " at " + coords() + ": now " + observed;
         }
         return TaskStatus.SUCCESS;
+    }
+
+    /** Uses the repeater until its delay reaches the requested value; vanilla cycles 1..4 on every click. */
+    private TaskStatus tickDelay(TaskContext c, BlockState state) {
+        if (!state.is(Blocks.REPEATER)) {
+            summary = blockId(state) + " at " + coords() + " is not a repeater";
+            return TaskStatus.FAILED;
+        }
+        if (state.getValue(BlockStateProperties.DELAY) == delay) {
+            summary = blockId(state) + " at " + coords() + " already has delay " + delay + signal(c, state);
+            return TaskStatus.SUCCESS;
+        }
+        TaskStatus waiting = prepareUse(c, state);
+        if (waiting != null) {
+            return waiting;
+        }
+        BlockState before = c.level().getBlockState(pos);
+        if (!before.is(state.getBlock())) {
+            summary = "the block at " + coords() + " changed while approaching";
+            return TaskStatus.FAILED;
+        }
+        c.companion().hands().use(pos);
+        BlockState after = c.level().getBlockState(pos);
+        if (!after.is(before.getBlock())) {
+            summary = "the block at " + coords() + " changed during use";
+            return TaskStatus.FAILED;
+        }
+        int now = after.getValue(BlockStateProperties.DELAY);
+        if (now == delay) {
+            summary = "set " + blockId(after) + " at " + coords() + " to delay " + delay + signal(c, after);
+            return TaskStatus.SUCCESS;
+        }
+        if (now == before.getValue(BlockStateProperties.DELAY)) {
+            summary = blockId(after) + " at " + coords() + " did not change its delay";
+            return TaskStatus.FAILED;
+        }
+        if (++delayUses >= MAX_DELAY_USES) {
+            summary = blockId(after) + " at " + coords() + " stopped at delay " + now + " instead of " + delay;
+            return TaskStatus.FAILED;
+        }
+        return TaskStatus.RUNNING;
+    }
+
+    /** Toggles a comparator between compare and subtract; vanilla switches on one click. */
+    private TaskStatus tickMode(TaskContext c, BlockState state) {
+        if (!state.is(Blocks.COMPARATOR)) {
+            summary = blockId(state) + " at " + coords() + " is not a comparator";
+            return TaskStatus.FAILED;
+        }
+        if (state.getValue(ComparatorBlock.MODE) == mode) {
+            summary = blockId(state) + " at " + coords() + " already set to " + modeName() + " mode" + signal(c, state);
+            return TaskStatus.SUCCESS;
+        }
+        TaskStatus waiting = prepareUse(c, state);
+        if (waiting != null) {
+            return waiting;
+        }
+        BlockState before = c.level().getBlockState(pos);
+        if (!before.is(state.getBlock())) {
+            summary = "the block at " + coords() + " changed while approaching";
+            return TaskStatus.FAILED;
+        }
+        c.companion().hands().use(pos);
+        BlockState after = c.level().getBlockState(pos);
+        if (!after.is(before.getBlock())) {
+            summary = "the block at " + coords() + " changed during use";
+            return TaskStatus.FAILED;
+        }
+        if (after.getValue(ComparatorBlock.MODE) != mode) {
+            summary = blockId(after) + " at " + coords() + " did not reach " + modeName() + " mode";
+            return TaskStatus.FAILED;
+        }
+        summary = "set " + blockId(after) + " at " + coords() + " to " + modeName() + " mode" + signal(c, after);
+        return TaskStatus.SUCCESS;
+    }
+
+    /**
+     * Checks protection, walks within reach and re-reads the block on arrival. Null means the body may use it now.
+     */
+    private TaskStatus prepareUse(TaskContext c, BlockState state) {
+        if (!c.companion().hands().canInteract(pos)) {
+            summary = coords() + " is " + ProtectionText.describe(c, pos);
+            return TaskStatus.FAILED;
+        }
+        if (approach == null) {
+            approach = new Approach(pos);
+        }
+        switch (approach.tick(c)) {
+            case UNREACHABLE -> {
+                summary = "can't reach " + coords();
+                return TaskStatus.FAILED;
+            }
+            case MOVING -> {
+                return TaskStatus.RUNNING;
+            }
+            case IN_REACH -> approach = null;
+        }
+        BlockState reached = c.level().getBlockState(pos);
+        if (!reached.is(state.getBlock())) {
+            summary = "the block at " + coords() + " changed while approaching";
+            return TaskStatus.FAILED;
+        }
+        return null;
+    }
+
+    /** The signal the commissioned component emits now, as evidence for the model. */
+    private String signal(TaskContext c, BlockState state) {
+        return " (output " + outputSignal(c.level(), state) + ")";
+    }
+
+    private int outputSignal(ServerLevel level, BlockState state) {
+        if (state.getBlock() instanceof ComparatorBlock
+                && level.getBlockEntity(pos) instanceof ComparatorBlockEntity comparator) {
+            return comparator.getOutputSignal();
+        }
+        return state.getValue(BlockStateProperties.POWERED) ? 15 : 0;
+    }
+
+    private String modeName() {
+        return mode == ComparatorMode.SUBTRACT ? "subtract" : "compare";
+    }
+
+    private String settingLabel() {
+        if (delay != 0) return "delay " + delay;
+        if (mode != null) return modeName() + " mode";
+        return want == null ? "" : want;
     }
 
     private TaskStatus awaitButtonRelease(BlockState state) {

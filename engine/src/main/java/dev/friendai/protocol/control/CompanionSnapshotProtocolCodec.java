@@ -124,7 +124,8 @@ public final class CompanionSnapshotProtocolCodec {
                 snapshot.currentPhase(),
                 snapshot.routine() == null ? "" : snapshot.routine(),
                 snapshot.outline(),
-                snapshot.holdReason() == null ? "" : snapshot.holdReason());
+                snapshot.holdReason() == null ? "" : snapshot.holdReason(),
+                snapshot.target());
     }
 
     private static void validate(CompanionSnapshotView snapshot) {
@@ -144,6 +145,7 @@ public final class CompanionSnapshotProtocolCodec {
                 || snapshot.goalCriteria().size() > MAX_LIST_COUNT
                 || snapshot.goalUnmet().size() > MAX_LIST_COUNT
                 || snapshot.goalId() < 0
+                || (snapshot.target() != null && snapshot.target().requestId() < 0)
                 || (!snapshot.operator()
                         && (!snapshot.newLog().isEmpty()
                                 || !snapshot.perception().isEmpty()

@@ -23,6 +23,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.state.properties.ComparatorMode;
 
 /** Simple contact with animals, vehicles, and blocks. */
 public final class InteractionTools implements FeatureToolContributor {
@@ -69,7 +70,10 @@ public final class InteractionTools implements FeatureToolContributor {
                 registry,
                 "use_block",
                 "Use a door, trapdoor, fence gate, lever or button at the given coordinates. "
-                        + "With want, leave the block alone if it already matches. Buttons pulse briefly when pressed. "
+                        + "With want, leave the block alone if it already matches. "
+                        + "Set a repeater's delay (1 to 4) or a comparator's mode (compare or subtract) through the "
+                        + "same hand click; the result names the achieved state and the signal it emits now. "
+                        + "Buttons pulse briefly when pressed. "
                         + "For a powered button, off waits up to two seconds for its natural release.",
                 SchemaBuilder.object()
                         .integer("x", "Block X coordinate")
@@ -82,17 +86,42 @@ public final class InteractionTools implements FeatureToolContributor {
                                 "closed",
                                 "on",
                                 "off")
+                        .integer(
+                                "delay",
+                                "Repeater delay to set, from 1 to 4. The block is left alone when it already has it.",
+                                1,
+                                4)
+                        .enumeration(
+                                "mode",
+                                "Comparator mode to set: compare keeps the rear signal, subtract takes the side signal "
+                                        + "off it.",
+                                "compare",
+                                "subtract")
                         .required("x", "y", "z")
                         .build(),
-                (c, a) -> new UseBlockTask(
-                        new BlockPos(
-                                a.get("x").getAsInt(),
-                                a.get("y").getAsInt(),
-                                a.get("z").getAsInt()),
-                        a.has("want") && !a.get("want").isJsonNull()
-                                ? a.get("want").getAsString()
-                                : null),
+                InteractionTools::useBlock,
                 true);
+    }
+
+    private static Task useBlock(CompanionEntity companion, JsonObject a) {
+        String want =
+                a.has("want") && !a.get("want").isJsonNull() ? a.get("want").getAsString() : null;
+        int delay =
+                a.has("delay") && !a.get("delay").isJsonNull() ? a.get("delay").getAsInt() : 0;
+        ComparatorMode mode = null;
+        if (a.has("mode") && !a.get("mode").isJsonNull()) {
+            mode = switch (a.get("mode").getAsString()) {
+                case "compare" -> ComparatorMode.COMPARE;
+                case "subtract" -> ComparatorMode.SUBTRACT;
+                default -> throw new IllegalArgumentException("mode must be compare or subtract");
+            };
+        }
+        return new UseBlockTask(
+                new BlockPos(
+                        a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt()),
+                want,
+                delay,
+                mode);
     }
 
     private static Task interactEntity(CompanionEntity c, JsonObject a) {

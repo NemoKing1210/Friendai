@@ -137,6 +137,8 @@ public final class ObtainTask implements Task {
     private String lastFailedKey;
     private int ticks;
     private int stepsRun;
+    /** Failed child attempts and unverified no-yield settlements; they share the step budget. */
+    private int failedSteps;
     /**
      * Verified effects this acquisition has seen: a carried count that grew, a credited step, or a running child's
      * own verified stamp. Attempts never move it, so a stall report means nothing measurable changed.
@@ -364,6 +366,7 @@ public final class ObtainTask implements Task {
         lastFailedKey = null;
         ticks = 0;
         stepsRun = 0;
+        failedSteps = 0;
         lastNoticeTick = -NOTICE_INTERVAL;
         verifiedProgress = 0L;
         lastHave = have(c.companion());
@@ -473,6 +476,7 @@ public final class ObtainTask implements Task {
                     excludedSiteIds.add(visit.siteId());
                 }
                 recordFailedSource(step, subSummary);
+                failedSteps++;
                 String blocker = attempts.repeatedBlocker();
                 if (!blocker.isEmpty()) {
                     return fail(blockedText(blocker, subSummary));
@@ -514,7 +518,7 @@ public final class ObtainTask implements Task {
             }
         }
         // A settled step counts even before its effect is verified: the limit bounds work done, not work credited.
-        if (stepsRun + (settledStep != null ? 1 : 0) >= maxSteps) {
+        if (stepsRun + failedSteps + (settledStep != null ? 1 : 0) >= maxSteps) {
             return fail("gave up after " + maxSteps + " steps; have " + have + " of " + count + " " + item);
         }
         ServerLevel level = c.level();
@@ -545,6 +549,7 @@ public final class ObtainTask implements Task {
                     excludedSiteIds.add(visit.siteId());
                 }
                 recordFailedSource(step, "the step reported success but nothing changed");
+                failedSteps++;
                 boolean repeated = key.equals(noYieldKey) && !now.betterThan(noYieldEvidence);
                 noYieldKey = key;
                 noYieldEvidence = now;

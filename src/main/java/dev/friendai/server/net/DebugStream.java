@@ -7,6 +7,7 @@ import dev.friendai.features.cartography.view.TerrainMapView;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.presentation.companion.CompanionSnapshot;
+import dev.friendai.protocol.ProtocolCapabilities;
 import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.control.CompanionSnapshotProtocolCodec;
 import dev.friendai.protocol.control.CompanionSnapshotView;
@@ -41,10 +42,12 @@ public final class DebugStream {
     private final Map<UUID, MapCache> maps = new HashMap<>();
     private final Map<UUID, InitialSnapshot> deferred = new HashMap<>();
     /** The companion each open menu is showing; absent means the owner's primary, which is every legacy client. */
-    private final Map<UUID, CompanionId> viewed = new HashMap<>();
+    private final Map<UUID, Selection> viewed = new HashMap<>();
 
     /** One viewer's projection and the facts it was built from. */
     private record MapCache(String dimension, long generation, long builtTick, TerrainMapView view) {}
+
+    private record Selection(CompanionId target, long requestId) {}
 
     private record InitialSnapshot(ServerPlayer player, long requestId) {}
 
@@ -71,6 +74,7 @@ public final class DebugStream {
         lastPush.keySet().retainAll(subscribers);
         maps.keySet().retainAll(subscribers);
         deferred.keySet().retainAll(subscribers);
+        viewed.keySet().retainAll(subscribers);
         if (subscribers.isEmpty()) {
             return;
         }
@@ -126,21 +130,24 @@ public final class DebugStream {
     }
 
     /**
-     * The companion this viewer's menu shows. A viewer that never selected anything, or whose selection no longer
-     * resolves, is showing the primary; the primary is also what the caller gets back, so the snapshot and every
-     * control act on one body.
+     * The identity this viewer selected. A snapshot can fall back to the primary once this target has retired;
+     * mutations continue to resolve the exact selection until the client switches tabs.
      */
     public Optional<CompanionId> viewedCompanion(UUID viewer) {
-        return Optional.ofNullable(viewed.get(viewer));
+        return Optional.ofNullable(viewed.get(viewer)).map(Selection::target);
     }
 
     /** Points this viewer's menu at one companion; the caller has already validated the target for the owner. */
     public void selectCompanion(ServerRuntime runtime, UUID viewer, CompanionId target) {
+        selectCompanion(runtime, viewer, target, 0);
+    }
+
+    public void selectCompanion(ServerRuntime runtime, UUID viewer, CompanionId target, long requestId) {
         if (target == null || !runtime.sessions().debug().subscribers().contains(viewer)) {
             // Selecting before the menu opened (or after it closed) would outlive the subscription it belongs to.
             return;
         }
-        viewed.put(viewer, target);
+        viewed.put(viewer, new Selection(target, requestId));
     }
 
     /** Drops a viewer's selection when its target stops resolving; the next snapshot falls back to the primary. */
@@ -175,10 +182,15 @@ public final class DebugStream {
     private void send(ServerRuntime runtime, ServerPlayer player, long requestId) {
         DebugService debug = runtime.sessions().debug();
         UUID owner = player.getUUID();
-        // The selection is passed as it stands: SnapshotBuilder validates it against this owner's live roster and
-        // falls back to the primary, so a body that unloaded between ticks is never shown under the wrong tab.
-        CompanionId target = viewed.get(owner);
-        CompanionSnapshot snapshot = SnapshotBuilder.build(runtime, player, target, debug.lastSent(owner));
+        Selection selected = viewed.get(owner);
+        CompanionId target = SnapshotBuilder.menuTarget(runtime, owner, selected == null ? null : selected.target())
+                .orElse(null);
+        CompanionSnapshot snapshot = SnapshotBuilder.buildForTarget(runtime, player, target, debug.lastSent(owner));
+        CompanionSnapshotView.Target shown =
+                runtime.protocolConnections().supports(player, ProtocolCapabilities.SNAPSHOT_TARGET)
+                        ? new CompanionSnapshotView.Target(
+                                target == null ? null : target.value(), selected == null ? 0 : selected.requestId())
+                        : null;
         List<LogEntry> log = snapshot.newLog();
         if (!log.isEmpty()) {
             debug.markSent(owner, log.get(log.size() - 1).id());
@@ -188,7 +200,7 @@ public final class DebugStream {
                         player,
                         ProtocolFamily.CONTROL,
                         encoder.encode(
-                                CompanionSnapshotProtocolAdapter.toProtocol(snapshot),
+                                CompanionSnapshotProtocolAdapter.toProtocol(snapshot, shown),
                                 Operators.isOperator(player),
                                 requestId));
 

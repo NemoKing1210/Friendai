@@ -12,6 +12,7 @@ import dev.friendai.features.memory.MenuStatus;
 import dev.friendai.features.memory.PlayerRef;
 import dev.friendai.features.memory.transcript.TranscriptMenuActions;
 import dev.friendai.features.places.PlaceRegistry;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceLimits;
 import dev.friendai.foundation.places.PlaceNames;
@@ -95,7 +96,7 @@ public final class CompanionRequestHandler {
                     .isEmpty()) return;
             // The selection is remembered even when the snapshot throttle refuses this click: the strip already
             // shows the new tab, and dropping the selection would leave the panel describing the previous body.
-            runtime.debugStream().selectCompanion(runtime, owner, select.target());
+            runtime.debugStream().selectCompanion(runtime, owner, select.target(), requestId);
             if (!runtime.protocolConnections().controlLimiter().tryAcquire(owner)) return;
             runtime.debugStream().sendNow(runtime, player, requestId);
             return;
@@ -118,22 +119,29 @@ public final class CompanionRequestHandler {
         CompanionManager companions = runtime.companions();
         MenuStatus memoryStatus = null;
         MenuStatus placeStatus = null;
-        // The legacy operations below carry no target, so they act on the companion this connection's menu shows.
-        // A client that never selects anything reads the primary, exactly as before the strip existed; a rejected or
-        // vanished selection falls back to the primary in the same way the snapshot does.
-        Optional<CompanionEntity> shown = CompanionRosterRequests.menuBody(
-                companions, owner, runtime.debugStream().viewedCompanion(owner).orElse(null));
+        // Selected-target mutations never fall back to a sibling if that selection has just disappeared.
+        CompanionId target = runtime.debugStream().viewedCompanion(owner).orElse(null);
+        Optional<CompanionEntity> shown = CompanionRosterRequests.menuActionBody(companions, owner, target);
 
         if (request instanceof ControlRequest.Summon) {
-            companions.summon(player);
+            if (target == null) companions.summon(player);
+            else CompanionRosterActions.call(runtime, player, new ControlRequest.Call(target));
         } else if (request instanceof ControlRequest.Teleport) {
-            shown.ifPresent(c -> c.executionCoordinator().stopWithoutCleanup("teleported to the owner"));
-            brains.cancel(owner);
-            brains.freeTime().invalidatePlanning(owner);
-            if (companions.teleportToOwner(player)) brains.onEntityReplaced(owner);
+            if (target != null) {
+                CompanionRosterActions.teleport(runtime, player, new ControlRequest.TeleportNamed(target));
+            } else {
+                shown.ifPresent(c -> c.executionCoordinator().stopWithoutCleanup("teleported to the owner"));
+                brains.cancel(owner);
+                brains.freeTime().invalidatePlanning(owner);
+                if (companions.teleportToOwner(player)) brains.onEntityReplaced(owner);
+            }
         } else if (request instanceof ControlRequest.Dismiss) {
-            brains.freeTime().stop(owner, "dismissed");
-            companions.dismiss(player);
+            if (target != null) {
+                CompanionRosterActions.dismiss(runtime, player, new ControlRequest.DismissNamed(target));
+            } else {
+                brains.freeTime().stop(owner, "dismissed");
+                companions.dismiss(player);
+            }
         } else if (request instanceof ControlRequest.Rename rename) {
             shown.ifPresentOrElse(
                     c -> {
@@ -145,7 +153,7 @@ public final class CompanionRequestHandler {
                     },
                     () -> player.sendSystemMessage(Component.translatable("friendai.menu.no_companion")));
         } else if (request instanceof ControlRequest.SetAutoRespawn toggle) {
-            if (companions.find(owner).isEmpty() || (server.isHardcore() && toggle.enabled())) return;
+            if (shown.isEmpty() || (server.isHardcore() && toggle.enabled())) return;
             runtime.companionLife().setAutoRespawn(owner, toggle.enabled());
         } else if (request instanceof ControlRequest.SetCreativeMode toggle) {
             if (shown.isEmpty()) {
@@ -160,7 +168,7 @@ public final class CompanionRequestHandler {
                 return;
             }
         } else if (request instanceof ControlRequest.SetFollowMode toggle) {
-            if (companions.loadedForOwner(owner).isEmpty()) return;
+            if (target == null ? companions.loadedForOwner(owner).isEmpty() : shown.isEmpty()) return;
             runtime.companionLife().setFollowMode(owner, toggle.enabled());
         } else if (request instanceof ControlRequest.ToggleOutline) {
             // The outline is a world switch: flipping it never needs the body to rewrite the stored preference.
@@ -228,7 +236,8 @@ public final class CompanionRequestHandler {
         } else if (request instanceof ControlRequest.TeleportNamed teleport) {
             CompanionRosterActions.teleport(runtime, player, teleport);
         } else if (request instanceof DebugRequest.PromptGet) {
-            brains.currentPrompt(owner).ifPresent(prompt -> {
+            if (shown.isEmpty()) return;
+            brains.currentPrompt(owner, target).ifPresent(prompt -> {
                 String clipped = prompt.length() > PromptProtocolViewCodec.MAX_PROMPT_BYTES
                         ? prompt.substring(0, PromptProtocolViewCodec.MAX_PROMPT_BYTES)
                         : prompt;
@@ -237,9 +246,11 @@ public final class CompanionRequestHandler {
             });
         } else if (request instanceof ControlRequest.SendChat chat) {
             String text = chat.text().strip();
-            if (!text.isEmpty()) brains.sendMessage(owner, player.getName().getString(), text);
+            if (!text.isEmpty() && shown.isPresent())
+                brains.sendMessage(owner, target, player.getName().getString(), text);
         } else if (request instanceof ControlRequest.InvokeTool tool) {
-            brains.runTool(owner, tool.name().strip(), tool.argumentsJson().isBlank() ? "{}" : tool.argumentsJson());
+            shown.ifPresent(companion -> brains.runTool(
+                    companion, tool.name().strip(), tool.argumentsJson().isBlank() ? "{}" : tool.argumentsJson()));
         } else if (request instanceof MemoryRequest memory) {
             memoryStatus = applyMemoryRequest(player, runtime, server, memory);
         } else if (request instanceof PlaceRequest.Rename rename) {

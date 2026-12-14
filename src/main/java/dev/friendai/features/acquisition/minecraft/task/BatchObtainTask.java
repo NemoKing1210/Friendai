@@ -651,8 +651,7 @@ public final class BatchObtainTask implements Task {
                                     next.need().count(),
                                     !explore)
                             : "couldn't get " + next.need().count() + " "
-                                    + next.need().label() + " for "
-                                    + remaining.get(0).item();
+                                    + next.need().label() + " for " + targetsText(remaining);
                     if (!lastGatherSummary.isBlank()) {
                         text += ": " + lastGatherSummary;
                     }
@@ -908,6 +907,21 @@ public final class BatchObtainTask implements Task {
         return remaining.size() <= CraftPlanner.MAX_TARGETS
                 ? remaining
                 : remaining.subList(0, CraftPlanner.MAX_TARGETS);
+    }
+
+    /** Names the items a failed batch was gathering for, bounded so a long list stays one short line. */
+    private static String targetsText(List<CraftPlanner.Target> remaining) {
+        int shown = Math.min(4, remaining.size());
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) text.append(", ");
+            CraftPlanner.Target target = remaining.get(i);
+            text.append(target.item()).append(" x").append(target.count());
+        }
+        if (remaining.size() > shown) {
+            text.append(", +").append(remaining.size() - shown).append(" more");
+        }
+        return text.toString();
     }
 
     private List<CraftPlanner.Target> remaining(CompanionEntity companion) {

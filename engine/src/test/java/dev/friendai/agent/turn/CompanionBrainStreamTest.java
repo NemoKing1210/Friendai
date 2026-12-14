@@ -408,6 +408,32 @@ class CompanionBrainStreamTest {
     }
 
     @Test
+    void twoBrainsNeverShareAStreamIdentity() {
+        StreamingGateway firstGateway = new StreamingGateway();
+        firstGateway.steps.add(new Step(
+                List.of(new StreamDelta.Text("From the first."), new StreamDelta.Done()),
+                new LlmResponse("From the first.", List.of(), StopReason.END, null)));
+        StreamingGateway secondGateway = new StreamingGateway();
+        secondGateway.steps.add(new Step(
+                List.of(new StreamDelta.Text("From the second."), new StreamDelta.Done()),
+                new LlmResponse("From the second.", List.of(), StopReason.END, null)));
+        RecordingSpeaker firstSpeaker = new RecordingSpeaker();
+        RecordingSpeaker secondSpeaker = new RecordingSpeaker();
+        CompanionBrain first = brain(firstGateway, new FakeToolExecutor(), firstSpeaker);
+        CompanionBrain second = brain(secondGateway, new FakeToolExecutor(), secondSpeaker);
+
+        first.post(said("hello"));
+        second.post(said("hello"));
+
+        RecordingSpeaker.Streamed firstFrame = firstSpeaker.streamed.getFirst();
+        RecordingSpeaker.Streamed secondFrame = secondSpeaker.streamed.getFirst();
+        assertNotEquals(
+                firstFrame.streamId(),
+                secondFrame.streamId(),
+                "two companions answering at once must not collide in the client's speech buffer");
+    }
+
+    @Test
     void anIncompleteEarlyStreamReportsOneNotice() {
         CompletableFuture<LlmResponse> pending = new CompletableFuture<>();
         List<Consumer<StreamDelta>> late = new ArrayList<>();
@@ -593,7 +619,7 @@ class CompanionBrainStreamTest {
         assertTrue(speaker.rejected.contains("1: There."), speaker.rejected.toString());
 
         SpeechStreamBuffer buffer = new SpeechStreamBuffer();
-        buffer.beginSession(1);
+        buffer.activate();
         for (RecordingSpeaker.Streamed frame : frames) {
             buffer.offer(new SpeechStreamBuffer.Sentence(
                     frame.streamId(), frame.sessionId(), frame.sequence(), frame.text(), frame.last()));

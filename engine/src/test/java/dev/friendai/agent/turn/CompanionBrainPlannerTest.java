@@ -387,12 +387,27 @@ class CompanionBrainPlannerTest {
     }
 
     @Test
-    void rejectedPlanIsReportedToTheModel() {
+    void rejectedPlanIsReportedToTheModelAndItsReasonIsRecorded() {
         port.applyResult = ToolResult.error("Invalid plan: step 1: unknown tool 'teleport'");
+        List<PlannerAttempt> attempts = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onPlannerAttempt(PlannerAttempt attempt) {
+                attempts.add(attempt);
+            }
+        });
         gateway.enqueue(text("Hm."));
         brain.post(said(BUILD_AND_BRING));
         assertTrue(gateway.requests.get(0).system().contains("could not be queued"));
         assertTrue(gateway.requests.get(0).system().contains("plan it yourself"));
+        PlannerAttempt rejected = attempts.stream()
+                .filter(attempt -> "rejected".equals(attempt.failureCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(
+                "Invalid plan: step 1: unknown tool 'teleport'",
+                rejected.facts().get("reason"),
+                "the validation error is recorded beside the rejection");
     }
 
     @Test
