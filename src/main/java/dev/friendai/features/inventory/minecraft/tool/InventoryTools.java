@@ -43,7 +43,7 @@ public final class InventoryTools implements FeatureToolContributor {
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(task(
                         "give_items",
-                        "Walk to the authenticated owner and hand over items from the companion's inventory. retain keeps that many matching items with the companion; strict requires the full count in addition to retain. Calls without strict preserve legacy partial delivery. Example: {\"item\":\"minecraft:bread\",\"count\":8}.",
+                        "Walk to the authenticated owner and hand over items the companion carries: the bag and both hands, never a stack lying on the ground. To deliver what is on the ground, call pickup_items first. retain keeps that many matching items with the companion; strict requires the full count in addition to retain. Calls without strict preserve legacy partial delivery. Example: {\"item\":\"minecraft:bread\",\"count\":8}.",
                         SchemaBuilder.object()
                                 .string("item", "Item id like minecraft:oak_log, or a tag like #minecraft:planks")
                                 .integer("count", "How many items to give", 1, 64)

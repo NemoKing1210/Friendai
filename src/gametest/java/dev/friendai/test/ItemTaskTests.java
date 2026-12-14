@@ -203,11 +203,11 @@ public class ItemTaskTests {
     }
 
     /**
-     * A swapped-out tool lands at the companion's feet when the bag is full (`ToolSelector.putAway`), so a queued
-     * delivery must own what lies beside it instead of reporting the stack missing.
+     * A delivery spends what the companion carries. A matching stack on the ground is not carried stock: the drop
+     * stays in the world and the delivery reports that it has nothing to hand over.
      */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
-    public void giveCollectsAStackDroppedAtItsFeet(GameTestHelper h) {
+    public void giveDoesNotTakeAMatchingStackFromTheGround(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 8.5, 2, 2.5);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
@@ -216,11 +216,37 @@ public class ItemTaskTests {
         Result result = new Result();
         ExecutionCoordinator runner = runner(c, result);
         runner.start(new GiveItemsTask(ItemMatcher.parse("minecraft:stone_axe").orElseThrow(), 1), "give_items");
+        TaskTrace.of(h, runner, c).succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.FAILED, "a ground drop must not be delivered: " + result.summary);
+            h.assertTrue(
+                    "I don't have minecraft:stone_axe".equals(result.summary),
+                    "the delivery reports a short bag: " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.STONE_AXE), 0, "nothing was picked up into the bag");
+            h.assertFalse(onTheGround.isRemoved(), "the drop on the ground stayed in the world");
+            h.assertValueEqual(onTheGround.getItem().getCount(), 1, "the drop on the ground is unchanged");
+        });
+    }
+
+    /** A delivery spends exactly the carried stock and leaves a matching drop on the ground untouched. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void giveLeavesAMatchingGroundDropAlone(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 4.5, 2, 2.5);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        c.inventory().addItem(new ItemStack(Items.STONE_AXE));
+        ItemEntity onTheGround = dropItem(h, 3.2, 2, 2.5, new ItemStack(Items.STONE_AXE));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new GiveItemsTask(ItemMatcher.parse("minecraft:stone_axe").orElseThrow(), 1), "give_items");
         h.succeedWhen(() -> {
             runner.tick();
-            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
-            h.assertTrue(result.summary.equals("gave 1 minecraft:stone_axe"), "summary was " + result.summary);
-            h.assertTrue(onTheGround.isRemoved(), "the stack on the ground was taken, not left behind");
+            h.assertValueEqual(
+                    result.status, TaskStatus.SUCCESS, "the carried axe was not delivered: " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.STONE_AXE), 0, "only the carried axe was spent");
+            h.assertFalse(onTheGround.isRemoved(), "a ground drop is not delivery stock");
+            h.assertValueEqual(onTheGround.getItem().getCount(), 1, "the ground drop is unchanged");
         });
     }
 

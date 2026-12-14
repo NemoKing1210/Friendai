@@ -606,12 +606,14 @@ public class BuildTests {
         boolean[] broken = {false};
         h.succeedWhen(() -> {
             runner.tick();
-            if (!broken[0] && h.getBlockState(new BlockPos(6, 2, 5)).is(Blocks.COBBLESTONE)) {
+            // Break the cell only once it actually holds its block: the placement order is not fixed, so triggering
+            // on a neighbour can fire before this cell exists and the break would land on air.
+            if (!broken[0] && result.status == null && h.getBlockState(first).is(Blocks.COBBLESTONE)) {
                 h.setBlock(first, Blocks.AIR);
                 broken[0] = true;
             }
             h.assertTrue(result.status != null, "still running");
-            h.assertTrue(broken[0], "the build never reached the second cell");
+            h.assertTrue(broken[0], "the build never filled the cell to break");
             h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + ": " + result.summary);
             h.assertTrue(
                     h.getBlockState(first).is(Blocks.COBBLESTONE),
