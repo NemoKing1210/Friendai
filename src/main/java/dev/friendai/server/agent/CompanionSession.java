@@ -64,6 +64,7 @@ public final class CompanionSession {
     private CompanionBrain brain;
     private LlmGateway gatewayOverride;
     private UnaryOperator<Speaker> speakerWrapper = UnaryOperator.identity();
+    private boolean speakerWrapperSet;
     private Planner plannerOverride;
     private long lastGoalTick;
     private int nudgeStreak;
@@ -297,6 +298,23 @@ public final class CompanionSession {
 
     void speakerWrapper(UnaryOperator<Speaker> wrapper) {
         speakerWrapper = Objects.requireNonNull(wrapper);
+        speakerWrapperSet = true;
+    }
+
+    /**
+     * Takes the settings a provisional session collected where this session has none of its own.
+     *
+     * <p>The two rows can each hold part of one body's settings: a compatibility hook may prepare the provisional
+     * row before the roster publishes the body, while a later owner-keyed hook already resolves the real identity.
+     * A setting this row already carries wins, because it was set for the identity the body actually has.
+     */
+    void absorbSettingsFrom(CompanionSession other) {
+        if (gatewayOverride == null) gatewayOverride = other.gatewayOverride;
+        if (plannerOverride == null) plannerOverride = other.plannerOverride;
+        if (!speakerWrapperSet && other.speakerWrapperSet) {
+            speakerWrapper = other.speakerWrapper;
+            speakerWrapperSet = true;
+        }
     }
 
     void plannerOverride(Planner planner) {
