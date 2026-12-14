@@ -6,11 +6,25 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.245.0] - 2026-12-15
+## [0.247.0] - 2026-12-15
 
 ### Added
 
 - Your companion can now fill an empty bucket from a water source and pour it into a prepared field cell to irrigate crops. It walks to the source, checks that the water cannot flood the field, and reports exactly which item it gained or spent.
+
+## [0.246.0] - 2026-12-14
+
+### Changed
+
+- Handoffs between companions happen in the world now. Accepting an offer no longer teleports items from one bag to another: the giving companion walks over, faces the other one and puts the exact quantity on the ground, and the receiving companion walks to those drops and picks them up with the normal pickup delay, reach and room. You are told separately that the items were thrown and that they were received, and a drop another player takes or that you leave behind is not reported as received.
+
+## [0.245.0] - 2026-12-14
+
+### Fixed
+
+- Throwing an item to your companion now makes it walk over and pick the item up properly: the item stays on the ground until the companion reaches it and the normal pickup delay has passed, instead of being snapped into its bag from a few blocks away. An item thrown where your companion cannot get to stays where it is.
+- Handing items over no longer picks up matching items from the ground around your companion. A delivery spends what the companion carries, so a drop beside it — a neighbour's or a tool it set down — stays where it is; ask it to pick something up first if that is what you want.
+- The companion menu's Overview buttons stay wide enough for their labels in every language, so the French plan controls are no longer cut off.
 
 ## [0.244.2] - 2026-12-15
 

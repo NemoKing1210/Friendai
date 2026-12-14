@@ -4,6 +4,7 @@ import dev.friendai.entity.CompanionEntity;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.Container;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 
@@ -46,6 +47,15 @@ public final class InventoryOps {
         }
         inv.setChanged();
         return removed;
+    }
+
+    /** An independent copy of a container's slots, so an addition can be simulated without touching the original. */
+    public static SimpleContainer copy(Container inv) {
+        var copy = new SimpleContainer(inv.getContainerSize());
+        for (int slot = 0; slot < inv.getContainerSize(); slot++) {
+            copy.setItem(slot, inv.getItem(slot).copy());
+        }
+        return copy;
     }
 
     /** Adds the stack to the inventory, dropping whatever does not fit at the companion's feet. */

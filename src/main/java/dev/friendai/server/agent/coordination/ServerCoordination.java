@@ -3,12 +3,19 @@ package dev.friendai.server.agent.coordination;
 import dev.friendai.agent.coordination.CompanionClaim;
 import dev.friendai.agent.coordination.HandoffBook;
 import dev.friendai.agent.coordination.HandoffRequest;
+import dev.friendai.agent.coordination.HandoffRun;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.coordination.HelpRequestBook;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.queue.Job;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
-import dev.friendai.features.coordination.minecraft.tool.HandoffTransfer;
+import dev.friendai.features.coordination.minecraft.task.HandoffReceiveTask;
+import dev.friendai.features.coordination.minecraft.task.HandoffThrowTask;
+import dev.friendai.features.coordination.minecraft.tool.HandoffValidation;
+import dev.friendai.server.creative.CreativeModeService;
+import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;
 import java.util.Optional;
@@ -18,6 +25,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Server-thread facade over derived claims and bounded coordination requests, including owner consent and transfer.
@@ -90,18 +98,56 @@ public final class ServerCoordination {
         if (player(fromOwner) == null || player(toOwner) == null) {
             return ToolResult.error("both owners must be online");
         }
-        ToolResult result = HandoffTransfer.move(
-                offer,
-                runtime.companions().find(fromOwner).orElse(null),
-                runtime.companions().find(toOwner).orElse(null));
-        if (!result.error()) {
-            handoffs.take(fromOwner, toOwner, now);
-            var message =
-                    Component.translatable("friendai.coordination.handoff_completed", offer.count(), offer.item());
-            send(fromOwner, message);
-            send(toOwner, message);
+        CompanionEntity source = runtime.companions().find(fromOwner).orElse(null);
+        CompanionEntity target = runtime.companions().find(toOwner).orElse(null);
+        String refusal = HandoffValidation.refusal(offer, source, target, true);
+        if (refusal != null) return ToolResult.error(refusal);
+        String busy = busyReason(source, target);
+        if (busy != null) return ToolResult.error(busy);
+        // A creative giving companion only throws for its own online operator owner; the check runs before the offer
+        // is consumed, so a refusal leaves the handoff open for a later acceptance instead of eating it.
+        if (!CreativeModeService.mayStartWorldChangingTask(source, fromOwner)) {
+            return ToolResult.error(
+                    "Creative mode is active; only its online operator owner can request world-changing tasks.");
         }
-        return result;
+        // The offer is consumed when the physical attempt starts, so a second acceptance cannot start it twice; the
+        // attempt itself commits the world effect and never replays what a stop, retry or reload ended.
+        handoffs.take(fromOwner, toOwner, now);
+        HandoffRun run = new HandoffRun(offer, source.getUUID(), target.getUUID());
+        // The giver's owner is the principal: the throw withdraws that owner's own stock from that owner's companion.
+        source.executionCoordinator()
+                .start(
+                        new HandoffThrowTask(run, target),
+                        "handoff_throw",
+                        new Caller(fromOwner, "", AccessLevel.OWNER),
+                        true,
+                        ExecutionCoordinator.ORIGIN_COMMAND);
+        target.executionCoordinator()
+                .start(
+                        new HandoffReceiveTask(run),
+                        "handoff_receive",
+                        null,
+                        false,
+                        ExecutionCoordinator.ORIGIN_COMMAND);
+        var message = Component.translatable("friendai.coordination.handoff_started", offer.count(), offer.item());
+        send(fromOwner, message);
+        send(toOwner, message);
+        return ToolResult.ok("the giving companion is walking over with " + offer.count() + " " + offer.item());
+    }
+
+    /**
+     * Why neither body may begin the physical attempt now, or {@code null} when both may. Only a body the owner has
+     * paused, held or suspended is refused: an accepted handoff is the owner's order and takes the body exactly as any
+     * other direct task does, replacing an idle follow or freezing queued work until it is done.
+     */
+    private @Nullable String busyReason(CompanionEntity source, CompanionEntity target) {
+        for (CompanionEntity body : List.of(source, target)) {
+            ExecutionCoordinator runner = body.executionCoordinator();
+            if (runner.suspended() || runner.paused() || !runner.holdReason().isEmpty()) {
+                return "both companions must be free to act";
+            }
+        }
+        return null;
     }
 
     public boolean declineHandoff(UUID fromOwner, UUID toOwner) {

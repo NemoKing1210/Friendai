@@ -1031,6 +1031,16 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Create two companions whose names differ, open the settings screen, change one unrelated field and save: open
       the companion menu and check both name tags and `/friendai list`; each still shows its own name.
 
+## A handoff happens as a physical exchange (TODO 305)
+
+- [ ] Put two companions a few blocks apart with an item offer accepted: watch the giving one walk over, face the
+      other and drop the exact offered stacks, and the receiving one walk to the drops and pick them up after the
+      ordinary pickup delay. Both owners see one line for the throw and one for the receipt.
+- [ ] Accept an offer, then press stop on the giving companion before it reaches the other one: nothing leaves its bag
+      and no drop appears on the ground.
+- [ ] Let another player's body take the drops first: the receiving companion gains nothing and no receipt line says
+      otherwise.
+
 ## Two companions by voice at once, and one team line
 
 - [ ] Stand two companions side by side a few blocks apart, put on a headset, and press push-to-talk for the first

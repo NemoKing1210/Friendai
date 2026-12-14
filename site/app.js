@@ -74,7 +74,7 @@ const CATS = [
   { id: "inventory", domain: "hands", name: "Inventory & Storage", icon: "🎒", color: COLORS.amethyst,
     desc: "A 27-slot inventory plus six gear slots, shared container logic, and a bounded memory of containers the companion has opened.",
     items: [
-      "get_inventory|List carried items, equipment and experience.", "show_inventory|Open the inventory view.", "equip_item|Equip gear.", "give_items|Hand items to a player; strict orders can reserve the companion's share and wait for a safe handover.",
+      "get_inventory|List carried items, equipment and experience.", "show_inventory|Open the inventory view.", "equip_item|Equip gear.", "give_items|Hand items to a player from what the companion carries; strict orders can reserve the companion's share and wait for a safe handover.",
       "drop_items|Drop items.", "throw_item|Throw an item.", "store_items|Store up to two stacks in one call.", "take_items|Take items out of a container.",
       "check_container|Look inside a container.", "check_containers|Look through the nearby chests not opened in the last five minutes.", "deposit_items|Deposit into the nearest storage.",
       "find_stored_item|Report where an item is stored, separating containers checked now from ones only remembered.", "move_items|Move a known quantity between two containers in one call, delivering only what it withdrew.",
@@ -116,7 +116,7 @@ const CATS = [
   { id: "memory", domain: "mind", name: "Memory & Trust", icon: "🧠", color: COLORS.amethyst,
     desc: "Per-owner memory with strict visibility: guests only see facts about themselves, and trust changes need the owner's confirmation.",
     items: [
-      "remember|Store a fact.", "recall|Read facts back.", "forget|Delete a fact.", "trust_player|Raise a player to trusted (needs confirmation).", "request_help|Send bounded help to its owner with accept and decline actions.", "accept_help|Accept the named help only.", "decline_help|Decline with no transfer.", "offer_handoff|Offer an exact item quantity at a meeting point.", "accept_handoff|Move the exact offered quantity after checking space and the meeting.", "replan_plan|Ask the planner to repair one stalled plan.",
+      "remember|Store a fact.", "recall|Read facts back.", "forget|Delete a fact.", "trust_player|Raise a player to trusted (needs confirmation).", "request_help|Send bounded help to its owner with accept and decline actions.", "accept_help|Accept the named help only.", "decline_help|Decline with no transfer.", "offer_handoff|Offer an exact item quantity at a meeting point.", "accept_handoff|Send the giving companion to place the exact offered quantity on the ground; the other walks over and picks it up.", "replan_plan|Ask the planner to repair one stalled plan.",
       "untrust_player|Lower trust.", "set_name|Rename the companion.", "use_skill|Load an instruction skill once.", "list_skills|List the owner's skills with ids, versions and on/off state.", "skill_help|Read the skill-authoring checklist and its limits.", "manage_skill|Propose a skill after a finished goal.",
       "read_log|Read your recent activity log (owner only).", "logs_search|Search the durable log files by level, category, event, turn, task, trace, execution or request (owner only).", "recent_chat|Read recent conversations with a player.", "memory_overview|See facts with ids and how full each book is.", "compress_memory|Merge duplicate facts safely, dry run first (owner only).", "reset_manner|Drop a manner the owner dislikes and never drift back into it (owner only).",
       "~Access levels|GUEST < TRUSTED < OWNER on every tool.", "~Language learning|Learns your language after a few samples.", "~Skills advise only|They never change permissions.",
@@ -323,7 +323,7 @@ const CODE = {
   "accept_help": ["src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java"],
   "decline_help": ["src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java"],
   "offer_handoff": ["src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java"],
-  "accept_handoff": ["src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java"],
+  "accept_handoff": ["src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java", "src/main/java/dev/friendai/features/coordination/minecraft/task/HandoffThrowTask.java", "src/main/java/dev/friendai/features/coordination/minecraft/task/HandoffReceiveTask.java"],
   "replan_plan": ["src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java"],
   "untrust_player": ["src/main/java/dev/friendai/features/memory/minecraft/tool/TrustTools.java"],
   "set_name": ["src/main/java/dev/friendai/server/execution/tools/ControlTools.java"],
