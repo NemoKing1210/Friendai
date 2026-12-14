@@ -5,6 +5,7 @@ import dev.friendai.debug.WorkCell;
 import dev.friendai.debug.WorkKind;
 import dev.friendai.debug.WorkSet;
 import dev.friendai.debug.WorkStatus;
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.features.mining.minecraft.mining.SoftCover;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.features.mining.tree.CanopyRescue;
@@ -17,6 +18,7 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.task.inventory.DropCollector;
+import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BlockBreaker;
 import dev.friendai.world.block.BlockMatcher;
@@ -35,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -155,6 +158,11 @@ public final class FellTreeTask implements Task {
     private TaskStatus pendingStatus;
     private BlockPos lastBroken;
     private long startTick;
+    /** Logs matching this felling's product the companion already carried when it started; never evidence. */
+    private int stockAtStart;
+    /** Logs this felling moved into the inventory itself; the only verified quantity it reports. */
+    private int verifiedPickup;
+
     private String summary = "";
     private String refusal = "";
     private boolean finished;
@@ -318,6 +326,8 @@ public final class FellTreeTask implements Task {
     public void start(TaskContext c) {
         startTick = c.level().getGameTime();
         productMatcher = ItemMatcher.parse(matcher.label()).orElse(null);
+        stockAtStart = carriedLogs(c);
+        verifiedPickup = 0;
         prepare(c);
     }
 
@@ -359,6 +369,7 @@ public final class FellTreeTask implements Task {
     @Override
     public TaskStatus tick(TaskContext c) {
         scanDropWindows(c);
+        measurePickup(c);
         if (!producedDrops.isEmpty()) {
             // An empty entity filter would mean "take anything" to DropCollector; before the first own drop there is
             // nothing to take, and after it the set is the provenance.
@@ -901,9 +912,27 @@ public final class FellTreeTask implements Task {
         return TaskStatus.RUNNING;
     }
 
+    /**
+     * What this felling itself brought in: the product the bag holds now minus what it held at the start, capped by
+     * the count it cut. A log dropped and lost, an unrelated drop of the same item lying nearby, and stock the owner
+     * already carried never raise it. The measured value only ever grows, so a drop taken out of the bag later does
+     * not rewrite an earlier true observation.
+     */
+    private void measurePickup(TaskContext c) {
+        int gained = Math.max(0, carriedLogs(c) - stockAtStart);
+        int evidence = Math.min(gained, cutCount);
+        if (evidence > verifiedPickup) verifiedPickup = evidence;
+    }
+
+    /** How many of this felling's product the companion carries right now; zero before the product is known. */
+    private int carriedLogs(TaskContext c) {
+        return productMatcher == null ? 0 : InventoryOps.count(c.companion().inventory(), productMatcher);
+    }
+
     /** Ends the task, first removing the scaffold it placed; the summary carries the counters and the refusals. */
     private TaskStatus finish(TaskContext c, TaskStatus status, String text) {
         finished = true;
+        measurePickup(c);
         summary = text + counters(c);
         pendingStatus = status;
         if (scaffold != null && !scaffold.placed().isEmpty()) {
@@ -1342,6 +1371,20 @@ public final class FellTreeTask implements Task {
     @Override
     public String resultSummary() {
         return summary;
+    }
+
+    /** The verified pickup of this felling's own product; empty until the tree is known and it cut something. */
+    @Override
+    public Optional<TaskWorkResult> workResult() {
+        if (productMatcher == null || total == 0) return Optional.empty();
+        if (!finished && cutCount == 0) return Optional.empty();
+        String reason = verifiedPickup >= total ? "complete" : verifiedPickup > 0 ? "partial" : "blocked";
+        return Optional.of(new TaskWorkResult(
+                List.of(new TaskWorkResult.Line(
+                        productMatcher.label(), total, verifiedPickup, TaskWorkResult.Evidence.PICKED_UP)),
+                reason,
+                cutCount > 0 ? "" : summary,
+                cutCount > 0 ? "keep the remaining logs as they are" : "try another tree"));
     }
 
     private static boolean passable(ServerLevel level, BlockPos pos, BlockState state) {

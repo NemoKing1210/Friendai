@@ -11,6 +11,7 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
+import dev.friendai.features.mining.minecraft.task.AssignedFellTask;
 import dev.friendai.features.mining.minecraft.task.FellLogsTask;
 import dev.friendai.features.mining.minecraft.task.FellTreeTask;
 import dev.friendai.foundation.diagnostics.LogEvents;
@@ -706,6 +707,170 @@ public class TreeFellingTests {
 
     private static String what(BlockPos pos) {
         return pos.getX() + " " + pos.getY() + " " + pos.getZ();
+    }
+
+    /** A reserved target is felled exactly, never a nearer tree of the same wood. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void anAssignedTargetIsTheTreeThatFallsEvenWhenAnotherIsNearer(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 5; y++) {
+            h.setBlock(new BlockPos(3, y, 3), Blocks.OAK_LOG);
+            h.setBlock(new BlockPos(12, y, 12), Blocks.OAK_LOG);
+        }
+        leaf(h, 2, 5, 3);
+        leaf(h, 4, 5, 3);
+        leaf(h, 3, 5, 2);
+        leaf(h, 3, 5, 4);
+        leaf(h, 11, 5, 12);
+        leaf(h, 13, 5, 12);
+        leaf(h, 12, 5, 11);
+        leaf(h, 12, 5, 13);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 5);
+        var owner = new Caller(c.ownerUuid(), "owner", AccessLevel.OWNER);
+        // The reserved tree is the farther one; the near tree is the kind an ordinary call would pick.
+        List<BlockPos> reserved = new java.util.ArrayList<>();
+        for (int y = 2; y <= 5; y++) {
+            reserved.add(h.absolutePos(new BlockPos(12, y, 12)));
+        }
+        String dimension = h.getLevel().dimension().identifier().toString();
+        String target = reservedTarget(h, dimension, new BlockPos(12, 2, 12));
+        ToolResult started =
+                run(tools(c), owner, "fell_tree", "{\"type\":\"minecraft:oak_log\",\"target\":" + target + "}");
+        h.assertTrue(!started.error(), "a reserved target starts: " + started.content());
+
+        ExecutionCoordinator runner = c.executionCoordinator();
+        String startedTask = runner.current().orElseThrow().describe();
+        h.assertTrue(startedTask.contains(what(reserved.getFirst())), "the reserved tree was chosen: " + startedTask);
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (runner.current().isPresent()) return;
+            for (int y = 2; y <= 5; y++) {
+                h.assertTrue(h.getBlockState(new BlockPos(12, y, 12)).isAir(), "reserved log left at y " + y);
+                h.assertTrue(
+                        h.getBlockState(new BlockPos(3, y, 3)).is(Blocks.OAK_LOG),
+                        "the nearer tree must stand untouched at y " + y);
+            }
+        });
+    }
+
+    /**
+     * A saved reserved job is re-queued whole rather than restored from a checkpoint: the decoder re-finds the trunk
+     * by the ordinary path, which would let a vanished target be replaced when the job came back.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aReservedTreeJobSavesNoCheckpointToRestore(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 5; y++) {
+            h.setBlock(new BlockPos(8, y, 8), Blocks.OAK_LOG);
+        }
+        leaf(h, 7, 5, 8);
+        leaf(h, 9, 5, 8);
+        leaf(h, 8, 5, 7);
+        leaf(h, 8, 5, 9);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 6);
+        String dimension = h.getLevel().dimension().identifier().toString();
+        List<BlockPos> reserved = new java.util.ArrayList<>();
+        for (int y = 2; y <= 5; y++) {
+            reserved.add(h.absolutePos(new BlockPos(8, y, 8)));
+        }
+        TreeFinder.TreeInfo tree = treeAt(h, 8, 8);
+        AssignedFellTask task = new AssignedFellTask(tree, oak(), dimension, true);
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 300, () -> false);
+        runner.setEventSink(result);
+        runner.start(task, "fell_tree");
+        h.assertTrue(task.saveData() == null, "a reserved job must not carry a checkpoint");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (runner.current().isPresent()) return;
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            for (int y = 2; y <= 5; y++) {
+                h.assertTrue(h.getBlockState(new BlockPos(8, y, 8)).isAir(), "reserved log left at y " + y);
+            }
+        });
+    }
+
+    /** A reserved tree that is gone fails the job instead of felling the next one. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void anAbsentReservedTreeCannotCauseTheNextTreeToFall(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 6; y++) {
+            h.setBlock(new BlockPos(10, y, 10), Blocks.OAK_LOG);
+        }
+        leaf(h, 9, 6, 10);
+        leaf(h, 11, 6, 10);
+        leaf(h, 10, 6, 9);
+        leaf(h, 10, 6, 11);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        var owner = new Caller(c.ownerUuid(), "owner", AccessLevel.OWNER);
+        String dimension = h.getLevel().dimension().identifier().toString();
+        String target = reservedTarget(h, dimension, new BlockPos(5, 5, 5));
+        ToolResult refused =
+                run(tools(c), owner, "fell_tree", "{\"type\":\"minecraft:oak_log\",\"target\":" + target + "}");
+        h.assertTrue(refused.error(), "a missing reserved tree is refused: " + refused.content());
+        h.assertTrue(!c.executionCoordinator().hasWork(), "no tree is felled in its place");
+        for (int y = 2; y <= 6; y++) {
+            h.assertTrue(h.getBlockState(new BlockPos(10, y, 10)).is(Blocks.OAK_LOG), "the neighbour stands at y " + y);
+        }
+        h.succeed();
+    }
+
+    /** A felling reports only the logs its own drops brought into the bag. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void pickupEvidenceCountsOnlyTheFellingsOwnDrops(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 6; y++) {
+            h.setBlock(new BlockPos(6, y, 6), Blocks.OAK_LOG);
+        }
+        leaf(h, 5, 6, 6);
+        leaf(h, 7, 6, 6);
+        leaf(h, 6, 6, 5);
+        leaf(h, 6, 6, 7);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.OAK_LOG, 3));
+        Result result = new Result();
+        FellTreeTask task = new FellTreeTask(treeAt(h, 6, 6), oak(), 0, true);
+        ExecutionCoordinator runner = start(c, result, task);
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            TaskWorkResult work = task.workResult().orElseThrow();
+            TaskWorkResult.Line line = work.lines().getFirst();
+            h.assertTrue(line.evidence() == TaskWorkResult.Evidence.PICKED_UP, "evidence is a pickup");
+            h.assertValueEqual(
+                    line.verified(), 5, "only this tree's five logs count; carried stock and nearby drops do not");
+            h.assertValueEqual(line.requested(), 5, "the whole tree was asked for");
+        });
+    }
+
+    private static String reservedTarget(GameTestHelper h, String dimension, BlockPos base) {
+        List<BlockPos> logs = new java.util.ArrayList<>();
+        List<BlockPos> baseColumn = new java.util.ArrayList<>();
+        BlockPos origin = h.absolutePos(base);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dy = 0; dy < 8; dy++) {
+                    BlockPos pos = origin.offset(dx, dy, dz);
+                    if (h.getLevel().getBlockState(pos).is(Blocks.OAK_LOG)) {
+                        logs.add(pos);
+                    }
+                }
+            }
+        }
+        StringBuilder text = new StringBuilder("{\"dimension\":\"" + dimension + "\",\"base_x\":" + origin.getX()
+                + ",\"base_y\":" + origin.getY() + ",\"base_z\":" + origin.getZ() + ",\"logs\":[");
+        for (int i = 0; i < logs.size(); i++) {
+            BlockPos pos = logs.get(i);
+            if (i > 0) text.append(',');
+            text.append("{\"x\":")
+                    .append(pos.getX())
+                    .append(",\"y\":")
+                    .append(pos.getY())
+                    .append(",\"z\":")
+                    .append(pos.getZ())
+                    .append('}');
+        }
+        return text.append("]}").toString();
     }
 
     /** The search origin is the companion: no {@code near} must never mean the owner's position. */

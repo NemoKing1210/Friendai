@@ -24,6 +24,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Asking where something is stored now separates what your companion re-read for that question from containers it only remembers, so the two totals are never added together. Remembered stock is described as a lead rather than a promise, and looking inside the container updates the answer.
 - Renaming a companion now goes through the same name list chat and commands use, so a name another of your companions already has is refused with a clear message instead of silently creating a second one under the same address. The name tag and the saved name always follow the same value.
 - Talking to one of several companions now stays with that one. A typed or spoken line that opens with a companion's name reaches only that companion, even when a sibling stands nearer, and the name is stripped before the order is read. A name two of your companions share, or one that cannot hear you, gets a message instead of falling through to whoever happens to be closest, and each companion keeps its own conversation: a private line to one never shows up in another's history.
+- A felling now reports the wood it actually brought in: only the logs that felling itself put in the bag, so stock your companion already carried, a lost drop or a neighbour's drop never counts as the tree's yield. A felling given a reserved tree fells exactly that tree and fails if it is gone instead of cutting the next one.
 
 ### Fixed
 

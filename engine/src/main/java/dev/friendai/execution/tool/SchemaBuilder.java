@@ -48,6 +48,17 @@ public final class SchemaBuilder {
         return this;
     }
 
+    /** A nested object with the given property schema; the caller's schema contributes its own members. */
+    public SchemaBuilder object(String name, String description, JsonObject schema) {
+        JsonObject p = property(name, "object", description);
+        if (schema != null) {
+            for (String key : schema.keySet()) {
+                p.add(key, schema.get(key).deepCopy());
+            }
+        }
+        return this;
+    }
+
     public SchemaBuilder bool(String name, String description) {
         property(name, "boolean", description);
         return this;

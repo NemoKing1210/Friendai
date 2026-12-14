@@ -11,6 +11,7 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.features.mining.minecraft.mining.BlockFilter;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
+import dev.friendai.features.mining.minecraft.task.AssignedFellTask;
 import dev.friendai.features.mining.minecraft.task.FellTreeSearchTask;
 import dev.friendai.features.mining.minecraft.task.FellTreeTask;
 import dev.friendai.features.mining.minecraft.task.MineBlockAtTask;
@@ -28,6 +29,7 @@ import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BlockMatcher;
 import dev.friendai.world.targeting.NearResolver;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +39,7 @@ import java.util.function.IntSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.Vec3;
 
 /** Getting resources: mining blocks and picking up what is lying around. */
 public final class GatheringTools implements FeatureToolContributor {
@@ -144,6 +147,7 @@ public final class GatheringTools implements FeatureToolContributor {
                         "structures",
                         "When a block id is named, also fell a log structure of that wood; a tag or no type never "
                                 + "touches a building")
+                .object("target", "A reserved tree to fell exactly, never a replacement", targetSchema())
                 .build();
         String fellDescription = "Fell one whole tree: climb beside the trunk once and cut from the crown down, so "
                 + "the logs and drops fall to the foot where they are collected. Picks the nearest real tree "
@@ -369,7 +373,10 @@ public final class GatheringTools implements FeatureToolContributor {
     }
 
     private Task createFellTask(CompanionEntity c, Caller caller, JsonObject a) {
-        rejectUnknown(a, "type", "near", "x", "y", "z", "radius", "limit", "collect", "structures");
+        rejectUnknown(a, "type", "near", "x", "y", "z", "radius", "limit", "collect", "structures", "target");
+        if (a.has("target") && !a.get("target").isJsonNull()) {
+            return createAssignedFellTask(c, a);
+        }
         BlockPos origin = NearResolver.resolve(places, c, caller, a).pos();
         int radius = a.has("radius") ? a.get("radius").getAsInt() : treeRadius.getAsInt();
         BlockMatcher matcher = a.has("type") && !a.get("type").isJsonNull()
@@ -435,6 +442,95 @@ public final class GatheringTools implements FeatureToolContributor {
             return new FellTreeSearchTask(matcher, origin, radius, limit, collect, treesOnly);
         }
         return new FellTreeTask(found.get(0), logs, limit, collect);
+    }
+
+    /**
+     * The exact-target path a team assignment uses: the reserved base, logs and dimension are re-read from the world
+     * and only a tree that still matches them by its log footprint is handed to the task. A reserved tree that is
+     * gone from the world fails here instead of turning into a search or a neighbouring tree.
+     */
+    private Task createAssignedFellTask(CompanionEntity c, JsonObject a) {
+        JsonObject target = a.getAsJsonObject("target");
+        rejectUnknown(target, "dimension", "base_x", "base_y", "base_z", "logs");
+        String dimension = target.has("dimension") ? target.get("dimension").getAsString() : "";
+        ServerLevel level = (ServerLevel) c.level();
+        String current = level.dimension().identifier().toString();
+        if (!dimension.isBlank() && !current.equals(dimension.strip())) {
+            throw new IllegalArgumentException("the reserved tree is in " + dimension + ", not " + current);
+        }
+        BlockPos base = new BlockPos(
+                target.get("base_x").getAsInt(),
+                target.get("base_y").getAsInt(),
+                target.get("base_z").getAsInt());
+        Set<BlockPos> reserved = new LinkedHashSet<>();
+        for (var element : target.getAsJsonArray("logs")) {
+            JsonObject log = element.getAsJsonObject();
+            reserved.add(new BlockPos(
+                    log.get("x").getAsInt(),
+                    log.get("y").getAsInt(),
+                    log.get("z").getAsInt()));
+        }
+        BlockMatcher matcher = a.has("type") && !a.get("type").isJsonNull()
+                ? parseBlockMatcher(a.get("type").getAsString())
+                : BlockMatcher.parse("#minecraft:logs").orElseThrow();
+        List<BlockPos> standing = reserved.stream()
+                .filter(level::hasChunkAt)
+                .filter(pos -> matcher.test(level.getBlockState(pos)))
+                .toList();
+        if (standing.isEmpty()) {
+            throw new IllegalArgumentException("the reserved tree at " + base.getX() + " " + base.getY() + " "
+                    + base.getZ() + " is gone; no other tree is felled in its place");
+        }
+        if (!level.hasChunkAt(base) || !matcher.test(level.getBlockState(base))) {
+            throw new IllegalArgumentException("the reserved tree at " + base.getX() + " " + base.getY() + " "
+                    + base.getZ() + " is gone; no other tree is felled in its place");
+        }
+        int minY = standing.stream().mapToInt(BlockPos::getY).min().orElse(base.getY());
+        int maxY = standing.stream().mapToInt(BlockPos::getY).max().orElse(base.getY());
+        String type = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(base).getBlock())
+                .getPath();
+        boolean collect = a.has("collect") && !a.get("collect").isJsonNull()
+                ? a.get("collect").getAsBoolean()
+                : fellCollectDrops.getAsBoolean();
+        TreeFinder.TreeInfo tree = new TreeFinder.TreeInfo(
+                type,
+                List.copyOf(standing),
+                base,
+                maxY - minY + 1,
+                TreeFinder.Kind.STANDING_TREE,
+                Vec3.atCenterOf(base).distanceTo(c.position()),
+                "");
+        return new AssignedFellTask(tree, matcher, current, collect);
+    }
+
+    private static JsonObject targetSchema() {
+        JsonObject log = new JsonObject();
+        log.addProperty("type", "object");
+        JsonObject logProps = new JsonObject();
+        for (String axis : List.of("x", "y", "z")) {
+            JsonObject value = new JsonObject();
+            value.addProperty("type", "integer");
+            logProps.add(axis, value);
+        }
+        log.add("properties", logProps);
+        JsonObject logs = new JsonObject();
+        logs.addProperty("type", "array");
+        logs.add("items", log);
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        JsonObject properties = new JsonObject();
+        JsonObject dimension = new JsonObject();
+        dimension.addProperty("type", "string");
+        properties.add("dimension", dimension);
+        for (String axis : List.of("base_x", "base_y", "base_z")) {
+            JsonObject value = new JsonObject();
+            value.addProperty("type", "integer");
+            properties.add(axis, value);
+        }
+        properties.add("logs", logs);
+        schema.add("properties", properties);
+        return schema;
     }
 
     private MineBlockAtTask createMineBlockAt(CompanionEntity c, JsonObject args) {
