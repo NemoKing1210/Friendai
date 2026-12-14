@@ -6,11 +6,14 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Changed
+
+- Handoffs between companions happen in the world now. Accepting an offer no longer teleports items from one bag to another: the giving companion walks over, faces the other one and puts the exact quantity on the ground, and the receiving companion walks to those drops and picks them up with the normal pickup delay, reach and room. You are told separately that the items were thrown and that they were received, and a drop another player takes or that you leave behind is not reported as received.
+
 ### Fixed
 
 - Throwing an item to your companion now makes it walk over and pick the item up properly: the item stays on the ground until the companion reaches it and the normal pickup delay has passed, instead of being snapped into its bag from a few blocks away. An item thrown where your companion cannot get to stays where it is.
 - Handing items over no longer picks up matching items from the ground around your companion. A delivery spends what the companion carries, so a drop beside it — a neighbour's or a tool it set down — stays where it is; ask it to pick something up first if that is what you want.
-
 
 ## [0.242.2] - 2026-12-14
 
@@ -56,7 +59,6 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
-- Handoffs between companions happen in the world now. Accepting an offer no longer teleports items from one bag to another: the giving companion walks over, faces the other one and puts the exact quantity on the ground, and the receiving companion walks to those drops and picks them up with the normal pickup delay, reach and room. You are told separately that the items were thrown and that they were received, and a drop another player takes or that you leave behind is not reported as received.
 - A typed or spoken line addressed to the whole crew ("everyone", "team", "all of you", "ребята") now reaches your companions as one order instead of being read as chatter. If exactly one companion can hear it, that companion takes it as its own. If several can hear it, you are told in one line that team work is not available yet and nothing is started, rather than one companion quietly doing whatever it picked. A name inside the line still takes priority.
 - Asking where something is stored now separates what your companion re-read for that question from containers it only remembers, so the two totals are never added together. Remembered stock is described as a lead rather than a promise, and looking inside the container updates the answer.
 - Renaming a companion now goes through the same name list chat and commands use, so a name another of your companions already has is refused with a clear message instead of silently creating a second one under the same address. The name tag and the saved name always follow the same value.
