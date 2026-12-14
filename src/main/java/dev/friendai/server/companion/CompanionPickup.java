@@ -23,21 +23,44 @@ public final class CompanionPickup {
         return moved;
     }
 
-    public static void collectOwnerThrows(CompanionEntity companion, double radius, UUID owner) {
-        List<ItemEntity> items = companion
+    /**
+     * The items the owner threw that the companion may collect right now: the owner's own throws, still on the ground,
+     * past the vanilla pickup delay and not held by another entity. Never the companion's own drops.
+     */
+    public static List<ItemEntity> ownerGifts(CompanionEntity companion, double radius, UUID owner) {
+        return companion
                 .level()
-                .getEntitiesOfClass(ItemEntity.class, companion.getBoundingBox().inflate(radius));
-        for (ItemEntity item : items) {
-            if (!item.isRemoved()
-                    && item.getOwner() instanceof ServerPlayer player
-                    && player.getUUID().equals(owner)) {
-                var stack = item.getItem();
-                int moved = companion.storeItem(item);
-                if (moved > 0 && !stack.isEmpty()) {
-                    String kind = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
-                    companion.noteGift(kind, companion.inventory().countItem(stack.getItem()));
-                }
-            }
+                .getEntitiesOfClass(
+                        ItemEntity.class,
+                        companion.getBoundingBox().inflate(radius),
+                        item -> isOwnerGift(companion, item, owner));
+    }
+
+    /** Whether {@code item} is one the owner threw and the companion may collect now. */
+    public static boolean isOwnerGift(CompanionEntity companion, ItemEntity item, UUID owner) {
+        if (item.isRemoved() || !item.isAlive() || item.hasPickUpDelay()) {
+            return false;
         }
+        if (owner == null || !(item.getOwner() instanceof ServerPlayer player)) {
+            return false;
+        }
+        return player.getUUID().equals(owner) && companion.canCollect(item);
+    }
+
+    /**
+     * Moves one owner gift into the bag and records the gift only for what actually moved. Returns the number of items
+     * that entered the inventory; the remainder stays on the ground.
+     */
+    public static int takeOwnerGift(CompanionEntity companion, ItemEntity item) {
+        if (item.isRemoved() || !item.isAlive()) {
+            return 0;
+        }
+        var stack = item.getItem().copy();
+        int moved = companion.storeItem(item);
+        if (moved > 0) {
+            String kind = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+            companion.noteGift(kind, companion.inventory().countItem(stack.getItem()));
+        }
+        return moved;
     }
 }

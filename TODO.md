@@ -674,7 +674,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** In a GameTest, a short-stock delivery leaves matching drops untouched, including a bystander's drop within reach and a drop across a wall. An explicitly requested, eligible pickup can be followed by delivery of what entered the bag. Cover a drop still under pickup delay, exact delivery with a retained share, and a failed collection that cannot count toward delivery. Use `DropPickupTests` as the reference for movement and pickup delay.
 
-- [ ] **307. Pick up owner gifts by walking to the physical drop.**
+- [x] **307. Pick up owner gifts by walking to the physical drop.**
 
   **Existing behavior and gap.** `src/main/java/dev/friendai/entity/CompanionEntity.java:1442` calls `src/main/java/dev/friendai/server/companion/CompanionPickup.java:26` to collect the owner's thrown items from within three blocks. The gift path matches the thrower and moves the stack into the bag without requiring the companion to get within pickup reach or checking the pickup delay. `src/gametest/java/dev/friendai/test/HungerTests.java:304` already covers automatically accepting an owner gift. The neighboring tests cover stranger throws and a full inventory.
 

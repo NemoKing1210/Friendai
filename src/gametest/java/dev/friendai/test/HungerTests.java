@@ -300,13 +300,26 @@ public class HungerTests {
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    /**
+     * An apple the owner throws a few blocks away stays on the ground until the companion walks to it and the vanilla
+     * pickup delay has run out; only then does it enter the bag.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void ownerThrownAppleCollected(GameTestHelper h) {
-        GameTestSupport.platform(h, 10);
+        GameTestSupport.platform(h, 16);
         ServerPlayer owner = GameTestSupport.liveMockPlayer(h);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         c.setOwner(owner.getUUID());
-        ItemEntity apple = dropOwned(h, owner, 4.5, 2, 2.5, new ItemStack(Items.APPLE, 2));
+        Vec3 at = h.absoluteVec(new Vec3(6.5, 2, 2.5));
+        ItemEntity apple = new ItemEntity(h.getLevel(), at.x, at.y, at.z, new ItemStack(Items.APPLE, 2));
+        apple.setDeltaMovement(Vec3.ZERO);
+        apple.setThrower(owner);
+        apple.setDefaultPickUpDelay();
+        h.getLevel().addFreshEntity(apple);
+        h.runAfterDelay(1, () -> {
+            h.assertValueEqual(c.inventory().countItem(Items.APPLE), 0, "the apple was taken from four blocks away");
+            h.assertFalse(apple.isRemoved(), "the gift left the world before pickup");
+        });
         h.succeedWhen(() -> {
             h.assertTrue(
                     c.inventory().countItem(Items.APPLE) == 2,
@@ -314,6 +327,31 @@ public class HungerTests {
                             + c.inventory().countItem(Items.APPLE) + ", on the ground " + apple.getItem() + ", removed "
                             + apple.isRemoved());
             h.assertTrue(apple.isRemoved(), "the collected item entity is still there");
+            h.assertTrue(c.distanceToSqr(at) <= 9.0, "the companion did not walk to the gift");
+        });
+    }
+
+    /** A wall with no route: the gift stays in the world and the companion gains nothing. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 320)
+    public void ownerGiftBehindAWallStaysInTheWorld(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.liveMockPlayer(h);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        // A sealed stone box around the drop, one block wide in every direction.
+        for (int x = 9; x <= 11; x++) {
+            for (int y = 1; y <= 4; y++) {
+                for (int z = 1; z <= 3; z++) {
+                    boolean shell = x == 9 || x == 11 || y == 1 || y == 4 || z == 1 || z == 3;
+                    h.setBlock(new BlockPos(x, y, z), shell ? Blocks.STONE : Blocks.AIR);
+                }
+            }
+        }
+        ItemEntity apple = dropOwned(h, owner, 10.5, 2, 2.5, new ItemStack(Items.APPLE, 2));
+        h.runAfterDelay(200, () -> {
+            h.assertValueEqual(c.inventory().countItem(Items.APPLE), 0, "the sealed apple was collected");
+            h.assertFalse(apple.isRemoved(), "the sealed apple left the world");
+            h.succeed();
         });
     }
 

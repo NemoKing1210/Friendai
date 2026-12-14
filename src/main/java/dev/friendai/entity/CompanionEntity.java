@@ -177,10 +177,11 @@ public class CompanionEntity extends PathfinderMob {
     private static final float EXHAUSTION_JUMP_SPRINTING = 0.2f;
     private static final float EXHAUSTION_SWIM_PER_METER = 0.01f;
     private static final float EXHAUSTION_SPRINT_PER_METER = 0.1f;
-    /** How often, and how far, the companion takes items the owner threw: "here, take this". */
+    /** How often, and how far, the companion notices items the owner threw: "here, take this". */
     private static final int OWNER_PICKUP_INTERVAL = 10;
 
-    private static final double OWNER_PICKUP_RADIUS = 3.0;
+    /** The reach in which an owner's throw is noticed and walked to. */
+    private static final double OWNER_PICKUP_RADIUS = 8.0;
     /** Experience orbs inside the pull radius drift toward the companion; inside the pickup radius they are absorbed. */
     public static final double XP_PULL_RADIUS = 8.0;
 
@@ -1624,14 +1625,37 @@ public class CompanionEntity extends PathfinderMob {
     }
 
     /**
-     * Takes items the owner threw, any item, without a task: the owner handing something over
-     * needs no pickup order. Items thrown by anyone else, and the companion's own drops, stay.
+     * Notices an item the owner threw nearby and starts walking to it as a quiet errand, the way a player would pick
+     * something up: the companion must reach it and wait out the vanilla pickup delay. The owner handing something
+     * over needs no pickup order. Items thrown by anyone else, and the companion's own drops, stay.
      */
     private void collectOwnerThrows() {
-        if (ownerUuid == null) {
+        if (ownerUuid == null || !idle()) {
             return;
         }
-        CompanionPickup.collectOwnerThrows(this, OWNER_PICKUP_RADIUS, ownerUuid);
+        // An owner's pause, stop or a hold releases nothing: the gift stays on the ground until they order work again.
+        if (executionCoordinator.paused() || executionCoordinator.stoppedByOrder() || executionCoordinator.held()) {
+            return;
+        }
+        if (getTarget() != null || isSleeping() || combatController.state() != CombatController.State.IDLE) {
+            return;
+        }
+        List<ItemEntity> gifts = CompanionPickup.ownerGifts(this, OWNER_PICKUP_RADIUS, ownerUuid);
+        if (gifts.isEmpty()) {
+            return;
+        }
+        ItemEntity nearest = gifts.getFirst();
+        for (ItemEntity gift : gifts) {
+            if (gift.distanceToSqr(this) < nearest.distanceToSqr(this)) {
+                nearest = gift;
+            }
+        }
+        executionCoordinator.start(
+                new dev.friendai.features.inventory.minecraft.task.CollectOwnerGiftTask(nearest.getUUID()),
+                "collect_owner_gift",
+                null,
+                false,
+                ExecutionCoordinator.ORIGIN_AUTONOMY);
     }
 
     /** Moves one item entity's stack into the inventory; the leftover stays on the ground. */
