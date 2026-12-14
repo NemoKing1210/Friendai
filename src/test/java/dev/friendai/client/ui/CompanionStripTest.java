@@ -15,9 +15,6 @@ import org.junit.jupiter.api.Test;
 /**
  * The strip's paging and reload rules without a game: a page turn is not undone by the selection, every companion is
  * reachable within one cycle of turns, and a creation or dismissal asks for the roster again at once.
- *
- * <p>The row is read through the hover tooltip, which maps a pixel to the tab under it without a click and without
- * moving the selection.
  */
 final class CompanionStripTest {
     private static final int LEFT = 100;
@@ -32,7 +29,7 @@ final class CompanionStripTest {
         // One cycle of turns reaches every page; the extra pass collects the first page again to prove the wrap.
         for (int turn = 0; turn <= 30; turn++) {
             reachable.addAll(namesOnTheRow(strip));
-            if (!turnPage(strip)) break;
+            if (!strip.nextPage()) break;
         }
         assertEquals(30, reachable.size(), "every companion has a page that shows it");
     }
@@ -46,7 +43,7 @@ final class CompanionStripTest {
         String selectedTab = source.selectedId();
         String before = firstNameOnTheRow(strip);
 
-        assertTrue(turnPage(strip), "the square turns the page");
+        assertTrue(strip.nextPage(), "the square turns the page");
         String after = firstNameOnTheRow(strip);
 
         strip.revealSelection();
@@ -82,39 +79,45 @@ final class CompanionStripTest {
                 "a page from the membership before the change must not be applied over the new one");
     }
 
+    @Test
+    void aDroppedRosterRequestIsRetriedWithoutSpamming() {
+        FakeRosterSource source = FakeRosterSource.with(0);
+        CompanionStrip strip = strip(source);
+        for (int tick = 0; tick < 10; tick++) strip.refresh();
+        assertEquals(List.of("first"), source.requests);
+
+        for (int tick = 0; tick < 40; tick++) strip.refresh();
+        assertEquals(List.of("first", "first"), source.requests);
+    }
+
     private static CompanionStrip strip(FakeRosterSource source) {
         CompanionStrip strip = new CompanionStrip(source);
         strip.layout(LEFT, TOP, WIDTH);
         return strip;
     }
 
-    private static boolean turnPage(CompanionStrip strip) {
-        var overflow = strip.overflow();
-        if (overflow == null) return false;
-        return strip.clickOverflow(overflow.x() + 1, overflow.y() + 1);
-    }
-
-    /** Every companion name the tooltip maps to across the row's tabs, without clicking anything. */
     private static Set<String> namesOnTheRow(CompanionStrip strip) {
         Set<String> names = new HashSet<>();
-        for (int x = LEFT; x < LEFT + WIDTH; x++) {
-            var tip = strip.tooltipAt(x, TOP + 1);
-            if (tip != null) {
-                names.add(tip.getString().substring(0, tip.getString().indexOf(" — ")));
-            }
-        }
+        for (var tab : strip.visibleTabs()) names.add(tab.name());
         return names;
     }
 
     private static String firstNameOnTheRow(CompanionStrip strip) {
-        for (int x = LEFT; x < LEFT + WIDTH; x++) {
-            var tip = strip.tooltipAt(x, TOP + 1);
-            if (tip != null) {
-                String text = tip.getString();
-                return text.substring(0, text.indexOf(" — "));
-            }
-        }
-        throw new AssertionError("no tab is on the row");
+        return strip.visibleTabs().getFirst().name();
+    }
+
+    @Test
+    void reopeningRestoresTheCompanionAndRevealsItsTab() {
+        FakeRosterSource source = FakeRosterSource.with(30);
+        CompanionStrip strip = strip(source);
+        strip.reopen("id-25");
+        strip.layout(LEFT, TOP, WIDTH);
+        strip.selectFirstIfNone();
+        strip.revealSelection();
+
+        assertEquals("id-25", source.selectedId());
+        assertTrue(strip.visibleTabs().stream()
+                .anyMatch(tab -> tab.selected() && tab.name().equals("C25")));
     }
 
     /** The roster the strip reads: a fixed page of entries, a request log and the in-flight flag the test sets. */

@@ -3,6 +3,7 @@ package dev.friendai.protocol.control;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import java.util.List;
+import java.util.UUID;
 
 /** Bounded protocol representation of the companion control view. */
 public record CompanionSnapshotView(
@@ -41,7 +42,86 @@ public record CompanionSnapshotView(
         String currentPhase,
         String routine,
         boolean outline,
-        String holdReason) {
+        String holdReason,
+        Target target) {
+
+    /** The snapshot shape used by peers without the target capability. */
+    public CompanionSnapshotView(
+            boolean present,
+            boolean operator,
+            String companionName,
+            String provider,
+            String model,
+            boolean thinking,
+            String currentTask,
+            List<TaskRecord> history,
+            List<LogEntry> newLog,
+            String perception,
+            List<String> toolNames,
+            Vitals vitals,
+            List<QueueItem> queue,
+            boolean autoRespawn,
+            boolean autoRespawnAvailable,
+            boolean creativeMode,
+            boolean creativeModeAvailable,
+            boolean freeTimeOn,
+            String freeTimeActivity,
+            boolean freeTimeWaiting,
+            boolean followMode,
+            String freeTimeNext,
+            String freeTimeBudget,
+            String freeTimeLast,
+            String freeTimePlannerModel,
+            String bondTier,
+            List<String> bondReasons,
+            String goalText,
+            List<String> goalCriteria,
+            List<String> goalUnmet,
+            boolean workPaused,
+            long goalId,
+            String currentPhase,
+            String routine,
+            boolean outline,
+            String holdReason) {
+        this(
+                present,
+                operator,
+                companionName,
+                provider,
+                model,
+                thinking,
+                currentTask,
+                history,
+                newLog,
+                perception,
+                toolNames,
+                vitals,
+                queue,
+                autoRespawn,
+                autoRespawnAvailable,
+                creativeMode,
+                creativeModeAvailable,
+                freeTimeOn,
+                freeTimeActivity,
+                freeTimeWaiting,
+                followMode,
+                freeTimeNext,
+                freeTimeBudget,
+                freeTimeLast,
+                freeTimePlannerModel,
+                bondTier,
+                bondReasons,
+                goalText,
+                goalCriteria,
+                goalUnmet,
+                workPaused,
+                goalId,
+                currentPhase,
+                routine,
+                outline,
+                holdReason,
+                null);
+    }
 
     /**
      * A payload written before these fields existed, or by a peer that leaves them out, decodes with them empty:
@@ -339,6 +419,9 @@ public record CompanionSnapshotView(
         currentPhase = currentPhase == null ? "" : currentPhase;
         routine = routine == null ? "" : routine;
     }
+
+    /** The shown roster identity, and the request that selected it for this connection. */
+    public record Target(UUID companionId, long requestId) {}
 
     public record Vitals(
             float health,

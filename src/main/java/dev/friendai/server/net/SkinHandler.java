@@ -83,7 +83,7 @@ public final class SkinHandler {
         if (!accepting || !runtime.protocolConnections().skinLimiter().tryAcquire(owner)) return;
         // The appearance panel describes the companion the menu is showing, so a skin upload follows the same
         // selection the snapshot does; a client that never selects anything keeps uploading to the primary.
-        CompanionEntity companion = CompanionRosterRequests.menuBody(
+        CompanionEntity companion = CompanionRosterRequests.menuActionBody(
                         runtime.companions(),
                         owner,
                         runtime.debugStream().viewedCompanion(owner).orElse(null))

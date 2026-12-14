@@ -196,6 +196,10 @@ public class CompanionViewTargetTests {
         h.assertTrue(
                 snapshot.history().stream().noneMatch(row -> row.toolName().equals("build")),
                 "a stale selection's history is never shown under the primary's panel");
+        runtime.sessions().debug().subscribe(owner.getUUID());
+        runtime.debugStream().selectCompanion(runtime, owner.getUUID(), stale);
+        TestMenuRequests.handle(owner, new ControlRequest.SetPaused(true));
+        h.assertTrue(!primary.executionCoordinator().manualPause(), "the sibling does not receive a stale tab's pause");
         h.succeed();
     }
 }

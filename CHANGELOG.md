@@ -15,6 +15,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Throwing an item to your companion now makes it walk over and pick the item up properly: the item stays on the ground until the companion reaches it and the normal pickup delay has passed, instead of being snapped into its bag from a few blocks away. An item thrown where your companion cannot get to stays where it is.
 - Handing items over no longer picks up matching items from the ground around your companion. A delivery spends what the companion carries, so a drop beside it — a neighbour's or a tool it set down — stays where it is; ask it to pick something up first if that is what you want.
 
+## [0.243.0] - 2026-12-14
+
+### Changed
+
+- Switch between companions from the tab bar across the top of the menu. Each companion remembers its last open page while the menu stays open. Use `+` to create another companion.
+
 ## [0.242.2] - 2026-12-14
 
 ### Fixed

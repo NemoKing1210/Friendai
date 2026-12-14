@@ -587,15 +587,26 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
     /** The system prompt the owner's next LLM request would carry; empty if they have no companion. */
     public Optional<String> currentPrompt(UUID owner) {
-        return entryFor(owner).map(session -> session.brain().currentSystemPrompt());
+        return currentPrompt(owner, null);
     }
+
+    /** The system prompt for the selected companion's next turn. */
+    public Optional<String> currentPrompt(UUID owner, CompanionId target) {
+        return (target == null ? entryFor(owner) : entryForId(target))
+                .map(session -> session.brain().currentSystemPrompt());
+    }
+
     /** Runs a tool by hand, as if the model had called it. Never throws. */
     public ToolResult runTool(UUID owner, String name, String argsJson) {
-        Optional<CompanionEntity> companion = CompanionManager.get(server).find(owner);
-        if (companion.isEmpty()) {
-            return ToolResult.error("No companion");
-        }
-        entryFor(owner);
+        CompanionEntity companion = CompanionManager.get(server).find(owner).orElse(null);
+        return companion == null ? ToolResult.error("No companion") : runTool(companion, name, argsJson);
+    }
+
+    /** Runs an operator's manual tool call against the body selected in the menu. */
+    public ToolResult runTool(CompanionEntity companion, String name, String argsJson) {
+        UUID owner = companion.ownerUuid();
+        if (owner == null) return ToolResult.error("No companion");
+        entryFor(companion);
         DebugLog log = debug.logOf(owner);
         log.add(LogKind.MANUAL, "run " + name + " " + argsJson);
         JsonObject args = null;
@@ -606,7 +617,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             // stays null: the registry reports invalid JSON arguments
         }
         // A manual run acts for the owner, with the owner's identity, so owner-scoped records resolve correctly.
-        ToolResult result = tools.bind(companion.get())
+        ToolResult result = tools.bind(companion)
                 .execute(new ToolCall("manual", name, args, argsJson, null), new Caller(owner, "", AccessLevel.OWNER));
         log.add(LogKind.MANUAL, "result: " + (result.error() ? "ERROR " : "") + result.content());
         return result;
@@ -636,10 +647,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
     /** Posts a chat-style message to the owner's brain. False if they have no companion. */
     public boolean sendMessage(UUID owner, String playerName, String text) {
-        if (entryFor(owner).isEmpty()) {
-            return false;
-        }
-        post(owner, new BrainEvent.PlayerSaid(owner, playerName, text, BrainEvent.Source.CHAT));
+        return sendMessage(owner, null, playerName, text);
+    }
+
+    /** Posts a chat-style message to the selected companion's brain. */
+    public boolean sendMessage(UUID owner, CompanionId target, String playerName, String text) {
+        if ((target == null ? entryFor(owner) : entryForId(target)).isEmpty()) return false;
+        post(owner, target, new BrainEvent.PlayerSaid(owner, playerName, text, BrainEvent.Source.CHAT));
         return true;
     }
 

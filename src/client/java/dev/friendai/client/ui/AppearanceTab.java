@@ -7,6 +7,7 @@ import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.protocol.control.ControlRequest;
 import java.net.URI;
+import java.util.Objects;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -29,13 +30,13 @@ final class AppearanceTab extends StatefulMenuTab {
     private static final String SKIN_SITE = "https://www.minecraftskins.com/";
 
     // Kept across tab switches and screen rebuilds.
-    private static boolean slim;
-    private static byte[] lastPng;
-    private static Component status = Component.empty();
-    private static int statusColor = Ui.DIM;
-    private static String nameText = "";
-    private static String userText = "";
-    private static String urlText = "";
+    private boolean slim;
+    private byte[] lastPng;
+    private Component status = Component.empty();
+    private int statusColor = Ui.DIM;
+    private String nameText = "";
+    private String userText = "";
+    private String urlText = "";
 
     private EditBox name;
     private FlatButton rename;
@@ -152,7 +153,7 @@ final class AppearanceTab extends StatefulMenuTab {
                 FIELD,
                 Component.translatable("friendai.menu.appearance.reset"),
                 Ui.WARN,
-                AppearanceTab::resetSkin));
+                this::resetSkin));
         statusY = y + FIELD + gap;
         host.add(new FlatButton(
                 left,
@@ -177,10 +178,10 @@ final class AppearanceTab extends StatefulMenuTab {
      */
     private void rename() {
         String value = name.getValue();
-        CompanionId target =
-                CompanionRequests.rosterSupported() ? state.rosterTabModel().selectedId() : null;
+        CompanionId target = selectedCompanion();
         CompanionRequests.send(
                 target == null ? new ControlRequest.Rename(value) : new ControlRequest.RenameNamed(target, value));
+        if (target != null) host().rosterChanged();
     }
 
     private String currentName() {
@@ -190,14 +191,24 @@ final class AppearanceTab extends StatefulMenuTab {
                 .orElse("");
     }
 
-    private static void run(Consumer<Consumer<SkinSources.Outcome>> source) {
-        // The fetch may finish after a reconnect: the skin belongs to the session that started it.
-        ClientSessionId session = FriendaiClient.runtime().sessionId();
-        say(Component.translatable("friendai.menu.appearance.working"), Ui.DIM);
-        source.accept(outcome -> onOutcome(outcome, session));
+    private CompanionId selectedCompanion() {
+        return CompanionRequests.rosterSupported() ? state.rosterTabModel().selectedId() : null;
     }
 
-    private static void onOutcome(SkinSources.Outcome outcome, ClientSessionId session) {
+    private void run(Consumer<Consumer<SkinSources.Outcome>> source) {
+        ClientSessionId session = FriendaiClient.runtime().sessionId();
+        CompanionId target = selectedCompanion();
+        say(Component.translatable("friendai.menu.appearance.working"), Ui.DIM);
+        source.accept(outcome -> onOutcome(outcome, session, target));
+    }
+
+    private void onOutcome(SkinSources.Outcome outcome, ClientSessionId session, CompanionId target) {
+        if (Minecraft.getInstance().gui.screen() != host()
+                || !Objects.equals(target, selectedCompanion())
+                || state.companionSelectionPending()) {
+            say(Component.translatable("friendai.menu.appearance.connection_changed"), Ui.BAD);
+            return;
+        }
         if (outcome.picked() == null) {
             say(outcome.error(), Ui.BAD);
             return;
@@ -213,21 +224,21 @@ final class AppearanceTab extends StatefulMenuTab {
         say(Component.translatable("friendai.menu.appearance.applied"), Ui.GOOD);
     }
 
-    private static void setSlim(boolean value) {
+    private void setSlim(boolean value) {
         slim = value;
         if (lastPng != null) {
             CompanionRequests.uploadSkin(FriendaiClient.runtime().sessionId(), lastPng, slim);
         }
     }
 
-    private static void resetSkin() {
+    private void resetSkin() {
         lastPng = null;
         slim = false;
         CompanionRequests.uploadSkin(new byte[0], false);
         say(Component.translatable("friendai.menu.appearance.reset_done"), Ui.GOOD);
     }
 
-    private static void say(Component message, int color) {
+    private void say(Component message, int color) {
         status = message;
         statusColor = color;
     }

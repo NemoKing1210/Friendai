@@ -10,20 +10,23 @@ import dev.friendai.protocol.control.ControlRequest;
 import dev.friendai.protocol.memory.MemoryRequest;
 import dev.friendai.protocol.places.PlaceRequest;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /**
- * The companion menu: a window with a strip of companion tabs across the top of its content and a navigation rail of
+ * The companion menu: a window with a strip of companion tabs across the top of the window and a navigation rail of
  * feature tabs down its left side, painted with the game's own window, widget sprites and text colours
  * ({@link MenuTheme}). One strip tab is one companion and the strip's {@code +} creates another; the rail's status
  * and actions are for everyone, the log and debug tools are operator-only and last on the rail. It subscribes to the
@@ -34,50 +37,71 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
     private static final int DONE_WIDTH = 120;
     private static final int DONE_HEIGHT = 20;
 
-    private record Entry(String titleKey, MenuTab tab) {}
+    private enum Page {
+        OVERVIEW("friendai.menu.tab.overview", ControlTab::new),
+        FEELING("friendai.menu.tab.feeling", FeelingTab::new),
+        TASKS("friendai.menu.tab.tasks", TasksTab::new),
+        MEMORY("friendai.menu.tab.memory", MemoryTab::new),
+        SKILLS("friendai.menu.tab.skills", SkillsTab::new),
+        PLACES("friendai.menu.tab.places", PlacesTab::new),
+        MAP("friendai.menu.tab.map", MapTab::new),
+        APPEARANCE("friendai.menu.tab.appearance", AppearanceTab::new),
+        TRADERS("friendai.menu.tab.traders", TradersTab::new),
+        LOG("friendai.menu.tab.log", LogTab::new),
+        DEBUG("friendai.menu.tab.debug", DebugTab::new),
+        SETTINGS("friendai.menu.tab.settings", SettingsTab::new);
+
+        private final String titleKey;
+        private final Supplier<StatefulMenuTab> factory;
+
+        Page(String titleKey, Supplier<StatefulMenuTab> factory) {
+            this.titleKey = titleKey;
+            this.factory = factory;
+        }
+    }
+
+    private static final List<Page> OWNER_PAGES = List.of(
+            Page.OVERVIEW,
+            Page.FEELING,
+            Page.TASKS,
+            Page.MEMORY,
+            Page.SKILLS,
+            Page.PLACES,
+            Page.MAP,
+            Page.APPEARANCE,
+            Page.TRADERS);
+    private static final List<Page> OPERATOR_PAGES = List.of(Page.LOG, Page.DEBUG);
+
+    private static final class CompanionPages {
+        private final Map<Page, StatefulMenuTab> tabs = new EnumMap<>(Page.class);
+        private Page selected = Page.OVERVIEW;
+        private int railScroll;
+    }
 
     private final Screen parent;
     private final CompanionClientSession session;
     private final CompanionViewState viewState;
-    private final Entry overview = new Entry("friendai.menu.tab.overview", new ControlTab());
-    private final Entry feeling = new Entry("friendai.menu.tab.feeling", new FeelingTab());
-    private final Entry settings = new Entry("friendai.menu.tab.settings", new SettingsTab());
-    private final Entry tasks = new Entry("friendai.menu.tab.tasks", new TasksTab());
-    private final Entry memory = new Entry("friendai.menu.tab.memory", new MemoryTab());
-    private final Entry skills = new Entry("friendai.menu.tab.skills", new SkillsTab());
-    private final Entry places = new Entry("friendai.menu.tab.places", new PlacesTab());
-    private final Entry map = new Entry("friendai.menu.tab.map", new MapTab());
-    private final Entry appearance = new Entry("friendai.menu.tab.appearance", new AppearanceTab());
-    private final Entry traders = new Entry("friendai.menu.tab.traders", new TradersTab());
-    /** The strip of companion tabs above the content; null when this connection has no roster. */
     private final CompanionStrip strip;
-
-    private final Entry log = new Entry("friendai.menu.tab.log", new LogTab());
-    private final Entry debug = new Entry("friendai.menu.tab.debug", new DebugTab());
-
-    private final List<Entry> ownerTabs;
-    private final List<Entry> operatorTabs = List.of(log, debug);
-    private final List<Entry> lastTabs = List.of(settings);
+    private final Map<String, CompanionPages> companionPages = new HashMap<>();
+    private final CompanionPages primaryPages = new CompanionPages();
+    private CompanionPages pages = primaryPages;
+    private String selectedId;
     private final List<FlatButton> railButtons = new ArrayList<>();
+    private final List<FlatButton> stripTabs = new ArrayList<>();
+    private List<CompanionStrip.Tab> builtStripTabs = List.of();
     private FlatButton done;
     private FlatButton stripCreate;
-    private HitArea stripOverflow;
-    /** Where the plus widget was built, so a page that widened the tabs can move it. */
-    private MenuStripLayout.Rect plusBuilt;
-
-    private Entry selected = overview;
+    private FlatButton stripOverflow;
     private String builtFor = "";
     private SideNavLayout.Layout layout;
-    private List<Entry> shownTabs = List.of();
-    private int railScroll;
+    private boolean pageBuilt;
 
     public CompanionControlScreen(Screen parent, CompanionClientSession session) {
         this(parent, session, RosterSource.unsupported());
     }
 
     /**
-     * @param roster the paged roster the menu reads and writes; {@link RosterSource#unsupported()} keeps the tab off
-     *     the rail, so a connection without a roster behaves exactly as it did before the tab existed
+     * @param roster the paged roster for this connection
      */
     public CompanionControlScreen(Screen parent, CompanionClientSession session, RosterSource roster) {
         super(Component.translatable("friendai.menu.title"));
@@ -85,44 +109,65 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         this.session = Objects.requireNonNull(session, "session");
         this.viewState = session.viewState();
         this.strip = new CompanionStrip(Objects.requireNonNull(roster, "roster"));
-        this.ownerTabs = List.of(overview, feeling, tasks, memory, skills, places, map, appearance, traders);
-        for (Entry entry : ownerTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
-        for (Entry entry : operatorTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
-        for (Entry entry : lastTabs) ((StatefulMenuTab) entry.tab()).bind(viewState);
-        // Each tab draws a page of this screen, so a page that changes the roster asks the shell to show it at once.
-        for (Entry entry : ownerTabs) ((StatefulMenuTab) entry.tab()).attach(this);
-        for (Entry entry : operatorTabs) ((StatefulMenuTab) entry.tab()).attach(this);
-        for (Entry entry : lastTabs) ((StatefulMenuTab) entry.tab()).attach(this);
     }
 
     @Override
     public void added() {
         viewState.reset();
+        strip.reopen(selectedId);
         CompanionRequests.send(new ControlRequest.Subscribe());
-        if (selected == memory) CompanionRequests.send(new MemoryRequest.Open());
-        if (selected == skills || selected == memory) SkillsTab.open();
+        if (!rosterSupported()) openPage();
     }
 
     @Override
     public void removed() {
+        closePage();
         CompanionRequests.send(new ControlRequest.Unsubscribe());
-        CompanionRequests.skills("close", "{}");
-        CompanionRequests.trade(
-                TradeAction.CLOSE,
-                viewState
-                        .tradeView()
-                        .map(view -> view.queryId().toString())
-                        .orElse("00000000-0000-0000-0000-000000000000"),
-                "",
-                "{}",
-                0,
-                0,
-                "");
-        if (selected == memory) {
-            CompanionRequests.send(new MemoryRequest.Close());
+    }
+
+    private StatefulMenuTab currentTab() {
+        return pages.tabs.computeIfAbsent(pages.selected, page -> {
+            StatefulMenuTab tab = page.factory.get();
+            tab.bind(viewState);
+            tab.attach(this);
+            return tab;
+        });
+    }
+
+    private void closePage() {
+        switch (pages.selected) {
+            case MEMORY -> {
+                CompanionRequests.send(new MemoryRequest.Close());
+                CompanionRequests.skills("close", "{}");
+            }
+            case PLACES -> CompanionRequests.send(new PlaceRequest.Close());
+            case TRADERS ->
+                CompanionRequests.trade(
+                        TradeAction.CLOSE,
+                        viewState
+                                .tradeView()
+                                .map(view -> view.queryId().toString())
+                                .orElse("00000000-0000-0000-0000-000000000000"),
+                        "",
+                        "{}",
+                        0,
+                        0,
+                        "");
+            case SKILLS -> CompanionRequests.skills("close", "{}");
+            default -> {}
         }
-        if (selected == places) {
-            CompanionRequests.send(new PlaceRequest.Close());
+    }
+
+    private void openPage() {
+        switch (pages.selected) {
+            case MEMORY -> {
+                SkillsTab.open();
+                CompanionRequests.send(new MemoryRequest.Open());
+            }
+            case PLACES -> CompanionRequests.send(new PlaceRequest.Open());
+            case TRADERS -> ((TradersTab) currentTab()).open();
+            case SKILLS -> SkillsTab.open();
+            default -> {}
         }
     }
 
@@ -160,131 +205,96 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         return viewState.snapshot().map(CompanionSnapshot::operator).orElse(false);
     }
 
+    private boolean rosterSupported() {
+        return strip.supported();
+    }
+
+    private boolean pageReady() {
+        return !rosterSupported()
+                || (selectedId != null
+                        && selectedId.equals(strip.selectedId())
+                        && !viewState.companionSelectionPending());
+    }
+
     /** What the built widgets depend on; a change means the layout has to be rebuilt. */
     private String layoutKey() {
-        return operator() + "|"
-                + rosterSupported() + "|"
-                + viewState.snapshot().map(s -> String.valueOf(s.toolNames())).orElse("");
+        return operator() + "|" + rosterSupported() + "|" + pageReady() + "|"
+                + (pages.selected == Page.DEBUG
+                        ? viewState
+                                .snapshot()
+                                .map(s -> String.valueOf(s.toolNames()))
+                                .orElse("")
+                        : "");
     }
 
-    private List<Entry> visibleTabs() {
-        List<Entry> tabs = new ArrayList<>(ownerTabs);
-        if (operator()) {
-            tabs.addAll(operatorTabs);
-        }
-        tabs.addAll(lastTabs);
-        return tabs;
+    private List<Page> visiblePages() {
+        if (!pageReady()) return List.of();
+        List<Page> visible = new ArrayList<>(OWNER_PAGES);
+        if (operator()) visible.addAll(OPERATOR_PAGES);
+        visible.add(Page.SETTINGS);
+        return visible;
     }
 
-    private boolean rosterSupported() {
-        return strip != null && strip.supported();
-    }
-
-    /** The first operator entry's index on the rail, or -1 when the operator group is hidden. */
-    private static int operatorStart(List<Entry> shownTabs, List<Entry> operatorTabs) {
-        return shownTabs.indexOf(operatorTabs.getFirst());
-    }
-
-    private void select(Entry entry) {
-        if (entry == selected) {
-            return;
-        }
-        if (selected == memory) {
-            CompanionRequests.send(new MemoryRequest.Close());
-        }
-        if (selected == places) {
-            CompanionRequests.send(new PlaceRequest.Close());
-        }
-        if (selected == traders)
-            CompanionRequests.trade(
-                    TradeAction.CLOSE,
-                    viewState
-                            .tradeView()
-                            .map(view -> view.queryId().toString())
-                            .orElse("00000000-0000-0000-0000-000000000000"),
-                    "",
-                    "{}",
-                    0,
-                    0,
-                    "");
-        if (selected == skills) CompanionRequests.skills("close", "{}");
-        selected = entry;
-        if (entry == skills) SkillsTab.open();
-        if (entry == memory) {
-            SkillsTab.open();
-            CompanionRequests.send(new MemoryRequest.Open());
-        }
-        if (entry == places) {
-            CompanionRequests.send(new PlaceRequest.Open());
-        }
-        if (entry == traders) ((TradersTab) entry.tab()).open();
+    private void selectPage(Page page) {
+        if (page == pages.selected) return;
+        closePage();
+        pages.selected = page;
+        openPage();
         rebuildWidgets();
     }
 
     @Override
     protected void init() {
         builtFor = layoutKey();
-        shownTabs = visibleTabs();
-        if (!shownTabs.contains(selected)) {
-            selected = overview;
+        List<Page> visible = visiblePages();
+        if (pageReady() && !visible.contains(pages.selected)) pages.selected = Page.OVERVIEW;
+        int operatorStart = visible.indexOf(Page.LOG);
+        layout = SideNavLayout.arrange(width, height, visible.size(), operatorStart, rosterSupported());
+        stripTabs.clear();
+        builtStripTabs = List.of();
+        stripCreate = null;
+        stripOverflow = null;
+        if (layout.strip() != null) {
+            SideNavLayout.Rect band = layout.strip();
+            strip.layout(band.x(), band.y(), band.width());
+            MenuStripLayout.Rect plus = strip.plus();
+            stripCreate = addRenderableWidget(new FlatButton(
+                            plus.x(),
+                            plus.y(),
+                            plus.width(),
+                            plus.height(),
+                            Component.literal("+"),
+                            Ui.GOOD,
+                            this::createCompanion)
+                    .narrated(Component.translatable("friendai.roster.create")));
+            stripCreate.setTooltip(Tooltip.create(Component.translatable("friendai.roster.create")));
+            updateStrip();
         }
-        int operatorStart = operatorStart(shownTabs, operatorTabs);
-        layout = SideNavLayout.arrange(width, height, shownTabs.size(), operatorStart);
-        SideNavLayout.Rail rail = layout.rail();
 
+        SideNavLayout.Rail rail = layout.rail();
         railButtons.clear();
-        for (int i = 0; i < shownTabs.size(); i++) {
-            Entry entry = shownTabs.get(i);
-            boolean operatorEntry = operatorStart >= 0 && i >= operatorStart && operatorTabs.contains(entry);
-            Component label = Component.translatable(entry.titleKey());
+        for (int i = 0; i < visible.size(); i++) {
+            Page page = visible.get(i);
+            Component label = Component.translatable(page.titleKey);
             FlatButton button = new FlatButton(
                             0,
                             0,
                             rail.box().width(),
                             rail.entryHeight(),
                             label,
-                            operatorEntry ? Ui.PURPLE : 0,
-                            () -> select(entry))
-                    .asTab(entry == selected);
+                            OPERATOR_PAGES.contains(page) ? Ui.PURPLE : 0,
+                            () -> selectPage(page))
+                    .asTab(page == pages.selected);
             button.setTooltip(Tooltip.create(label));
             railButtons.add(addRenderableWidget(button));
         }
-        railScroll = Math.max(0, Math.min(railScroll, rail.maxScroll()));
         positionRail();
 
         SideNavLayout.Rect content = layout.content();
-        // The strip takes the first row of the content column; every feature tab lays out below it.
-        int contentTop = content.y();
-        stripCreate = null;
-        stripOverflow = null;
-        plusBuilt = null;
-        if (rosterSupported()) {
-            strip.layout(content.x(), content.y(), content.width());
-            strip.selectFirstIfNone();
-            strip.revealSelection();
-            MenuStripLayout.Rect plus = strip.plus();
-            plusBuilt = plus;
-            if (plus != null) {
-                stripCreate = addRenderableWidget(new FlatButton(
-                                plus.x(),
-                                plus.y(),
-                                plus.width(),
-                                plus.height(),
-                                Component.literal("+"),
-                                Ui.GOOD,
-                                this::createCompanion)
-                        .narrated(Component.translatable("friendai.roster.create")));
-                stripCreate.setTooltip(Tooltip.create(Component.translatable("friendai.roster.create")));
-                stripCreate.active = strip.canCreate();
-            }
-            MenuStripLayout.Rect overflow = strip.overflow();
-            if (overflow != null) {
-                stripOverflow = addRenderableWidget(new HitArea(
-                        overflow.x(), overflow.y(), overflow.width(), overflow.height(), (x, y) -> turnStripPage()));
-            }
-            contentTop = content.y() + MenuStripLayout.HEIGHT + 4;
+        pageBuilt = pageReady();
+        if (pageBuilt) {
+            currentTab().init(this, content.x(), content.y(), content.width(), content.height());
         }
-        selected.tab().init(this, content.x(), contentTop, content.width(), Math.max(1, content.bottom() - contentTop));
         SideNavLayout.Rect window = layout.window();
         done = addRenderableWidget(new FlatButton(
                 window.x() + window.width() / 2 - DONE_WIDTH / 2,
@@ -305,12 +315,12 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
             return;
         }
         SideNavLayout.Rail rail = layout.rail();
-        railScroll = Math.max(0, Math.min(railScroll, rail.maxScroll()));
+        pages.railScroll = Math.max(0, Math.min(pages.railScroll, rail.maxScroll()));
         for (int i = 0; i < railButtons.size(); i++) {
             FlatButton button = railButtons.get(i);
             SideNavLayout.Slot slot = rail.slots().get(i);
             button.setX(slot.x());
-            int y = slot.y() - railScroll;
+            int y = slot.y() - pages.railScroll;
             button.setY(y);
             button.setHitTest(
                     y >= rail.box().y() && y + button.getHeight() <= rail.box().bottom());
@@ -329,11 +339,11 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         SideNavLayout.Slot slot = layout.rail().slots().get(index);
         int top = layout.rail().box().y();
         int bottom = layout.rail().box().bottom();
-        int y = slot.y() - railScroll;
+        int y = slot.y() - pages.railScroll;
         if (y < top) {
-            railScroll = slot.y() - top;
+            pages.railScroll = slot.y() - top;
         } else if (y + slot.height() > bottom) {
-            railScroll = slot.y() + slot.height() - bottom;
+            pages.railScroll = slot.y() + slot.height() - bottom;
         } else {
             return;
         }
@@ -342,79 +352,111 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
 
     @Override
     public void tick() {
+        if (layout.strip() != null) {
+            if (viewState.takeRosterRefreshNeeded()) strip.reload();
+            strip.refresh();
+            strip.selectFirstIfNone();
+            strip.revealSelection();
+            if (syncCompanion()) return;
+            updateStrip();
+        }
         if (!builtFor.equals(layoutKey())) {
+            boolean open = !pageBuilt && pageReady();
+            boolean focusCompanion = stripTabs.contains(getFocused());
+            if (pageBuilt && !pageReady()) closePage();
             rebuildWidgets();
+            if (focusCompanion) focusCompanionTab();
+            if (open) openPage();
             return;
         }
         followRailFocus();
-        followStrip();
-        selected.tab().tick();
+        if (pageBuilt) currentTab().tick();
     }
 
-    /**
-     * Keeps the strip honest between rebuilds: the first companion is selected once its page arrives, the selected
-     * tab is paged into view, and the plus follows the quota. The server is told the selection by
-     * {@link ClientRosterSource#select}, so the next snapshot describes the companion the owner is looking at.
-     */
-    private void followStrip() {
-        if (!rosterSupported()) {
-            return;
+    private boolean syncCompanion() {
+        String target = strip.selectedId();
+        if (Objects.equals(target, selectedId)) return false;
+        selectedId = target;
+        pages = target == null ? primaryPages : companionPages.computeIfAbsent(target, id -> new CompanionPages());
+        rebuildWidgets();
+        return true;
+    }
+
+    private void updateStrip() {
+        boolean canCreate = strip.canCreate();
+        if (stripCreate.active != canCreate) {
+            stripCreate.active = canCreate;
+            stripCreate.setTooltip(Tooltip.create(Component.translatable(
+                    strip.atLimit() ? "friendai.roster.create.limit" : "friendai.roster.create")));
         }
-        strip.selectFirstIfNone();
-        strip.refresh();
-        strip.revealSelection();
-        MenuStripLayout.Rect plus = strip.plus();
-        if ((strip.overflow() != null) != (stripOverflow != null)
-                || (plus != null && plusBuilt != null && (plus.x() != plusBuilt.x() || plus.y() != plusBuilt.y()))) {
-            // A page changed the row: the plus and the overflow square are widgets and must move with it.
-            rebuildWidgets();
-            return;
+        List<CompanionStrip.Tab> visible = strip.visibleTabs();
+        if (!builtStripTabs.equals(visible)) {
+            for (FlatButton button : stripTabs) {
+                if (getFocused() == button) setFocused(null);
+                removeWidget(button);
+            }
+            stripTabs.clear();
+            builtStripTabs = visible;
+            for (CompanionStrip.Tab tab : visible) {
+                MenuStripLayout.Rect rect = tab.rect();
+                FlatButton button = new FlatButton(
+                                rect.x(),
+                                rect.y(),
+                                rect.width(),
+                                rect.height(),
+                                Component.literal(Ui.clip(font, tab.name(), Math.max(1, rect.width() - 15))),
+                                tab.present() ? Ui.GOOD : Ui.WIDGET_DOT,
+                                () -> selectCompanion(tab.id()))
+                        .asTab(tab.selected())
+                        .narrated(Component.literal(tab.name()));
+                button.setTooltip(Tooltip.create(tab.tooltip()));
+                stripTabs.add(addRenderableWidget(button));
+            }
         }
-        if (stripCreate != null) {
-            stripCreate.active = strip.canCreate();
+        MenuStripLayout.Rect more = strip.overflow();
+        if (more != null && stripOverflow == null) {
+            Component label = Component.translatable("friendai.roster.more");
+            stripOverflow = addRenderableWidget(new FlatButton(
+                            more.x(), more.y(), more.width(), more.height(), Component.literal("\u00bb"), 0, () -> {
+                                strip.nextPage();
+                                updateStrip();
+                            })
+                    .narrated(label));
+            stripOverflow.setTooltip(Tooltip.create(label));
+        } else if (more == null && stripOverflow != null) {
+            if (getFocused() == stripOverflow) setFocused(null);
+            removeWidget(stripOverflow);
+            stripOverflow = null;
         }
     }
 
-    /** The strip's plus: creates a companion with the next free name, exactly as the roster's create row did. */
+    private void selectCompanion(String id) {
+        if (Objects.equals(id, selectedId)) return;
+        if (pageBuilt) closePage();
+        strip.select(id);
+        if (syncCompanion()) focusCompanionTab();
+    }
+
+    private void focusCompanionTab() {
+        for (int i = 0; i < builtStripTabs.size(); i++) {
+            if (builtStripTabs.get(i).selected()) {
+                setFocused(stripTabs.get(i));
+                return;
+            }
+        }
+    }
+
     private void createCompanion() {
         if (rosterSupported() && strip.canCreate()) {
             CompanionRequests.send(new ControlRequest.Create(""));
             rosterChanged();
+            updateStrip();
         }
     }
 
-    /** The roster's membership changed, so the strip asks for it again and shows the new or removed tab at once. */
     @Override
     public void rosterChanged() {
-        if (rosterSupported()) {
-            strip.reload();
-        }
-    }
-
-    /**
-     * The strip's "more" square: shows the next page of companions, wrapping to the first. The tabs are painted, so a
-     * turn only redraws the row; a rebuild would re-run {@code init}, which pages the selection back into view and
-     * therefore undoes the turn on the same click.
-     */
-    private void turnStripPage() {
-        MenuStripLayout.Rect overflow = strip.overflow();
-        if (overflow != null) {
-            strip.clickOverflow(overflow.x() + 1, overflow.y() + 1);
-        }
-    }
-
-    /**
-     * The strip's tabs are painted, not widgets, so the click is routed here before the content sees it. The plus and
-     * the overflow square are real widgets and keep their own clicks; a miss falls through to the tab and screen.
-     */
-    @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (rosterSupported() && strip.click(event.x(), event.y())) {
-            // The panel changes when the server answers with the selected companion's snapshot; the strip itself
-            // redraws from the source it just updated, so no widget has to move for this click.
-            return true;
-        }
-        return super.mouseClicked(event, doubleClick);
+        if (rosterSupported()) strip.reload();
     }
 
     @Override
@@ -423,11 +465,22 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
                 && layout.rail().maxScroll() > 0
                 && inside(layout.rail().box(), mouseX, mouseY)) {
             setFocused(null);
-            railScroll -= (int) Math.round(scrollY * RAIL_STEP);
+            pages.railScroll -= (int) Math.round(scrollY * RAIL_STEP);
             positionRail();
             return true;
         }
-        return selected.tab().scroll(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        if (layout.strip() != null
+                && strip.overflow() != null
+                && inside(layout.strip(), mouseX, mouseY)
+                && scrollY != 0) {
+            strip.pageByWheel(scrollY);
+            updateStrip();
+            return true;
+        }
+        return (pageBuilt
+                        && inside(layout.content(), mouseX, mouseY)
+                        && currentTab().scroll(mouseX, mouseY, scrollY))
+                || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     private static boolean inside(SideNavLayout.Rect box, double x, double y) {
@@ -443,11 +496,17 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         drawConnection(g, window);
 
         SideNavLayout.Rect content = layout.content();
-        int dividerX = content.x() - SideNavLayout.GAP / 2;
-        g.fill(dividerX, content.y(), dividerX + 1, content.y() + content.height(), Ui.BORDER);
+        if (pageBuilt) {
+            int dividerX = content.x() - SideNavLayout.GAP / 2;
+            g.fill(dividerX, content.y(), dividerX + 1, content.bottom(), Ui.BORDER);
+        }
+        if (layout.strip() != null) {
+            SideNavLayout.Rect band = layout.strip();
+            g.fill(band.x(), band.bottom() + 2, band.right(), band.bottom() + 3, Ui.BORDER);
+        }
 
         SideNavLayout.Rail rail = layout.rail();
-        int separatorY = rail.separatorY() - railScroll;
+        int separatorY = rail.separatorY() - pages.railScroll;
         if (separatorY >= rail.box().y() && separatorY < rail.box().bottom()) {
             g.fill(rail.box().x(), separatorY, rail.box().right(), separatorY + 1, Ui.BORDER);
         }
@@ -455,20 +514,17 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        // The tab paints its own surfaces (cards, wells, rows) first and its widgets above them, so a switch or a
-        // field is never buried under the card it belongs to. The rail is clipped to its column and a tab's widgets
-        // to the content column, so a page that overflows cannot paint over the rest of the menu; Done sits outside
-        // both rectangles and draws as is.
         SideNavLayout.Rect content = layout.content();
-        if (rosterSupported()) {
-            // The strip is painted above the tab's own surfaces, and the tooltip names the hovered companion.
-            strip.render(g, font, mouseX, mouseY);
-            Component stripTip = strip.tooltipAt(mouseX, mouseY);
-            if (stripTip != null) {
-                g.setTooltipForNextFrame(font, stripTip, mouseX, mouseY);
-            }
+        if (layout.strip() != null) strip.renderMessage(g, font);
+        if (pageBuilt) {
+            g.enableScissor(content.x(), content.y(), content.right(), content.bottom());
+            currentTab().render(g, font, content.x(), content.y(), content.width(), content.height(), mouseX, mouseY);
+            g.disableScissor();
+        } else if (selectedId != null) {
+            Component label = Component.translatable("friendai.roster.switching");
+            SideNavLayout.Rect window = layout.window();
+            Ui.text(g, font, label, window.x() + (window.width() - font.width(label)) / 2, content.y() + 12, Ui.DIM);
         }
-        selected.tab().render(g, font, content.x(), content.y(), content.width(), content.height(), mouseX, mouseY);
         SideNavLayout.Rail rail = layout.rail();
         for (GuiEventListener child : children()) {
             if (!(child instanceof Renderable renderable)) {
@@ -482,7 +538,10 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
                         rail.box().bottom());
                 renderable.extractRenderState(g, mouseX, mouseY, partialTick);
                 g.disableScissor();
-            } else if (renderable == done) {
+            } else if (renderable == done
+                    || renderable == stripCreate
+                    || renderable == stripOverflow
+                    || stripTabs.contains(renderable)) {
                 renderable.extractRenderState(g, mouseX, mouseY, partialTick);
             } else {
                 g.enableScissor(content.x(), content.y(), content.right(), content.bottom());
