@@ -329,6 +329,66 @@ public final class TeamAssignment {
     }
 
     /**
+     * What a restart does with a reserved job once it has looked at the world, not only at the queue: a reservation
+     * whose work shows as finished is never repeated, one whose whole tree is gone from a settled row is reclaimed,
+     * one still queued is left alone, and one whose reserved logs stand is repeated from what survives.
+     */
+    public enum Reconcile {
+        /** The job is still queued or running and its reserved logs stand; the queue owns it. */
+        PENDING,
+        /** Its row says done, or its receipts are all verified: nothing is repeated. */
+        FINISHED,
+        /** A settled row measured nothing and its footprint is gone; the token is reclaimed, nothing is cut. */
+        RECLAIM,
+        /** Nothing of it was measured and some of its logs still stand; the work may start over on those. */
+        REPEAT,
+        /** Its own work may have landed, or its token is closed; it stays visibly blocked for the owner. */
+        PARK
+    }
+
+    /**
+     * Reconciles one reserved job with the world before a restart dispatches it. {@code stillStanding} re-reads the
+     * reserved footprint in the job's own dimension: the adapter asks the world which of those cells are still the
+     * named logs, so a tree another body took, a dimension change or a missing chunk cannot be mistaken for work that
+     * can be finished a second time. A reserved job that names no footprint, or a count that contradicts it, is never
+     * turned into an open tree search.
+     *
+     * @param standing the cells of the reserved footprint that still match, in the job's own dimension
+     * @param reserved how many cells the reservation named originally
+     */
+    public static Reconcile reconcile(
+            Job job, java.util.function.Function<WorkTarget, List<Cell>> stillStanding, int reserved) {
+        return reconcile(job, stillStanding, reserved, List.of());
+    }
+
+    /** The same reconciliation with the receipts the order already counted for this job. */
+    public static Reconcile reconcile(
+            Job job,
+            java.util.function.Function<WorkTarget, List<Cell>> stillStanding,
+            int reserved,
+            List<Outcome> receipts) {
+        if (job != null && Job.TEAM_STOPPED.equals(job.result())) return Reconcile.PARK;
+        WorkTarget target = job == null ? null : targetOf(job);
+        if (target == null || reserved <= 0 || target.footprint().size() > reserved) return Reconcile.PARK;
+        if (receipts != null && !receipts.isEmpty()) {
+            boolean complete = true;
+            for (Outcome outcome : receipts) complete &= outcome.complete();
+            return complete ? Reconcile.FINISHED : Reconcile.PARK;
+        }
+        List<Cell> standing = stillStanding == null ? null : stillStanding.apply(target);
+        if (standing == null) return Reconcile.PARK;
+        if (standing.isEmpty()) {
+            // Nothing of the reservation stands. A settled row that measured nothing is reclaimed; a row that was
+            // still running may have cut its tree before it could acknowledge that, so it stays blocked instead of
+            // claiming work it cannot prove.
+            return job != null && JobQueue.terminal(job) ? Reconcile.RECLAIM : Reconcile.PARK;
+        }
+        if (job == null || !JobQueue.terminal(job)) return Reconcile.PENDING;
+        if (job.state() == JobState.DONE) return Reconcile.FINISHED;
+        return Reconcile.REPEAT;
+    }
+
+    /**
      * The live body that speaks for the order: the earliest eligible candidate in the coordinator's dimension. A
      * restart re-derives it from the same facts, so a late answer from a previous speaker is recognized as stale.
      */

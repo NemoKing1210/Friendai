@@ -359,11 +359,15 @@ final class TeamAssignmentTest {
     }
 
     private static Job settledJob(dev.friendai.execution.queue.JobState state, String result) {
+        return settledJob(state, result, null);
+    }
+
+    private static Job settledJob(dev.friendai.execution.queue.JobState state, String result, WorkTarget target) {
         return new Job(
                 8,
                 0,
                 "fell_tree",
-                new com.google.gson.JsonObject(),
+                jobWithTarget(target).args(),
                 0,
                 false,
                 1,
@@ -404,6 +408,76 @@ final class TeamAssignmentTest {
                 IllegalArgumentException.class,
                 () -> new TeamAssignment.StopRequest(TeamAssignment.StopRequest.Scope.ASSIGNMENT, null),
                 "an assignment stop without an assignment would stop nothing");
+    }
+
+    @Test
+    void aRestartReconcilesAReservedJobAgainstTheWorldBeforeRepeatingIt() {
+        WorkTarget target = tree(10, 10);
+        java.util.List<Cell> reserved = target.footprint();
+        Job queued = jobWithTarget(target);
+        assertEquals(
+                TeamAssignment.Reconcile.PENDING,
+                TeamAssignment.reconcile(queued, list -> reserved, reserved.size()),
+                "a queue still carrying the reservation simply keeps it");
+        assertEquals(
+                TeamAssignment.Reconcile.PARK,
+                TeamAssignment.reconcile(queued, list -> List.of(), reserved.size()),
+                "a reservation whose tree vanished while it was active is never reclaimed as its own success");
+        // Nothing was measured and the whole reserved tree still stands: the reservation starts over.
+        assertEquals(
+                TeamAssignment.Reconcile.REPEAT,
+                TeamAssignment.reconcile(
+                        settledJob(JobState.FAILED, "could not reach", target), list -> reserved, reserved.size()),
+                "unmeasured work restarts while every reserved log still stands");
+        // The world lost one log of the reservation after an unmeasured attempt: a repeat is still safe, the task
+        // only cuts what is left.
+        assertEquals(
+                TeamAssignment.Reconcile.REPEAT,
+                TeamAssignment.reconcile(
+                        settledJob(JobState.FAILED, "stopped", target),
+                        list -> reserved.subList(1, reserved.size()),
+                        reserved.size()),
+                "an unmeasured attempt repeats safely even after part of the tree was taken by someone else");
+        // Nothing of the tree is left standing: finishing it again would harvest nothing twice, so it is reclaimed.
+        assertEquals(
+                TeamAssignment.Reconcile.RECLAIM,
+                TeamAssignment.reconcile(
+                        settledJob(JobState.FAILED, "stopped", target), list -> List.of(), reserved.size()),
+                "a reservation whose whole tree is gone is reclaimed instead of re-queued");
+        // A guest felled an untouched part of a tree the worker never measured: still safe to repeat, the task walks
+        // the reserved logs only.
+        assertEquals(
+                TeamAssignment.Reconcile.REPEAT,
+                TeamAssignment.reconcile(
+                        settledJob(JobState.CANCELLED, "owner stopped", target),
+                        list -> reserved.subList(2, reserved.size()),
+                        reserved.size()),
+                "an owner's stop of work that measured nothing still repeats what stands");
+        // A reserved job that measured a part of its own work is not repeated: it may have already landed.
+        Job measured = settledJob(JobState.DONE, "felled 2 of 5 oak logs", target);
+        TeamAssignment.AssignmentRef ref = new TeamAssignment.AssignmentRef(UUID.randomUUID(), id(1), measured.id());
+        java.util.List<Outcome> partial = List.of(new Outcome(ref, "minecraft:oak_log", reserved.size(), 2, false));
+        assertEquals(
+                TeamAssignment.Reconcile.PARK,
+                TeamAssignment.reconcile(measured, list -> reserved, reserved.size(), partial),
+                "part of the work may have landed, so it is parked rather than repeated");
+        assertEquals(
+                TeamAssignment.Reconcile.FINISHED,
+                TeamAssignment.reconcile(
+                        measured,
+                        list -> List.of(),
+                        reserved.size(),
+                        List.of(new Outcome(ref, "minecraft:oak_log", reserved.size(), reserved.size(), false))),
+                "a fully measured reservation is proof it finished, whatever stands now");
+        assertEquals(
+                TeamAssignment.Reconcile.PARK,
+                TeamAssignment.reconcile(
+                        settledJob(JobState.CANCELLED, Job.TEAM_STOPPED, target), list -> reserved, reserved.size()),
+                "the owner's team stop is never reopened, however much of the tree stands");
+        assertEquals(
+                TeamAssignment.Reconcile.PARK,
+                TeamAssignment.reconcile(settledJob(JobState.FAILED, "stopped", target), list -> reserved, 0),
+                "a reservation that names no standing log of itself is rejected, not turned into an open search");
     }
 
     private static WorkTarget dataTarget(int n) {
