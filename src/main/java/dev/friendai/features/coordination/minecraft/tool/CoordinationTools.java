@@ -89,8 +89,9 @@ public final class CoordinationTools implements FeatureToolContributor {
         registry.registerTool(
                 tool(
                         "accept_handoff",
-                        "Accept another owner's handoff offer. Both companions must be at the named meeting point "
-                                + "and the source inventory is re-read before the exact quantity moves once.",
+                        "Accept another owner's handoff offer. Both companions must be at the named meeting point; the "
+                                + "giving companion then walks over and places the exact quantity on the ground for the "
+                                + "other to pick up.",
                         SchemaBuilder.object()
                                 .string("owner", "The offering owner's player name")
                                 .required("owner")
@@ -265,7 +266,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TRUST,
                         false,
-                        "- Use offer_handoff only when the owner asks to give an exact item quantity to another owner at a named meeting point. Both owners must accept.",
+                        "- Use offer_handoff only when the owner asks to give an exact item quantity to another owner at a named meeting point. Both owners must accept, and the giving companion then places the items in the world.",
                         java.util.List.of(),
                         Cost.LOW);
             case "replan_plan" ->
@@ -281,7 +282,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TRUST,
                         false,
-                        "- Use accept_handoff when both companions are at the meeting point and both owners accepted. The exact quantity moves once.",
+                        "- Use accept_handoff when both companions are at the meeting point and both owners accepted. The giving companion walks over and places the exact quantity for the other to pick up; a receipt is reported after the pickup.",
                         java.util.List.of(),
                         Cost.LOW);
             case "decline_help" ->

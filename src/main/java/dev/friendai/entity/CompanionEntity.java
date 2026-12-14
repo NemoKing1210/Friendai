@@ -1658,6 +1658,14 @@ public class CompanionEntity extends PathfinderMob {
                 ExecutionCoordinator.ORIGIN_AUTONOMY);
     }
 
+    /**
+     * Moves one owner-thrown gift into the bag and records the gift only for what actually moved. The feature task
+     * that walks to the drop calls this entity API rather than the server-side pickup helper directly.
+     */
+    public int takeOwnerGift(ItemEntity entity) {
+        return CompanionPickup.takeOwnerGift(this, entity);
+    }
+
     /** Moves one item entity's stack into the inventory; the leftover stays on the ground. */
     public int storeItem(ItemEntity entity) {
         ItemStack stack = entity.getItem().copy();

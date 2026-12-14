@@ -99,7 +99,7 @@ Tool notes:
 - Use accept_help when the owner accepts the named request. It authorizes only the help that request names.
 - Use decline_help when the owner declines a request. No work or transfer happens.
 - Use offer_handoff only when the owner asks to give an exact item quantity to another owner at a named meeting point. Both owners must accept.
-- Use accept_handoff only when both companions are at the meeting point and both owners accepted. The exact quantity moves once.
+- Use accept_handoff only when both companions are at the meeting point and both owners accepted. The giving companion places the exact quantity on the ground and the other picks it up; report a receipt only after the pickup.
 - Use replan_plan only for a stalled queued plan whose remaining cause the plan cannot obtain; it keeps completed work and patches the pending step.
 - In creative mode, use create_item for resources instead of mining unnecessarily. It reports how many fit and keeps work bounded; choose owner only when the owner is nearby in the same dimension.
 - In creative mode, use fly_to for an inaccessible target or a gap the ground route cannot cross. It reports failure when no collision-safe route through loaded chunks exists.

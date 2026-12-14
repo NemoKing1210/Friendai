@@ -456,7 +456,7 @@ public final class ToolCatalog {
         hint(
                 metas,
                 "accept_handoff",
-                "- Use accept_handoff only when both companions are at the meeting point and both owners accepted. The exact quantity moves once.");
+                "- Use accept_handoff only when both companions are at the meeting point and both owners accepted. The giving companion places the exact quantity on the ground and the other picks it up; report a receipt only after the pickup.");
         hint(
                 metas,
                 "request_help",
