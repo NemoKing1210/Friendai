@@ -223,7 +223,9 @@ public final class SpeechRuntime {
         }
         SpeakingIndicator.clear();
         reportIncompleteStream();
-        STREAM.invalidate();
+        // Stop cuts the reply that is playing; it must not close the buffer, or every later reply of this session
+        // would be refused as stale. A disconnect invalidates the buffer instead.
+        STREAM.cancelOpenStreams();
         deferredReplies.clear();
         playingPlan = null;
         mix = SpatialAudio.CENTER;

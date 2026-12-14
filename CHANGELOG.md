@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.247.1] - 2026-12-15
+
+### Fixed
+
+- Stopping a reply — by holding push-to-talk, pressing **Stop speaking**, or saving the voice settings — no longer leaves your companion silent for the rest of the session. The reply you cut off stays cut off, and the next answer is spoken again.
+
 ## [0.247.0] - 2026-12-15
 
 ### Added

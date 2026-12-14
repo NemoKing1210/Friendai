@@ -69,6 +69,29 @@ class SpeechStreamBufferTest {
     }
 
     @Test
+    void cancellingOpenStreamsStopsThemButKeepsTheBufferAcceptingTheNextReply() {
+        SpeechStreamBuffer buffer = new SpeechStreamBuffer();
+        buffer.activate();
+        buffer.offer(sentence(1, 0, "one", false));
+        buffer.offer(sentence(1, 2, "three", false));
+        buffer.offer(sentence(2, 2, 0, "other", false));
+        buffer.cancelOpenStreams();
+
+        assertTrue(buffer.isOpen(), "a stop cuts the reply, not the session");
+        assertFalse(buffer.incomplete(1));
+        assertFalse(buffer.hasIncomplete());
+        assertEquals(0, buffer.buffered(1), "the cancelled stream's buffered text is dropped");
+        var late = buffer.offer(sentence(1, 1, "late", false));
+        assertEquals(SpeechStreamBuffer.Status.DUPLICATE, late.status());
+        assertTrue(late.ready().isEmpty(), "a stopped reply never resumes");
+        var next = buffer.offer(sentence(3, 0, "next reply", false));
+        assertEquals(SpeechStreamBuffer.Status.DELIVERED, next.status());
+        assertEquals(
+                List.of("next reply"),
+                next.ready().stream().map(SpeechStreamBuffer.Sentence::text).toList());
+    }
+
+    @Test
     void concurrentStreamsDoNotResetOrInterfereWithEachOther() {
         SpeechStreamBuffer buffer = new SpeechStreamBuffer();
         buffer.activate();

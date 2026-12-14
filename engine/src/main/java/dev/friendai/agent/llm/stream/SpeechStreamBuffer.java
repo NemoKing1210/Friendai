@@ -112,6 +112,19 @@ public final class SpeechStreamBuffer {
         return new Result(ready.isEmpty() ? Status.BUFFERED : Status.DELIVERED, ready, streamIncomplete(stream));
     }
 
+    /**
+     * Cuts off every stream that has not delivered its final sentence without closing the buffer: stopped playback
+     * drops the buffered sentences, the cancelled stream refuses its late ones, and the next reply opens as a fresh
+     * stream. A disconnect, which ends the session itself, uses {@link #invalidate()} instead.
+     */
+    public void cancelOpenStreams() {
+        for (Stream stream : streams.values()) {
+            if (stream.complete) continue;
+            stream.complete = true;
+            stream.pending.clear();
+        }
+    }
+
     /** True when any opened stream has not yet delivered its final sentence. */
     public boolean hasIncomplete() {
         for (Stream stream : streams.values()) {
