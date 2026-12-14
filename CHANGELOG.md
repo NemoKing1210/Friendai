@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.244.0] - 2026-12-14
+
+### Added
+
+- Your companion can now set a repeater's delay and switch a comparator between compare and subtract mode, and its result reports the live output signal, so it can finish redstone work it built itself.
+
 ## [0.243.1] - 2026-12-14
 
 ### Fixed

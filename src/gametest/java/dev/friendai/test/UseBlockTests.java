@@ -12,11 +12,15 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.RepeaterBlock;
+import net.minecraft.world.level.block.entity.ComparatorBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.ComparatorMode;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
@@ -376,6 +380,220 @@ public class UseBlockTests {
         runner.tick();
         h.assertTrue(result.status == TaskStatus.FAILED, "should fail: " + result.status);
         h.assertTrue(result.summary.equals("minecraft:birch_door can't be on"), "summary was " + result.summary);
+        h.succeed();
+    }
+
+    private static BlockState repeater(Direction facing, int delay) {
+        return Blocks.REPEATER
+                .defaultBlockState()
+                .setValue(RepeaterBlock.FACING, facing)
+                .setValue(BlockStateProperties.DELAY, delay);
+    }
+
+    private static BlockState comparator(Direction facing, ComparatorMode mode) {
+        return Blocks.COMPARATOR
+                .defaultBlockState()
+                .setValue(ComparatorBlock.FACING, facing)
+                .setValue(ComparatorBlock.MODE, mode);
+    }
+
+    private static boolean lit(GameTestHelper h, BlockPos relative) {
+        return h.getBlockState(relative).getValue(BlockStateProperties.LIT);
+    }
+
+    private static int comparatorOutput(GameTestHelper h, BlockPos relative) {
+        return h.getLevel().getBlockEntity(h.absolutePos(relative)) instanceof ComparatorBlockEntity comparator
+                ? comparator.getOutputSignal()
+                : -1;
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void repeaterDelayKeepsItsCircuitPowered(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos relative = new BlockPos(8, 2, 3);
+        BlockPos lamp = new BlockPos(9, 2, 3);
+        h.setBlock(relative, repeater(Direction.WEST, 1));
+        h.setBlock(lamp, Blocks.REDSTONE_LAMP);
+        // The input is placed last so the repeater receives the neighbour update and evaluates its signal.
+        h.setBlock(7, 2, 3, Blocks.REDSTONE_BLOCK);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 2, 3);
+        BlockPos target = h.absolutePos(relative);
+        Result result = new Result();
+        Result again = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(
+                        h.getBlockState(relative).getValue(BlockStateProperties.POWERED),
+                        "the fixture repeater must be powered by its input"))
+                .thenExecute(() -> runner.start(new UseBlockTask(target, null, 3, null), "use_block"))
+                .thenWaitUntil(() -> {
+                    runner.tick();
+                    h.assertTrue(
+                            result.status == TaskStatus.SUCCESS,
+                            "not finished: " + result.status + " " + result.summary);
+                })
+                .thenExecute(() -> {
+                    h.assertTrue(
+                            result.summary.equals(
+                                    "set minecraft:repeater at " + coords(target) + " to delay 3 (output 15)"),
+                            "summary was " + result.summary);
+                    h.assertTrue(
+                            h.getBlockState(relative).getValue(BlockStateProperties.DELAY) == 3, "the delay must be 3");
+                    h.assertTrue(lit(h, lamp), "the lamp must stay lit through the delay changes");
+                    runner.setEventSink(again);
+                    runner.start(new UseBlockTask(target, null, 3, null), "use_block");
+                })
+                .thenWaitUntil(() -> {
+                    runner.tick();
+                    h.assertTrue(
+                            again.status == TaskStatus.SUCCESS, "the idempotent rerun must succeed: " + again.summary);
+                })
+                .thenExecute(() -> {
+                    h.assertTrue(
+                            again.summary.endsWith("already has delay 3 (output 15)"), "summary was " + again.summary);
+                    h.assertTrue(
+                            h.getBlockState(relative).getValue(BlockStateProperties.DELAY) == 3,
+                            "the rerun must not click the repeater again");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void comparatorModeChangesTheOutputSignal(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos relative = new BlockPos(8, 2, 3);
+        BlockPos rear = new BlockPos(7, 2, 3);
+        BlockPos side = new BlockPos(8, 2, 4);
+        BlockPos lamp = new BlockPos(9, 2, 3);
+        h.setBlock(relative, comparator(Direction.WEST, ComparatorMode.COMPARE));
+        h.setBlock(lamp, Blocks.REDSTONE_LAMP);
+        h.setBlock(side, Blocks.REDSTONE_BLOCK);
+        h.setBlock(rear, Blocks.REDSTONE_BLOCK);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 2, 3);
+        BlockPos target = h.absolutePos(relative);
+        Result result = new Result();
+        Result again = new Result();
+        Result compare = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(
+                        comparatorOutput(h, relative) == 15 && lit(h, lamp),
+                        "the fixture comparator must compare 15 against 15 and light the lamp: output "
+                                + comparatorOutput(h, relative)))
+                .thenExecute(
+                        () -> runner.start(new UseBlockTask(target, null, 0, ComparatorMode.SUBTRACT), "use_block"))
+                .thenWaitUntil(() -> {
+                    runner.tick();
+                    h.assertTrue(
+                            result.status == TaskStatus.SUCCESS,
+                            "not finished: " + result.status + " " + result.summary);
+                })
+                .thenExecute(() -> {
+                    h.assertTrue(
+                            result.summary.equals(
+                                    "set minecraft:comparator at " + coords(target) + " to subtract mode (output 0)"),
+                            "summary was " + result.summary);
+                    h.assertTrue(
+                            h.getBlockState(relative).getValue(ComparatorBlock.MODE) == ComparatorMode.SUBTRACT,
+                            "the mode must be subtract");
+                    h.assertTrue(comparatorOutput(h, relative) == 0, "subtract output must be 0");
+                    runner.setEventSink(again);
+                    runner.start(new UseBlockTask(target, null, 0, ComparatorMode.SUBTRACT), "use_block");
+                })
+                .thenWaitUntil(() -> {
+                    runner.tick();
+                    h.assertTrue(
+                            again.status == TaskStatus.SUCCESS, "the idempotent rerun must succeed: " + again.summary);
+                    // A vanilla redstone lamp keeps its light for four ticks after the power is removed.
+                    h.assertFalse(lit(h, lamp), "the lamp must go out after its vanilla off delay");
+                })
+                .thenExecute(() -> {
+                    h.assertTrue(
+                            again.summary.endsWith("already set to subtract mode (output 0)"),
+                            "summary was " + again.summary);
+                    runner.setEventSink(compare);
+                    runner.start(new UseBlockTask(target, null, 0, ComparatorMode.COMPARE), "use_block");
+                })
+                .thenWaitUntil(() -> {
+                    runner.tick();
+                    h.assertTrue(compare.status == TaskStatus.SUCCESS, "compare must be restored: " + compare.summary);
+                    h.assertTrue(lit(h, lamp), "the lamp must light again in compare mode");
+                })
+                .thenExecute(
+                        () -> h.assertTrue(comparatorOutput(h, relative) == 15, "compare output must return to 15"))
+                .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void redstoneUseRefusesProtectedAndUnreachable(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos relative = new BlockPos(8, 2, 3);
+        h.setBlock(relative, repeater(Direction.WEST, 1));
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 2, 3);
+        BlockPos target = h.absolutePos(relative);
+        c.hands().overrideProtection(pos -> pos.equals(target));
+        BlockPos high = new BlockPos(12, 8, 10);
+        for (int y = 2; y <= 7; y++) {
+            h.setBlock(12, y, 10, Blocks.BEDROCK);
+        }
+        h.setBlock(high, repeater(Direction.WEST, 1));
+        Result protectedResult = new Result();
+        Result unreachable = new Result();
+        ExecutionCoordinator runner = runner(c, protectedResult);
+        h.startSequence()
+                .thenExecute(() -> runner.start(new UseBlockTask(target, null, 2, null), "use_block"))
+                .thenWaitUntil(() -> {
+                    runner.tick();
+                    h.assertTrue(
+                            protectedResult.status == TaskStatus.FAILED,
+                            "a protected repeater must fail: " + protectedResult.summary);
+                })
+                .thenExecute(() -> {
+                    h.assertTrue(
+                            protectedResult.summary.contains("protected"), "summary was " + protectedResult.summary);
+                    h.assertTrue(
+                            h.getBlockState(relative).getValue(BlockStateProperties.DELAY) == 1,
+                            "a protected repeater must keep its delay");
+                    c.hands().overrideProtection(null);
+                    runner.setEventSink(unreachable);
+                    runner.start(new UseBlockTask(h.absolutePos(high), null, 2, null), "use_block");
+                })
+                .thenWaitUntil(() -> {
+                    runner.tick();
+                    h.assertTrue(
+                            unreachable.status == TaskStatus.FAILED,
+                            "an unreachable repeater must fail: " + unreachable.summary);
+                })
+                .thenExecute(() -> {
+                    h.assertTrue(unreachable.summary.contains("can't reach"), "summary was " + unreachable.summary);
+                    h.assertTrue(
+                            h.getBlockState(high).getValue(BlockStateProperties.DELAY) == 1,
+                            "an unreachable repeater must keep its delay");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void redstoneUseRefusesTheWrongBlock(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos relative = new BlockPos(8, 2, 3);
+        h.setBlock(relative, Blocks.ANVIL);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 2, 3);
+        BlockPos target = h.absolutePos(relative);
+        Result delayOnAnvil = new Result();
+        ExecutionCoordinator runner = runner(c, delayOnAnvil);
+        runner.start(new UseBlockTask(target, null, 2, null), "use_block");
+        runner.tick();
+        h.assertTrue(delayOnAnvil.status == TaskStatus.FAILED, "an anvil has no delay: " + delayOnAnvil.summary);
+        h.assertTrue(delayOnAnvil.summary.endsWith("is not a repeater"), "summary was " + delayOnAnvil.summary);
+
+        h.setBlock(relative, repeater(Direction.WEST, 1));
+        Result modeOnRepeater = new Result();
+        runner.setEventSink(modeOnRepeater);
+        runner.start(new UseBlockTask(target, null, 0, ComparatorMode.SUBTRACT), "use_block");
+        runner.tick();
+        h.assertTrue(modeOnRepeater.status == TaskStatus.FAILED, "a repeater has no mode: " + modeOnRepeater.summary);
+        h.assertTrue(modeOnRepeater.summary.endsWith("is not a comparator"), "summary was " + modeOnRepeater.summary);
         h.succeed();
     }
 }
