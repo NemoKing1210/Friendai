@@ -590,7 +590,66 @@ public class CompanionDeathTests {
     }
 
     /**
-     * A team stop closes the assignments it stopped and says so durably. After a real death and respawn, the stopped
+     * One owner's two companions die and respawn independently: the sibling that was not killed keeps its body,
+     * its settings and its bag, and the replacement that appears belongs to the identity that died, carrying that
+     * body's own state. Before the identity-keyed respawn, a sibling's death could replace the owner's primary.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aSiblingDeathReplacesOnlyTheNamedBody(GameTestHelper h) {
+        ServerPlayer owner = ready(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        dev.friendai.foundation.companion.CompanionId secondId =
+                second.companionId().orElseThrow();
+        first.setPaceMode(PaceMode.RUN);
+        first.inventory().addItem(new ItemStack(Items.OAK_LOG, 3));
+        second.setPaceMode(PaceMode.WALK);
+        second.setCombatSettings(second.combatSettings().withProtection(ProtectionPolicy.SELF_ONLY));
+        second.inventory().addItem(new ItemStack(Items.STONE, 6));
+        UUID firstBody = first.getUUID();
+        UUID dead = second.getUUID();
+        AABB aroundDead = second.getBoundingBox().inflate(6.0);
+        int firstFirstId = first.inventory().countItem(Items.OAK_LOG);
+
+        kill(second, h);
+
+        h.succeedWhen(() -> {
+            Optional<CompanionEntity> back = manager.findById(secondId);
+            h.assertTrue(back.isPresent(), "the identity that died should be back under its own id");
+            CompanionEntity revived = back.get();
+            h.assertTrue(!revived.getUUID().equals(dead), "the replacement is a new body");
+            h.assertValueEqual(revived.paceMode(), PaceMode.WALK, "the dead body's own pace comes back");
+            h.assertValueEqual(
+                    revived.combatSettings().protection(),
+                    ProtectionPolicy.SELF_ONLY,
+                    "the dead body's own combat settings come back");
+            // Death drops the bag at the death spot; the replacement is a fresh body, exactly as a single companion's
+            // death leaves one, so the sibling's carry must not be the bag the respawn restored.
+            h.assertTrue(
+                    h.getLevel().getEntitiesOfClass(ItemEntity.class, aroundDead).stream()
+                            .anyMatch(item -> item.getItem().is(Items.STONE)
+                                    && item.getItem().getCount() == 6),
+                    "the dead body's own bag lies where it died");
+            h.assertValueEqual(revived.inventory().countItem(Items.STONE), 0, "the replacement's bag starts empty");
+            h.assertValueEqual(
+                    first.inventory().countItem(Items.OAK_LOG),
+                    3,
+                    "the sibling's bag is not the bag the carry restored");
+            h.assertValueEqual(first.paceMode(), PaceMode.RUN, "the sibling keeps its own pace");
+            h.assertValueEqual(
+                    first.inventory().countItem(Items.OAK_LOG),
+                    firstFirstId,
+                    "the sibling's bag was not disturbed by the death");
+            h.assertTrue(
+                    manager.findById(first.companionId().orElseThrow())
+                            .filter(body -> body.getUUID().equals(firstBody))
+                            .isPresent(),
+                    "the sibling was never replaced");
+        });
+    }
+
+    /** A team stop closes the assignments it stopped and says so durably. After a real death and respawn, the stopped
      * reservation is not re-queued from whatever part of its tree still stands, while an independent order that the
      * stop never named runs on the same replacement body.
      */

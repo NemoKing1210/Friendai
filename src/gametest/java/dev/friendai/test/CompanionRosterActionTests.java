@@ -116,6 +116,37 @@ public class CompanionRosterActionTests {
         h.succeed();
     }
 
+    /** A menu call sends the listed identity walking to the owner and leaves the sibling's own work alone. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aMenuCallSendsOnlyTheNamedSibling(GameTestHelper h) {
+        int floor = 120;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-call", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        first.executionCoordinator()
+                .start(
+                        new dev.friendai.features.navigation.minecraft.task.StayTask(),
+                        "stay",
+                        null,
+                        false,
+                        dev.friendai.server.execution.ExecutionCoordinator.ORIGIN_COMMAND);
+
+        CompanionRosterActions.call(
+                GameTestSupport.runtime(h.getLevel().getServer()), owner, new ControlRequest.Call(secondId));
+
+        h.assertTrue(
+                second.executionCoordinator().current().stream().anyMatch(task -> "follow".equals(task.type())),
+                "the listed companion is told to follow on foot");
+        h.assertTrue(
+                first.executionCoordinator().current().stream().anyMatch(task -> "stay".equals(task.type())),
+                "the sibling keeps the work it already had");
+        h.succeed();
+    }
+
     /** The roster request answers with the owner's page in creation order and no cursor when it is complete. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aRosterRequestPagesInCreationOrder(GameTestHelper h) {

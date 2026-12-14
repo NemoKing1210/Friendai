@@ -1023,3 +1023,22 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 
 - [ ] Create two companions whose names differ, open the settings screen, change one unrelated field and save: open
       the companion menu and check both name tags and `/friendai list`; each still shows its own name.
+
+## Two companions by voice at once, and one team line
+
+- [ ] Stand two companions side by side a few blocks apart, put on a headset, and press push-to-talk for the first
+      while the second is mid-reply: the second finishes what it was saying, the first answers in its own voice, and
+      neither reply plays from the other's position. Do the same with the roles swapped.
+- [ ] With both companions idle, say "everyone, where are you?": exactly one line says team work is not available
+      yet, and neither companion speaks or moves.
+- [ ] Address one by name by voice while the other is nearer: the named companion answers and the nearer one stays
+      silent, in both chat and speech.
+- [ ] Turn on a wake word and repeat the named order from across the room: the wake indicator arms, the line is
+      accepted under the wake word, and the same one companion answers.
+
+## An older client against a new server
+
+- [ ] Join a dedicated server running this build from a client running the previous release: the menu still opens,
+      the roster tab is absent rather than empty with broken actions, and a typed order reaches the primary companion.
+- [ ] Join with this build while the server runs the previous release: the roster tab reports the server does not
+      support it instead of sending requests, and every ordinary order still works.

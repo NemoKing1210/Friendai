@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.242.0] - 2026-12-14
+
 ### Added
 
 - Your companion menu has a new **Companions** tab: every companion you have, one row each, with an outfit dot, whether it is in the world right now and what it is doing (idle, working, paused or not loaded). Pick a row with the pointer or the arrow keys and use Call, Teleport or Dismiss on that one companion; Dismiss asks for confirmation first. The tab pages through a large roster rather than loading it all at once, and a change to the list, such as a new companion or a rename, refreshes the rows without losing your place.
