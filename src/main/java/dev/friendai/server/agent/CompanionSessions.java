@@ -143,6 +143,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     private final Map<String, TaskToolDefinition> taskTools;
     private final AgentGatewayFactory gateways = new AgentGatewayFactory();
+    /**
+     * One model-request allowance for this whole server: at most {@link dev.friendai.foundation.limits.RequestGate#MAX_TOTAL}
+     * provider requests run at once, at most
+     * {@link dev.friendai.foundation.limits.RequestGate#MAX_PER_OWNER} per owner. Every sibling brain is given this
+     * same gate, so a two-body team order or ten registered companions cannot start a burst of paid requests; a turn
+     * that cannot get a slot keeps its events and retries shortly.
+     */
+    private final dev.friendai.foundation.limits.RequestGate requestGate =
+            new dev.friendai.foundation.limits.RequestGate();
+
     private final DebugService debug;
     private final PlannerAdapter planners;
     private final FreeTimeDriver freeTime;
@@ -840,6 +850,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     /** The owner left the game: keep the task (a build can resume), but make no progress while they are away. */
     public void onOwnerLeft(UUID owner) {
         cancel(owner);
+        // A turn already parked behind the gate belongs to nobody now; the owner rejoins with a fresh place in line.
+        requestGate.forget(owner);
         // The checkability view describes one turn's reading of the goal board; a later join captures it again.
         // The collected facts and the session itself stay: the session's task-event sink is what routes an
         // offline free-time result to the driver, and a goal's evidence must survive a logout.
@@ -1088,6 +1100,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     public void close() {
         stopAcceptingWork();
         sessions.clear();
+        requestGate.reset();
     }
 
     /** Announces the server stream once: boot, scope and the versions an investigator correlates files with. */
@@ -1333,6 +1346,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 },
                 toolCatalog);
         brain.setTradingTurnPort(session.tradingAuthority());
+        // Every sibling of every owner asks the same server-wide allowance before spending a provider request.
+        brain.setRequestGate(requestGate);
         // A public turn reads only what others heard; a private turn may also read the whispers it was part of.
         brain.setRecentConversationSource(new dev.friendai.agent.turn.RecentConversationSource() {
             @Override
