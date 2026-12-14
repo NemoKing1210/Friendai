@@ -2,6 +2,7 @@ package dev.friendai.agent.turn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.agent.llm.model.LlmResponse;
@@ -11,6 +12,7 @@ import dev.friendai.testutil.FakeToolExecutor;
 import dev.friendai.testutil.ManualScheduler;
 import dev.friendai.testutil.RecordingSpeaker;
 import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
@@ -143,6 +145,50 @@ class CompanionBrainRequestGateTest {
         firstPending.complete(FakeGateway.text("stale answer"));
         assertEquals(2, gateway.requests.size(), "the corrected turn asked the provider");
         assertEquals(0, gate.running(OWNER), "no slot leaked across the correction");
+    }
+
+    /**
+     * A turn that was parked behind the gate and is then cancelled must not keep its owner's place in the waiting
+     * line. The gate serves the head of the line first and turns everyone behind it away, so an abandoned place at
+     * the head blocks every other owner forever — the failure that made several unrelated turns report "requests so
+     * far: 0" in a shared GameTest world.
+     */
+    @Test
+    void aCancelledTurnLeavesTheWaitingLineForOtherOwners() {
+        UUID a = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        UUID b = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        UUID c = UUID.fromString("00000000-0000-0000-0000-000000000004");
+        UUID d = UUID.fromString("00000000-0000-0000-0000-000000000005");
+        List<RequestGate.Lease> held = new java.util.ArrayList<>();
+        for (UUID owner : List.of(a, b, c, d)) {
+            held.add(gate.admit(owner));
+            held.add(gate.admit(owner));
+        }
+        assertEquals(RequestGate.MAX_TOTAL, gate.running(), "the server allowance is full");
+
+        brain.post(said("hi"));
+        assertTrue(gate.waiting(OWNER), "this owner was turned away at the server bound");
+        brain.cancel();
+        assertFalse(gate.waiting(OWNER), "a cancelled turn leaves the waiting line behind it");
+
+        gate.release(held.removeFirst());
+        assertNotNull(gate.admit(a), "an owner behind the cancelled place is served once a slot frees");
+        for (RequestGate.Lease lease : held) gate.release(lease);
+    }
+
+    /** One brain of the fixture under another principal, wired to the same server gate. */
+    private CompanionBrain brainOf(UUID owner) {
+        CompanionBrain created = new CompanionBrain(
+                () -> new Persona("Friendai", "friendly", "auto"),
+                () -> new BrainSettings(8, 30, 0, 0),
+                () -> gateway,
+                new FakeToolExecutor().offers("stay", "queue_add", "set_goal", "mine_blocks"),
+                () -> "state",
+                new RecordingSpeaker(),
+                scheduler,
+                AccessResolver.of(owner, new HashSet<>()::contains));
+        created.setRequestGate(gate);
+        return created;
     }
 
     @Test

@@ -515,6 +515,11 @@ public final class CompanionBrain {
         turnMemoryQuery = "";
         streamInFlight = false;
         releaseRequestSlot();
+        // A turn cancelled while it waited behind the gate gives its owner's place in the line back with the slot.
+        // The gate serves the head of the line and turns everyone behind it away, so a place nobody will ask about
+        // again would block every other owner on the server for as long as this brain lives. Any retry already
+        // scheduled stays; it finds an empty queue and stops.
+        if (access.owner() != null) requestGate.forget(access.owner());
         if (thinking) {
             thinking = false;
             speakSafely("thinking", () -> speaker.thinking(false));
