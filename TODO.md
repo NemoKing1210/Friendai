@@ -722,7 +722,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** A GameTest with no reachable iron stops the acquisition after the second identical walk failure and reports it with the typed blocker, instead of spending the 40-step cap; a different nearby source is still attempted once.
 
-- [ ] **311. Let companions talk, delegate and share one plan.**
+- [ ] **316. Let companions talk, delegate and share one plan.**
 
   **Problem and result.** `0.248.0` gives the owner a leader (`CompanionRoster.primary`, reassignable) and tells each
   companion in its prompt whether it leads the crew (`CrewText`, `CompanionPerception`), but the crew still cannot work
