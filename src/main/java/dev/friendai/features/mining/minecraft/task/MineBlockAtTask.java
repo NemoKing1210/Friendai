@@ -1,6 +1,6 @@
 package dev.friendai.features.mining.minecraft.task;
 
-import dev.friendai.common.Components;
+import dev.friendai.FriendaiMod;
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.DebugTarget;
 import dev.friendai.features.mining.ClusterFill;
@@ -11,6 +11,7 @@ import dev.friendai.features.mining.minecraft.mining.DropGuard;
 import dev.friendai.features.mining.minecraft.mining.DropRoom;
 import dev.friendai.features.mining.minecraft.mining.MiningSession;
 import dev.friendai.features.mining.minecraft.mining.TemporaryBlockCleanup;
+import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.spatial.Node;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.foundation.text.UserMessage;
@@ -450,9 +451,15 @@ public final class MineBlockAtTask implements Task {
     }
 
     private void noticeInventoryFull(TaskContext c) {
-        c.owner()
-                .ifPresent(player -> player.sendSystemMessage(
-                        Components.of(UserMessage.of("friendai.mining.inventory_full")), true));
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put("block", blockId());
+        facts.put("pos", coords());
+        c.decision(LogEvents.RESOURCE_DECISION, "inventory_full", facts);
+        FriendaiMod.LOGGER.warn(
+                "Mining stopped for {}: inventory full before mining {} at {}",
+                c.companion().getName().getString(),
+                blockId(),
+                coords());
     }
 
     @Override

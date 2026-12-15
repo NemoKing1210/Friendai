@@ -324,6 +324,8 @@ public class MiningTests {
         BlockPos ore = new BlockPos(5, 2, 3);
         h.setBlock(ore, Blocks.DIAMOND_ORE);
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 3);
+        GameTestSupport.OnlinePlayer owner = GameTestSupport.onlinePlayer(h, "mining-owner", 3.5, 2, 3.5, true);
+        companion.setOwner(owner.id());
         h.assertTrue(
                 GameTestSupport.observeVisible(h, companion, h.absolutePos(ore)),
                 "diamond ore should be directly visible");
@@ -345,6 +347,9 @@ public class MiningTests {
                     h.getLevel().getBlockState(h.absolutePos(ore)).is(Blocks.DIAMOND_ORE),
                     "ore was destroyed before checking room for drops");
             h.assertTrue(outcome.summary.contains("inventory full"), "failure did not report full inventory");
+            h.assertTrue(
+                    owner.drainSystemMessages().isEmpty(),
+                    "mining failures must log their cause, not post it on screen");
         });
     }
 

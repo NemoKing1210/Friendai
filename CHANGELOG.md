@@ -6,9 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.251.1] - 2026-12-15
+
 ### Changed
 
 - Planning a hard order no longer gives up after a minute: the planner's deadline defaults to 400 seconds (adjustable up to 600) and covers the whole attempt, retries included. Your companion only falls back to planning the steps itself after that deadline passes.
+- Mining failures, a full inventory and fire alarms no longer flash text above your hotbar; they go to the debug panel and the game log instead.
 
 ## [0.251.0] - 2026-12-15
 

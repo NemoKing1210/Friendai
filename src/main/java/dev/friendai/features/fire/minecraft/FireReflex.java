@@ -1,11 +1,10 @@
 package dev.friendai.features.fire.minecraft;
 
-import dev.friendai.common.Components;
+import dev.friendai.FriendaiMod;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.fire.FirePlanner;
 import dev.friendai.features.fire.FireTarget;
 import dev.friendai.features.fire.minecraft.task.ExtinguishFireTask;
-import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.task.TaskExecutionPort;
 import java.util.Optional;
 import net.minecraft.server.level.ServerLevel;
@@ -15,9 +14,9 @@ import net.minecraft.world.level.Level;
 
 /**
  * Being on fire is an emergency, like combat: before the task runner ticks, a burning companion drops its own fire
- * and gets back to its job. The owner catching fire is handled the same way when they are within reach — the chat
- * line is said from where the companion stands, never after a walk across the world. A fire it cannot put out (no
- * water, or the nether) is named instead of promised, so the owner never hears a rescue that fails at once.
+ * and gets back to its job. The owner catching fire is handled the same way when they are within reach, never after a
+ * walk across the world. A fire it cannot put out (no water, or the nether) is not promised; every reflex line goes
+ * to the game log and the structured log rather than a screen notice.
  *
  * <p>The runner's own interrupt/freeze takes care of the work in progress: a job-backed task is frozen and resumed
  * when the fire task finishes, exactly as combat and the hunger watcher do it.
@@ -99,8 +98,8 @@ public final class FireReflex {
         cooldown = COOLDOWN_TICKS;
     }
 
-    /** Says one short line to the owner; the reflex never walks over to talk. */
+    /** Logs one reflex outcome for diagnosis; the reflex never posts it on screen or walks over to talk. */
     private void say(String key) {
-        companion.owner().ifPresent(player -> player.sendSystemMessage(Components.of(UserMessage.of(key)), true));
+        FriendaiMod.LOGGER.warn("Fire reflex for {}: {}", companion.getName().getString(), key);
     }
 }
