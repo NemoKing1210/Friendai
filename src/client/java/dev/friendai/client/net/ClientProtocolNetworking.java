@@ -16,6 +16,8 @@ import dev.friendai.protocol.ProtocolFrame;
 import dev.friendai.protocol.ProtocolView;
 import dev.friendai.protocol.ProtocolViewCodec;
 import dev.friendai.protocol.control.CompanionSnapshotProtocolCodec;
+import dev.friendai.protocol.control.MenuNoticeProtocolCodec;
+import dev.friendai.protocol.control.MenuNoticeView;
 import dev.friendai.protocol.control.RosterPageProtocolCodec;
 import dev.friendai.protocol.control.TerrainMapProtocolCodec;
 import dev.friendai.protocol.debug.MovementDebugProtocolViewCodec;
@@ -104,7 +106,12 @@ public final class ClientProtocolNetworking {
         byte[] bytes = payload.data();
         switch (family) {
             case CONTROL -> {
-                if (frame.operationId() == TerrainMapProtocolCodec.OPERATION) {
+                if (frame.operationId() == MenuNoticeView.OPERATION) {
+                    var decoded = MenuNoticeProtocolCodec.decode(bytes);
+                    var view = decodedView(decoded);
+                    if (view != null) session.viewState().onMenuNotice(sessionId, view.value());
+                    else warnView("menu notice", decoded);
+                } else if (frame.operationId() == TerrainMapProtocolCodec.OPERATION) {
                     var decoded = TerrainMapProtocolCodec.decode(bytes);
                     var view = decodedView(decoded);
                     if (view != null) session.viewState().onTerrainMap(sessionId, view.value());

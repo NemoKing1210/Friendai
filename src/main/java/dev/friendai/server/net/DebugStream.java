@@ -11,6 +11,8 @@ import dev.friendai.protocol.ProtocolCapabilities;
 import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.control.CompanionSnapshotProtocolCodec;
 import dev.friendai.protocol.control.CompanionSnapshotView;
+import dev.friendai.protocol.control.MenuNoticeProtocolCodec;
+import dev.friendai.protocol.control.MenuNoticeView;
 import dev.friendai.protocol.control.TerrainMapProtocolCodec;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.transport.protocol.CompanionSnapshotProtocolAdapter;
@@ -127,6 +129,18 @@ public final class DebugStream {
         deferred.remove(viewer);
         viewed.remove(viewer);
         runtime.sessions().debug().unsubscribe(viewer);
+    }
+
+    /**
+     * Sends one answer to the menu action the owner just took, addressed to the row it concerns, such as why a Retry
+     * changed nothing. It is not menu state and is never replayed: a viewer without an open menu or a peer without the
+     * notice capability simply gets nothing.
+     */
+    public void notice(ServerRuntime runtime, ServerPlayer player, MenuNoticeView view) {
+        UUID viewer = player.getUUID();
+        if (view == null || !runtime.sessions().debug().subscribers().contains(viewer)) return;
+        if (!runtime.protocolConnections().supports(player, ProtocolCapabilities.MENU_NOTICE)) return;
+        runtime.protocolConnections().sendView(player, ProtocolFamily.CONTROL, MenuNoticeProtocolCodec.encode(view));
     }
 
     /**

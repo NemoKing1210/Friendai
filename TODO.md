@@ -646,7 +646,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** Two similar orders start separate jobs, and each task opens its own request. A revised task also shows the applied correction. A viewer without access cannot infer private text from the link or its fallback. Clearing the transcript removes access through the task, and older records without links still render. Verify the owner flow and the access and retention cases.
 
-- [ ] **304. Retry a selected failed task from its history row.**
+- [x] **304. Retry a selected failed task from its history row.**
 
   **Existing behavior and gap.** `src/client/java/dev/friendai/client/ui/ControlTab.java` sends `ControlRequest.RetryJob` with the ID and expected outcome, but `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java` evaluates that request against the last direct job. `src/client/java/dev/friendai/client/ui/TasksTab.java` can expand a specific history row and has no action to retry it. Existing queue tests cover a matching last job, a mismatched ID and unsafe replay.
 

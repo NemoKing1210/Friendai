@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Changed
+
+- A task in the Tasks tab can now be retried from its own row: open the row, press **Retry**, and that exact task runs again — a failed transfer carries on from the batch it already took, and an older row is never swapped for the newest job. A row that cannot run says why right under it.
+
 ### Fixed
 
 - Companions no longer abort a stone or iron tool order on a cobblestone count: they mine stone for it and keep going.

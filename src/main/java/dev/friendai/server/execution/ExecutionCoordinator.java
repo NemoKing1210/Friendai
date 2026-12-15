@@ -125,6 +125,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     /** Enough for every job a default queue can hold; beyond that the oldest entry is dropped, not the work. */
     private static final int MAX_TRACKED_REPAIRS = 64;
 
+    /** Direct activations kept for a retry by history row; the same bound the saved checkpoints use. */
+    private static final int MAX_RECALLED_JOBS = RetryCheckpoints.MAX_ENTRIES;
+
     private static final dev.friendai.execution.queue.ToolRepairRule REPAIR_TOOLS =
             dev.friendai.execution.queue.ToolRepairRule.vanillaPickaxes();
     private int idleRepairAttempts;
@@ -132,6 +135,16 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     /** The last direct job the companion started, kept so the owner can retry it once it stopped or failed. */
     private Started lastStarted;
+
+    /**
+     * The direct activations this session started, newest last, so a history row can be retried by its own identity
+     * after it left the queue. Bounded exactly like the saved checkpoints: a row older than the bound is gone from the
+     * menu long before it falls out of this map.
+     */
+    private final java.util.LinkedHashMap<Long, Recall> directRecall = new java.util.LinkedHashMap<>();
+
+    /** One recalled direct activation: the step it would replay, and how its attempt ended. */
+    private record Recall(Started started, RetryPolicy.Ending ending) {}
 
     /** How that job ended, so a Retry click names a job whose outcome is known instead of replaying whatever is last. */
     private RetryPolicy.Last lastDirect;
@@ -774,10 +787,15 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         inTransition(() -> activeTasks.reportPhase(phase, percent, reason, detail, stamp));
     }
 
-    /** The answer to the owner's Retry, with the tool it concerns so a refusal can name it. */
-    public record RetryAnswer(RetryPolicy.Outcome outcome, String tool) {
+    /** The answer to the owner's Retry, with the job it concerns so a refusal can be read in the row. */
+    public record RetryAnswer(RetryPolicy.Outcome outcome, String tool, long jobId) {
         public RetryAnswer {
             tool = tool == null ? "" : tool;
+        }
+
+        /** A refusal of the remembered job, before any row is named. */
+        public RetryAnswer(RetryPolicy.Outcome outcome, String tool) {
+            this(outcome, tool, 0);
         }
 
         public boolean queued() {
@@ -786,16 +804,33 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     /**
-     * Queues the last direct job again, unchanged, when {@code jobId} names it and it ended without doing the work.
-     * A targeted request carries the id and the status the owner saw, so an older click cannot replay a newer job and
-     * a job that succeeded meanwhile is not repeated. The older untargeted form applies the same rules to the
+     * Retries the job the owner's history row names, by that row's own identity rather than by "whatever started
+     * last". A named job the queue still lists is retried in place, so its plan link, its position and the checkpoint
+     * of its failed attempt survive; a direct job the queue no longer lists is replayed from this session's own record
+     * of it. The id and the status the owner saw still decide, so a click that arrives after the world moved on is
+     * refused instead of replaying another request. The older untargeted form applies the same rules to the
      * remembered job.
      *
      * @return the outcome; only {@link RetryPolicy.Outcome#QUEUED} queued a job
      */
     public RetryAnswer retryLast(long jobId, String expectedOutcome) {
+        return inTransition(() -> retryActive(jobId, expectedOutcome));
+    }
+
+    private RetryAnswer retryActive(long jobId, String expectedOutcome) {
+        RetryPolicy.Request request = new RetryPolicy.Request(jobId, expectedOutcome);
         RetryPolicy.Last last = lastDirect;
-        String tool = last == null ? "" : last.tool();
+        Job listedJob = jobId > 0 ? queueDriver.queue().job(jobId).orElse(null) : null;
+        Recall recalled = jobId > 0 ? directRecall.get(jobId) : null;
+        // A named row is remembered by its own id with its own ending, so it is judged even when a newer activation
+        // has since started; an untargeted request keeps the newest one.
+        RetryPolicy.Last judged = request.targeted() && recalled != null
+                ? new RetryPolicy.Last(
+                        recalled.started().jobId(), recalled.started().step().tool(), recalled.ending())
+                : last;
+        String tool = listedJob != null
+                ? listedJob.tool()
+                : recalled != null ? recalled.started().step().tool() : last == null ? "" : last.tool();
         boolean stillQueued = last != null
                 && queueDriver
                         .queue()
@@ -804,28 +839,61 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                         .isPresent();
         // The idle fallback (follow/stay) does not block a retry: enqueueing it replaces that task anyway.
         boolean busy = activeTask() != null && !activeTask().defaultActivity() && !movementOrder(activeTask());
-        RetryPolicy.Outcome outcome = RetryPolicy.decide(
-                Optional.ofNullable(last), new RetryPolicy.Request(jobId, expectedOutcome), stillQueued, busy);
-        if (outcome != RetryPolicy.Outcome.QUEUED) return new RetryAnswer(outcome, tool);
-        Started started = lastStarted;
-        if (started == null || started.jobId() != last.jobId()) {
-            // The job is remembered but its step is not, so there is nothing to replay from this session.
-            return new RetryAnswer(RetryPolicy.Outcome.NOTHING, tool);
-        }
-        Optional<RetryCheckpoints.Entry> progress = retryCheckpoints.peek(last.jobId());
+        Optional<RetryPolicy.Listed> listed = Optional.ofNullable(listedJob).map(this::listed);
+        RetryPolicy.Outcome outcome =
+                RetryPolicy.decide(Optional.ofNullable(judged), listed, request, stillQueued, busy);
+        if (outcome != RetryPolicy.Outcome.QUEUED) return new RetryAnswer(outcome, tool, jobId);
+        if (listedJob != null) return requeueListed(listedJob);
+        Optional<RetryCheckpoints.Entry> progress = jobId > 0 ? retryCheckpoints.peek(jobId) : Optional.empty();
         if (progress.isPresent() && !progress.get().resumable()) {
             // The attempt may have committed an effect before it crashed and saved no position to continue from.
             // Restarting would apply that effect a second time, so the owner has to look before asking again.
-            return new RetryAnswer(RetryPolicy.Outcome.UNRECORDED, tool);
+            return new RetryAnswer(RetryPolicy.Outcome.UNRECORDED, tool, jobId);
+        }
+        // A row that is no longer listed is replayed from this session's own record of it, by id: the newest
+        // activation of a different job is never chosen to stand in for the row the owner named.
+        long replayId = request.targeted() ? jobId : last == null ? 0 : last.jobId();
+        Started started = request.targeted() ? (recalled == null ? null : recalled.started()) : lastStarted;
+        if (started == null || replayId <= 0 || started.jobId() != replayId) {
+            // The row is gone from both the queue and this session's record: the owner picks it from a fresh list.
+            return new RetryAnswer(
+                    request.targeted() ? RetryPolicy.Outcome.STALE : RetryPolicy.Outcome.NOTHING, tool, jobId);
         }
         // The progress must belong to the new job before it can start, because enqueue may launch it synchronously.
         long[] newJobId = {0L};
         enqueue(started.step(), started.factory, id -> {
             newJobId[0] = id;
-            retryCheckpoints.carry(last.jobId(), id, fingerprint(started.step().args()));
+            retryCheckpoints.carry(replayId, id, fingerprint(started.step().args()));
         });
         queueDriver.queue().stampProvenance(newJobId[0], started.context());
-        return new RetryAnswer(RetryPolicy.Outcome.QUEUED, tool);
+        return new RetryAnswer(RetryPolicy.Outcome.QUEUED, tool, jobId);
+    }
+
+    /**
+     * What the queue still knows about one named row, in the shape the retry policy reads: how it ended, whether its
+     * failed action belongs to a structured plan, and whether repeating it could apply a committed effect twice. The
+     * one marker that forbids a repeat is the entry a crash on a committing tool leaves behind.
+     */
+    private RetryPolicy.Listed listed(Job job) {
+        boolean mayRepeat = retryCheckpoints
+                .peek(job.id())
+                .map(RetryCheckpoints.Entry::resumable)
+                .orElse(true);
+        boolean structured = job.planId() > 0 && isStructuredPlan(job.planId());
+        return new RetryPolicy.Listed(job.id(), job.tool(), job.state(), structured, mayRepeat);
+    }
+
+    /**
+     * Requeues a failed job the queue still lists through the queue's own retry — the same operation
+     * {@code queue_edit action=retry} uses — so the checkpoint its failed attempt saved, its plan link and its place
+     * all survive.
+     */
+    private RetryAnswer requeueListed(Job job) {
+        JobQueue.Result result = queueDriver.queue().retry(job.id());
+        if (!result.ok()) return new RetryAnswer(RetryPolicy.Outcome.STALE, job.tool(), job.id());
+        wakeQueue();
+        if (activeTask() == null || activeTask().defaultActivity() || movementOrder(activeTask())) startNextQueued();
+        return new RetryAnswer(RetryPolicy.Outcome.QUEUED, job.tool(), job.id());
     }
 
     /** {@code true} when the last direct job was queued again; see {@link #retryLast(long, String)}. */
@@ -833,16 +901,38 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return retryLast(0, "").queued();
     }
 
-    /** Remembers which direct job is current, so a Retry click cannot reach a job the owner never saw. */
+    /**
+     * Remembers which direct job is current, so a Retry click cannot reach a job the owner never saw. The step itself
+     * is kept beside it by {@link #rememberDirect}, for the recent activations a history row may still name.
+     */
     private void noteDirectStarted(long jobId, String tool) {
         lastDirect = new RetryPolicy.Last(jobId, tool, RetryPolicy.Ending.RUNNING);
     }
 
-    /** Records how the remembered direct job ended; endings of other jobs leave it alone. */
+    /**
+     * Keeps one direct activation's step for {@link #MAX_RECALLED_JOBS} recent jobs, so a row that has already left
+     * the queue can still be replayed by its id instead of making the owner ask again in words.
+     */
+    private void rememberDirect(Started started) {
+        if (started == null) return;
+        directRecall.remove(started.jobId());
+        directRecall.put(started.jobId(), new Recall(started, RetryPolicy.Ending.RUNNING));
+        while (directRecall.size() > MAX_RECALLED_JOBS) {
+            java.util.Iterator<Long> oldest = directRecall.keySet().iterator();
+            oldest.next();
+            oldest.remove();
+        }
+    }
+
+    /**
+     * Records how a direct job ended, for the newest activation and for the recalled row a history entry may name;
+     * endings of other jobs leave it alone.
+     */
     void noteDirectEnded(long jobId, RetryPolicy.Ending ending) {
         RetryPolicy.Last last = lastDirect;
-        if (last == null || last.jobId() != jobId) return;
-        lastDirect = new RetryPolicy.Last(jobId, last.tool(), ending);
+        if (last != null && last.jobId() == jobId) lastDirect = new RetryPolicy.Last(jobId, last.tool(), ending);
+        Recall recalled = directRecall.get(jobId);
+        if (recalled != null) directRecall.put(jobId, new Recall(recalled.started(), ending));
     }
 
     /** A job that ended on its own: a success must not be replayed and a measured remainder changes the answer. */
@@ -1741,7 +1831,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             return startNextQueued(settled + 1);
         }
         if (job.planId() == 0) {
-            lastStarted = new Started(job.id(), step(job), factory, job.diagnostic());
+            Started started = new Started(job.id(), step(job), factory, job.diagnostic());
+            lastStarted = started;
+            rememberDirect(started);
             noteDirectStarted(job.id(), job.tool());
         }
         // The previous attempt may have committed part of its work: continue from its checkpoint, never repeat it.

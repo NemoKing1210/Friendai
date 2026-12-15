@@ -1,11 +1,14 @@
 package dev.friendai.client.ui;
 
+import dev.friendai.common.Components;
 import dev.friendai.execution.history.TaskRecord;
+import dev.friendai.execution.queue.RetryPolicy;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.QueueRow;
 import dev.friendai.presentation.companion.QueueRows;
 import dev.friendai.presentation.companion.TaskArgs;
 import dev.friendai.presentation.companion.TaskRecordText;
+import dev.friendai.protocol.control.ControlRequest;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -26,6 +29,8 @@ final class TasksTab extends StatefulMenuTab {
     private static final int RAIL = 14;
     private static final int MAX_NOTE_LINES = 2;
     private static final int MAX_SUMMARY_LINES = 3;
+    /** The height of the row's own Retry button, which sits inside the opened row's card. */
+    private static final int BUTTON_HEIGHT = 16;
 
     private final ScrollView view = new ScrollView(false);
 
@@ -42,6 +47,10 @@ final class TasksTab extends StatefulMenuTab {
     private int listTop;
     private int listBottom;
     private HistoryDetail detail;
+    /** The Retry button of the opened row, and the row it belongs to, so a moving list cannot misname it. */
+    private FlatButton retryButton;
+
+    private TaskRecord retryRow;
 
     /** One block of the scrolling content: its height, how to draw it and, for a history row, the row it shows. */
     private record Block(int height, Painter painter, TaskRecord history) {
@@ -61,8 +70,9 @@ final class TasksTab extends StatefulMenuTab {
     @Override
     public void init(Host host, int left, int top, int width, int height) {
         this.host = host;
-        // A rebuild clears the screen's widgets, so the pool is rebuilt from the rows that still exist.
+        // A rebuild clears the screen's widgets, so every pool is rebuilt from the rows that still exist.
         historyRows.clear();
+        retryButton = null;
     }
 
     @Override
@@ -90,6 +100,48 @@ final class TasksTab extends StatefulMenuTab {
             openHistoryId = -1;
             detail = null;
         }
+        syncRetryButton(records);
+    }
+
+    /**
+     * Keeps the Retry button pointing at the row the owner opened, and turns it on only when that row is a failed one
+     * the peer can retry by name. The button is a real widget, so Tab reaches it and the narrator reads what it does.
+     */
+    private void syncRetryButton(List<TaskRecord> records) {
+        if (retryButton == null) {
+            retryButton = host.add(new FlatButton(
+                    0,
+                    0,
+                    0,
+                    BUTTON_HEIGHT,
+                    Component.translatable("friendai.menu.history.retry"),
+                    Ui.ACCENT,
+                    this::retryOpen));
+        }
+        retryRow = records.stream()
+                .filter(record -> record.id() == openHistoryId)
+                .findFirst()
+                .orElse(null);
+        boolean retryable = retryRow != null
+                && RetryPolicy.retryableOutcome(retryRow.status())
+                && CompanionRequests.targetedRetrySupported()
+                && CompanionRequests.serverSupported()
+                && !state.isStale();
+        retryButton.visible = retryable;
+        retryButton.active = retryable;
+        if (retryable) {
+            retryButton.setMessage(
+                    Component.translatable("friendai.menu.history.retry_named", TaskArgs.title(retryRow.toolName())));
+        }
+        if (!retryable) retryButton.setWidth(0);
+    }
+
+    /** Sends the retry for the row the owner opened, naming that row rather than whatever started last. */
+    private void retryOpen() {
+        if (retryRow == null) return;
+        CompanionRequests.send(new ControlRequest.RetryJob(retryRow.id(), retryRow.status()));
+        // The answer arrives in the row itself; the stale notice must not be read under a different row next time.
+        state.clearMenuNotice();
     }
 
     @Override
@@ -138,6 +190,14 @@ final class TasksTab extends StatefulMenuTab {
                     .withRingWidth(Math.max(1, openWidth))
                     .place(openLeft, y, openWidth, height, listTop, listBottom);
         }
+        if (retryButton == null || retryRow == null || index >= drawnHistory.size()) return;
+        if (drawnHistory.get(index).id() != retryRow.id()) return;
+        // The button sits in the band the opened row keeps below its own text, so it acts on the row it names.
+        int textHeight = height - (BUTTON_HEIGHT + 6) - answerHeight();
+        int width = Math.min(openWidth - 2 * PAD, Math.max(60, openWidth / 2));
+        retryButton.setWidth(width);
+        retryButton.setX(openLeft + PAD);
+        retryButton.setY(y + textHeight + 2);
     }
 
     /** Keeps a row reached with the keyboard inside the list, so Tab can walk every history row without a wheel. */
@@ -332,14 +392,47 @@ final class TasksTab extends StatefulMenuTab {
             return;
         }
         int textWidth = width - 2 * PAD - 4;
+        boolean answered = retryAnswerRow(records) != null;
         for (TaskRecord record : records) {
             boolean open = record.id() == openHistoryId;
             RowText text = open ? opened(font, record, textWidth) : folded(font, record, textWidth);
+            String answer = open ? retryAnswerRow(records) : null;
+            int extra = open ? (BUTTON_HEIGHT + 6) + (answered ? font.lineHeight + 3 : 0) : 0;
+            int height = text.height() + extra;
             blocks.add(new Block(
-                    text.height(),
-                    (g, x, y, w) -> drawRecord(g, font, record, text, open, x, y, w, text.height()),
+                    height,
+                    (g, x, y, w) -> {
+                        drawRecord(g, font, record, text, open, x, y, w, text.height());
+                        if (answer != null) {
+                            Ui.text(
+                                    g,
+                                    font,
+                                    Ui.clip(font, answer, w - 2 * PAD - 4),
+                                    x + PAD + 2,
+                                    y + text.height() + BUTTON_HEIGHT + 6,
+                                    Ui.BAD);
+                        }
+                    },
                     record));
         }
+    }
+
+    /** The height one answer line needs under the opened row's button; zero while nothing answers this row. */
+    private int answerHeight() {
+        return retryAnswerRow(drawnHistory) == null ? 0 : Minecraft.getInstance().font.lineHeight + 3;
+    }
+
+    /**
+     * The answer to this row's last action, as the server sent it, when it still belongs to the opened row; null when
+     * there is nothing to explain. Text only: the row draws it, nothing else reacts to it.
+     */
+    private String retryAnswerRow(List<TaskRecord> records) {
+        return state.menuNotice()
+                .filter(notice -> notice.jobId() > 0)
+                .filter(notice -> records.stream().anyMatch(record -> record.id() == notice.jobId()))
+                .filter(notice -> notice.jobId() == openHistoryId)
+                .map(notice -> Components.of(notice.message()).getString())
+                .orElse(null);
     }
 
     /**
