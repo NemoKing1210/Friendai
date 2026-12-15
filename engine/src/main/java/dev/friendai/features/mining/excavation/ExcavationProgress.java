@@ -12,6 +12,8 @@ public final class ExcavationProgress {
     private int ticks;
     private final Map<String, Integer> taken = new LinkedHashMap<>();
     private final Map<String, Integer> reasons = new LinkedHashMap<>();
+    /** Refusals only, separate from skips, so a partial dig can name the wall that stopped it. */
+    private final Map<String, Integer> refusals = new LinkedHashMap<>();
 
     public void markAttempted() {
         attempted++;
@@ -29,6 +31,7 @@ public final class ExcavationProgress {
     public void markRefused(String reason) {
         refused++;
         reasons.merge(reason, 1, Integer::sum);
+        refusals.merge(reason, 1, Integer::sum);
     }
 
     public void markTick() {
@@ -67,6 +70,22 @@ public final class ExcavationProgress {
 
     public Map<String, Integer> reasons() {
         return Map.copyOf(reasons);
+    }
+
+    /**
+     * The refusals that kept cells solid, most frequent first and at most three, as
+     * {@code reason (count), ...}. Empty when nothing was refused: a skip is not a refusal.
+     */
+    public String refusalSummary() {
+        if (refusals.isEmpty()) return "";
+        return refusals.entrySet().stream()
+                .sorted((left, right) -> {
+                    int byCount = Integer.compare(right.getValue(), left.getValue());
+                    return byCount != 0 ? byCount : left.getKey().compareTo(right.getKey());
+                })
+                .limit(3)
+                .map(entry -> entry.getKey() + " (" + entry.getValue() + ")")
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 
     /** Restores the counters of a checkpoint; used only by the adapter's decoder. */
