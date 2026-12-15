@@ -83,15 +83,18 @@ final class ShiftReporter {
         if (shift == null) {
             return;
         }
-        if (!success
-                && CompanionSpeechPolicy.shouldReportShiftFailure(
-                        shift, summary, stopWhen, service.state(owner).history())
-                && rememberBlocker(owner, shift.need(), summary)) {
-            UserMessage line = FreeTimeText.shiftFailureMessage(summary);
-            brains.logFreeTime(FreeTimeLogEvents.report(
-                    owner, companion.getUUID(), brains.logSession(owner), shift.planId(), line.key()));
-            tell(owner, companion, line);
+        if (success
+                || !CompanionSpeechPolicy.shouldReportShiftFailure(
+                        shift, summary, stopWhen, service.state(owner).history())) {
+            return;
         }
+        FreeTimeText.shiftFailureMessage(summary)
+                .filter(line -> rememberBlocker(owner, shift.need(), summary))
+                .ifPresent(line -> {
+                    brains.logFreeTime(FreeTimeLogEvents.report(
+                            owner, companion.getUUID(), brains.logSession(owner), shift.planId(), line.key()));
+                    tell(owner, companion, line);
+                });
     }
 
     private boolean rememberBlocker(UUID owner, NeedKind need, String summary) {

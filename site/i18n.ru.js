@@ -389,6 +389,7 @@ const RU = {
   "Read recent conversations with a player.": "Прочитать недавние разговоры с игроком.",
   "See facts with ids and how full each book is.": "Факты с id и заполненность каждой книги.",
   "Merge duplicate facts safely, dry run first (owner only).": "Безопасно слить дубликаты фактов, сначала пробный запуск (только владелец).",
+  "Ask the whole crew to stay quiet or chat again.": "Попросить всю команду помолчать или снова общаться.",
   "Drop a manner the owner dislikes and never drift back into it (owner only).": "Убрать манеру, которая не нравится владельцу, и не возвращаться к ней (только владелец).",
   "Conversation transcript": "Запись разговоров",
   "Both sides of every chat with the audience it was meant for, redacted, capped by count and age; a line past the age limit drops from every view and the next save, and a recreated companion restores the last few delivered lines of the same kind as the answer it is about to give. A line a companion answered is tagged with that companion, so a private exchange with one is never restored into a sibling's prompt.": "Обе стороны каждого разговора с аудиторией, для которой он был предназначен, секреты скрыты, ограничено по числу и возрасту; реплика старше срока исчезает из всех видов и из следующего сохранения, а пересозданный компаньон восстанавливает последние произнесённые реплики того же рода, что и ответ, который он собирается дать. Реплика, которую услышал один компаньон, помечается им, поэтому личный разговор с одним никогда не восстанавливается в подсказке его брата.",

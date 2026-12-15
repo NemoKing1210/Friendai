@@ -78,6 +78,47 @@ public class SocialOpeningTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void quietCrewKeepsOrdinaryNewsInTheJournalButCanRaiseImportantNews(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        runtime.socialDirector().setRoutineSpeech(owner.getUUID(), false);
+        var book = runtime.memory().book(owner.getUUID());
+        book.recordHappening(
+                owner.getUUID(),
+                new dev.friendai.foundation.social.Happening(
+                        dev.friendai.foundation.social.Happening.Kind.ADVANCEMENT,
+                        dev.friendai.foundation.social.Happening.Importance.HIGH,
+                        0,
+                        "advancement:quiet-crew",
+                        "you found the cave opening"));
+
+        h.runAfterDelay(80, () -> {
+            h.assertTrue(socialOpenings(script).isEmpty(), "quiet mode should leave ordinary news unspoken");
+            h.assertTrue(
+                    journalKeys(runtime, owner).contains("advancement:quiet-crew"), "the journal still has the fact");
+            book.recordHappening(
+                    owner.getUUID(),
+                    new dev.friendai.foundation.social.Happening(
+                            dev.friendai.foundation.social.Happening.Kind.DEATH,
+                            dev.friendai.foundation.social.Happening.Importance.HIGH,
+                            1,
+                            "death:quiet-crew",
+                            "you died to a skeleton"));
+            h.succeedWhen(() -> {
+                var openings = socialOpenings(script);
+                h.assertValueEqual(openingsAbout(openings, "you died to a skeleton"), 1, "important news can speak");
+                h.assertValueEqual(
+                        openingsAbout(openings, "you found the cave opening"), 0, "ordinary news stays quiet");
+            });
+        });
+    }
+
     @GameTest(maxTicks = 300)
     public void anAdvancementLandsInTheJournal(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

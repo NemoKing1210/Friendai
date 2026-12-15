@@ -55,7 +55,7 @@
   "friendai.companion.recovery_blocked": "Ich habe versucht, was ich kann, und stecke fest: %s. Was soll ich stattdessen versuchen?",
   "friendai.agent.plan_queued": "Alles klar, ich kümmere mich darum – ich sage dir, wie es läuft.",
   "friendai.agent.request_too_large": "Die Anfrage ist zu groß für das Modell (%s Token über dem Limit von %s). Kürze die Nachricht oder leere den Chat.",
-  "friendai.agent.step_limit": "Ich bin noch nicht fertig. Sag „weiter“, dann mache ich an dieser Stelle weiter.",
+  "friendai.agent.step_limit": "Ich bin da gerade nicht weitergekommen. Was soll ich als Nächstes tun?",
   "friendai.agent.reply_truncated": "Meine Antwort wurde abgeschnitten, bevor ich etwas tun konnte. Frag mich noch einmal, vielleicht in kleineren Stücken.",
 
   "friendai.command.stopped": "Gestoppt.",
@@ -1218,7 +1218,7 @@
   "friendai.team.started": "%s übernimmt den Trupp-Auftrag.",
   "friendai.team.report": "Der Trupp ist fertig: %s von %s gesammelt, %s fehlen, %s blockiert.",
   "friendai.team.delegation_done": "Der Trupp hat die zugewiesene Arbeit erledigt.",
-  "friendai.team.delegation_blocked": "Der Trupp hat erledigt, was möglich war; %s Zuweisung(en) blockiert.",
+  "friendai.team.delegation_blocked": "Bei %s hat nicht alles geklappt.",
   "friendai.team.stopped": "Der Trupp hat gestoppt.",
   "friendai.team.no_order": "Der Trupp hat keinen laufenden Auftrag.",
   "friendai.team.no_workers": "Kein Begleiter von dir ist frei für diese Arbeit.",

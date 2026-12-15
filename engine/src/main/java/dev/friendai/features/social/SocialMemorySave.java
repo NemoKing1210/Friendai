@@ -20,7 +20,7 @@ import java.util.Optional;
  * fields are ignored, and anything oversized, repeated or malformed yields an empty result so the caller starts clean
  * instead of trusting half a record.
  */
-public record SocialMemorySave(List<String> raised, Map<String, Integer> taste) {
+public record SocialMemorySave(List<String> raised, Map<String, Integer> taste, boolean routineSpeech) {
     /** Raised subjects kept, taken from the ring so the two bounds cannot drift apart. */
     public static final int MAX_RAISED = TopicRing.CAPACITY;
     /** Taste weights kept, taken from the taste model. */
@@ -40,6 +40,10 @@ public record SocialMemorySave(List<String> raised, Map<String, Integer> taste) 
         taste = Map.copyOf(taste);
     }
 
+    public SocialMemorySave(List<String> raised, Map<String, Integer> taste) {
+        this(raised, taste, true);
+    }
+
     /** The JSON payload carried by the owner record; keys are sorted so an unchanged state encodes identically. */
     public String encode() {
         JsonObject root = new JsonObject();
@@ -53,6 +57,9 @@ public record SocialMemorySave(List<String> raised, Map<String, Integer> taste) 
                 .sorted(Map.Entry.comparingByKey())
                 .forEach(entry -> weights.addProperty(entry.getKey(), entry.getValue()));
         root.add("taste", weights);
+        if (!routineSpeech) {
+            root.addProperty("routineSpeech", false);
+        }
         return root.toString();
     }
 
@@ -71,7 +78,13 @@ public record SocialMemorySave(List<String> raised, Map<String, Integer> taste) 
             if (taste == null) {
                 return Optional.empty();
             }
-            return Optional.of(new SocialMemorySave(raised, taste));
+            JsonElement speech = root.get("routineSpeech");
+            if (speech != null
+                    && (!speech.isJsonPrimitive()
+                            || !speech.getAsJsonPrimitive().isBoolean())) {
+                return Optional.empty();
+            }
+            return Optional.of(new SocialMemorySave(raised, taste, speech == null || speech.getAsBoolean()));
         } catch (RuntimeException e) {
             return Optional.empty();
         }

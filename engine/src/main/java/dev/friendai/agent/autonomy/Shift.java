@@ -1,10 +1,12 @@
 package dev.friendai.agent.autonomy;
 
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.List;
 
 /**
  * One stretch of free-time work: a goal the director (or a reflex) chose and the queue plan that carries it out.
  *
+ * @param companion the stable identity responsible for this shift, or absent in legacy saves
  * @param planId the queue plan, or zero while the planner is still thinking
  * @param reflex true when the shift was queued from a template without a model request
  * @param purpose one short phrase from the assessor's reasons: what this shift is for
@@ -23,7 +25,8 @@ public record Shift(
         NeedKind need,
         String purpose,
         String budget,
-        ShiftStopWhen stopWhen) {
+        ShiftStopWhen stopWhen,
+        CompanionId companion) {
 
     public Shift(
             long id,
@@ -47,7 +50,8 @@ public record Shift(
                 need,
                 ShiftContract.purpose(need),
                 ShiftContract.budget(startedMillis, deadlineMillis),
-                ShiftStopWhen.DONE);
+                ShiftStopWhen.DONE,
+                null);
     }
 
     public Shift {
@@ -63,6 +67,35 @@ public record Shift(
 
     public Shift withPlan(long plan) {
         return new Shift(
-                id, goal, criteria, why, plan, startedMillis, deadlineMillis, reflex, need, purpose, budget, stopWhen);
+                id,
+                goal,
+                criteria,
+                why,
+                plan,
+                startedMillis,
+                deadlineMillis,
+                reflex,
+                need,
+                purpose,
+                budget,
+                stopWhen,
+                companion);
+    }
+
+    Shift withCompanion(CompanionId identity) {
+        return new Shift(
+                id,
+                goal,
+                criteria,
+                why,
+                planId,
+                startedMillis,
+                deadlineMillis,
+                reflex,
+                need,
+                purpose,
+                budget,
+                stopWhen,
+                identity);
     }
 }

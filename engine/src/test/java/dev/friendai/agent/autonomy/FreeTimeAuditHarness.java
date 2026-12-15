@@ -318,11 +318,8 @@ final class FreeTimeAuditHarness {
         if (shift == null) {
             return;
         }
-        String before =
-                ProgressionLadder.evaluate(world.facts(shift.startedMillis())).stage();
         world.completed(shift.need(), success);
-        String after = ProgressionLadder.evaluate(world.facts(now)).stage();
-        ShiftOutcome.Result result = ShiftOutcome.of(shift, success, summary, before, after, "", now, settings);
+        ShiftOutcome.Result result = ShiftOutcome.of(shift, success, summary, "", now, settings);
         if (success) {
             failedNeeds.remove(shift.need());
         } else {

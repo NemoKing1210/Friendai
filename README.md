@@ -44,6 +44,8 @@ An open-source Fabric mod that adds an AI companion to Minecraft. Talk to it in 
 | Remember | Keeps owner-scoped memories, places, resource sightings, goals and trading notes. |
 | Speak | Answers in chat or by voice, and can speak replies with a local or cloud voice. |
 
+Ask any companion to stop routine reports or casual chatter and the whole crew will remember. You can still ask what they are doing, and they will speak up about important blockers. Ask them to chat again to restore casual conversation.
+
 ## Requirements
 
 - Minecraft **26.3**

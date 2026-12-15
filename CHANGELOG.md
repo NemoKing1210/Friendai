@@ -6,6 +6,21 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.252.0] - 2026-12-15
+
+### Added
+
+- Ask a companion to stop routine reports or casual chatter and the whole crew will remember. They still answer when spoken to and speak up about important events or blockers.
+
+### Changed
+
+- Teammates carry out successful delegated work quietly. Ask for the crew's progress to hear what each one actually gathered or delivered.
+
+### Fixed
+
+- A companion no longer calls out internal gear stages or promises to resume work when it ran out of time to answer.
+- Teammates no longer mark successful gathering as blocked or end another companion's ongoing free-time activity.
+
 ## [0.250.1] - 2026-12-15
 
 ### Fixed

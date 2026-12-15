@@ -1,5 +1,6 @@
 package dev.friendai.agent.coordination;
 
+import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.queue.Job;
 import dev.friendai.execution.queue.JobQueue;
@@ -193,11 +194,23 @@ public final class TeamAssignment {
         }
     }
 
-    /** One worker's measured share of the order, as a receipt reports it. */
-    public record Outcome(AssignmentRef ref, String itemId, int requested, int verified, boolean blocked) {
+    /** One worker's measured share, with the original category of evidence and any concrete blocker. */
+    public record Outcome(
+            AssignmentRef ref,
+            String itemId,
+            int requested,
+            int verified,
+            boolean blocked,
+            TaskWorkResult.Evidence evidence,
+            String blocker) {
+        public Outcome(AssignmentRef ref, String itemId, int requested, int verified, boolean blocked) {
+            this(ref, itemId, requested, verified, blocked, null, "");
+        }
+
         public Outcome {
             if (ref == null) throw new IllegalArgumentException("ref");
             itemId = itemId == null ? "" : itemId;
+            blocker = blocker == null ? "" : blocker;
             requested = Math.max(0, requested);
             verified = Math.max(0, Math.min(verified, requested));
         }
@@ -555,25 +568,36 @@ public final class TeamAssignment {
         if (ref == null || result == null) return List.of();
         List<Outcome> outcomes = new ArrayList<>(result.lines().size());
         for (TaskWorkResult.Line line : result.lines()) {
-            outcomes.add(new Outcome(ref, line.itemId(), line.requested(), line.verified(), blocked));
+            outcomes.add(new Outcome(
+                    ref, line.itemId(), line.requested(), line.verified(), blocked, line.evidence(), result.blocker()));
         }
         return outcomes;
     }
 
-    /** Sums per-assignment receipts into the order's aggregate result; workers are counted once each. */
+    /** A successful ordinary job can settle without a measured quantity; exact crew targets still need a receipt. */
+    public static List<Outcome> settled(
+            AssignmentRef ref, TaskDisposition disposition, TaskWorkResult work, boolean requiresReceipt) {
+        boolean blocked = disposition != TaskDisposition.SUCCESS;
+        List<Outcome> measured = receipts(ref, work, blocked);
+        if (!measured.isEmpty()) return measured;
+        return List.of(
+                new Outcome(ref, "", 0, 0, blocked || requiresReceipt, null, work == null ? "" : work.blocker()));
+    }
+
+    /** Sums the receipts, counting each worker and each blocked assignment only once. */
     public static Report summarize(List<Outcome> outcomes) {
         if (outcomes == null || outcomes.isEmpty()) return new Report(0, 0, 0, 0, 0);
         int requested = 0;
         int verified = 0;
-        int blocked = 0;
-        java.util.Set<CompanionId> workers = new java.util.LinkedHashSet<>();
+        java.util.Set<AssignmentRef> blocked = new java.util.HashSet<>();
+        java.util.Set<CompanionId> workers = new java.util.HashSet<>();
         for (Outcome outcome : outcomes) {
             requested += outcome.requested();
             verified += outcome.verified();
             workers.add(outcome.ref().worker());
-            if (outcome.blocked()) blocked++;
+            if (outcome.blocked()) blocked.add(outcome.ref());
         }
-        return new Report(requested, verified, Math.max(0, requested - verified), workers.size(), blocked);
+        return new Report(requested, verified, Math.max(0, requested - verified), workers.size(), blocked.size());
     }
 
     static UUID assignmentId(CompanionId worker, WorkTarget target) {

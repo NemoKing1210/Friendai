@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,26 +115,28 @@ class FreeTimeServiceTest {
 
     @Test
     void restoredShiftPlanIsKeptOnlyWhenTheExecutionPlanWasRestored() {
+        CompanionId worker = CompanionId.create();
         service.start(OWNER, FreeTime.Origin.COMMAND, "", 0);
-        service.beginShift(OWNER, "gather", List.of(), "", NeedKind.FARM, false, 1, 100);
+        service.beginShift(OWNER, worker, "gather", List.of(), "", NeedKind.FARM, false, 1, 100);
         service.linkPlan(OWNER, 42);
 
         assertEquals(
                 42,
-                service.reconcileRestoredPlan(OWNER, Set.of(42L)::contains)
+                service.reconcileRestoredPlan(OWNER, worker, Set.of(42L)::contains, 200)
                         .shift()
                         .planId());
-        assertNull(
-                service.reconcileRestoredPlan(OWNER, Set.<Long>of()::contains).shift());
-        assertTrue(service.reconcileRestoredPlan(OWNER, Set.<Long>of()::contains).history().stream()
+        assertNull(service.reconcileRestoredPlan(OWNER, worker, Set.<Long>of()::contains, 200)
+                .shift());
+        assertTrue(service.reconcileRestoredPlan(OWNER, worker, Set.<Long>of()::contains, 200).history().stream()
                 .anyMatch(record -> !record.success()));
     }
 
     @Test
     void restoredShiftWithoutAPlanIsClosedAsOrphaned() {
+        CompanionId worker = CompanionId.create();
         service.start(OWNER, FreeTime.Origin.COMMAND, "", 0);
-        service.beginShift(OWNER, "gather", List.of(), "", NeedKind.FARM, false, 1, 100);
-        FreeTime reconciled = service.reconcileRestoredPlan(OWNER, ignored -> false, 200);
+        service.beginShift(OWNER, worker, "gather", List.of(), "", NeedKind.FARM, false, 1, 100);
+        FreeTime reconciled = service.reconcileRestoredPlan(OWNER, worker, ignored -> false, 200);
 
         assertNull(reconciled.shift());
         assertEquals(1, reconciled.history().size());
@@ -147,13 +150,14 @@ class FreeTimeServiceTest {
 
     @Test
     void aRunningShiftSurvivesARestartWithItsPurposeAndRemainingBudget() {
+        CompanionId worker = CompanionId.create();
         service.start(OWNER, FreeTime.Origin.IDLE, "focus on iron", 600_000);
-        service.beginShift(OWNER, "mine iron", List.of(), "", NeedKind.GEAR, false, 600_000, 900_000);
+        service.beginShift(OWNER, worker, "mine iron", List.of(), "", NeedKind.GEAR, false, 600_000, 900_000);
         service.linkPlan(OWNER, 42);
 
         FreeTimeService restarted = new FreeTimeService(repository);
         Shift restored = restarted
-                .reconcileRestoredPlan(OWNER, Set.of(42L)::contains, 840_000)
+                .reconcileRestoredPlan(OWNER, worker, Set.of(42L)::contains, 840_000)
                 .shift();
 
         assertNotNull(restored, "a shift whose plan came back is resumed, not dropped");
@@ -163,26 +167,27 @@ class FreeTimeServiceTest {
         assertEquals(ShiftStopWhen.DONE, restored.stopWhen());
         assertEquals(60_000L, restored.deadlineMillis() - 840_000, "only the budget it had left remains");
         assertEquals("focus on iron", restarted.state(OWNER).wish());
-        assertTrue(restarted.takePendingReport(OWNER).isEmpty(), "a resumed shift has nothing to report");
     }
 
     @Test
-    void aRestoredShiftWhosePlanIsGoneEndsAsAWorkConflictAndSaysWhy() {
+    void onlyTheShiftCompanionsQueueCanDeclareAPlanMissing() {
+        CompanionId worker = CompanionId.create();
         service.start(OWNER, FreeTime.Origin.IDLE, "", 600_000);
-        service.beginShift(OWNER, "mine iron", List.of(), "", NeedKind.GEAR, false, 600_000, 900_000);
+        service.beginShift(OWNER, worker, "mine iron", List.of(), "", NeedKind.GEAR, false, 600_000, 900_000);
         service.linkPlan(OWNER, 42);
 
         FreeTimeService restarted = new FreeTimeService(repository);
-        FreeTime ended = restarted.reconcileRestoredPlan(OWNER, ignored -> false, 840_000);
+        FreeTime siblingRestored =
+                restarted.reconcileRestoredPlan(OWNER, CompanionId.create(), ignored -> false, 830_000);
+        assertEquals(42, siblingRestored.shift().planId());
+        assertTrue(siblingRestored.history().isEmpty());
+
+        FreeTime ended = restarted.reconcileRestoredPlan(OWNER, worker, ignored -> false, 840_000);
 
         assertNull(ended.shift(), "the recorded shift is not resumed honestly");
         ShiftRecord record = ended.history().getFirst();
         assertEquals(ShiftStopWhen.WORK_CONFLICTS, record.stopWhen());
         assertEquals(FreeTimeService.ORPHANED_SHIFT, record.summary());
-        var report = restarted.takePendingReport(OWNER).orElseThrow();
-        assertEquals("friendai.freetime.shift_report.failed", report.key());
-        assertTrue(report.args().isEmpty());
-        assertTrue(restarted.takePendingReport(OWNER).isEmpty(), "the report is said once");
     }
 
     @Test

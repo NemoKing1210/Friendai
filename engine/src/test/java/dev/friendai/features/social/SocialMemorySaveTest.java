@@ -25,6 +25,17 @@ class SocialMemorySaveTest {
     }
 
     @Test
+    void quietPreferenceRoundTripsAndOldRecordsDefaultToConversation() {
+        var quiet = new SocialMemorySave(List.of("a subject"), Map.of("a subject", 2), false);
+        assertEquals(quiet, SocialMemorySave.decode(quiet.encode()).orElseThrow());
+
+        var old = SocialMemorySave.decode("{\"raised\":[],\"taste\":{}}").orElseThrow();
+        assertTrue(old.routineSpeech());
+        assertTrue(SocialMemorySave.decode("{\"raised\":[],\"taste\":{},\"routineSpeech\":1}")
+                .isEmpty());
+    }
+
+    @Test
     void unknownFieldsAreIgnoredRatherThanRejected() {
         String saved = "{\"raised\":[\"a subject\"],\"taste\":{\"a subject\":2},\"future\":{\"x\":[1,2]}}";
         SocialMemorySave decoded = SocialMemorySave.decode(saved).orElseThrow();

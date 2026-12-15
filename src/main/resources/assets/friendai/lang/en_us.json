@@ -55,7 +55,7 @@
   "friendai.companion.recovery_blocked": "I've tried what I can and I'm stuck: %s. What should I try instead?",
   "friendai.agent.plan_queued": "Alright, I'm on it — I'll tell you how it goes.",
   "friendai.agent.request_too_large": "That request is too large for the model (%s tokens over a %s token limit). Shorten the message or clear the chat.",
-  "friendai.agent.step_limit": "I haven't finished that yet. Say \"continue\" and I'll pick up where I left off.",
+  "friendai.agent.step_limit": "I got a bit stuck there. What would you like me to do next?",
   "friendai.agent.reply_truncated": "My answer got cut off before I could do anything. Ask me again, maybe in smaller pieces.",
 
   "friendai.command.stopped": "Stopped.",
@@ -1218,7 +1218,7 @@
   "friendai.team.started": "%s takes the crew order.",
   "friendai.team.report": "The crew finished: %s of %s collected, %s missing, %s blocked.",
   "friendai.team.delegation_done": "The team finished the assigned work.",
-  "friendai.team.delegation_blocked": "The team finished what it could; %s assignment(s) blocked.",
+  "friendai.team.delegation_blocked": "Things didn’t quite work out for %s.",
   "friendai.team.stopped": "The crew stopped.",
   "friendai.team.no_order": "The crew has no active order.",
   "friendai.team.no_workers": "No companion of yours is free to take that work.",

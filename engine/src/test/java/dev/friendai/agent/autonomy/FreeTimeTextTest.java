@@ -1,6 +1,7 @@
 package dev.friendai.agent.autonomy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
@@ -94,15 +95,15 @@ class FreeTimeTextTest {
                 "friendai.freetime.shift_report.scaffold_needed",
                 FreeTimeText.shiftFailureMessage(
                                 "I need 1 blocks of dirt or cobblestone to climb the oak tree, I have 0 in 1 ticks")
+                        .orElseThrow()
                         .key());
         assertEquals(
                 "friendai.freetime.shift_report.food_not_found",
                 FreeTimeText.shiftFailureMessage("I can't find any food here: no food in chests, no crops, no animals "
                                 + "and no way to fish")
+                        .orElseThrow()
                         .key());
-        assertEquals(
-                "friendai.freetime.shift_report.failed",
-                FreeTimeText.shiftFailureMessage("unrecognized failure").key());
+        assertTrue(FreeTimeText.shiftFailureMessage("unrecognized failure").isEmpty());
     }
 
     @Test
@@ -111,13 +112,15 @@ class FreeTimeTextTest {
                 "friendai.freetime.shift_report.support_needed",
                 FreeTimeText.shiftFailureMessage(
                                 "-5 84 31 needs a block at -5 79 31 that the blueprint does not provide in 3 ticks")
+                        .orElseThrow()
                         .key());
     }
 
     @Test
     void aPlaceThatStoppedTheWorkIsNamed() {
         var message = FreeTimeText.shiftFailureMessage("there is no clear side to climb the spruce tree at -1 80 46: "
-                + "the foot of the climb at -2 73 45 is inside the mine place \"mine\" (r=32) in 2 ticks");
+                        + "the foot of the climb at -2 73 45 is inside the mine place \"mine\" (r=32) in 2 ticks")
+                .orElseThrow();
         assertEquals("friendai.freetime.shift_report.place_protected", message.key());
         assertEquals(List.of("mine"), message.args());
     }
@@ -128,6 +131,7 @@ class FreeTimeTextTest {
                 "friendai.freetime.shift_report.tree_unreachable",
                 FreeTimeText.shiftFailureMessage("there is no clear side to climb the spruce tree at -8 79 42: "
                                 + "minecraft:dirt blocks the climb at -7 76 41 in 2 ticks")
+                        .orElseThrow()
                         .key());
     }
 

@@ -44,6 +44,17 @@ class ConversationCadenceTest {
     }
 
     @Test
+    void ordinarySmallTalkWaitsForALullAfterEitherSpeaker() {
+        ConversationCadence cadence = new ConversationCadence();
+        cadence.ownerSpoke(100);
+        assertFalse(cadence.mayOpenTopic(250));
+        cadence.companionSpoke(310);
+        assertTrue(cadence.maySpeak(ConversationCadence.Scene.FREE, 450), "important news can still speak");
+        assertFalse(cadence.mayOpenTopic(450));
+        assertTrue(cadence.mayOpenTopic(510));
+    }
+
+    @Test
     void aSceneGapAndTheOwnersQuietWindowSilenceTheCompanion() {
         ConversationCadence cadence = new ConversationCadence();
         cadence.ownerSpoke(100);

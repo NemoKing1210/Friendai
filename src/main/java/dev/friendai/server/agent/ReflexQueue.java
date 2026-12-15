@@ -41,9 +41,6 @@ final class ReflexQueue {
                 Map<String, TaskToolDefinition> tools,
                 Runnable recordStart);
 
-        /** The stage a shift started from no longer applies. */
-        void stageCleared(UUID owner);
-
         void factsInvalidated(UUID owner);
     }
 
@@ -83,7 +80,16 @@ final class ReflexQueue {
         boolean shelter = need.kind() == NeedKind.SHELTER || need.kind() == NeedKind.SURVIVE;
         int minutes = shelter ? FreeTimeDriver.SHELTER_MINUTES : s.shiftMinutes();
         long deadline = nowMillis + minutes * 60_000L;
-        service.beginShift(owner, need.text(), List.of(), "", need.kind(), true, nowMillis, deadline);
+        service.beginShift(
+                owner,
+                companion.companionId().orElseThrow(),
+                need.text(),
+                List.of(),
+                "",
+                need.kind(),
+                true,
+                nowMillis,
+                deadline);
         // The start record is written before the enqueue: the plan's first task may begin on the same tick.
         brains.logFreeTime(FreeTimeLogEvents.start(
                 owner,
@@ -109,8 +115,6 @@ final class ReflexQueue {
                     ""));
             return false;
         }
-        host.stageCleared(owner);
-        service.linkPlan(owner, plan.get());
         host.factsInvalidated(owner);
         return true;
     }

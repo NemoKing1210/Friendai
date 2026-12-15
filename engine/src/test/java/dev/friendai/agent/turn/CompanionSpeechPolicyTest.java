@@ -40,6 +40,21 @@ class CompanionSpeechPolicyTest {
     }
 
     @Test
+    void quietCrewStillAnswersQuestionsAndReportsBlockers() {
+        var complete = new BrainEvent.PlanFinished(9, "shelter", true, "built");
+        var blocked = new BrainEvent.PlanBlocked(9, "shelter", 7, "build", "missing a door", 1);
+        var smallTalk = new BrainEvent.SocialOpening(
+                BrainEvent.SocialOpening.Urgency.ORDINARY, List.of(), "What should we build?", true);
+        var urgent = new BrainEvent.SocialOpening(
+                BrainEvent.SocialOpening.Urgency.HIGH, List.of("you died to a creeper"), "", false);
+
+        assertFalse(CompanionSpeechPolicy.maySpeak(List.of(complete, smallTalk), false, false));
+        assertTrue(CompanionSpeechPolicy.maySpeak(List.of(blocked), false, false));
+        assertTrue(CompanionSpeechPolicy.maySpeak(List.of(urgent), false, false));
+        assertTrue(CompanionSpeechPolicy.maySpeak(List.of(complete), true, false));
+    }
+
+    @Test
     void cancelledTaskKeepsItsTraceWithoutStartingAModelTurn() {
         BrainEvent event = new BrainEvent.TaskCancelled(3, "mine_blocks", "stopped");
         assertFalse(CompanionSpeechPolicy.needsModelTurn(event));

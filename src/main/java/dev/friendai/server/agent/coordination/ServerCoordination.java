@@ -455,16 +455,21 @@ public final class ServerCoordination {
             }
             return result;
         }
-        long jobId = newJob(worker, before, name);
-        if (jobId < 1) {
+        Job job = newJob(worker, before, name);
+        if (job == null) {
             if (created && run.refs.isEmpty()) {
                 teamRuns.remove(owner);
             }
             return ToolResult.error("that tool did not queue a job");
         }
+        // A task which failed during synchronous activation was never admitted as team work.
+        if (JobQueue.terminal(job)) {
+            if (created) teamRuns.remove(owner);
+            return ToolResult.error(job.result());
+        }
         run.refs.put(
-                new JobKey(target.id(), jobId),
-                new TeamAssignment.AssignmentRef(java.util.UUID.randomUUID(), target.id(), jobId));
+                new JobKey(target.id(), job.id()),
+                new TeamAssignment.AssignmentRef(UUID.randomUUID(), target.id(), job.id()));
         return ToolResult.ok("assigned " + name + " to " + target.name());
     }
 
@@ -500,25 +505,22 @@ public final class ServerCoordination {
             if (last == null) {
                 return text.append("\nNo active team plan.").toString();
             }
-            return text.append("\nLast team plan: ")
-                    .append(last.report().verified())
-                    .append(" verified, ")
-                    .append(last.report().remaining())
-                    .append(" missing, ")
-                    .append(last.report().blocked())
-                    .append(" blocked.")
-                    .toString();
+            text.append("\nLast team plan: ").append(last.report().complete() ? "finished." : "some work remains.");
+            appendOutcomes(text, last.outcomes(), MAX_STATUS_ROWS);
+            return text.toString();
         }
         text.append(run.delegated ? "\nTeam plan (delegated): " : "\nTeam plan (crew order): ")
                 .append(run.refs.size())
                 .append(" running, ")
-                .append(run.outcomes.size())
+                .append(run.outcomes.stream()
+                        .map(TeamAssignment.Outcome::ref)
+                        .distinct()
+                        .count())
                 .append(" settled.");
         rows = 0;
         for (JobKey key : run.refs.keySet()) {
             if (rows++ == MAX_STATUS_ROWS) {
-                text.append("\n- more assignments not shown");
-                break;
+                return text.append("\n- more assignments not shown").toString();
             }
             text.append("\n- ")
                     .append(nameOf(key.worker()))
@@ -526,20 +528,31 @@ public final class ServerCoordination {
                     .append(key.jobId())
                     .append(" running");
         }
-        for (TeamAssignment.Outcome outcome : run.outcomes) {
-            if (rows++ == MAX_STATUS_ROWS) {
+        appendOutcomes(text, run.outcomes, MAX_STATUS_ROWS - rows);
+        return text.toString();
+    }
+
+    private void appendOutcomes(StringBuilder text, List<TeamAssignment.Outcome> outcomes, int limit) {
+        for (TeamAssignment.Outcome outcome : outcomes) {
+            if (limit-- <= 0) {
+                text.append("\n- more results not shown");
                 break;
             }
-            text.append("\n- ")
-                    .append(nameOf(outcome.ref().worker()))
-                    .append(": ")
-                    .append(outcome.verified())
-                    .append('/')
-                    .append(outcome.requested())
-                    .append(" verified")
-                    .append(outcome.blocked() ? " (blocked)" : "");
+            text.append("\n- ").append(nameOf(outcome.ref().worker())).append(": ");
+            if (outcome.evidence() == null) {
+                text.append(outcome.blocked() ? "could not finish" : "finished");
+            } else {
+                text.append(outcome.verified())
+                        .append('/')
+                        .append(outcome.requested())
+                        .append(' ')
+                        .append(outcome.itemId())
+                        .append(' ')
+                        .append(outcome.evidence().label());
+                if (outcome.blocked()) text.append(" (blocked)");
+            }
+            if (!outcome.blocker().isBlank()) text.append(" — ").append(outcome.blocker());
         }
-        return text.toString();
     }
 
     /**
@@ -593,13 +606,13 @@ public final class ServerCoordination {
     }
 
     /** A task tool that queued one new job in this call; never a settled row from before it. */
-    private static long newJob(CompanionEntity worker, Set<Long> before, String tool) {
+    private static Job newJob(CompanionEntity worker, Set<Long> before, String tool) {
         for (Job job : worker.executionCoordinator().queue().jobs()) {
             if (!before.contains(job.id()) && tool.equals(job.tool())) {
-                return job.id();
+                return job;
             }
         }
-        return -1;
+        return null;
     }
 
     /** One shared per-tick admission call per pending owner; each granted assignment starts on its worker's queue. */
@@ -693,35 +706,26 @@ public final class ServerCoordination {
     }
 
     /**
-     * One worker's settled job, from the production task sink. A result this run did not create is ignored; when the
-     * last assignment settles, one aggregate line reports the whole order.
+     * Records one worker's job and returns whether the team owns its outcome. The task sink can then keep the job in
+     * history without opening a second owner-facing turn for it.
      */
-    public void onTeamJobFinished(
+    public boolean onTeamJobFinished(
             UUID owner,
             CompanionId worker,
             long jobId,
             TaskDisposition disposition,
             Optional<TaskWorkResult> workResult) {
-        if (owner == null || worker == null) {
-            return;
-        }
+        if (owner == null || worker == null) return false;
         TeamRun run = teamRuns.get(owner);
-        if (run == null) {
-            return;
-        }
+        if (run == null) return false;
         TeamAssignment.AssignmentRef ref = run.refs.remove(new JobKey(worker, jobId));
-        if (ref == null) {
-            return;
-        }
-        if (disposition == TaskDisposition.SUCCESS && workResult.isPresent()) {
-            run.outcomes.addAll(TeamAssignment.receipts(ref, workResult.get(), false));
-        } else {
-            run.outcomes.add(new TeamAssignment.Outcome(ref, "", 0, 0, true));
-        }
+        if (ref == null) return false;
+        run.outcomes.addAll(TeamAssignment.settled(ref, disposition, workResult.orElse(null), !run.delegated));
         if (run.pending.isEmpty() && run.refs.isEmpty()) {
             teamRuns.remove(owner);
             finish(run);
         }
+        return true;
     }
 
     /**
@@ -760,11 +764,15 @@ public final class ServerCoordination {
         TeamAssignment.Report report = reportOf(run);
         int blocked = report.blocked();
         if (run.delegated) {
-            send(
-                    run.owner,
-                    blocked == 0
-                            ? Component.translatable("friendai.team.delegation_done")
-                            : Component.translatable("friendai.team.delegation_blocked", blocked));
+            if (!report.complete()) {
+                List<String> workers = run.outcomes.stream()
+                        .filter(outcome -> outcome.blocked() || !outcome.complete())
+                        .map(outcome -> outcome.ref().worker())
+                        .distinct()
+                        .map(this::nameOf)
+                        .toList();
+                send(run.owner, Component.translatable("friendai.team.delegation_blocked", String.join(", ", workers)));
+            }
         } else {
             send(
                     run.owner,

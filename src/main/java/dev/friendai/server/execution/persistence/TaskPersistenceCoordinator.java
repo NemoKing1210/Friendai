@@ -429,10 +429,19 @@ public final class TaskPersistenceCoordinator {
     public void reconcileFreeTimePlan(CompanionEntity companion) {
         UUID owner = companion.ownerUuid();
         if (owner == null || companion.level().getServer() == null) return;
-        freeTime.reconcileRestoredPlan(owner, id -> {
-            var status = companion.executionCoordinator().queue().planStatus(id);
-            return status == dev.friendai.execution.queue.PlanStatus.ACTIVE
-                    || status == dev.friendai.execution.queue.PlanStatus.NEEDS_DECISION;
-        });
+        freeTime.reconcileRestoredPlan(
+                owner,
+                companion.companionId().orElse(null),
+                id -> {
+                    var queue = companion.executionCoordinator().queue();
+                    var status = queue.planStatus(id);
+                    return (status == dev.friendai.execution.queue.PlanStatus.ACTIVE
+                                    || status == dev.friendai.execution.queue.PlanStatus.NEEDS_DECISION)
+                            && queue.plan(id)
+                                    .map(plan -> plan.goal()
+                                            .startsWith(dev.friendai.agent.autonomy.AutonomousWork.PLAN_PREFIX))
+                                    .orElse(false);
+                },
+                System.currentTimeMillis());
     }
 }

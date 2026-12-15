@@ -257,6 +257,19 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             }
 
             @Override
+            public boolean chatterAvailable() {
+                return true;
+            }
+
+            @Override
+            public void setRoutineSpeech(UUID owner, boolean enabled) {
+                dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                        .orElseThrow(() -> new IllegalArgumentException("The crew is not available."))
+                        .socialDirector()
+                        .setRoutineSpeech(owner, enabled);
+            }
+
+            @Override
             public DebugLog log(UUID owner) {
                 return debug.logOf(owner);
             }
@@ -366,7 +379,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 freeTime,
                 goals,
                 this::entryFor,
-                owner -> primarySession(owner).orElse(null),
+                body -> sessionFor(body).orElse(null),
                 sessions::snapshot,
                 (session, event) -> post(session.owner(), session.id(), event));
         reload(initial);
@@ -470,8 +483,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return plannersFacade.propose(owner, input, autonomous, cancelled);
     }
     /** Creates the owner's brain if it does not exist yet, so its task listener is installed. */
-    void ensureBrain(UUID owner) {
-        entryFor(owner);
+    void ensureBrain(CompanionEntity companion) {
+        entryFor(companion);
     }
     /** Runs on the server thread, the way late brain work hops back. */
     void onServerThread(Runnable task) {
@@ -889,7 +902,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         // The session outlives its brain (it holds the collected facts), so an empty session says nothing about
         // whether a body is left; the loaded roster does. With none left, a planner answer still in flight has no
         // body it could ever reach.
-        if (CompanionManager.get(server).loadedForOwner(owner).isEmpty()) freeTime.onCompanionInvalidated(owner);
+        if (CompanionManager.get(server).loadedForOwner(owner).isEmpty()) {
+            freeTime.onCompanionInvalidated(owner);
+        } else {
+            freeTime.onCompanionInvalidated(owner, id);
+        }
     }
 
     /** Invalidates every body's entity-bound work; used where the replacement's identity is not known. */
@@ -1252,7 +1269,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     /** An owner's stop or follow order also ends free time: both mean "leave your own work". */
     private dev.friendai.execution.tool.ToolExecutor endsFreeTime(
-            UUID owner, dev.friendai.execution.tool.ToolExecutor inner) {
+            UUID owner, CompanionEntity companion, dev.friendai.execution.tool.ToolExecutor inner) {
         return new dev.friendai.execution.tool.ToolExecutor() {
             @Override
             public List<ToolSpec> specs(AccessLevel access) {
@@ -1261,9 +1278,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
             @Override
             public ToolResult execute(ToolCall call, Caller caller) {
-                Optional<String> refused = freeTime.refusalDuringShift(owner, call.name());
+                Optional<String> refused = freeTime.refusalDuringShift(owner, companion, call.name());
                 if (refused.isEmpty()) {
-                    refused = freeTime.refusalDuringChoice(owner, call.name());
+                    refused = freeTime.refusalDuringChoice(owner, companion, call.name());
                 }
                 if (refused.isPresent()) {
                     return ToolResult.error(refused.get());
@@ -1399,7 +1416,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         config.chat.guestCooldownMs),
                 () -> gateways.main(session),
                 new DiagnosticToolExecutor(
-                        endsFreeTime(owner, tools.bind(companion)), debugObserver, companion.executionCoordinator()),
+                        endsFreeTime(owner, companion, tools.bind(companion)),
+                        debugObserver,
+                        companion.executionCoordinator()),
                 new CompanionPerception(companion, perceptionContext),
                 effective,
                 scheduler,
@@ -1577,6 +1596,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 .orElse(""),
                         companion.companionId().orElse(null))));
         brain.setPlannerPort(plannersFacade.portFor(owner, companion, session));
+        brain.setAllowRoutineSpeech(() -> dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                .map(runtime -> runtime.socialDirector().allowsRoutineSpeech(owner))
+                .orElse(true));
         brain.setAgentSettings(() -> new dev.friendai.agent.turn.AgentSettings(
                 config.agent.toolRouting,
                 dev.friendai.agent.turn.AgentSettings.Autonomy.parse(config.agent.autonomy),
@@ -1672,6 +1694,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     TaskToolRuntime.principalStepFactory(definition, principal, args), definition.creativeSensitive()));
         });
         companion.executionCoordinator().setEventSink(new TaskEventSink() {
+            private long teamExecution;
+            private long teamJob;
+
             @Override
             public void onFinished(int id, String toolName, TaskStatus status, String summary) {
                 onFinished(id, 0, toolName, status, summary);
@@ -1711,7 +1736,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     long execution) {
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.finish; this callback keeps history and speech only.
-                record.accept(new TaskRecord(id, toolName, disposition, summary));
+                record.accept(new TaskRecord(id, toolName, disposition, summary, workResult));
                 boolean ok = disposition == TaskDisposition.SUCCESS;
                 if (ok && companion.owner().isPresent()) {
                     // A direct job that succeeded while the owner was there is shared work; a free-time shift is a
@@ -1725,19 +1750,19 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 .mapToLong(dev.friendai.agent.goal.Goal::id)
                                 .findFirst()
                                 .orElse(0);
+                String extra = agent.extra(disposition, execution, planId, toolName, summary, workResult);
+                boolean delegated = teamJob > 0 && (execution > 0 ? teamExecution == execution : teamJob == id);
+                if (delegated) {
+                    teamJob = 0;
+                    teamExecution = 0;
+                    return;
+                }
                 postFromSession(
                         session,
                         companion,
                         owner,
                         new BrainEvent.TaskFinished(
-                                id,
-                                planId,
-                                goalId,
-                                toolName,
-                                disposition,
-                                summary,
-                                agent.extra(disposition, execution, planId, toolName, summary, workResult),
-                                workResult));
+                                id, planId, goalId, toolName, disposition, summary, extra, workResult));
             }
 
             @Override
@@ -1787,10 +1812,15 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     Optional<TaskWorkResult> workResult) {
                 // A crew order's jobs are ordinary direct jobs; the team report needs their verified receipts even
                 // when this body's conversation is no longer the current one.
-                dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
-                        .ifPresent(runtime -> runtime.coordination()
+                boolean delegated = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                        .map(runtime -> runtime.coordination()
                                 .onTeamJobFinished(
-                                        owner, companion.companionId().orElse(null), jobId, disposition, workResult));
+                                        owner, companion.companionId().orElse(null), jobId, disposition, workResult))
+                        .orElse(false);
+                if (planId == 0) {
+                    teamJob = delegated ? jobId : 0;
+                    teamExecution = delegated ? execution : 0;
+                }
                 if (!isCurrent(session, companion)) return;
                 if (planId != 0) { // direct jobs are recorded through onFinished/onCancelled
                     record.accept(new TaskRecord((int) jobId, toolName, disposition, summary, workResult));

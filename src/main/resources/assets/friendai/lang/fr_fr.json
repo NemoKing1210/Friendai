@@ -55,7 +55,7 @@
   "friendai.companion.recovery_blocked": "J'ai essayé ce que je peux et je reste bloqué : %s. Qu'est-ce que j'essaie à la place ?",
   "friendai.agent.plan_queued": "D'accord, je m'en occupe et je te raconte comment ça se passe.",
   "friendai.agent.request_too_large": "La demande est trop volumineuse pour le modèle (%s jetons au-dessus d'une limite de %s). Raccourcis le message ou vide le chat.",
-  "friendai.agent.step_limit": "Je n'ai pas encore fini. Dis « continue » et je reprends là où j'en étais.",
+  "friendai.agent.step_limit": "J’ai un peu calé. Qu’est-ce que tu veux que je fasse maintenant ?",
   "friendai.agent.reply_truncated": "Ma réponse a été coupée avant que je puisse faire quoi que ce soit. Redemande-moi, peut-être en plusieurs fois.",
 
   "friendai.command.stopped": "Arrêté.",
@@ -1218,7 +1218,7 @@
   "friendai.team.started": "%s prend la commande de l'équipe.",
   "friendai.team.report": "L'équipe a terminé : %s sur %s récoltés, %s manquants, %s bloqués.",
   "friendai.team.delegation_done": "L'équipe a terminé le travail assigné.",
-  "friendai.team.delegation_blocked": "L'équipe a fait ce qu'elle a pu ; %s tâche(s) bloquée(s).",
+  "friendai.team.delegation_blocked": "Tout ne s’est pas passé comme prévu pour %s.",
   "friendai.team.stopped": "L'équipe s'est arrêtée.",
   "friendai.team.no_order": "L'équipe n'a pas de commande active.",
   "friendai.team.no_workers": "Aucun de vos compagnons n'est libre pour ce travail.",

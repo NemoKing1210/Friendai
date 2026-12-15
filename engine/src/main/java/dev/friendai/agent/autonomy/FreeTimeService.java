@@ -1,12 +1,11 @@
 package dev.friendai.agent.autonomy;
 
-import dev.friendai.foundation.text.UserMessage;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.LongPredicate;
 import java.util.function.UnaryOperator;
@@ -22,8 +21,6 @@ public final class FreeTimeService {
     private final FreeTimeRepository repository;
     private final Map<UUID, FreeTime> states = new HashMap<>();
     private final Map<UUID, Long> lastEnd = new HashMap<>();
-    /** End reports the driver has not said yet, written when a restored shift could not be resumed. */
-    private final Map<UUID, UserMessage> pendingReports = new HashMap<>();
 
     public FreeTimeService(FreeTimeRepository repository) {
         this.repository = repository;
@@ -125,8 +122,22 @@ public final class FreeTimeService {
             boolean reflex,
             long now,
             long deadline) {
+        return beginShift(owner, null, goal, criteria, why, need, reflex, now, deadline);
+    }
+
+    public FreeTime beginShift(
+            UUID owner,
+            CompanionId companion,
+            String goal,
+            List<String> criteria,
+            String why,
+            NeedKind need,
+            boolean reflex,
+            long now,
+            long deadline) {
         return update(owner, s -> {
-            Shift shift = new Shift(s.nextShiftId(), goal, criteria, why, 0, now, deadline, reflex, need);
+            Shift shift = new Shift(s.nextShiftId(), goal, criteria, why, 0, now, deadline, reflex, need)
+                    .withCompanion(companion);
             return copy(
                     s,
                     s.on(),
@@ -139,6 +150,25 @@ public final class FreeTimeService {
                     s.history(),
                     s.cooldownUntil());
         });
+    }
+
+    /** Binds a legacy shift after the server found its plan on one unambiguous loaded body. */
+    public FreeTime adoptShift(UUID owner, CompanionId companion) {
+        return update(
+                owner,
+                s -> s.shift() == null || s.shift().companion() != null
+                        ? s
+                        : copy(
+                                s,
+                                s.on(),
+                                s.origin(),
+                                s.wish(),
+                                s.sinceMillis(),
+                                s.shift().withCompanion(companion),
+                                s.awaitingChoice(),
+                                s.nextShiftId(),
+                                s.history(),
+                                s.cooldownUntil()));
     }
 
     public FreeTime linkPlan(UUID owner, long planId) {
@@ -229,26 +259,21 @@ public final class FreeTimeService {
         return next;
     }
 
-    /** Reconciles the saved shift only after its execution queue has finished restoring. */
-    public FreeTime reconcileRestoredPlan(UUID owner, LongPredicate restoredPlanExists) {
-        return reconcileRestoredPlan(owner, restoredPlanExists, System.currentTimeMillis());
-    }
-
-    public FreeTime reconcileRestoredPlan(UUID owner, LongPredicate restoredPlanExists, long nowMillis) {
+    /**
+     * Reconciles a bound shift only after its own queue has restored. A legacy shift can refer to any body's
+     * queue, so the server will identify its companion once the loaded queues can be considered together.
+     */
+    public FreeTime reconcileRestoredPlan(
+            UUID owner, CompanionId companion, LongPredicate restoredPlanExists, long nowMillis) {
         FreeTime current = state(owner);
-        if (current.shift() == null
-                || current.shift().planId() != 0
-                        && restoredPlanExists.test(current.shift().planId())) return current;
-        String summary = ORPHANED_SHIFT;
-        FreeTime ended = finishShift(owner, false, summary, nowMillis, ShiftStopWhen.WORK_CONFLICTS);
-        // The driver says this once the companion is loaded, so a restart still reports what it gave up on.
-        pendingReports.put(owner, UserMessage.of("friendai.freetime.shift_report.failed"));
-        return ended;
-    }
-
-    /** The report for a shift ended during restore, taken once so it is said at most once. */
-    public Optional<UserMessage> takePendingReport(UUID owner) {
-        return Optional.ofNullable(pendingReports.remove(owner));
+        Shift shift = current.shift();
+        if (shift == null
+                || companion == null
+                || !companion.equals(shift.companion())
+                || shift.planId() != 0 && restoredPlanExists.test(shift.planId())) {
+            return current;
+        }
+        return finishShift(owner, false, ORPHANED_SHIFT, nowMillis, ShiftStopWhen.WORK_CONFLICTS);
     }
 
     private static List<ShiftRecord> withRecord(

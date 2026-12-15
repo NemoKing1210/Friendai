@@ -14,6 +14,7 @@ import dev.friendai.agent.coordination.TeamAssignment.TeamOrder;
 import dev.friendai.agent.coordination.TeamAssignment.WorkTarget;
 import dev.friendai.agent.coordination.TeamAssignment.WorkerFacts;
 import dev.friendai.agent.coordination.TeamAssignment.Workload;
+import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.queue.Job;
 import dev.friendai.execution.queue.JobState;
@@ -182,6 +183,43 @@ final class TeamAssignmentTest {
 
         assertTrue(report.complete());
         assertEquals(0, report.remaining());
+    }
+
+    @Test
+    void successfulUnmeasuredWorkSettlesWithoutInventingAQuantityOrABlocker() {
+        TeamAssignment.AssignmentRef ref = new TeamAssignment.AssignmentRef(UUID.randomUUID(), id(1), 7);
+
+        TeamAssignment.Report ordinary =
+                TeamAssignment.summarize(TeamAssignment.settled(ref, TaskDisposition.SUCCESS, null, false));
+        assertTrue(ordinary.complete());
+        assertEquals(0, ordinary.verified());
+        assertEquals(1, ordinary.workers());
+        assertEquals(0, ordinary.blocked());
+        assertFalse(
+                TeamAssignment.summarize(TeamAssignment.settled(ref, TaskDisposition.SUCCESS, null, true))
+                        .complete(),
+                "an exact-target assignment without a receipt cannot be claimed as complete");
+    }
+
+    @Test
+    void oneBlockedAssignmentKeepsEveryMeasuredEffectButCountsTheBlockerOnce() {
+        TeamAssignment.AssignmentRef ref = new TeamAssignment.AssignmentRef(UUID.randomUUID(), id(1), 7);
+        TaskWorkResult receipt = new TaskWorkResult(
+                List.of(
+                        new TaskWorkResult.Line("minecraft:oak_log", 10, 6, TaskWorkResult.Evidence.CARRIED),
+                        new TaskWorkResult.Line("minecraft:birch_log", 5, 0, TaskWorkResult.Evidence.HANDED_OVER)),
+                "partial",
+                "cannot reach the recipient",
+                "meet closer to the recipient");
+
+        List<Outcome> outcomes = TeamAssignment.settled(ref, TaskDisposition.FAILED, receipt, false);
+        TeamAssignment.Report report = TeamAssignment.summarize(outcomes);
+        assertEquals(6, report.verified());
+        assertEquals(9, report.remaining());
+        assertEquals(1, report.blocked());
+        assertEquals(TaskWorkResult.Evidence.CARRIED, outcomes.getFirst().evidence());
+        assertEquals(TaskWorkResult.Evidence.HANDED_OVER, outcomes.getLast().evidence());
+        assertEquals("cannot reach the recipient", outcomes.getLast().blocker());
     }
 
     @Test

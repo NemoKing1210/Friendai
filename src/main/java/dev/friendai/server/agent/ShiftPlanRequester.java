@@ -315,7 +315,6 @@ final class ShiftPlanRequester {
                                     taskTools,
                                     () -> recordShiftStart(owner, companion));
                             if (fallback.isPresent()) {
-                                service.linkPlan(owner, fallback.get());
                                 facts.invalidate(owner);
                                 budgets.apply(owner).failed();
                                 brains.plannerDebug(owner, "planner disposition=queued fallback");
@@ -344,7 +343,6 @@ final class ShiftPlanRequester {
                         return;
                     }
                     logPlanner(owner, subject, "delivered", "", durationMs, plan.get());
-                    service.linkPlan(owner, plan.get());
                     facts.invalidate(owner);
                     brains.plannerDebug(owner, "planner disposition=queued plan #" + plan.get());
                 }));
@@ -396,7 +394,6 @@ final class ShiftPlanRequester {
                     taskTools,
                     () -> recordShiftStart(owner, companion));
             if (fallback.isPresent()) {
-                service.linkPlan(owner, fallback.get());
                 facts.invalidate(owner);
                 budgets.apply(owner).failed();
                 brains.plannerDebug(owner, "planner disposition=queued fallback");

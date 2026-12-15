@@ -4,6 +4,7 @@ import dev.friendai.agent.recover.FailureKind;
 import dev.friendai.agent.recover.RecoveryAdvisor;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /** The model-facing lines about free time. */
@@ -32,32 +33,37 @@ public final class FreeTimeText {
                 : " [" + record.stopWhen().name() + "]";
     }
 
-    /** A concise translated owner line for known failures; diagnostics stay in free-time history. */
-    public static UserMessage shiftFailureMessage(String summary) {
+    /** Older saves may still contain these lines in the owner's away summary. */
+    public static boolean retiredNotice(String key) {
+        return "friendai.freetime.stage_reached".equals(key) || "friendai.freetime.shift_report.failed".equals(key);
+    }
+
+    /** A translated owner line for an actionable blocker. Other failures stay in shift history. */
+    public static Optional<UserMessage> shiftFailureMessage(String summary) {
         if (summary != null && summary.contains("storage is full")) {
-            return UserMessage.of("friendai.freetime.storage_full");
+            return Optional.of(UserMessage.of("friendai.freetime.storage_full"));
         }
         var diagnosis = new RecoveryAdvisor().diagnose("", summary, Set.of());
         if (diagnosis.kind() == FailureKind.MISSING_ITEM && diagnosis.detail().startsWith("missing scaffold blocks:")) {
-            return UserMessage.of("friendai.freetime.shift_report.scaffold_needed");
+            return Optional.of(UserMessage.of("friendai.freetime.shift_report.scaffold_needed"));
         }
         if (diagnosis.kind() == FailureKind.RESOURCE_NOT_FOUND
                 && diagnosis.detail().equals("no food source in the local search area")) {
-            return UserMessage.of("friendai.freetime.shift_report.food_not_found");
+            return Optional.of(UserMessage.of("friendai.freetime.shift_report.food_not_found"));
         }
         if (diagnosis.kind() == FailureKind.UNREACHABLE && diagnosis.detail().startsWith("missing support at")) {
-            return UserMessage.of("friendai.freetime.shift_report.support_needed");
+            return Optional.of(UserMessage.of("friendai.freetime.shift_report.support_needed"));
         }
         if (diagnosis.kind() == FailureKind.RESOURCE_NOT_FOUND
                 && diagnosis.detail().startsWith("protected by the place ")) {
-            return UserMessage.of(
+            return Optional.of(UserMessage.of(
                     "friendai.freetime.shift_report.place_protected",
-                    diagnosis.detail().substring("protected by the place ".length()));
+                    diagnosis.detail().substring("protected by the place ".length())));
         }
         if (diagnosis.kind() == FailureKind.UNREACHABLE && diagnosis.detail().equals("no way up the tree")) {
-            return UserMessage.of("friendai.freetime.shift_report.tree_unreachable");
+            return Optional.of(UserMessage.of("friendai.freetime.shift_report.tree_unreachable"));
         }
-        return UserMessage.of("friendai.freetime.shift_report.failed");
+        return Optional.empty();
     }
 
     /** An English diagnostic for tests and internal views; player-facing shift reports use translation keys. */
@@ -112,9 +118,9 @@ public final class FreeTimeText {
     /** Keeps the existing status field readable to older clients while allowing fixed labels to be localized. */
     public static java.util.Optional<String> decisionTranslationKey(String label) {
         for (ShiftPolicy.WaitReason reason : ShiftPolicy.WaitReason.values()) {
-            if (reason.label().equals(label)) return java.util.Optional.of(reason.translationKey());
+            if (reason.label().equals(label)) return Optional.of(reason.translationKey());
         }
-        return java.util.Optional.empty();
+        return Optional.empty();
     }
 
     /** One English line for the model or the audit; the owner-facing command builds its own components. */

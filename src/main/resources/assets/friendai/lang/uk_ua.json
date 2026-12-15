@@ -55,7 +55,7 @@
   "friendai.companion.recovery_blocked": "Я перепробував усе, що міг, і застряг: %s. Що мені спробувати натомість?",
   "friendai.agent.plan_queued": "Гаразд, беруся — розповім, як усе мине.",
   "friendai.agent.request_too_large": "Запит завеликий для моделі (%s токенів понад ліміт %s). Скоротіть повідомлення або очистіть чат.",
-  "friendai.agent.step_limit": "Я ще не закінчив. Скажи «продовжуй» — і я продовжу з цього місця.",
+  "friendai.agent.step_limit": "Я тут трохи застряг. За що взятися далі?",
   "friendai.agent.reply_truncated": "Моя відповідь обірвалася, і я нічого не встиг зробити. Попроси ще раз, можливо, частинами.",
 
   "friendai.command.stopped": "Зупинено.",
@@ -1215,7 +1215,7 @@
   "friendai.team.started": "%s бере командний наказ.",
   "friendai.team.report": "Екіпаж завершив: зібрано %s з %s, залишилося %s, заблоковано %s.",
   "friendai.team.delegation_done": "Екіпаж виконав доручену роботу.",
-  "friendai.team.delegation_blocked": "Екіпаж зробив, що зміг; заблоковано завдань: %s.",
+  "friendai.team.delegation_blocked": "Не все вдалося у %s.",
   "friendai.team.stopped": "Екіпаж зупинився.",
   "friendai.team.no_order": "У екіпажу немає активного наказу.",
   "friendai.team.no_workers": "Жоден із ваших компаньйонів не вільний для цієї роботи.",

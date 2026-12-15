@@ -164,6 +164,38 @@ public final class SelfTools implements FeatureToolContributor {
                         AccessLevel.OWNER,
                         this::resetManner),
                 meta("reset_manner"));
+        registry.registerTool(
+                callerTool(
+                        "set_companion_chatter",
+                        "Change whether the owner's whole crew starts casual conversations and gives routine updates. "
+                                + "Use only when the owner explicitly asks to stop or resume unsolicited chatter or "
+                                + "reports. Direct replies and important blockers remain available.",
+                        SchemaBuilder.object()
+                                .bool("enabled", "Allow casual conversation and routine updates")
+                                .required("enabled")
+                                .build(),
+                        AccessLevel.OWNER,
+                        this::setChatter,
+                        self::chatterAvailable),
+                meta("set_companion_chatter"));
+    }
+
+    private ToolResult setChatter(CompanionEntity companion, Caller caller, JsonObject args) {
+        UUID owner = self.owner(companion);
+        if (owner == null || caller == null || caller.access() != AccessLevel.OWNER || !owner.equals(caller.uuid())) {
+            return ToolResult.error("Only the owner may change their crew's chatter.");
+        }
+        var enabled = args.get("enabled");
+        if (enabled == null
+                || !enabled.isJsonPrimitive()
+                || !enabled.getAsJsonPrimitive().isBoolean()) {
+            return ToolResult.error("Choose true to allow chatter or false to stay quiet.");
+        }
+        self.setRoutineSpeech(owner, enabled.getAsBoolean());
+        return ToolResult.ok(
+                enabled.getAsBoolean()
+                        ? "The crew can chat and give routine updates again."
+                        : "The crew will stay quiet unless spoken to or something important needs the owner.");
     }
 
     private ToolResult resetManner(CompanionEntity companion, Caller caller, JsonObject args) {
@@ -416,6 +448,16 @@ public final class SelfTools implements FeatureToolContributor {
 
     private Tool<CompanionEntity> callerTool(
             String name, String description, JsonObject schema, AccessLevel min, Action action) {
+        return callerTool(name, description, schema, min, action, self::enabled);
+    }
+
+    private Tool<CompanionEntity> callerTool(
+            String name,
+            String description,
+            JsonObject schema,
+            AccessLevel min,
+            Action action,
+            java.util.function.BooleanSupplier enabled) {
         return new Tool<>() {
             @Override
             public String name() {
@@ -439,7 +481,7 @@ public final class SelfTools implements FeatureToolContributor {
 
             @Override
             public boolean enabled() {
-                return self.enabled();
+                return enabled.getAsBoolean();
             }
 
             @Override

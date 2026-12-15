@@ -1160,7 +1160,7 @@ public class CompanionCoordinationTests {
     }
 
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
-    public void theLeaderAssignsOneTaskAndReportsTheTeam(GameTestHelper h) {
+    public void delegatedAcquisitionVerifiesCarriedStockWithoutAnnouncingRoutineSuccess(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerRuntime runtime = GameTestSupport.runtime(h);
         var ownerOnline = GameTestSupport.onlinePlayer(h, "team-assign", 2, 2, 2, true);
@@ -1172,21 +1172,21 @@ public class CompanionCoordinationTests {
                 second.created(),
                 "a second companion is admitted: " + second.reason().orElse("ok"));
         CompanionEntity sibling = second.body().orElseThrow();
-        h.setBlock(new BlockPos(6, 2, 6), Blocks.OAK_LOG);
+        sibling.inventory().setItem(0, new ItemStack(Items.BIRCH_LOG, 3));
         JsonObject inner = new JsonObject();
-        inner.addProperty("block", "minecraft:oak_log");
-        inner.addProperty("count", 1);
-        JsonObject assign = assignArgs("Second", "mine_blocks", inner);
+        inner.addProperty("item", "minecraft:birch_log");
+        inner.addProperty("count", 2);
+        JsonObject assign = assignArgs("Second", "obtain_item", inner);
 
         h.assertTrue(run(runtime, sibling, "assign_task", assign, owner).error(), "a non-leader cannot assign work");
         h.assertTrue(
-                run(runtime, leader, "assign_task", assignArgs("Nobody", "mine_blocks", inner), owner)
+                run(runtime, leader, "assign_task", assignArgs("Nobody", "obtain_item", inner), owner)
                         .error(),
                 "an unknown teammate is refused");
         ToolResult assigned = run(runtime, leader, "assign_task", assign, owner);
         h.assertFalse(assigned.error(), "the leader assigns one task: " + assigned.content());
         Job job = sibling.executionCoordinator().queue().jobs().stream()
-                .filter(candidate -> "mine_blocks".equals(candidate.tool()) && !JobQueue.terminal(candidate))
+                .filter(candidate -> "obtain_item".equals(candidate.tool()) && !JobQueue.terminal(candidate))
                 .findFirst()
                 .orElse(null);
         h.assertTrue(job != null, "the assignment queued a job on the sibling");
@@ -1195,13 +1195,25 @@ public class CompanionCoordinationTests {
         h.assertTrue(status.content().contains("Second"), "the status names the sibling: " + status.content());
         h.assertTrue(status.content().contains("job #"), "the status names the running job: " + status.content());
 
-        h.succeedWhen(() -> {
+        TaskTrace.of(h, sibling.executionCoordinator(), sibling).succeedWhen(() -> {
             sibling.executionCoordinator().tick();
+            var report = runtime.coordination().teamReport(owner.getUUID()).orElseThrow();
+            h.assertTrue(
+                    report.complete() && report.verified() == 2 && report.workers() == 1,
+                    "the successful acquisition verifies the assigned share without counting surplus");
+            var receipt = runtime.coordination().teamOutcomes(owner.getUUID()).getFirst();
+            h.assertTrue(
+                    receipt.evidence() == TaskWorkResult.Evidence.CARRIED,
+                    "stock in the worker's bag is carrying evidence");
+            ToolResult finished = run(runtime, leader, "team_status", new JsonObject(), owner);
+            h.assertTrue(
+                    finished.content().contains("2/2 minecraft:birch_log carried"),
+                    "the leader can still answer what the worker did: " + finished.content());
             ownerOnline.channel().flushOutbound();
             boolean reported = ownerOnline.drainSystemMessages().stream()
                     .anyMatch(message -> message.getContents() instanceof TranslatableContents text
                             && text.getKey().startsWith("friendai.team.delegation_"));
-            h.assertTrue(reported, "the team reported one aggregate");
+            h.assertFalse(reported, "routine delegated success need not interrupt the owner");
         });
     }
 

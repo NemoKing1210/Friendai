@@ -16,7 +16,22 @@ public final class CompanionSpeechPolicy {
 
     /** Player messages always earn a reply; outcome-only turns may use tools for learning without narration. */
     public static boolean maySpeak(List<BrainEvent> events, boolean owesPlayerReply) {
-        return owesPlayerReply || events.stream().anyMatch(CompanionSpeechPolicy::worthSpeaking);
+        return maySpeak(events, owesPlayerReply, true);
+    }
+
+    public static boolean maySpeak(List<BrainEvent> events, boolean owesPlayerReply, boolean routineSpeech) {
+        return owesPlayerReply
+                || events.stream().anyMatch(event -> routineSpeech ? worthSpeaking(event) : needsAttention(event));
+    }
+
+    private static boolean needsAttention(BrainEvent event) {
+        return switch (event) {
+            case BrainEvent.PlanBlocked ignored -> true;
+            case BrainEvent.TaskFinished task -> task.disposition().failure();
+            case BrainEvent.PlanFinished plan -> plan.disposition().failure();
+            case BrainEvent.SocialOpening opening -> opening.urgency() == BrainEvent.SocialOpening.Urgency.HIGH;
+            default -> false;
+        };
     }
 
     /**

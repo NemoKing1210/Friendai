@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.debug.DebugTarget;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.log.TaskLogSpan;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.acquisition.AcquisitionAttempts;
@@ -145,7 +146,9 @@ public final class ObtainTask implements Task {
      */
     private long verifiedProgress;
     /** The carried count at the last observation, so only a pickup of the wanted item counts as progress. */
-    private int lastHave;
+    private int lastHave = -1;
+
+    private TaskStatus workStatus = TaskStatus.RUNNING;
     /** The running child's last verified stamp, so its own measured effect advances the parent too. */
     private long lastChildStamp = ProgressWatch.UNKNOWN;
     /** How long the current child has run, so an explore step can declare its own bounded wait. */
@@ -370,6 +373,7 @@ public final class ObtainTask implements Task {
         lastNoticeTick = -NOTICE_INTERVAL;
         verifiedProgress = 0L;
         lastHave = have(c.companion());
+        workStatus = TaskStatus.RUNNING;
         lastChildStamp = ProgressWatch.UNKNOWN;
         childTicks = 0;
         history.clear();
@@ -384,6 +388,15 @@ public final class ObtainTask implements Task {
 
     @Override
     public TaskStatus tick(TaskContext c) {
+        TaskStatus status = tickWork(c);
+        if (status != TaskStatus.RUNNING) {
+            lastHave = have(c.companion());
+            workStatus = status;
+        }
+        return status;
+    }
+
+    private TaskStatus tickWork(TaskContext c) {
         if (++ticks > maxTicks) {
             return fail("ran out of time; have " + have(c.companion()) + " of " + count + " " + item);
         }
@@ -1308,6 +1321,21 @@ public final class ObtainTask implements Task {
     @Override
     public String resultSummary() {
         return summary;
+    }
+
+    @Override
+    public Optional<TaskWorkResult> workResult() {
+        if (lastHave < 0 || count <= 0) return Optional.empty();
+        return ItemMatcher.parse(item).map(matcher -> {
+            boolean complete = workStatus == TaskStatus.SUCCESS && lastHave >= count;
+            String blocker = complete ? "" : summary.isBlank() ? "acquisition stopped before completion" : summary;
+            String next = complete ? "continue with the next order step" : "try another source for the remaining items";
+            return new TaskWorkResult(
+                    List.of(new TaskWorkResult.Line(matcher.label(), count, lastHave, TaskWorkResult.Evidence.CARRIED)),
+                    complete ? "complete" : lastHave > 0 ? "partial" : "blocked",
+                    blocker,
+                    next);
+        });
     }
 
     /**

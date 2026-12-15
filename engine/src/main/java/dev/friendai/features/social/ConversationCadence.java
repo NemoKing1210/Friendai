@@ -45,7 +45,7 @@ public final class ConversationCadence {
      * work; small talk is, until the report of the job has had its turn.
      */
     public boolean mayOpenTopic(int tick) {
-        return tick >= lastWorkAt + QUIET_AFTER_WORK;
+        return tick >= Math.max(lastWorkAt, lastOwnerAt) + QUIET_AFTER_WORK;
     }
 
     /** A job is running or its result was just reported. */

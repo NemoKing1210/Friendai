@@ -78,6 +78,19 @@ public final class SocialDirector {
         this.memory = memory;
     }
 
+    private final Map<UUID, Boolean> routineSpeech = new HashMap<>();
+
+    public boolean allowsRoutineSpeech(UUID owner) {
+        return routineSpeech.computeIfAbsent(owner, id -> memory.state(id).routineSpeech());
+    }
+
+    public void setRoutineSpeech(UUID owner, boolean enabled) {
+        if (allowsRoutineSpeech(owner) != enabled) {
+            routineSpeech.put(owner, enabled);
+            persist(owner);
+        }
+    }
+
     private record PendingTopic(String topic, long raisedAt) {}
 
     /** One line worth saying and its identity, committed only when the line is actually posted. */
@@ -132,7 +145,14 @@ public final class SocialDirector {
         long now = runtime.server().overworld().getGameTime();
         expireAnswers(now);
         int hearing = runtime.config().chat.hearingRadius;
-        for (CompanionEntity companion : runtime.companions().all()) {
+        var companions = runtime.companions().all();
+        var workingOwners = new java.util.HashSet<UUID>();
+        for (CompanionEntity companion : companions) {
+            if (ownerJobActive(companion)) {
+                workingOwners.add(companion.ownerUuid());
+            }
+        }
+        for (CompanionEntity companion : companions) {
             UUID owner = companion.ownerUuid();
             if (owner == null) {
                 continue;
@@ -144,9 +164,13 @@ public final class SocialDirector {
             if (runtime.memory().book(owner).ownerLanguage(owner).isEmpty()) {
                 continue;
             }
-            Fact fact = nextFact(runtime, owner);
+            boolean allowRoutine = allowsRoutineSpeech(owner);
+            Fact fact = nextFact(runtime, owner, allowRoutine);
+            if (fact == null && !allowRoutine) {
+                continue;
+            }
             ConversationCadence.Scene scene = scene(companion, player, hearing);
-            boolean activeJob = ownerJobActive(companion);
+            boolean activeJob = workingOwners.contains(owner);
             if (activeJob) {
                 // The quiet window after work starts when the job was last seen running, report or no report.
                 workReported(owner, now);
@@ -162,7 +186,8 @@ public final class SocialDirector {
                 continue;
             }
             ConversationCadence pace = cadence.computeIfAbsent(owner, ignored -> new ConversationCadence());
-            if (!pace.maySpeak(scene, (int) now)) {
+            if (!pace.maySpeak(scene, (int) now)
+                    || (fact != null && fact.deferDuringOwnerJob() && !pace.mayOpenTopic((int) now))) {
                 continue;
             }
             Held waiting = held.get(owner);
@@ -178,8 +203,14 @@ public final class SocialDirector {
                 runtime.sessions()
                         .post(
                                 owner,
+                                companion.companionId().orElse(null),
                                 new BrainEvent.SocialOpening(
-                                        BrainEvent.SocialOpening.Urgency.HIGH, List.of(fact.text()), "", false));
+                                        fact.deferDuringOwnerJob()
+                                                ? BrainEvent.SocialOpening.Urgency.ORDINARY
+                                                : BrainEvent.SocialOpening.Urgency.HIGH,
+                                        List.of(fact.text()),
+                                        "",
+                                        false));
                 // A statement, not a question: nothing waits for an answer.
                 pace.recordLine(scene, (int) now, false, false);
                 activityOf(owner).line(true);
@@ -192,8 +223,9 @@ public final class SocialDirector {
             // while a turn runs or events wait, is batched with them, and a batch that carries an opening has no
             // tools: the companion then talks about the job instead of finishing it. News above is not held back.
             if (!pace.mayOpenTopic((int) now)
-                    || runtime.sessions()
-                            .brainOf(owner)
+                    || companion
+                            .companionId()
+                            .flatMap(runtime.sessions()::brainOf)
                             .map(dev.friendai.agent.turn.CompanionBrain::hasPendingWork)
                             .orElse(false)) {
                 continue;
@@ -217,6 +249,7 @@ public final class SocialDirector {
             runtime.sessions()
                     .post(
                             owner,
+                            companion.companionId().orElse(null),
                             new BrainEvent.SocialOpening(
                                     BrainEvent.SocialOpening.Urgency.ORDINARY, List.of(), topic.text(), asks));
             // A question waits for the owner to speak; an ignored one backs the next line off.
@@ -230,7 +263,7 @@ public final class SocialDirector {
      * a fact never marks it as spoken; the caller commits its identity only when the line is actually posted, so a
      * quiet window, a threat or a hold cannot swallow a happening silently.
      */
-    private Fact nextFact(ServerRuntime runtime, UUID owner) {
+    private Fact nextFact(ServerRuntime runtime, UUID owner, boolean allowRoutine) {
         long now = runtime.server().overworld().getGameTime();
         java.util.Set<String> spoken = announced.computeIfAbsent(owner, ignored -> new java.util.HashSet<>());
         Held waiting = held.get(owner);
@@ -273,10 +306,10 @@ public final class SocialDirector {
                 return new Fact("I died not long ago at " + death.get().describe() + ".", key, false);
             }
         }
-        if (waiting != null) {
+        if (allowRoutine && waiting != null) {
             return new Fact(waiting.text(), waiting.key(), true);
         }
-        return lowPriority;
+        return allowRoutine ? lowPriority : null;
     }
 
     /** A raised subject nobody answered stops counting as liked once its window closes. */
@@ -357,7 +390,7 @@ public final class SocialDirector {
     private void persist(UUID owner) {
         memory.save(
                 owner,
-                new SocialMemorySave(topicRing(owner).entries(), tasteOf(owner).weights()));
+                new SocialMemorySave(topicRing(owner).entries(), tasteOf(owner).weights(), allowsRoutineSpeech(owner)));
     }
 
     private void hold(UUID owner, Fact fact, long now) {

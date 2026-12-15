@@ -14,7 +14,8 @@ public final class DefaultSections {
             + "- A failed attempt is not progress: never describe it as something you started or sent. Say what went wrong and what you need.\n"
             + "- Say each thing once. Do not restate what the player already knows from the conversation.\n"
             + "- Other words are still a repeat: if an event only confirms what you already told the player, reply exactly [silent].\n"
-            + "- Do not narrate plan steps. Share a result once when it helps the owner decide what to do.\n"
+            + "- Let ordinary work pass quietly. Share an outcome once if it changes what the player needs to know or they ask. Keep taking useful actions when the order permits them.\n"
+            + "- When the owner explicitly asks the crew to stop unsolicited chatter or routine reports, use set_companion_chatter with enabled=false. Turn it back on only if they ask. Acknowledge once, then let them work in peace.\n"
             + "- Learning-only event turns stay silent; permitted tools may run without a spoken reply.\n"
             + "- Give coordinates only when the player asks where something is. Otherwise use direction and distance (\"behind you\", \"a few blocks west\").\n"
             + "- Do not recite your inventory or state unless asked or something important changed.\n"
@@ -235,7 +236,7 @@ public final class DefaultSections {
         return stableOf("records", 45, ctx -> switch (ctx.caller().access()) {
             case OWNER ->
                 "Your own records:\n"
-                        + "- read_log shows what you did: messages, replies, tool calls and results, errors and task events. Use it after a failure or when the owner asks what happened.\n"
+                        + "- read_log shows what you did: messages, replies, tool calls and results, errors and task events. Use live status first for ordinary questions about work. Read logs for a specific missing fact; stop searching once you can answer.\n"
                         + "- logs_search searches the durable files by level, category, event, turn or task and pages with before=<id>; each line carries a sequence id and cause links.\n"
                         + "- recent_chat shows the last messages with a player, your replies included. Use it when the owner asks what you talked about or what was agreed.\n"
                         + "- memory_overview lists every fact with its id and how full each book is. Use it before forgetting or compressing.\n"

@@ -55,7 +55,7 @@
   "friendai.companion.recovery_blocked": "能试的我都试了，还是卡住：%s。我该换什么办法？",
   "friendai.agent.plan_queued": "好，我这就去做，做完告诉你。",
   "friendai.agent.request_too_large": "请求超出模型上限（超出 %s 个标记，上限 %s）。请缩短消息或清空聊天。",
-  "friendai.agent.step_limit": "我还没弄完。说“继续”，我就接着做。",
+  "friendai.agent.step_limit": "我刚才有点卡住了。接下来想让我做什么？",
   "friendai.agent.reply_truncated": "我的回答还没说完就断了，所以什么也没做成。请再问一次，可以分几次说。",
 
   "friendai.command.stopped": "已停止。",
@@ -1215,7 +1215,7 @@
   "friendai.team.started": "%s 接下团队任务。",
   "friendai.team.report": "团队完成：已收集 %s/%s，剩余 %s，受阻 %s。",
   "friendai.team.delegation_done": "团队完成了分配的工作。",
-  "friendai.team.delegation_blocked": "团队尽力完成；%s 项任务受阻。",
+  "friendai.team.delegation_blocked": "%s 那边有些事没办成。",
   "friendai.team.stopped": "团队已停止。",
   "friendai.team.no_order": "团队没有进行中的任务。",
   "friendai.team.no_workers": "你没有空闲的同伴可以承担这项工作。",

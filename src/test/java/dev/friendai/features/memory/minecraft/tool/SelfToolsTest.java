@@ -82,10 +82,29 @@ class SelfToolsTest {
         });
         new SelfTools(access).register(contributions);
         dev.friendai.agent.tools.ToolCatalog catalog = dev.friendai.agent.tools.ToolCatalog.defaults();
-        assertEquals(6, contributions.catalogMetadata().size());
+        assertEquals(7, contributions.catalogMetadata().size());
         contributions
                 .catalogMetadata()
                 .forEach(meta -> assertEquals(catalog.meta(meta.name()).orElseThrow(), meta));
+    }
+
+    @Test
+    void onlyTheOwnerCanChangeCrewChatterEvenWithMemoryDisabled() {
+        access.chatterAvailable = true;
+        access.enabled = false;
+        assertEquals(Set.of("set_companion_chatter"), names(tools.specs(AccessLevel.OWNER)));
+        assertTrue(call("set_companion_chatter", args("enabled", false), TRUSTED_CALLER)
+                .error());
+        assertTrue(access.routineSpeech);
+        assertTrue(call("set_companion_chatter", args("enabled", "false"), OWNER_CALLER)
+                .error());
+        assertTrue(access.routineSpeech);
+        assertFalse(call("set_companion_chatter", args("enabled", false), OWNER_CALLER)
+                .error());
+        assertFalse(access.routineSpeech);
+        assertFalse(call("set_companion_chatter", args("enabled", true), OWNER_CALLER)
+                .error());
+        assertTrue(access.routineSpeech);
     }
 
     @Test
@@ -308,12 +327,25 @@ class SelfToolsTest {
         final TranscriptBook transcript = new TranscriptBook(TranscriptLimits.DEFAULTS);
         final MemoryBook book = new MemoryBook();
         boolean enabled;
+        boolean chatterAvailable;
+        boolean routineSpeech = true;
         boolean compaction = true;
         int budget;
 
         @Override
         public boolean enabled() {
             return enabled;
+        }
+
+        @Override
+        public boolean chatterAvailable() {
+            return chatterAvailable;
+        }
+
+        @Override
+        public void setRoutineSpeech(UUID owner, boolean enabled) {
+            assertEquals(OWNER, owner);
+            routineSpeech = enabled;
         }
 
         @Override

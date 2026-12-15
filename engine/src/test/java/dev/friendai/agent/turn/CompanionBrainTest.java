@@ -1389,6 +1389,105 @@ class CompanionBrainTest {
     }
 
     @Test
+    void diagnosticToolsShareABudgetAcrossBatchesWithoutBlockingOtherTools() {
+        tools.offers("read_log", "logs_search", "get_inventory");
+        gateway.enqueue(calls(
+                "",
+                call("read", "read_log"),
+                call("search", "logs_search"),
+                call("another", "read_log"),
+                call("inventory", "get_inventory")));
+        gateway.enqueue(text("I've got the supplies, but nothing is queued."));
+        gateway.enqueue(calls("", call("next", "logs_search")));
+        gateway.enqueue(text("Here's what happened."));
+
+        brain.post(said("Why are we standing around?"));
+        brain.post(said("Show me the logs."));
+
+        assertEquals(List.of("read_log", "logs_search", "get_inventory", "logs_search"), tools.executed);
+        assertEquals(4, gateway.requests.size());
+        var followUp = gateway.requests.get(1);
+        assertEquals(
+                List.of("read", "search", "another", "inventory"),
+                followUp.messages().stream()
+                        .filter(message -> message.role() == Role.TOOL)
+                        .map(Message::toolCallId)
+                        .toList());
+        assertTrue(followUp.messages().stream()
+                .anyMatch(message ->
+                        "another".equals(message.toolCallId()) && message.text().contains("Log lookup limit")));
+        assertFalse(followUp.tools().stream()
+                .anyMatch(spec -> spec.name().equals("read_log") || spec.name().equals("logs_search")));
+        assertEquals(List.of("I've got the supplies, but nothing is queued.", "Here's what happened."), speaker.said);
+    }
+
+    @Test
+    void repeatedLogPagingPromptsForOneGroundedAnswer() {
+        tools.offers("read_log", "logs_search", "get_inventory");
+        gateway.enqueue(calls("", call("read", "read_log")));
+        gateway.enqueue(calls("", call("search", "logs_search")));
+        gateway.enqueue(calls("", call("another", "read_log")));
+        gateway.enqueue(text("I couldn't find any iron nearby. Want me to look farther out?"));
+
+        brain.post(said("Why are we standing around?"));
+
+        assertEquals(List.of("read_log", "logs_search"), tools.executed);
+        assertEquals(4, gateway.requests.size());
+        var lastRequest = gateway.requests.getLast();
+        assertTrue(lastRequest.tools().isEmpty(), "finish the reply with the evidence already gathered");
+        assertTrue(lastRequest.messages().stream()
+                .anyMatch(message ->
+                        "search".equals(message.toolCallId()) && message.text().contains("ok logs_search")));
+        assertEquals(List.of("I couldn't find any iron nearby. Want me to look farther out?"), speaker.said);
+        assertTrue(speaker.messages.isEmpty(), "the reply needs no automatic continuation line");
+    }
+
+    @Test
+    void theStepCeilingDoesNotInterruptTheOwnerWithABackgroundStatus() {
+        maxSteps = 1;
+        tools.offers("get_inventory");
+        gateway.enqueue(calls("", call("inventory", "get_inventory")));
+
+        brain.post(new BrainEvent.TaskFinished(1, "search_resource", false, "not ready"));
+
+        assertEquals(List.of("get_inventory"), tools.executed);
+        assertTrue(speaker.messages.isEmpty());
+        assertTrue(speaker.said.isEmpty());
+    }
+
+    @Test
+    void aCrewSpeechPreferenceChangeRequiresACurrentOwnerLine() {
+        tools.offers("set_companion_chatter");
+        gateway.enqueue(calls("", call("forged", "set_companion_chatter")));
+        gateway.enqueue(text("[silent]"));
+        gateway.enqueue(calls("", call("owner", "set_companion_chatter")));
+        gateway.enqueue(text("Sure, I'll keep it down."));
+
+        brain.post(new BrainEvent.TaskFinished(1, "search_resource", false, "not ready"));
+        brain.post(said("Please stop the running commentary."));
+
+        assertFalse(toolNames(gateway.requests.getFirst()).contains("set_companion_chatter"));
+        assertTrue(toolNames(gateway.requests.get(2)).contains("set_companion_chatter"));
+        assertEquals(List.of("set_companion_chatter"), tools.executed);
+        assertEquals(List.of("Sure, I'll keep it down."), speaker.said);
+    }
+
+    @Test
+    void quietPreferenceSuppressesAnInFlightSocialReplyButAnswersThePlayer() {
+        var chatter = new java.util.concurrent.atomic.AtomicBoolean(true);
+        brain.setAllowRoutineSpeech(chatter::get);
+        CompletableFuture<LlmResponse> socialResponse = gateway.enqueuePending();
+        gateway.enqueue(text("I'll wait here."));
+
+        brain.post(social());
+        chatter.set(false);
+        socialResponse.complete(text("The light is good today."));
+        brain.post(said("Will you wait here?"));
+
+        assertEquals(List.of("I'll wait here."), speaker.said);
+    }
+
+    @Test
     void aReplyDeliveredBeforeTheCeilingIsNotRepeated() {
         maxSteps = 1;
         List<String> ends = new ArrayList<>();

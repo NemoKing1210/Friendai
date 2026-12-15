@@ -26,9 +26,9 @@ final class AgentIdleTick {
     private final FreeTimeDriver freeTime;
     private final GoalService goals;
     /** Creates the owner's brain when free time needs its task listener, or empty without a companion. */
-    private final Function<UUID, Optional<CompanionSession>> entryFor;
+    private final Function<CompanionEntity, Optional<CompanionSession>> entryFor;
     /** Reads a session without creating one. */
-    private final Function<UUID, CompanionSession> lookup;
+    private final Function<CompanionEntity, CompanionSession> lookup;
 
     private final Supplier<List<CompanionSession>> sessions;
     private final BiConsumer<CompanionSession, BrainEvent> poster;
@@ -41,8 +41,8 @@ final class AgentIdleTick {
             RoutineDriver routines,
             FreeTimeDriver freeTime,
             GoalService goals,
-            Function<UUID, Optional<CompanionSession>> entryFor,
-            Function<UUID, CompanionSession> lookup,
+            Function<CompanionEntity, Optional<CompanionSession>> entryFor,
+            Function<CompanionEntity, CompanionSession> lookup,
             Supplier<List<CompanionSession>> sessions,
             BiConsumer<CompanionSession, BrainEvent> poster) {
         this.server = server;
@@ -72,13 +72,13 @@ final class AgentIdleTick {
         long wall = FreeTimeDriver.now();
         for (CompanionEntity companion : CompanionManager.get(server).all()) {
             UUID owner = companion.ownerUuid();
-            if (owner == null) {
+            if (owner == null || !freeTime.drives(owner, companion, wall)) {
                 continue;
             }
             var primary = goals.board(owner).primary();
             // Free time needs the task listener a brain installs, even before the owner has said anything.
             CompanionSession brain =
-                    freeTime.state(owner).on() ? entryFor.apply(owner).orElse(null) : lookup.apply(owner);
+                    freeTime.state(owner).on() ? entryFor.apply(companion).orElse(null) : lookup.apply(companion);
             try {
                 freeTime.tick(
                         owner,

@@ -1,8 +1,10 @@
 package dev.friendai.agent.autonomy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -11,16 +13,18 @@ import org.junit.jupiter.api.Test;
 class FreeTimeSaveTest {
     @Test
     void roundTripKeepsEverything() {
+        CompanionId worker = CompanionId.create();
         var shift = new Shift(
-                3,
-                "get iron",
-                List.of("has 3 iron_ingot"),
-                "need a better pickaxe",
-                42,
-                1000,
-                2000,
-                false,
-                NeedKind.GEAR);
+                        3,
+                        "get iron",
+                        List.of("has 3 iron_ingot"),
+                        "need a better pickaxe",
+                        42,
+                        1000,
+                        2000,
+                        false,
+                        NeedKind.GEAR)
+                .withCompanion(worker);
         var state = new FreeTime(
                 true,
                 FreeTime.Origin.COMMAND,
@@ -128,6 +132,7 @@ class FreeTimeSaveTest {
                 + "\"history\":[{\"id\":1,\"goal\":\"a\",\"need\":\"STOCK\",\"success\":true,\"summary\":\"ok\","
                 + "\"ended\":5}],\"lessons\":[],\"cooldowns\":{},\"away\":[]}";
         FreeTime state = FreeTimeSave.decode(saved).orElseThrow();
+        assertNull(state.shift().companion());
         assertEquals(ShiftContract.purpose(NeedKind.FARM), state.shift().purpose());
         assertEquals(ShiftContract.budget(1000, 301000), state.shift().budget());
         assertEquals(ShiftStopWhen.DONE, state.shift().stopWhen());

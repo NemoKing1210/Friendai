@@ -207,7 +207,8 @@ public final class ToolCatalog {
                 "recent_chat",
                 "memory_overview",
                 "compress_memory",
-                "reset_manner");
+                "reset_manner",
+                "set_companion_chatter");
         group(
                 metas,
                 ToolGroup.MOVEMENT,

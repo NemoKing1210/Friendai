@@ -328,7 +328,8 @@ public class FreeTimeTests {
         // The same classification the runtime registers, so a plan that builds is judged as one.
         c.executionCoordinator().setBuildTools(builtins.taskTools());
         var service = GameTestSupport.runtime(h.getLevel().getServer()).freeTime();
-        service.beginShift(c.ownerUuid(), "free time", java.util.List.of(), "", need, true, 0, deadline);
+        service.beginShift(
+                c.ownerUuid(), c.companionId().orElseThrow(), "test", List.of(), "", need, true, 0, deadline);
         service.linkPlan(c.ownerUuid(), plan);
         return plan;
     }
@@ -352,6 +353,31 @@ public class FreeTimeTests {
             h.assertTrue(count(chest(h, 6, 2, 6), Items.ANDESITE) > 0, "the reflex deposits the loot");
             driver(h).stop(owner, "test over");
         });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void aSiblingWithAnEmptyQueueCannotCloseAnotherCompanionsShift(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        MockOwner owner = mockOwner(h);
+        var manager = GameTestSupport.runtime(h).companions();
+        CompanionEntity leader = manager.summon(owner.player());
+        CompanionEntity worker = manager.create(owner.player(), "Scout").body().orElseThrow();
+        var freeTime = driver(h);
+        freeTime.start(worker, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long plan = shiftPlan(h, worker, "[{\"tool\":\"stay\"}]");
+
+        FreeTimeTickTestAccess.tick(freeTime, leader, System.currentTimeMillis());
+
+        var stillWorking = freeTime.state(worker.ownerUuid());
+        h.assertTrue(stillWorking.shift() != null, "the sibling's idle tick cannot end the shift");
+        h.assertValueEqual(stillWorking.shift().planId(), plan, "the worker still owns the shift plan");
+        h.assertTrue(stillWorking.history().isEmpty(), "there is no false failed report");
+
+        freeTime.stop(worker.ownerUuid(), "test over");
+        h.assertTrue(
+                worker.executionCoordinator().queue().plan(plan).isEmpty(),
+                "owner stop cancels the worker's actual plan");
+        h.succeed();
     }
 
     @GameTest(maxTicks = 400)
@@ -1817,13 +1843,15 @@ public class FreeTimeTests {
         driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
         h.succeedWhen(() -> {
             h.assertTrue(driver(h).state(owner).awaitingChoice(), "the director is asked to choose");
-            h.assertTrue(driver(h).refusalDuringChoice(owner, "attack_player").isPresent(), "attack is refused");
-            h.assertTrue(driver(h).refusalDuringChoice(owner, "mine_blocks").isPresent(), "direct work is refused");
-            h.assertTrue(driver(h).refusalDuringChoice(owner, "choose_activity").isEmpty(), "the choice is allowed");
-            h.assertTrue(driver(h).refusalDuringChoice(owner, "look_around").isEmpty(), "looking is allowed");
+            h.assertTrue(
+                    driver(h).refusalDuringChoice(owner, c, "attack_player").isPresent(), "attack is refused");
+            h.assertTrue(driver(h).refusalDuringChoice(owner, c, "mine_blocks").isPresent(), "direct work is refused");
+            h.assertTrue(
+                    driver(h).refusalDuringChoice(owner, c, "choose_activity").isEmpty(), "the choice is allowed");
+            h.assertTrue(driver(h).refusalDuringChoice(owner, c, "look_around").isEmpty(), "looking is allowed");
             driver(h).ownerActivity(owner, System.currentTimeMillis());
             h.assertTrue(
-                    driver(h).refusalDuringChoice(owner, "mine_blocks").isEmpty(),
+                    driver(h).refusalDuringChoice(owner, c, "mine_blocks").isEmpty(),
                     "once the owner speaks, their orders are not limited");
             driver(h).stop(owner, "test over");
         });
@@ -2077,10 +2105,10 @@ public class FreeTimeTests {
             h.assertTrue(transcript.contains("stay where you are"), "the refusal names the reason: " + transcript);
             h.assertTrue(driver(h).state(owner).shift() != null, "the shift survives the message");
             h.assertTrue(!"approach".equals(c.executionCoordinator().currentToolName()), "no approach started");
-            h.assertTrue(driver(h).refusalDuringShift(owner, "approach").isPresent(), "still refused");
+            h.assertTrue(driver(h).refusalDuringShift(owner, c, "approach").isPresent(), "still refused");
             driver(h).stop(owner, "test over");
             h.assertTrue(
-                    driver(h).refusalDuringShift(owner, "approach").isEmpty(),
+                    driver(h).refusalDuringShift(owner, c, "approach").isEmpty(),
                     "with free time off the owner may be approached");
         });
     }

@@ -53,6 +53,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -66,6 +67,10 @@ import org.slf4j.LoggerFactory;
 public final class CompanionBrain {
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/brain");
     private static final String REQUEST_TOOLS = "request_tools";
+    private static final String SET_COMPANION_CHATTER = "set_companion_chatter";
+    private static final Set<String> DIAGNOSTIC_TOOLS = Set.of("read_log", "logs_search");
+    /** Live and durable logs share one small page budget, including pages requested together. */
+    private static final int MAX_DIAGNOSTIC_PAGES = 2;
     /** The one tool whose schema a request carries only while a taught run is being recorded. */
     private static final String MANAGE_SKILL = "manage_skill";
     /**
@@ -159,6 +164,8 @@ public final class CompanionBrain {
     private boolean socialTurn;
 
     private boolean turnSpeechAllowed = true;
+    private boolean turnSpeechAllowedWhileQuiet;
+    private BooleanSupplier allowRoutineSpeech = () -> true;
 
     private Supplier<AgentSettings> agentSettings = () -> AgentSettings.DEFAULTS;
     private BiFunction<Caller, String, String> tradingPromptSource = (caller, text) -> "";
@@ -187,6 +194,10 @@ public final class CompanionBrain {
     private long requestIdForGeneration;
     private int requestIdGeneration = -1;
     private int step;
+    private int diagnosticPages;
+    /** A provider still asking for exhausted log tools gets one chance to answer from the evidence in hand. */
+    private boolean diagnosticAnswerOnly;
+
     private TurnKind turnKind = TurnKind.PLAYER;
     private boolean playerOnlyBatch = true;
     private long turnSeq;
@@ -513,6 +524,8 @@ public final class CompanionBrain {
         pendingPlans.clear();
         recoveryTurn = false;
         turnMemoryQuery = "";
+        diagnosticPages = 0;
+        diagnosticAnswerOnly = false;
         streamInFlight = false;
         releaseRequestSlot();
         // A turn cancelled while it waited behind the gate gives its owner's place in the line back with the slot.
@@ -555,6 +568,10 @@ public final class CompanionBrain {
 
     public void setAgentSettings(Supplier<AgentSettings> agentSettings) {
         this.agentSettings = java.util.Objects.requireNonNull(agentSettings);
+    }
+
+    public void setAllowRoutineSpeech(BooleanSupplier allowRoutineSpeech) {
+        this.allowRoutineSpeech = Objects.requireNonNull(allowRoutineSpeech);
     }
 
     public void setGoalSource(GoalSource goalSource) {
@@ -687,6 +704,14 @@ public final class CompanionBrain {
     }
 
     private dev.friendai.agent.llm.model.SystemPrompt buildSystemPrompt(String note) {
+        if (diagnosticAnswerOnly) {
+            note = appendTurnNote(
+                    note,
+                    "Answer now from confirmed observations. Say what is still unclear, and don't"
+                            + " promise to resume or finish work unless its current state supports that.");
+        } else if (diagnosticPages >= MAX_DIAGNOSTIC_PAGES) {
+            note = appendTurnNote(note, "Log lookup is finished for this turn. Use the results and current state.");
+        }
         return PromptBuilder.systemPrompt(
                 skillSession.persona(persona.get()),
                 perception.describe(turnCaller, turnReferent),
@@ -717,6 +742,10 @@ public final class CompanionBrain {
                     observe(o -> o.onInstructions(
                             skillSession.versionedIds(ids), chars, a.text().length(), a.mandatoryOverrun()));
                 });
+    }
+
+    private static String appendTurnNote(String note, String detail) {
+        return note.isBlank() ? detail : note + "\n" + detail;
     }
 
     private String safeTradingPrompt() {
@@ -1082,7 +1111,9 @@ public final class CompanionBrain {
                             access.owner(), e.outcomeId(), generation, e.kind()));
         }
         socialTurn = isChatterOnly(batch);
-        turnSpeechAllowed = CompanionSpeechPolicy.maySpeak(batch, !turnPlayerTexts.isEmpty());
+        boolean owesPlayerReply = !turnPlayerTexts.isEmpty();
+        turnSpeechAllowed = CompanionSpeechPolicy.maySpeak(batch, owesPlayerReply, true);
+        turnSpeechAllowedWhileQuiet = CompanionSpeechPolicy.maySpeak(batch, owesPlayerReply, false);
         visibleGroups.clear();
         visibleGroups.addAll(decision.groups());
         offeredTools = Set.of();
@@ -1099,6 +1130,8 @@ public final class CompanionBrain {
         }
         memory.add(Message.user(lines));
         step = 0;
+        diagnosticPages = 0;
+        diagnosticAnswerOnly = false;
         plannerNote = approvalNote;
         if (!approvalNote.isEmpty()) {
             // The owner approved the plan they were shown; it is queued and nothing else may replace it this turn.
@@ -1464,12 +1497,14 @@ public final class CompanionBrain {
             Set<ToolGroup> groups = promptGroups();
             // A spent incident is answered in words: the failure line already names the blocker and the decision
             // the owner has to make, and another task would only restart the chain.
-            boolean wordsOnly = socialTurn || (recoveryTurn && incidents.paused());
-            List<ToolSpec> sent = wordsOnly
+            List<ToolSpec> sent = wordsOnlyTurn()
                     ? List.of()
-                    : proposalTools(catalog.filter(specs, groups, decision.mode() == TurnMode.CHAT));
+                    : proposalTools(catalog.filter(specs, groups, decision.mode() == TurnMode.CHAT)).stream()
+                            .filter(spec -> !diagnosticsExhausted(spec.name()))
+                            .filter(spec -> !SET_COMPANION_CHATTER.equals(spec.name()) || mayChangeCompanionChatter())
+                            .toList();
             // ReplyGuard sanitizes internal names across the full registry, even when routing hid a schema.
-            turnToolNames = wordsOnly
+            turnToolNames = socialTurn || (recoveryTurn && incidents.paused())
                     ? java.util.Set.of()
                     : specs.stream().map(ToolSpec::name).collect(Collectors.toUnmodifiableSet());
             dev.friendai.agent.llm.model.SystemPrompt system = buildSystemPrompt(plannerNote);
@@ -1654,7 +1689,7 @@ public final class CompanionBrain {
                 || stream != speechStream
                 || !streamInFlight
                 || !thinking
-                || !turnSpeechAllowed
+                || !canSpeakThisTurn()
                 || hasPendingFailure()
                 || decision.mode() != TurnMode.CHAT
                 || speechPolicy == null
@@ -1833,7 +1868,7 @@ public final class CompanionBrain {
         String spoken = null;
         String suppressed = null;
         if (!raw.isBlank()) {
-            if (!turnSpeechAllowed) {
+            if (!canSpeakThisTurn()) {
                 suppressed = "policy";
             } else {
                 ReplyGuard.Filtered filtered =
@@ -1852,14 +1887,13 @@ public final class CompanionBrain {
         }
         // A words-only turn has no schema to call: a call the provider typed anyway would start the very work the
         // turn exists to stop, so it is not accepted and not remembered as an answered call.
-        boolean wordsOnly = socialTurn || (recoveryTurn && incidents.paused());
         // A provider envelope can carry a call with no name (a missing function block or a truncated stream). It is
         // named here, before the assistant message is remembered, so the refusal and every later echo of this turn
         // carry a string: a null name would break the offered-name check and poison the next request.
         // Correlation is settled in the same pass: a duplicate id is made unique so two calls still run, and a call
         // with no id at all is refused before it can touch the world, because the provider could not match its
         // result to the call.
-        List<ToolCall> calls = wordsOnly
+        List<ToolCall> calls = wordsOnlyTurn()
                 ? List.of()
                 : correlationSettled(response.toolCalls().stream()
                         .filter(java.util.Objects::nonNull)
@@ -1877,6 +1911,7 @@ public final class CompanionBrain {
             }
             answerIdleGoal(spoken);
             answerPausedRecovery(spoken);
+            if (diagnosticAnswerOnly) answerUnresolvedPlayerTurn();
             endTurn();
             return;
         }
@@ -1885,14 +1920,21 @@ public final class CompanionBrain {
         boolean anyCallFailed = false;
         boolean queueMutatedBesidesAdd = false;
         boolean onlyQueueAdd = true;
+        boolean onlyExhaustedDiagnostics = true;
         for (ToolCall call : calls) {
             ToolResult result;
             observe(o -> o.onToolCall(call));
+            boolean exhaustedDiagnostic = diagnosticsExhausted(call.name());
+            onlyExhaustedDiagnostics &= exhaustedDiagnostic;
             if (!call.hasId()) {
                 // The provider sent no id (or a blank one): nothing in a later transcript could say which result is
                 // this call's, so it runs nothing and keeps its ordered place as an error result.
                 result = ToolResult.error("this tool call had no id, so it was not run");
                 LOGGER.debug("Refused an {} call with no id", call.name());
+            } else if (SET_COMPANION_CHATTER.equals(call.name()) && !mayChangeCompanionChatter()) {
+                result = ToolResult.error("Only a current request from the owner may change unsolicited chatter.");
+            } else if (exhaustedDiagnostic) {
+                result = ToolResult.error("Log lookup limit reached for this turn. Use the evidence you already have.");
             } else if (!offeredTools.contains(call.name())) {
                 // The request did not carry this schema, so the call was written from memory or from another turn.
                 // Refusing it without running anything keeps the provider's id and order while nothing changes.
@@ -1904,6 +1946,7 @@ public final class CompanionBrain {
                     result = reused.get();
                     LOGGER.debug("Reused the recorded failure of an identical {} call", call.name());
                 } else {
+                    if (DIAGNOSTIC_TOOLS.contains(call.name())) diagnosticPages++;
                     noteAttempt(call.name());
                     try {
                         if ("trade_item".equals(call.name())
@@ -1980,10 +2023,30 @@ public final class CompanionBrain {
             endTurn();
             return;
         }
+        diagnosticAnswerOnly = onlyExhaustedDiagnostics;
         // Any refused call, or work that is only starting, means this text cannot be trusted yet: the owner hears the
         // next response, which has the real tool results in hand. A failure is never narrated from the response that
         // produced it.
         requestStep(gen);
+    }
+
+    private boolean mayChangeCompanionChatter() {
+        return !proposalTurn
+                && !turnPlayerTexts.isEmpty()
+                && turnCaller.access() == AccessLevel.OWNER
+                && turnCaller.uuid().equals(access.owner());
+    }
+
+    private boolean canSpeakThisTurn() {
+        return turnSpeechAllowedWhileQuiet || (turnSpeechAllowed && allowRoutineSpeech.getAsBoolean());
+    }
+
+    private boolean diagnosticsExhausted(String tool) {
+        return diagnosticPages >= MAX_DIAGNOSTIC_PAGES && DIAGNOSTIC_TOOLS.contains(tool);
+    }
+
+    private boolean wordsOnlyTurn() {
+        return diagnosticAnswerOnly || socialTurn || (recoveryTurn && incidents.paused());
     }
 
     /** Speaks a reply that the turn has grounded in admitted work or in a completed step. */
@@ -2227,18 +2290,24 @@ public final class CompanionBrain {
 
     /**
      * The turn wanted another model request but {@code maxToolSteps} is spent. The ceiling is the terminal reason,
-     * and a turn that has not told the owner anything says one localized line instead of stopping mid-work in
-     * silence; a turn that already delivered a reply keeps its silence.
+     * and a waiting player gets an honest fallback when the turn could not answer. Background work stays quiet
+     * unless there is a known recovery blocker to explain.
      */
     private void endTurnAtStepCeiling() {
         reportTurnEnd("step_limit");
-        if (!turnReplyDelivered && turnSpeechAllowed && turnCaller != null) {
-            speakSafely(
-                    "step limit",
-                    () -> speaker.say(UserMessage.of("friendai.agent.step_limit"), turnAudience, turnCaller.uuid()));
-            observe(o -> o.onDirectLine("friendai.agent.step_limit"));
+        if (!turnReplyDelivered && canSpeakThisTurn()) {
+            answerPausedRecovery(null);
+            answerUnresolvedPlayerTurn();
         }
         endTurn();
+    }
+
+    private void answerUnresolvedPlayerTurn() {
+        if (turnReplyDelivered || !canSpeakThisTurn() || turnPlayerTexts.isEmpty()) return;
+        UserMessage line = UserMessage.of("friendai.agent.step_limit");
+        speakSafely("unresolved reply", () -> speaker.say(line, turnAudience, turnCaller.uuid()));
+        observe(o -> o.onDirectLine(line.key()));
+        turnReplyDelivered = true;
     }
 
     private void endTurn() {
@@ -2260,6 +2329,8 @@ public final class CompanionBrain {
         turnPlanIds.clear();
         turnGoalIds.clear();
         turnMemoryQuery = "";
+        diagnosticPages = 0;
+        diagnosticAnswerOnly = false;
         // Internal state is already settled: an external indicator that fails must not stop the next turn.
         speakSafely("thinking", () -> speaker.thinking(false));
         activePrincipal = null;

@@ -13,6 +13,12 @@ import java.util.function.UnaryOperator;
 public interface SelfAccess {
     boolean enabled();
 
+    default boolean chatterAvailable() {
+        return false;
+    }
+
+    default void setRoutineSpeech(UUID owner, boolean enabled) {}
+
     /** The owner the companion's records belong to. */
     default UUID owner(dev.friendai.entity.CompanionEntity companion) {
         return companion.ownerUuid();

@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -96,6 +97,7 @@ public final class FreeTimeSave {
         o.add("criteria", strings(s.criteria()));
         o.addProperty("why", s.why());
         o.addProperty("plan", s.planId());
+        if (s.companion() != null) o.addProperty("companion", s.companion().toString());
         o.addProperty("started", s.startedMillis());
         o.addProperty("deadline", s.deadlineMillis());
         o.addProperty("reflex", s.reflex());
@@ -122,7 +124,10 @@ public final class FreeTimeSave {
                 need,
                 o.has("purpose") ? o.get("purpose").getAsString() : ShiftContract.purpose(need),
                 o.has("budget") ? o.get("budget").getAsString() : ShiftContract.budget(started, deadline),
-                o.has("stops") ? ShiftStopWhen.valueOf(o.get("stops").getAsString()) : ShiftStopWhen.DONE);
+                o.has("stops") ? ShiftStopWhen.valueOf(o.get("stops").getAsString()) : ShiftStopWhen.DONE,
+                o.has("companion")
+                        ? CompanionId.parse(o.get("companion").getAsString()).orElseThrow()
+                        : null);
     }
 
     private static JsonArray strings(List<String> values) {

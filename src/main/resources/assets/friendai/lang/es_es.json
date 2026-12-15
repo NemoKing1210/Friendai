@@ -55,7 +55,7 @@
   "friendai.companion.recovery_blocked": "He probado lo que puedo y sigo atascado: %s. ¿Qué pruebo en su lugar?",
   "friendai.agent.plan_queued": "Vale, me pongo con ello y te cuento cómo va.",
   "friendai.agent.request_too_large": "La solicitud es demasiado grande para el modelo (%s tokens por encima de un límite de %s). Acorta el mensaje o vacía el chat.",
-  "friendai.agent.step_limit": "Aún no he terminado. Dime «continúa» y sigo desde donde lo dejé.",
+  "friendai.agent.step_limit": "Me he quedado un poco atascado. ¿Qué quieres que haga ahora?",
   "friendai.agent.reply_truncated": "Mi respuesta se cortó antes de que pudiera hacer nada. Pídemelo otra vez, quizá en partes más pequeñas.",
 
   "friendai.command.stopped": "Detenido.",
@@ -1215,7 +1215,7 @@
   "friendai.team.started": "%s toma el pedido del equipo.",
   "friendai.team.report": "El equipo terminó: %s de %s recogidos, %s faltan, %s bloqueados.",
   "friendai.team.delegation_done": "El equipo terminó el trabajo asignado.",
-  "friendai.team.delegation_blocked": "El equipo hizo lo que pudo; %s tarea(s) bloqueada(s).",
+  "friendai.team.delegation_blocked": "No salió todo bien para %s.",
   "friendai.team.stopped": "El equipo se detuvo.",
   "friendai.team.no_order": "El equipo no tiene un pedido activo.",
   "friendai.team.no_workers": "Ninguno de tus compañeros está libre para ese trabajo.",
