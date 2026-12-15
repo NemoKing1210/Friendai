@@ -3,6 +3,7 @@ package dev.friendai.server.agent.coordination;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.FriendaiMod;
 import dev.friendai.agent.coordination.CompanionClaim;
 import dev.friendai.agent.coordination.HandoffBook;
 import dev.friendai.agent.coordination.HandoffRequest;
@@ -27,6 +28,11 @@ import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.features.mining.minecraft.tool.GatheringTools;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.companion.CompanionRoster;
+import dev.friendai.foundation.diagnostics.LogCategory;
+import dev.friendai.foundation.diagnostics.LogEvents;
+import dev.friendai.foundation.diagnostics.LogKind;
+import dev.friendai.foundation.diagnostics.LogLevel;
+import dev.friendai.foundation.diagnostics.LogRecord;
 import dev.friendai.server.creative.CreativeModeService;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
@@ -754,7 +760,7 @@ public final class ServerCoordination {
 
     /**
      * One worker's settled job, from the production task sink. A result this run did not create is ignored; when the
-     * last assignment settles, one aggregate line reports the whole order.
+     * last assignment settles, one aggregate report is recorded in the debug log instead of posted to chat.
      */
     public void onTeamJobFinished(
             UUID owner,
@@ -819,26 +825,54 @@ public final class ServerCoordination {
     private void finish(TeamRun run) {
         TeamAssignment.Report report = reportOf(run);
         int blocked = report.blocked();
-        if (run.delegated) {
-            send(
-                    run.owner,
-                    Component.translatable(
-                            "friendai.team.delegation_report",
-                            report.verified(),
-                            report.requested(),
-                            report.remaining(),
-                            blocked));
-        } else {
-            send(
-                    run.owner,
-                    Component.translatable(
-                            "friendai.team.report",
-                            report.verified(),
-                            report.requested(),
-                            report.remaining(),
-                            blocked));
-        }
+        logTeamReport(run, report, blocked);
         remember(run.owner, new TeamResult(report, List.copyOf(run.outcomes)));
+    }
+
+    /** Records a finished crew or delegated order in the structured debug log and the game log, never in chat. */
+    private void logTeamReport(TeamRun run, TeamAssignment.Report report, int blocked) {
+        String kind = run.delegated ? "delegation" : "crew";
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put("kind", kind);
+        facts.put("workers", Integer.toString(report.workers()));
+        facts.put("requested", Integer.toString(report.requested()));
+        facts.put("verified", Integer.toString(report.verified()));
+        facts.put("remaining", Integer.toString(report.remaining()));
+        facts.put("blocked", Integer.toString(blocked));
+        runtime.sessions()
+                .debug()
+                .pipeline()
+                .emit(new LogRecord(
+                        0L,
+                        0L,
+                        LogLevel.INFO,
+                        LogCategory.TASK,
+                        LogKind.TASK,
+                        LogEvents.TEAM_REPORT,
+                        run.owner,
+                        null,
+                        runtime.sessions().logSession(run.owner),
+                        0L,
+                        0L,
+                        0L,
+                        0L,
+                        "",
+                        0L,
+                        -1L,
+                        "team report (" + kind + "): "
+                                + report.verified() + " of " + report.requested() + " verified, "
+                                + report.remaining() + " remaining, " + blocked + " blocked",
+                        facts,
+                        null));
+        FriendaiMod.LOGGER.info(
+                "Team order finished for {} ({}): {} of {} verified, {} remaining, {} blocked, {} worker(s)",
+                playerName(run.owner),
+                kind,
+                report.verified(),
+                report.requested(),
+                report.remaining(),
+                blocked,
+                report.workers());
     }
 
     /** The pure summary plus the assignments that could not be enqueued at all, which have no job receipt. */

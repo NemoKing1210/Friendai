@@ -51,6 +51,7 @@ public final class LogEvents {
     public static final String SHIFT_START = "shift.start";
     public static final String SHIFT_END = "shift.end";
     public static final String SHIFT_REPORT = "shift.report";
+    public static final String TEAM_REPORT = "team.report";
     public static final String CONFIG_LOAD = "config.load";
     public static final String CONFIG_SAVE = "config.save";
     public static final String CONFIG_MIGRATE = "config.migrate";
@@ -119,6 +120,7 @@ public final class LogEvents {
             SHIFT_START,
             SHIFT_END,
             SHIFT_REPORT,
+            TEAM_REPORT,
             CONFIG_LOAD,
             CONFIG_SAVE,
             CONFIG_MIGRATE,

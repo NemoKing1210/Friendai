@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.251.2] - 2026-12-15
+
+### Changed
+
+- Finished crew and team work is no longer posted to chat as a line of counts; the result goes to the debug log and the game log instead.
+
 ## [0.251.1] - 2026-12-15
 
 ### Changed

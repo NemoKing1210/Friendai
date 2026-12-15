@@ -1100,7 +1100,9 @@ public class CompanionCoordinationTests {
                     .map(message -> message.getContents() instanceof TranslatableContents text ? text.getKey() : "?")
                     .toList();
             h.assertTrue(keys.contains("friendai.team.started"), "one acknowledgement: " + keys);
-            h.assertTrue(keys.contains("friendai.team.report"), "one aggregate line: " + keys);
+            h.assertFalse(
+                    keys.contains("friendai.team.report"),
+                    "the aggregate report is logged, not posted to chat: " + keys);
         });
     }
 

@@ -1,6 +1,7 @@
 package dev.friendai.test;
 
 import com.google.gson.JsonObject;
+import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
@@ -127,10 +128,16 @@ public class TeamDelegationTests {
             sibling.executionCoordinator().tick();
             other.executionCoordinator().tick();
             ownerOnline.channel().flushOutbound();
-            boolean reported = ownerOnline.drainSystemMessages().stream()
+            TeamAssignment.Report report =
+                    runtime.coordination().teamReport(owner.getUUID()).orElse(null);
+            if (report == null || report.remaining() != 0) {
+                return;
+            }
+            h.assertValueEqual(report.workers(), 2, "the aggregate counts both workers: " + report);
+            boolean chatted = ownerOnline.drainSystemMessages().stream()
                     .anyMatch(message -> message.getContents() instanceof TranslatableContents text
                             && text.getKey().startsWith("friendai.team.delegation_"));
-            h.assertTrue(reported, "the team reported one aggregate");
+            h.assertFalse(chatted, "the team report is logged, not posted to chat");
         });
     }
 
