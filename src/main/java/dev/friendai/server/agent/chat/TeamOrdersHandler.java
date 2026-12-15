@@ -42,7 +42,7 @@ public final class TeamOrdersHandler {
             // "everyone!" names the crew but asks for nothing; let an ordinary picker read it as a sentence.
             return false;
         }
-        if (!ChatRouter.leadingName(runtime, sender, text).isEmpty()) {
+        if (!CompanionRouting.leadingName(runtime, sender, text, true).isEmpty()) {
             // "Everyone, Ada, come here" addresses a member; the name wins and the crew form is not claimed.
             return false;
         }

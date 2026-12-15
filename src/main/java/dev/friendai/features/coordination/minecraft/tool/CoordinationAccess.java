@@ -59,6 +59,11 @@ public interface CoordinationAccess {
         }
 
         @Override
+        public ToolResult setLeader(CompanionEntity body, String name) {
+            return ToolResult.error("the server runtime is not available");
+        }
+
+        @Override
         public void requestReplan(UUID owner, long planId, String reason) {}
     };
 
@@ -78,6 +83,14 @@ public interface CoordinationAccess {
     ToolResult acceptHandoff(UUID fromOwner, UUID toOwner, long now);
 
     Optional<CompanionEntity> companion(UUID owner);
+
+    /**
+     * Makes one of the speaking companion's owner's companions the leader. A blank name means the speaking companion;
+     * an unknown name or a companion that cannot lead is a typed error.
+     *
+     * @return the new leader's name
+     */
+    ToolResult setLeader(CompanionEntity body, String name);
 
     /** Posts a repair request for one queued plan to its owner's brain. */
     void requestReplan(UUID owner, long planId, String reason);

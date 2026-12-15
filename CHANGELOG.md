@@ -6,6 +6,13 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.248.0] - 2026-12-15
+
+### Added
+
+- Your companions now have a leader: the first one you created, or whichever one you choose with `/friendai leader <name>`, the **Make leader** button on its Overview page, or by telling it "now you are the leader". The leader is marked with a star in the companion strip, and the choice is saved with the roster, so it survives a reload.
+- A companion now knows when you are talking to it: a line without a name reaches the companion under your crosshair, a short "hey" before the name is accepted, and its prompt tells it whether it leads your crew, who does, and when you are looking straight at it.
+
 ## [0.247.3] - 2026-12-15
 
 ### Fixed

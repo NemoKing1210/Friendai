@@ -46,7 +46,8 @@ public final class CompanionRosterRequests {
      * One roster row as a page carries it: identity, address, presence, a short status and the stable creation order
      * the wire page needs for its cursor, never task text.
      */
-    public record RosterEntry(CompanionId id, String name, boolean present, String status, long creationOrder) {}
+    public record RosterEntry(
+            CompanionId id, String name, boolean present, String status, long creationOrder, boolean leader) {}
 
     /**
      * One bounded page in stable creation order plus the membership revision it was read at. A page whose revision
@@ -70,11 +71,17 @@ public final class CompanionRosterRequests {
         Objects.requireNonNull(owner, "owner");
         CompanionRoster roster = manager.roster().roster();
         CompanionRoster.Page slice = roster.page(owner, after == null ? Optional.empty() : after, MAX_PAGE_ENTRIES);
+        Optional<CompanionId> leader = roster.primaryId(owner);
         List<RosterEntry> entries = new ArrayList<>(slice.entries().size());
         for (CompanionRoster.Entry entry : slice.entries()) {
             Optional<CompanionEntity> body = manager.findById(entry.id());
             entries.add(new RosterEntry(
-                    entry.id(), entry.name(), body.isPresent(), statusOf(body.orElse(null)), entry.creationOrder()));
+                    entry.id(),
+                    entry.name(),
+                    body.isPresent(),
+                    statusOf(body.orElse(null)),
+                    entry.creationOrder(),
+                    leader.filter(entry.id()::equals).isPresent()));
         }
         return new RosterPage(
                 revisionOf(roster, owner),
@@ -201,6 +208,13 @@ public final class CompanionRosterRequests {
      */
     private static long revisionOf(CompanionRoster roster, UUID owner) {
         long revision = REVISION_OFFSET;
+        // Leadership is part of the membership a page shows: a page fetched after a promotion made by a command, a
+        // tool or speech reflects it, and the menu's own button additionally reloads the page at once.
+        Optional<CompanionId> leader = roster.primaryId(owner);
+        if (leader.isPresent()) {
+            revision = mix(revision, leader.get().value().getMostSignificantBits());
+            revision = mix(revision, leader.get().value().getLeastSignificantBits());
+        }
         for (CompanionRoster.Entry entry : roster.all()) {
             if (!entry.owner().equals(owner) || entry.state() == CompanionRoster.State.RETIRED) {
                 continue;

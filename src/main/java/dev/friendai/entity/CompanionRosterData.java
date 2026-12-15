@@ -31,7 +31,7 @@ import net.minecraft.world.level.saveddata.SavedDataType;
  */
 public final class CompanionRosterData extends SavedData {
     /** The format version of this store; a newer one is read but never overwritten. */
-    public static final int SAVE_VERSION = 1;
+    public static final int SAVE_VERSION = 2;
 
     private static final Codec<CompanionRoster.Entry> ENTRY_CODEC =
             RecordCodecBuilder.create(instance -> instance.group(
@@ -62,9 +62,30 @@ public final class CompanionRosterData extends SavedData {
     private static final Codec<Either<CompanionRoster.Entry, Dynamic<?>>> ROW =
             Codec.either(ENTRY_CODEC, Codec.PASSTHROUGH);
 
+    /**
+     * One owner's leader selection. It is derived from the live roster at save time rather than kept as a second
+     * in-memory map, so a promotion, a retirement or a rename can never leave two answers behind.
+     */
+    private record LeaderRow(UUID owner, CompanionId id) {
+        private static final Codec<LeaderRow> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                        UUIDUtil.STRING_CODEC.fieldOf("owner").forGetter(LeaderRow::owner),
+                        UUIDUtil.STRING_CODEC
+                                .fieldOf("id")
+                                .forGetter(row -> row.id().value()))
+                .apply(instance, (owner, id) -> new LeaderRow(owner, new CompanionId(id))));
+    }
+
+    /** One stored leader row, tolerant exactly like an entry row: an unreadable row keeps the store read-only. */
+    private static final Codec<Either<LeaderRow, Dynamic<?>>> LEADER_ROW =
+            Codec.either(LeaderRow.CODEC, Codec.PASSTHROUGH);
+
     private static final Codec<CompanionRosterData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-                    Codec.INT.optionalFieldOf("version", SAVE_VERSION).forGetter(data -> data.version),
-                    ROW.listOf().optionalFieldOf("entries", List.of()).forGetter(CompanionRosterData::rows))
+                    Codec.INT.optionalFieldOf("version", SAVE_VERSION).forGetter(CompanionRosterData::writableVersion),
+                    ROW.listOf().optionalFieldOf("entries", List.of()).forGetter(CompanionRosterData::rows),
+                    LEADER_ROW
+                            .listOf()
+                            .optionalFieldOf("leaders", List.of())
+                            .forGetter(CompanionRosterData::leaderRows))
             .apply(instance, CompanionRosterData::new));
 
     public static final SavedDataType<CompanionRosterData> TYPE = new SavedDataType<>(
@@ -75,12 +96,17 @@ public final class CompanionRosterData extends SavedData {
     private final boolean readOnly;
     /** Raw rows this build could not read, kept so a save writes them back untouched instead of deleting them. */
     private final List<Dynamic<?>> unreadable;
+    /** Raw leader rows this build could not read, preserved for the same reason. */
+    private final List<Dynamic<?>> unreadableLeaders;
 
     public CompanionRosterData() {
-        this(SAVE_VERSION, List.of());
+        this(SAVE_VERSION, List.of(), List.of());
     }
 
-    private CompanionRosterData(int version, List<Either<CompanionRoster.Entry, Dynamic<?>>> rows) {
+    private CompanionRosterData(
+            int version,
+            List<Either<CompanionRoster.Entry, Dynamic<?>>> rows,
+            List<Either<LeaderRow, Dynamic<?>>> leaders) {
         this.version = version;
         if (version > SAVE_VERSION) {
             FriendaiMod.LOGGER.warn(
@@ -89,6 +115,7 @@ public final class CompanionRosterData extends SavedData {
                     SAVE_VERSION);
             this.readOnly = true;
             this.unreadable = List.of();
+            this.unreadableLeaders = List.of();
             return;
         }
         List<Dynamic<?>> raw = new ArrayList<>();
@@ -99,11 +126,29 @@ public final class CompanionRosterData extends SavedData {
                 row.right().ifPresent(raw::add);
             }
         }
-        this.unreadable = List.copyOf(raw);
-        this.readOnly = !raw.isEmpty();
-        if (readOnly) {
-            FriendaiMod.LOGGER.warn("Companion roster has {} unreadable row(s); keeping it read-only", raw.size());
+        List<Dynamic<?>> rawLeaders = new ArrayList<>();
+        for (Either<LeaderRow, Dynamic<?>> row : leaders) {
+            if (row.left().isPresent()) {
+                LeaderRow leader = row.left().get();
+                roster.restoreLeader(leader.owner(), leader.id());
+            } else {
+                row.right().ifPresent(rawLeaders::add);
+            }
         }
+        this.unreadable = List.copyOf(raw);
+        this.unreadableLeaders = List.copyOf(rawLeaders);
+        this.readOnly = !raw.isEmpty() || !rawLeaders.isEmpty();
+        if (readOnly) {
+            FriendaiMod.LOGGER.warn(
+                    "Companion roster has {} unreadable row(s) and {} unreadable leader row(s); keeping it read-only",
+                    raw.size(),
+                    rawLeaders.size());
+        }
+    }
+
+    /** A supported older file is written back as the current format; a future one keeps its own version. */
+    private int writableVersion() {
+        return version > SAVE_VERSION ? version : SAVE_VERSION;
     }
 
     public static CompanionRosterData get(net.minecraft.server.MinecraftServer server) {
@@ -212,6 +257,18 @@ public final class CompanionRosterData extends SavedData {
         setDirty();
     }
 
+    /** Makes one live companion its owner's leader, persisting a successful promotion. */
+    public boolean promote(CompanionId id) {
+        if (readOnly) {
+            return false;
+        }
+        boolean changed = roster.promote(id);
+        if (changed) {
+            setDirty();
+        }
+        return changed;
+    }
+
     /** Renames a companion, persisting a successful rename. */
     public CompanionRoster.Admission rename(CompanionId id, String name) {
         if (readOnly) {
@@ -232,6 +289,25 @@ public final class CompanionRosterData extends SavedData {
             rows.add(Either.left(entry));
         }
         for (Dynamic<?> raw : unreadable) {
+            rows.add(Either.right(raw));
+        }
+        return rows;
+    }
+
+    /**
+     * The leader rows to persist: the live primary of every owner, in roster order, plus any raw leader row this build
+     * could not read. Deriving here is what keeps the stored selection in step with the roster.
+     */
+    private List<Either<LeaderRow, Dynamic<?>>> leaderRows() {
+        List<Either<LeaderRow, Dynamic<?>>> rows = new ArrayList<>();
+        java.util.Set<UUID> owners = new java.util.LinkedHashSet<>();
+        for (CompanionRoster.Entry entry : roster.all()) {
+            owners.add(entry.owner());
+        }
+        for (UUID owner : owners) {
+            roster.primaryId(owner).ifPresent(id -> rows.add(Either.left(new LeaderRow(owner, id))));
+        }
+        for (Dynamic<?> raw : unreadableLeaders) {
             rows.add(Either.right(raw));
         }
         return rows;

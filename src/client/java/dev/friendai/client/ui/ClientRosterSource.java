@@ -55,7 +55,8 @@ public final class ClientRosterSource implements RosterSource {
     public List<RosterEntry> entries() {
         List<RosterEntry> rows = new ArrayList<>();
         for (RosterPageView.Entry entry : model().entries()) {
-            rows.add(new RosterEntry(entry.id().value().toString(), entry.name(), entry.present(), entry.status()));
+            rows.add(new RosterEntry(
+                    entry.id().value().toString(), entry.name(), entry.present(), entry.status(), entry.leader()));
         }
         return rows;
     }

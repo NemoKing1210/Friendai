@@ -6,6 +6,7 @@ import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.agent.turn.UtteranceReferent;
 import dev.friendai.agent.turn.UtteranceReferent.Kind;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.spatial.RelativeDirection;
 import dev.friendai.world.block.MiningToolView;
 import java.util.ArrayList;
@@ -91,6 +92,45 @@ public final class OwnerFocusBuilder {
             return focus;
         }
         return focus.withUtterance(utteranceText(c, spoken));
+    }
+
+    /**
+     * The companion of {@code candidates} the speaker's look ray actually hits, with a block in front of it hiding it.
+     * This is the crosshair evidence behind "talk to the companion I am looking at"; the yaw-only {@code facing} line
+     * is not enough, because it calls a body beside the crosshair "looking toward you" too.
+     */
+    public static Optional<CompanionId> watchedCompanion(ServerPlayer speaker, List<CompanionEntity> candidates) {
+        if (speaker == null || candidates == null || candidates.isEmpty()) {
+            return Optional.empty();
+        }
+        if (speaker.level() == null) {
+            return Optional.empty();
+        }
+        Vec3 eye = speaker.getEyePosition();
+        Vec3 look = speaker.getViewVector(1.0F);
+        Vec3 end = eye.add(look.scale(LOOK_RANGE));
+        AABB box =
+                speaker.getBoundingBox().expandTowards(look.scale(LOOK_RANGE)).inflate(1.0);
+        EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
+                speaker,
+                eye,
+                end,
+                box,
+                entity -> candidates.contains(entity)
+                        && entity != speaker.getVehicle()
+                        && !entity.isPassengerOfSameVehicle(speaker)
+                        && !entity.isSpectator()
+                        && entity.isPickable(),
+                LOOK_RANGE * LOOK_RANGE);
+        if (entityHit == null) {
+            return Optional.empty();
+        }
+        double entityDistance = eye.distanceTo(entityHit.getLocation());
+        HitResult block = speaker.pick(LOOK_RANGE, 1.0F, false);
+        if (block.getType() == HitResult.Type.BLOCK && eye.distanceTo(block.getLocation()) < entityDistance) {
+            return Optional.empty();
+        }
+        return entityHit.getEntity() instanceof CompanionEntity companion ? companion.companionId() : Optional.empty();
     }
 
     /**
@@ -189,8 +229,10 @@ public final class OwnerFocusBuilder {
         Aim aim = aim(level, player, companion);
         return switch (aim.kind()) {
             case ENTITY ->
-                "entity " + shortName(aim.id()) + " at " + coords(aim.pos()) + " (" + blocks(aim.distance())
-                        + " blocks)";
+                aim.self()
+                        ? "you (they are looking straight at you)"
+                        : "entity " + shortName(aim.id()) + " at " + coords(aim.pos()) + " (" + blocks(aim.distance())
+                                + " blocks)";
             case BLOCK ->
                 "block " + shortName(aim.id()) + " at " + coords(aim.pos()) + " (" + blocks(aim.distance()) + " blocks)"
                         + blockFacts(level, aim.pos(), companion);
@@ -198,8 +240,12 @@ public final class OwnerFocusBuilder {
         };
     }
 
-    /** The nearest aim of the player's look ray: a pickable entity in front of it, or the block it hits. */
-    private record Aim(Kind kind, BlockPos pos, Identifier id, double distance) {}
+    /**
+     * The nearest aim of the player's look ray: a pickable entity in front of it, or the block it hits.
+     *
+     * @param self whether that entity is the companion whose own view is being built
+     */
+    private record Aim(Kind kind, BlockPos pos, Identifier id, double distance, boolean self) {}
 
     private static Aim aim(ServerLevel level, ServerPlayer player, CompanionEntity companion) {
         Vec3 eye = player.getEyePosition();
@@ -220,8 +266,7 @@ public final class OwnerFocusBuilder {
                 eye,
                 end,
                 box,
-                e -> (companion == null || e != companion)
-                        && e != player.getVehicle()
+                e -> e != player.getVehicle()
                         && !e.isPassengerOfSameVehicle(player)
                         && !e.isSpectator()
                         && e.isPickable(),
@@ -234,16 +279,18 @@ public final class OwnerFocusBuilder {
                     Kind.ENTITY,
                     target.blockPosition(),
                     BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()),
-                    entityDistance);
+                    entityDistance,
+                    companion != null && target == companion);
         }
         if (blockPos != null) {
             return new Aim(
                     Kind.BLOCK,
                     blockPos,
                     BuiltInRegistries.BLOCK.getKey(level.getBlockState(blockPos).getBlock()),
-                    blockDistance);
+                    blockDistance,
+                    false);
         }
-        return new Aim(Kind.NONE, player.blockPosition(), null, 0);
+        return new Aim(Kind.NONE, player.blockPosition(), null, 0, false);
     }
 
     /**

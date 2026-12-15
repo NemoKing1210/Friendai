@@ -5,6 +5,7 @@ import dev.friendai.entity.CompanionControlResult;
 import dev.friendai.entity.CompanionCreateResult;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.entity.CompanionRosterData;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.server.net.CompanionRosterRequests;
@@ -51,6 +52,8 @@ public class CompanionRosterTests {
         h.assertTrue(first.entries().get(1).name().equals("Beck"), "then Beck");
         h.assertTrue(first.entries().get(2).name().equals("Member 0"), "reserved members follow in order");
         h.assertTrue(first.entries().get(0).present(), "a created companion has a loaded body");
+        h.assertTrue(first.entries().get(0).leader(), "the first created companion leads the crew");
+        h.assertTrue(!first.entries().get(1).leader(), "a sibling is not the leader");
         h.assertTrue(first.entries().get(0).status().equals("idle"), "an unoccupied body is idle");
         h.assertTrue(first.entries().get(1).status().equals("paused"), "the owner's pause shows as paused");
         h.assertTrue(!first.entries().get(2).present(), "a reserved slot has no body yet");
@@ -68,6 +71,56 @@ public class CompanionRosterTests {
         h.assertTrue(
                 tail.equals(List.of("Member 30", "Member 31", "Member 32", "Member 33")),
                 "the second page continues creation order: " + tail);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aChosenLeaderIsStoredAndMarkedOnThePage(GameTestHelper h) {
+        int floor = 14;
+        GameTestSupport.platformAt(h, floor, 16);
+        var online = GameTestSupport.onlinePlayer(h, "roster-leader", 2, floor + 1, 2, true);
+        ServerPlayer owner = online.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        h.assertTrue(created(manager, owner, "Ada").created(), "first create should be admitted");
+        var second = created(manager, owner, "Beck");
+        h.assertTrue(second.created(), "second create should be admitted");
+        CompanionId firstId = manager.resolveName(owner.getUUID(), "Ada").orElseThrow();
+        CompanionId secondId = manager.resolveName(owner.getUUID(), "Beck").orElseThrow();
+        h.assertValueEqual(manager.primaryId(owner.getUUID()), Optional.of(firstId), "the first created leads");
+
+        h.assertTrue(manager.promote(owner.getUUID(), secondId), "the owner can promote a live sibling");
+        h.assertValueEqual(manager.primaryId(owner.getUUID()), Optional.of(secondId), "the chosen leader is primary");
+
+        var page = CompanionRosterRequests.page(manager, owner.getUUID(), Optional.empty());
+        h.assertTrue(
+                page.entries().stream()
+                        .filter(entry -> entry.id().equals(secondId))
+                        .allMatch(CompanionRosterRequests.RosterEntry::leader),
+                "the page marks the chosen leader");
+        h.assertTrue(
+                page.entries().stream()
+                        .filter(entry -> entry.id().equals(firstId))
+                        .noneMatch(CompanionRosterRequests.RosterEntry::leader),
+                "the previous leader is no longer marked");
+
+        // A save and load is what the leader must survive: the same codec the world save uses.
+        var encoded = CompanionRosterData.TYPE
+                .codec()
+                .encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, manager.roster())
+                .result()
+                .orElseThrow();
+        CompanionRosterData reloaded = CompanionRosterData.TYPE
+                .codec()
+                .parse(net.minecraft.nbt.NbtOps.INSTANCE, encoded)
+                .result()
+                .orElseThrow();
+        h.assertValueEqual(
+                reloaded.roster().primaryId(owner.getUUID()),
+                Optional.of(secondId),
+                "the chosen leader survives a save and load");
+        h.assertTrue(
+                !manager.promote(owner.getUUID(), CompanionId.create()),
+                "an identity outside the roster cannot be promoted");
         h.succeed();
     }
 

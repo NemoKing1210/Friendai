@@ -19,8 +19,14 @@ public interface RosterSource {
      * @param name the display name; the tab truncates it and keeps the full text in a tooltip
      * @param present whether the companion's body is currently loaded in the world
      * @param status a short status text, either a translation key or plain text; may be empty
+     * @param leader whether the owner chose this companion as the crew's leader
      */
-    record RosterEntry(String id, String name, boolean present, String status) {
+    record RosterEntry(String id, String name, boolean present, String status, boolean leader) {
+        /** An entry from before the leader role existed; it is simply not the leader. */
+        public RosterEntry(String id, String name, boolean present, String status) {
+            this(id, name, present, status, false);
+        }
+
         public RosterEntry {
             Objects.requireNonNull(id, "id");
             name = name == null ? "" : name;

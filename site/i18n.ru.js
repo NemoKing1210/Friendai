@@ -409,6 +409,10 @@ const RU = {
   "Ask the planner to repair one stalled plan.": "Попросить планировщика починить один застрявший план.",
   "Lower trust.": "Понизить доверие.",
   "Rename the companion.": "Переименовать компаньона.",
+  "Make one of the owner's companions the leader; omit the name to make the speaking companion the leader. The owner's crew and legacy owner commands resolve to it.":
+    "Сделать одного из компаньонов владельца главным; без имени главным становится тот, кто слышит приказ. К нему обращаются приказы экипажу и старые команды владельца.",
+  "The first created companion leads by default. /friendai leader <name>, the Make leader button, the set_leader tool or saying \"now you are the leader\" hands the role to another companion; the star moves in the strip and the choice is saved with the roster, so it survives a reload.":
+    "По умолчанию главный — первый созданный компаньон. Команда /friendai leader <имя>, кнопка «Сделать главным», инструмент set_leader или фраза «теперь ты главный» передают роль другому компаньону; звезда в полосе переезжает, а выбор сохраняется вместе со списком и переживает перезапуск.",
   "Load an instruction skill once.": "Один раз загрузить инструктивный навык.",
   "Propose a skill after a finished goal.": "Предложить навык после завершённой цели.",
   "Access levels": "Уровни доступа",

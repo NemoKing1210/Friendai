@@ -34,6 +34,14 @@ public final class CompanionRequests {
         return session != null && FriendaiClient.runtime().supportsCapability(session, "friendai:control.roster");
     }
 
+    /** Whether the peer accepts the roster's leader promotion operation. */
+    public static boolean leaderSupported() {
+        ClientSessionId session = FriendaiClient.runtime().sessionId();
+        return session != null
+                && FriendaiClient.runtime()
+                        .supportsCapability(session, dev.friendai.protocol.ProtocolCapabilities.LEADER);
+    }
+
     /** Whether the peer accepts a retry that names the job, not only the last direct one. */
     public static boolean targetedRetrySupported() {
         ClientSessionId session = FriendaiClient.runtime().sessionId();

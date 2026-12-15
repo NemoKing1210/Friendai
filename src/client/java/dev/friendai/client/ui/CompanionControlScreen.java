@@ -404,11 +404,12 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
                                 rect.y(),
                                 rect.width(),
                                 rect.height(),
-                                Component.literal(Ui.clip(font, tab.name(), Math.max(1, rect.width() - 15))),
+                                Component.literal(Ui.clip(
+                                        font, (tab.leader() ? "★ " : "") + tab.name(), Math.max(1, rect.width() - 15))),
                                 tab.present() ? Ui.GOOD : Ui.WIDGET_DOT,
                                 () -> selectCompanion(tab.id()))
                         .asTab(tab.selected())
-                        .narrated(Component.literal(tab.name()));
+                        .narrated(Component.literal((tab.leader() ? "★ " : "") + tab.name()));
                 button.setTooltip(Tooltip.create(tab.tooltip()));
                 stripTabs.add(addRenderableWidget(button));
             }

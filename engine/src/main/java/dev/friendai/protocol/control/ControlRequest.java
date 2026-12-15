@@ -34,7 +34,8 @@ public sealed interface ControlRequest extends ClientRequest
                 ControlRequest.RenameNamed,
                 ControlRequest.StopNamed,
                 ControlRequest.TeleportNamed,
-                ControlRequest.SelectCompanion {
+                ControlRequest.SelectCompanion,
+                ControlRequest.Promote {
     @Override
     default ProtocolFamily family() {
         return ProtocolFamily.CONTROL;
@@ -311,6 +312,21 @@ public sealed interface ControlRequest extends ClientRequest
         @Override
         public int operationId() {
             return 27;
+        }
+    }
+
+    /**
+     * Makes one of the caller's own live companions the owner's leader, which is the primary the crew and legacy
+     * owner-keyed operations resolve to. The server validates the target against the caller's roster.
+     */
+    record Promote(CompanionId target) implements ControlRequest {
+        public Promote {
+            if (target == null) throw new IllegalArgumentException("target");
+        }
+
+        @Override
+        public int operationId() {
+            return 28;
         }
     }
 }

@@ -4,8 +4,11 @@ import dev.friendai.agent.coordination.HandoffRequest;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.coordination.minecraft.tool.CoordinationAccess;
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.companion.CompanionRoster;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import java.util.Objects;
@@ -76,6 +79,31 @@ public final class CoordinationToolAccess implements CoordinationAccess {
     @Override
     public Optional<CompanionEntity> companion(UUID owner) {
         return runtime().flatMap(runtime -> runtime.companions().find(owner));
+    }
+
+    @Override
+    public ToolResult setLeader(CompanionEntity body, String name) {
+        if (body == null || body.ownerUuid() == null) return ToolResult.error("that companion has no owner");
+        Optional<ServerRuntime> runtime = runtime();
+        if (runtime.isEmpty()) return ToolResult.error("the server runtime is not available");
+        CompanionManager manager = runtime.get().companions();
+        CompanionId leader;
+        if (name == null || name.isBlank()) {
+            leader = body.companionId().orElse(null);
+            if (leader == null) return ToolResult.error("this companion has no identity");
+        } else {
+            leader = manager.resolveName(body.ownerUuid(), name).orElse(null);
+            if (leader == null) return ToolResult.error("no companion of the owner is called " + name.strip());
+        }
+        String shown = manager.roster()
+                .roster()
+                .entry(leader)
+                .map(CompanionRoster.Entry::name)
+                .orElse("");
+        if (shown.isEmpty()) return ToolResult.error("that companion cannot lead right now");
+        if (manager.roster().readOnly()) return ToolResult.error("the companion roster is read-only right now");
+        manager.promote(body.ownerUuid(), leader);
+        return ToolResult.ok(shown);
     }
 
     @Override

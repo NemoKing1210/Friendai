@@ -38,6 +38,8 @@ public enum ToolGroup {
     INTERACTION,
     PLACE,
     AUTONOMY,
+    /** The owner's crew: who leads it and, later, how its members are given work. */
+    TEAM,
     FIRE;
 
     /** The group named by the model, ignoring case; empty for anything unknown. */

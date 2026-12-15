@@ -52,6 +52,14 @@ class TeammateViewTest {
     }
 
     @Test
+    void aLeaderIsMarkedInTheTeammateLine() {
+        TeammateView leader = new TeammateView(id(3), "Ember", 12.25, "working", 40, true);
+        assertEquals("Ember (12.3 blocks, working, leader)", leader.toPromptText());
+        TeammateView member = new TeammateView(id(3), "Ember", 12.25, "working", 40);
+        assertEquals("Ember (12.3 blocks, working)", member.toPromptText(), "an older entry is not a leader");
+    }
+
+    @Test
     void anUnaddressableOrImpossibleTeammateIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> new TeammateView(id(4), " ", 1, "idle", 1));
         assertThrows(IllegalArgumentException.class, () -> new TeammateView(id(4), "Ok", -1, "idle", 1));

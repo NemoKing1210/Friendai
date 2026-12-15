@@ -74,6 +74,11 @@ public final class FriendaiCommands {
                         .then(Commands.argument("name", StringArgumentType.word())
                                 .suggests(FriendaiCommands::suggestCompanionNames)
                                 .executes(FriendaiCommands::stopNamed)))
+                .then(Commands.literal("leader")
+                        .executes(FriendaiCommands::leader)
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .suggests(FriendaiCommands::suggestCompanionNames)
+                                .executes(FriendaiCommands::leaderNamed)))
                 .then(Commands.literal("inventory").executes(FriendaiCommands::inventory))
                 .then(Commands.literal("status").executes(FriendaiCommands::status))
                 .then(CoordinationCommand.command())
@@ -308,6 +313,49 @@ public final class FriendaiCommands {
                 yield 0;
             }
         };
+    }
+
+    /** Prints the leader (the roster primary) the owner's crew and legacy owner-keyed operations resolve to. */
+    private static int leader(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        var manager = CompanionManager.get(ctx.getSource().getServer());
+        var id = manager.roster().roster().primaryId(player.getUUID());
+        if (id.isEmpty()) {
+            ctx.getSource().sendFailure(Component.translatable("friendai.command.leader_none"));
+            return 0;
+        }
+        Component shown = manager.roster()
+                .roster()
+                .entry(id.get())
+                .map(entry -> (Component) CompanionNames.styled(entry.name()))
+                .orElse(Component.literal(id.get().value().toString()));
+        ctx.getSource().sendSuccess(() -> Component.translatable("friendai.command.leader_current", shown), false);
+        return 1;
+    }
+
+    /** Makes a named companion the owner's leader; the roster keeps the choice across reloads. */
+    private static int leaderNamed(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        var manager = CompanionManager.get(ctx.getSource().getServer());
+        String name = StringArgumentType.getString(ctx, "name");
+        var id = manager.resolveName(player.getUUID(), name);
+        if (id.isEmpty()) {
+            ctx.getSource().sendFailure(Component.translatable("friendai.command.unknown_companion", name));
+            return 0;
+        }
+        boolean changed = manager.promote(player.getUUID(), id.get());
+        boolean already = manager.roster().roster().primaryId(player.getUUID()).equals(java.util.Optional.of(id.get()));
+        if (!changed && !already) {
+            ctx.getSource().sendFailure(Component.translatable("friendai.command.leader_failed"));
+            return 0;
+        }
+        Component shown = manager.roster()
+                .roster()
+                .entry(id.get())
+                .map(entry -> (Component) CompanionNames.styled(entry.name()))
+                .orElse(Component.literal(name));
+        ctx.getSource().sendSuccess(() -> Component.translatable("friendai.command.leader_set", shown), false);
+        return 1;
     }
 
     private static int stopNamed(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {

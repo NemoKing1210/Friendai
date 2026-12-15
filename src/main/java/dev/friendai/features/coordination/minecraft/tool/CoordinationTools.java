@@ -100,6 +100,16 @@ public final class CoordinationTools implements FeatureToolContributor {
                 metadata("accept_handoff"));
         registry.registerTool(
                 tool(
+                        "set_leader",
+                        "Make one of your owner's companions the leader: the main companion crew orders and legacy "
+                                + "owner commands resolve to. Omit the name to make the speaking companion the leader.",
+                        SchemaBuilder.object()
+                                .string("name", "Companion name; omit to make this companion the leader")
+                                .build(),
+                        this::setLeader),
+                metadata("set_leader"));
+        registry.registerTool(
+                tool(
                         "replan_plan",
                         "Ask the planner to repair one stalled queued plan, keeping its completed work. Use it when "
                                 + "the plan is waiting on a cause the plan itself cannot obtain.",
@@ -173,6 +183,15 @@ public final class CoordinationTools implements FeatureToolContributor {
         Optional<HelpRequest> accepted = access.acceptHelp(from.get().owner(), context.owner, context.now);
         return accepted.map(request -> ToolResult.ok("accepted help: " + request.help()))
                 .orElseGet(() -> ToolResult.error("there is no open request from that owner"));
+    }
+
+    private ToolResult setLeader(CompanionEntity companion, JsonObject args) {
+        Context context = context(companion);
+        if (context.error != null) return ToolResult.error(context.error);
+        String name = args.has("name") && !args.get("name").isJsonNull()
+                ? args.get("name").getAsString().strip()
+                : "";
+        return access.setLeader(companion, name);
     }
 
     private ToolResult replan(CompanionEntity companion, JsonObject args) {
@@ -267,6 +286,14 @@ public final class CoordinationTools implements FeatureToolContributor {
                         ToolGroup.TRUST,
                         false,
                         "- Use offer_handoff only when the owner asks to give an exact item quantity to another owner at a named meeting point. Both owners must accept, and the giving companion then places the items in the world.",
+                        java.util.List.of(),
+                        Cost.LOW);
+            case "set_leader" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.TEAM,
+                        false,
+                        "- Use set_leader when the owner says who leads the crew, including \"now you are the leader\". Omit the name for the speaking companion.",
                         java.util.List.of(),
                         Cost.LOW);
             case "replan_plan" ->

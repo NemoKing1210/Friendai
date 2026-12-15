@@ -91,6 +91,83 @@ class CompanionPickerTest {
     }
 
     @Test
+    void lookingAtACompanionAddressesItEvenWhenAnotherIsNearer() {
+        CompanionPicker.Pick pick = CompanionPicker.pick(
+                S,
+                List.of(c(FIRST, S, "Ada", true, 2, true), c(SIBLING, S, "Beck", true, 12, true)),
+                16,
+                true,
+                null,
+                FIRST);
+        assertEquals(Optional.of(FIRST), pick.id(), "the watched companion answers");
+        assertEquals(Reason.PICKED, pick.reason());
+    }
+
+    @Test
+    void aWatchedCompanionThatCannotHearIsIgnored() {
+        assertEquals(
+                Optional.of(SIBLING),
+                CompanionPicker.pick(
+                                S,
+                                List.of(c(SIBLING, S, "Beck", true, 2, true), c(FIRST, S, "Ada", false, 4, true)),
+                                16,
+                                true,
+                                null,
+                                FIRST)
+                        .id(),
+                "another dimension falls back to the ordinary pick");
+        assertEquals(
+                Optional.of(SIBLING),
+                CompanionPicker.pick(
+                                S,
+                                List.of(c(SIBLING, S, "Beck", true, 2, true), c(FIRST, S, "Ada", true, 40, true)),
+                                16,
+                                true,
+                                null,
+                                FIRST)
+                        .id(),
+                "out of hearing falls back to the ordinary pick");
+    }
+
+    @Test
+    void aWatchedForeignCompanionNeedsGuestsAndAnOnlineOwner() {
+        assertEquals(
+                Optional.of(SIBLING),
+                CompanionPicker.pick(
+                                S,
+                                List.of(c(SIBLING, S, "Beck", true, 2, true), c(FIRST, X, "Ada", true, 4, true)),
+                                16,
+                                false,
+                                null,
+                                FIRST)
+                        .id(),
+                "guests disabled keeps the sender's own companion");
+        assertEquals(
+                Optional.of(SIBLING),
+                CompanionPicker.pick(
+                                S,
+                                List.of(c(SIBLING, S, "Beck", true, 2, true), c(FIRST, X, "Ada", true, 4, false)),
+                                16,
+                                true,
+                                null,
+                                FIRST)
+                        .id(),
+                "an offline foreign owner's companion is not addressed");
+    }
+
+    @Test
+    void anExplicitNameStillBeatsTheWatchedCompanion() {
+        CompanionPicker.Pick pick = CompanionPicker.pick(
+                S,
+                List.of(c(FIRST, S, "Ada", true, 12, true), c(SIBLING, S, "Beck", true, 2, true)),
+                16,
+                true,
+                "beck",
+                FIRST);
+        assertEquals(Optional.of(SIBLING), pick.id());
+    }
+
+    @Test
     void anExplicitNameBeatsProximity() {
         CompanionPicker.Pick pick = CompanionPicker.pick(
                 S, List.of(c(SIBLING, S, "Ada", true, 2, true), c(FIRST, S, "Beck", true, 9, true)), 16, true, "beck");

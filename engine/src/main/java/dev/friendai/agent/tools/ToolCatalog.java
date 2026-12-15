@@ -123,7 +123,7 @@ public final class ToolCatalog {
      * registry.
      */
     public static Set<ToolGroup> fallbackGroups() {
-        return EnumSet.of(ToolGroup.INFO, ToolGroup.MOVEMENT, ToolGroup.MEMORY, ToolGroup.INVENTORY);
+        return EnumSet.of(ToolGroup.INFO, ToolGroup.MOVEMENT, ToolGroup.MEMORY, ToolGroup.INVENTORY, ToolGroup.TEAM);
     }
 
     /**
@@ -364,6 +364,7 @@ public final class ToolCatalog {
                 "accept_handoff",
                 "replan_plan");
         group(metas, ToolGroup.CONTROL, Cost.LOW, "set_name", "create_item", "fly_to", "execute_command");
+        group(metas, ToolGroup.TEAM, Cost.LOW, "set_leader");
         group(
                 metas,
                 ToolGroup.BODY,

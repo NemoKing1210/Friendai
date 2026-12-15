@@ -553,6 +553,63 @@ public class CompanionSiblingTests {
         });
     }
 
+    @GameTest(
+            environment = "friendai-gametest:crew_config_nearest_line",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 240)
+    public void anUnaddressedLineReachesTheCompanionTheOwnerLooksAt(GameTestHelper h) {
+        int floor = 67;
+        Pair pair = twoCompanions(h, floor);
+        var listening = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        listening.chat.listenAll = true;
+        listening.chat.hearingRadius = 16;
+        runtime(h).applyConfig(listening);
+        Script firstScript = new Script("first");
+        Script secondScript = new Script("second");
+        RecordingSpeaker firstHeard = new RecordingSpeaker();
+        RecordingSpeaker secondHeard = new RecordingSpeaker();
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> firstHeard);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.secondId(), real -> secondHeard);
+
+        // The nearer body stands beside the owner; the farther one is straight ahead. Only the crosshair rule can
+        // choose the farther body, because the ordinary unaddressed pick takes the nearest own companion.
+        Vec3 owner = h.absoluteVec(new Vec3(2.5, floor + 1, 2.5));
+        pair.owner().teleportTo(owner.x, owner.y, owner.z);
+        Vec3 near = h.absoluteVec(new Vec3(4.5, floor + 1, 2.5));
+        pair.first().teleportTo(near.x, near.y, near.z);
+        Vec3 far = h.absoluteVec(new Vec3(2.5, floor + 1, 7.5));
+        pair.second().teleportTo(far.x, far.y, far.z);
+        lookAt(pair.owner(), pair.second());
+
+        ChatRouter.onChat(runtime(h), pair.owner(), "listen to me");
+
+        h.runAfterDelay(5, () -> {
+            h.assertValueEqual(carrying(secondScript.requests, "listen to me"), 1L, "the watched body hears the line");
+            h.assertValueEqual(
+                    carrying(firstScript.requests, "listen to me"), 0L, "the nearer unwatched body stays silent");
+            h.assertTrue(secondHeard.said.contains("second"), "the watched body answers: " + secondHeard.said);
+            h.succeed();
+        });
+    }
+
+    /** Points a player's body and view at one entity, so the look ray reaches it on the same tick. */
+    private static void lookAt(ServerPlayer player, CompanionEntity target) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 at = target.getBoundingBox().getCenter();
+        double dx = at.x - eye.x;
+        double dy = at.y - eye.y;
+        double dz = at.z - eye.z;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+        float pitch = (float) -Math.toDegrees(Math.atan2(dy, horizontal));
+        player.setYRot(yaw);
+        player.setXRot(pitch);
+        player.setYHeadRot(yaw);
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
     public void anExactOrderRunsOnTheNamedSiblingOnly(GameTestHelper h) {
         Pair pair = twoCompanions(h, 70);

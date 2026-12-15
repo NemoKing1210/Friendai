@@ -89,6 +89,11 @@ public final class CompanionRequestHandler {
             // A client that did not negotiate the roster family keeps the legacy handlers and is never served these.
             return;
         }
+        if (request instanceof ControlRequest.Promote
+                && !runtime.protocolConnections().supports(player, dev.friendai.protocol.ProtocolCapabilities.LEADER)) {
+            // Leadership arrived after the roster page; a peer that only knows the page never sends this operation.
+            return;
+        }
         if (request instanceof ControlRequest.SelectCompanion select) {
             // Same validation the named actions use: a foreign or retired identity is never selected, and a target
             // that stops resolving later falls back to the primary on the next snapshot.
@@ -235,6 +240,8 @@ public final class CompanionRequestHandler {
             CompanionRosterActions.stop(runtime, player, stop);
         } else if (request instanceof ControlRequest.TeleportNamed teleport) {
             CompanionRosterActions.teleport(runtime, player, teleport);
+        } else if (request instanceof ControlRequest.Promote promote) {
+            CompanionRosterActions.promote(runtime, player, promote);
         } else if (request instanceof DebugRequest.PromptGet) {
             if (shown.isEmpty()) return;
             brains.currentPrompt(owner, target).ifPresent(prompt -> {
@@ -304,7 +311,8 @@ public final class CompanionRequestHandler {
         if (request instanceof ControlRequest.Create) return DebugAccess.Action.SUMMON;
         if (request instanceof ControlRequest.Call) return DebugAccess.Action.SUMMON;
         if (request instanceof ControlRequest.DismissNamed) return DebugAccess.Action.DISMISS;
-        if (request instanceof ControlRequest.RenameNamed) return DebugAccess.Action.RENAME;
+        if (request instanceof ControlRequest.RenameNamed || request instanceof ControlRequest.Promote)
+            return DebugAccess.Action.RENAME;
         if (request instanceof ControlRequest.StopNamed || request instanceof ControlRequest.RetryJob)
             return DebugAccess.Action.STOP;
         if (request instanceof ControlRequest.TeleportNamed) return DebugAccess.Action.TELEPORT;
@@ -486,6 +494,7 @@ public final class CompanionRequestHandler {
                 || request instanceof ControlRequest.DismissNamed
                 || request instanceof ControlRequest.RenameNamed
                 || request instanceof ControlRequest.StopNamed
-                || request instanceof ControlRequest.TeleportNamed;
+                || request instanceof ControlRequest.TeleportNamed
+                || request instanceof ControlRequest.Promote;
     }
 }

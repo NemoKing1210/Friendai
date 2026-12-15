@@ -88,8 +88,8 @@ public final class CompanionRosterControlHandler {
     private static List<RosterPageView.Entry> toEntries(List<CompanionRosterRequests.RosterEntry> rows) {
         List<RosterPageView.Entry> entries = new ArrayList<>(rows.size());
         for (CompanionRosterRequests.RosterEntry row : rows) {
-            entries.add(
-                    new RosterPageView.Entry(row.id(), row.name(), row.present(), row.status(), row.creationOrder()));
+            entries.add(new RosterPageView.Entry(
+                    row.id(), row.name(), row.present(), row.status(), row.creationOrder(), row.leader()));
         }
         return entries;
     }

@@ -48,7 +48,7 @@ public final class ChatRouter {
         if (prefixed.isEmpty() && TeamOrdersHandler.intercept(runtime, player, text, BrainEvent.Source.CHAT)) {
             return;
         }
-        String named = prefixed.isPresent() ? "" : leadingName(runtime, player, text);
+        String named = prefixed.isPresent() ? "" : CompanionRouting.leadingName(runtime, player, text, true);
         // The configured default name is how a player addresses their crew as a whole: it routes like an
         // unaddressed line, by proximity, and still reaches nobody when no companion is in hearing.
         boolean byDefaultName = !named.isBlank() && CompanionRouting.isConfiguredName(runtime, named);
@@ -57,7 +57,7 @@ public final class ChatRouter {
                 : CompanionRouting.pick(runtime, player, named);
         if (picked.picked()) {
             UUID owner = picked.owner().orElseThrow();
-            String heard = prefixed.isPresent() ? prefixed.get() : stripLeadingName(named, text);
+            String heard = prefixed.isPresent() ? prefixed.get() : CompanionRouting.stripLeadingName(named, text);
             Optional<CompanionId> target = picked.id();
             if (LocalOrderExecutor.tryRun(runtime, player, owner, heard, target.orElse(null))) {
                 return;
@@ -86,7 +86,7 @@ public final class ChatRouter {
         // Unaddressed lines only reach the speaker's own companion, never someone else's, and only when that
         // companion is close enough to hear them. A line addressed by the configured default name is one of these.
         if ((cfg.chat.listenAll || byDefaultName) && ownNear) {
-            String heard = byDefaultName ? stripLeadingName(named, text) : text;
+            String heard = byDefaultName ? CompanionRouting.stripLeadingName(named, text) : text;
             Optional<CompanionId> ownId =
                     CompanionRouting.ownBody(runtime, player).map(CompanionRouting.Candidate::id);
             if (ownId.isEmpty()) {
@@ -111,42 +111,5 @@ public final class ChatRouter {
                         .anyMatch(candidate -> candidate.owner().equals(player.getUUID()))) {
             player.sendSystemMessage(Component.translatable("friendai.companion.too_far"));
         }
-    }
-
-    /** The leading word of the line when it names a loaded companion or the configured default name, else empty. */
-    static String leadingName(ServerRuntime runtime, ServerPlayer player, String text) {
-        String stripped = text.strip();
-        int end = 0;
-        while (end < stripped.length()) {
-            char c = stripped.charAt(end);
-            if (!(Character.isLetterOrDigit(c) || c == '_' || c == '-')) {
-                break;
-            }
-            end++;
-        }
-        if (end == 0) {
-            return "";
-        }
-        String first = stripped.substring(0, end);
-        boolean namesACompanion = CompanionRouting.candidates(runtime, player).stream()
-                        .anyMatch(candidate -> candidate.name().equalsIgnoreCase(first))
-                || CompanionRouting.isConfiguredName(runtime, first);
-        return namesACompanion ? first : "";
-    }
-
-    /** The line without the companion name it opens with, so the brain reads an order and not an address. */
-    private static String stripLeadingName(String name, String text) {
-        if (name == null || name.isBlank()) {
-            return text;
-        }
-        String stripped = text.strip();
-        if (!stripped.regionMatches(true, 0, name, 0, name.length())) {
-            return text;
-        }
-        String rest = stripped.substring(name.length()).stripLeading();
-        if (!rest.isEmpty() && ",:!".indexOf(rest.charAt(0)) >= 0) {
-            rest = rest.substring(1).stripLeading();
-        }
-        return rest.isBlank() ? text : rest;
     }
 }

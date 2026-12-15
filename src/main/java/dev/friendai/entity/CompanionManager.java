@@ -924,6 +924,23 @@ public final class CompanionManager {
         return new CompanionControlResult.Ok(id);
     }
 
+    /**
+     * Makes one of the owner's live companions the leader (the roster primary) and persists the choice. The body may
+     * be loaded or not; the roster is the authority.
+     *
+     * @return true when the leader changed
+     */
+    public boolean promote(UUID owner, CompanionId id) {
+        if (owner == null || id == null) {
+            return false;
+        }
+        CompanionRoster.Entry entry = roster().roster().entry(id).orElse(null);
+        if (entry == null || !entry.owner().equals(owner) || entry.state() != CompanionRoster.State.PUBLISHED) {
+            return false;
+        }
+        return roster().promote(id);
+    }
+
     /** Resolves one of the owner's companions by the address chat and commands use, refusing an unknown name. */
     public Optional<CompanionId> resolveName(UUID owner, String name) {
         return roster().roster().findByName(owner, name).map(CompanionRoster.Entry::id);

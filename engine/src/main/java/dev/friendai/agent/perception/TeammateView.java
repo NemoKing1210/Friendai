@@ -16,8 +16,15 @@ import java.util.Locale;
  * @param distance distance in blocks from the observing body, always finite and non-negative
  * @param activity one of {@code idle}, {@code working}, {@code paused} or {@code down}
  * @param observedTick the game tick the observation was captured, so a stale entry can be dropped
+ * @param leader whether this teammate is the owner's leader companion
  */
-public record TeammateView(CompanionId id, String name, double distance, String activity, long observedTick) {
+public record TeammateView(
+        CompanionId id, String name, double distance, String activity, long observedTick, boolean leader) {
+
+    /** A teammate entry from before the leader role existed; it is simply not the leader. */
+    public TeammateView(CompanionId id, String name, double distance, String activity, long observedTick) {
+        this(id, name, distance, activity, observedTick, false);
+    }
 
     /** The most teammates one snapshot lists; the execution contract asks for at most eight visible entries. */
     public static final int MAX_VISIBLE = 8;
@@ -31,9 +38,10 @@ public record TeammateView(CompanionId id, String name, double distance, String 
         }
     }
 
-    /** The prompt line for this teammate: name, distance and what it is doing, nothing it said. */
+    /** The prompt line for this teammate: name, distance, what it is doing and its role, nothing it said. */
     public String toPromptText() {
-        return name + " (" + String.format(Locale.ROOT, "%.1f", distance) + " blocks, " + activity + ")";
+        return name + " (" + String.format(Locale.ROOT, "%.1f", distance) + " blocks, " + activity
+                + (leader ? ", leader" : "") + ")";
     }
 
     /**

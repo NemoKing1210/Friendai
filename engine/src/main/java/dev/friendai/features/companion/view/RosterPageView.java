@@ -33,6 +33,14 @@ public record RosterPageView(
         return Optional.ofNullable(next);
     }
 
-    /** One companion's membership facts; {@code present} means a loaded body currently stands for it. */
-    public record Entry(CompanionId id, String name, boolean present, String status, long creationOrder) {}
+    /**
+     * One companion's membership facts; {@code present} means a loaded body currently stands for it and {@code leader}
+     * marks the owner's primary companion. A page written before the leader field existed decodes as {@code false}.
+     */
+    public record Entry(
+            CompanionId id, String name, boolean present, String status, long creationOrder, boolean leader) {
+        public Entry(CompanionId id, String name, boolean present, String status, long creationOrder) {
+            this(id, name, present, status, creationOrder, false);
+        }
+    }
 }

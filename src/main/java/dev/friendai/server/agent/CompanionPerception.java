@@ -1,12 +1,18 @@
 package dev.friendai.server.agent;
 
+import dev.friendai.agent.perception.CrewText;
 import dev.friendai.agent.turn.PerceptionSource;
 import dev.friendai.agent.turn.UtteranceReferent;
 import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.companion.CompanionRoster;
 import dev.friendai.server.agent.perception.PerceptionBuilder;
 import dev.friendai.server.agent.perception.PerceptionContext;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -22,21 +28,50 @@ public final class CompanionPerception implements PerceptionSource {
 
     @Override
     public String describe() {
-        return withLastDeath(
-                PerceptionBuilder.brief(companion, null, context.get()).toPromptText());
+        return withCrew(withLastDeath(
+                PerceptionBuilder.brief(companion, null, context.get()).toPromptText()));
     }
 
     @Override
     public String describe(Caller caller) {
-        return withLastDeath(PerceptionBuilder.brief(companion, caller == null ? null : caller.uuid(), context.get())
-                .toPromptText());
+        return withCrew(
+                withLastDeath(PerceptionBuilder.brief(companion, caller == null ? null : caller.uuid(), context.get())
+                        .toPromptText()));
     }
 
     @Override
     public String describe(Caller caller, Optional<UtteranceReferent> referent) {
-        return withLastDeath(
+        return withCrew(withLastDeath(
                 PerceptionBuilder.brief(companion, caller == null ? null : caller.uuid(), context.get(), referent)
-                        .toPromptText());
+                        .toPromptText()));
+    }
+
+    /**
+     * One factual line about the owner's crew: whether this companion leads it, who does, and the other companions.
+     * It reads the roster only, never a sibling's work or conversation, and is bounded by {@link CrewText}.
+     */
+    private String withCrew(String perception) {
+        var server = companion.level().getServer();
+        var owner = companion.ownerUuid();
+        CompanionId self = companion.companionId().orElse(null);
+        if (server == null || owner == null || self == null) {
+            return perception;
+        }
+        CompanionManager manager = CompanionManager.get(server);
+        CompanionRoster roster = manager.roster().roster();
+        CompanionId leader = roster.primaryId(owner).orElse(null);
+        String leaderName = leader == null
+                ? ""
+                : roster.entry(leader).map(CompanionRoster.Entry::name).orElse("");
+        List<String> others = new ArrayList<>();
+        for (CompanionRoster.Entry entry : roster.all()) {
+            if (entry.owner().equals(owner)
+                    && entry.state() != CompanionRoster.State.RETIRED
+                    && !entry.id().equals(self)) {
+                others.add(entry.name());
+            }
+        }
+        return perception + "\n" + CrewText.line(self.equals(leader), leaderName, others);
     }
 
     /** The one fact the model must be able to answer "what happened?" with, bounded to a single sentence. */

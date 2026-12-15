@@ -1057,6 +1057,18 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Turn on a wake word and repeat the named order from across the room: the wake indicator arms, the line is
       accepted under the wake word, and the same one companion answers.
 
+## Choosing the leader and addressing a companion
+
+- [ ] With two companions, open the menu, select the second tab and press **Make leader**: the star moves to that tab,
+      `/friendai leader` names it, and after a world reload it is still the leader.
+- [ ] Say "now you are the leader" to one companion in chat and "теперь ты главный" by voice: that companion becomes
+      the leader, and the menu's star follows on the next roster page.
+- [ ] Stand between two idle companions, look at the farther one through the crosshair and speak without a name: the
+      watched companion answers and the nearer one stays silent. Repeat the same line in chat.
+- [ ] Say "hey <name>, follow me": the named companion follows. Check that a line that only opens with "hey" still
+      reaches the ordinary nearest or watched companion.
+- [ ] Look straight at a companion and ask it what you are doing: its answer reflects that you are looking at it.
+
 ## An older client against a new server
 
 - [ ] Join a dedicated server running this build from a client running the previous release: the menu still opens,

@@ -10,12 +10,25 @@ import net.minecraft.network.chat.Component;
 
 /** Lays out the roster strip and fetches more entries as the player pages through it. */
 final class CompanionStrip {
-    record Tab(MenuStripLayout.Rect rect, String id, String name, boolean present, String status, boolean selected) {
+    record Tab(
+            MenuStripLayout.Rect rect,
+            String id,
+            String name,
+            boolean present,
+            String status,
+            boolean selected,
+            boolean leader) {
+        /** A tab from before the leader mark existed; it is simply not the leader. */
+        Tab(MenuStripLayout.Rect rect, String id, String name, boolean present, String status, boolean selected) {
+            this(rect, id, name, present, status, selected, false);
+        }
+
         Component tooltip() {
             String state = status.isEmpty()
                     ? (present ? "friendai.roster.present" : "friendai.roster.absent")
                     : statusKey(status);
-            return Component.literal(name + " \u2014 ").append(Component.translatable(state));
+            return Component.literal(name + (leader ? " \u2605" : "") + " \u2014 ")
+                    .append(Component.translatable(state));
         }
     }
 
@@ -255,7 +268,8 @@ final class CompanionStrip {
                     name,
                     entry.present(),
                     entry.status(),
-                    entry.id().equals(source.selectedId())));
+                    entry.id().equals(source.selectedId()),
+                    entry.leader()));
         }
         return tabs;
     }

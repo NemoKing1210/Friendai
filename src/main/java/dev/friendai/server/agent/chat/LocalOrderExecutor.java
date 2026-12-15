@@ -62,6 +62,7 @@ public final class LocalOrderExecutor {
             case "stay" -> Component.translatable("friendai.local_order.stay");
             case "go_to" -> Component.translatable("friendai.local_order.come");
             case "stop" -> Component.translatable("friendai.local_order.stop");
+            case "set_leader" -> Component.translatable("friendai.local_order.leader", result.content());
             default -> Component.translatable("friendai.local_order.result", result.content());
         };
     }

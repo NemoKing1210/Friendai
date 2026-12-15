@@ -49,6 +49,36 @@ public final class LocalOrders {
             "хватит",
             "перестань",
             "прекрати");
+    /**
+     * Forms that hand the crew's leadership to the companion that hears them. They name the speaking companion, so
+     * the call carries no argument and no name resolution is needed here.
+     */
+    private static final Set<String> LEADER = Set.of(
+            "you are the leader now",
+            "youre the leader now",
+            "you are the leader",
+            "youre the leader",
+            "you are in charge now",
+            "youre in charge now",
+            "you are in charge",
+            "youre in charge",
+            "from now on you are the leader",
+            "from now on youre the leader",
+            "lead the crew",
+            "lead the team",
+            "you lead now",
+            "теперь ты главный",
+            "ты теперь главный",
+            "теперь ты лидер",
+            "ты теперь лидер",
+            "ты главный",
+            "ты лидер",
+            "теперь ты за главного",
+            "теперь ты старший",
+            "ты теперь старший",
+            "командуй",
+            "ты командуешь");
+
     private static final Set<String> STATUS = Set.of("status", "статус");
     private static final Set<String> INVENTORY = Set.of("inventory", "show inventory", "инвентарь", "покажи инвентарь");
 
@@ -88,6 +118,9 @@ public final class LocalOrders {
         if (STOP.contains(normalized)) {
             return Optional.of(call("stop", new JsonObject()));
         }
+        if (LEADER.contains(normalized)) {
+            return Optional.of(call("set_leader", new JsonObject()));
+        }
         if (STATUS.contains(normalized)) {
             return Optional.of(call("queue_show", new JsonObject()));
         }
@@ -102,6 +135,8 @@ public final class LocalOrders {
             return "";
         }
         String value = text.toLowerCase(Locale.ROOT)
+                .replace("'", "")
+                .replace("’", "")
                 .replaceAll("[!?.,;:]+", " ")
                 .replaceAll("\\s+", " ")
                 .trim();

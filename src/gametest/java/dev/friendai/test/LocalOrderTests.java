@@ -24,6 +24,33 @@ public class LocalOrderTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void theOwnerCanHandLeadershipOverWithoutAModel(GameTestHelper h) {
+        var owner = online(h, "local-leader", 75);
+        var runtime = GameTestSupport.runtime(h);
+        var manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        var second = manager.create(owner, null);
+        h.assertTrue(
+                second.created(),
+                "the second companion must be admitted: " + second.reason().orElse("ok"));
+        CompanionEntity secondBody = second.body().orElseThrow();
+        var secondId = secondBody.companionId().orElseThrow();
+        h.assertTrue(manager.roster().rename(secondId, "Beck").admitted(), "the second body gets a name");
+        h.assertValueEqual(
+                manager.roster().roster().primaryId(owner.getUUID()),
+                java.util.Optional.of(first.companionId().orElseThrow()),
+                "the first body leads before the order");
+
+        ChatRouter.onChat(runtime, owner, "Beck, теперь ты главный");
+
+        h.assertValueEqual(
+                manager.roster().roster().primaryId(owner.getUUID()),
+                java.util.Optional.of(secondId),
+                "the named companion becomes the leader without a model");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void stayAndComeUseTheirTasks(GameTestHelper h) {
         var owner = online(h, "local-stay", 63);
         CompanionEntity companion =

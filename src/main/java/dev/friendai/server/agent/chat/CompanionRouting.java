@@ -11,11 +11,15 @@ import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
 
 /** Minecraft glue for {@link CompanionPicker}: collects candidates and delivers the message. */
 public final class CompanionRouting {
+    /** Words a player may put before a companion name; the name after one is still the address. */
+    private static final Set<String> VOCATIVES = Set.of("hey", "hi", "ok", "okay", "эй", "окей", "привет");
+
     private CompanionRouting() {}
 
     /** The loaded bodies the picker may choose from, each with its logical identity and owner; a null sender reads names. */
@@ -74,7 +78,8 @@ public final class CompanionRouting {
                 candidates.stream().map(Candidate::pure).toList(),
                 cfg.chat.hearingRadius,
                 cfg.chat.guestsEnabled,
-                addressedName);
+                addressedName,
+                watched(sender, candidates));
         Optional<Candidate> body = pick.id()
                 .flatMap(
                         id -> candidates.stream().filter(c -> c.id().equals(id)).findFirst());
@@ -151,6 +156,19 @@ public final class CompanionRouting {
                 .toList();
     }
 
+    /**
+     * The companion the sender's crosshair is on, if any. An unaddressed line then reaches the body the player is
+     * looking at, which is how a player talks to one of several companions without saying its name.
+     */
+    private static CompanionId watched(ServerPlayer sender, List<Candidate> candidates) {
+        if (sender == null || candidates.isEmpty()) {
+            return null;
+        }
+        List<CompanionEntity> bodies =
+                candidates.stream().map(Candidate::companion).toList();
+        return OwnerFocusBuilder.watchedCompanion(sender, bodies).orElse(null);
+    }
+
     /** True when the sender's own companion is loaded, in the same dimension and within hearing. */
     public static boolean ownWithinHearing(ServerRuntime runtime, ServerPlayer sender) {
         return ownBody(runtime, sender).isPresent();
@@ -214,5 +232,89 @@ public final class CompanionRouting {
         return target == null
                 ? runtime.companions().find(owner)
                 : runtime.companions().findById(target);
+    }
+
+    /**
+     * The leading word of the line when it names a loaded companion, optionally including the configured default name,
+     * otherwise empty. A vocative may open the line — "hey Ada, come here" — and the name after it is the address.
+     */
+    public static String leadingName(
+            ServerRuntime runtime, ServerPlayer player, String text, boolean includeConfiguredName) {
+        String stripped = text == null ? "" : text.strip();
+        int start = skipSeparators(stripped, 0);
+        int end = wordEnd(stripped, start);
+        if (end == start) {
+            return "";
+        }
+        String first = stripped.substring(start, end);
+        if (VOCATIVES.contains(first.toLowerCase(java.util.Locale.ROOT))) {
+            int after = skipSeparators(stripped, end);
+            int nextEnd = wordEnd(stripped, after);
+            if (nextEnd > after) {
+                String next = stripped.substring(after, nextEnd);
+                if (namesCompanion(runtime, player, next, includeConfiguredName)) {
+                    return next;
+                }
+            }
+            return "";
+        }
+        return namesCompanion(runtime, player, first, includeConfiguredName) ? first : "";
+    }
+
+    /** The line without the companion name it opens with (and any vocative before it). */
+    public static String stripLeadingName(String name, String text) {
+        if (name == null || name.isBlank() || text == null) {
+            return text;
+        }
+        String stripped = text.strip();
+        int start = skipSeparators(stripped, 0);
+        int end = wordEnd(stripped, start);
+        if (end > start && VOCATIVES.contains(stripped.substring(start, end).toLowerCase(java.util.Locale.ROOT))) {
+            start = skipSeparators(stripped, end);
+        }
+        if (!stripped.regionMatches(true, start, name, 0, name.length())) {
+            return text;
+        }
+        int nameEnd = start + name.length();
+        if (nameEnd < stripped.length() && Character.isLetterOrDigit(stripped.charAt(nameEnd))) {
+            // "Adaline" is not the address "Ada": only a whole word names a companion.
+            return text;
+        }
+        String rest = stripped.substring(nameEnd).stripLeading();
+        if (!rest.isEmpty() && ",:!".indexOf(rest.charAt(0)) >= 0) {
+            rest = rest.substring(1).stripLeading();
+        }
+        return rest.isBlank() ? text : rest;
+    }
+
+    private static boolean namesCompanion(
+            ServerRuntime runtime, ServerPlayer player, String word, boolean includeConfiguredName) {
+        return candidates(runtime, player).stream()
+                        .anyMatch(candidate -> candidate.name().equalsIgnoreCase(word))
+                || (includeConfiguredName && isConfiguredName(runtime, word));
+    }
+
+    private static int wordEnd(String text, int start) {
+        int end = start;
+        while (end < text.length()) {
+            char c = text.charAt(end);
+            if (!(Character.isLetterOrDigit(c) || c == '_' || c == '-')) {
+                break;
+            }
+            end++;
+        }
+        return end;
+    }
+
+    private static int skipSeparators(String text, int start) {
+        int index = start;
+        while (index < text.length()) {
+            char c = text.charAt(index);
+            if (!Character.isWhitespace(c) && ",:!".indexOf(c) < 0) {
+                break;
+            }
+            index++;
+        }
+        return index;
     }
 }

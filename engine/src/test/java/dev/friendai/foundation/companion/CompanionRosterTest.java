@@ -68,6 +68,51 @@ class CompanionRosterTest {
     }
 
     @Test
+    void theOwnerCanPromoteAnotherLiveCompanion() {
+        CompanionRoster roster = roster();
+        CompanionId first = CompanionId.create();
+        CompanionId second = CompanionId.create();
+        roster.reserve(OWNER, first, "Ada", CompanionId.create());
+        roster.publish(first, UUID.randomUUID());
+        roster.reserve(OWNER, second, "Beck", CompanionId.create());
+        roster.publish(second, UUID.randomUUID());
+
+        assertTrue(roster.promote(second), "promotion moves the role");
+        assertEquals(Optional.of(second), roster.primaryId(OWNER));
+        assertFalse(roster.promote(second), "promoting the current leader changes nothing");
+
+        roster.retire(second);
+        assertEquals(Optional.of(first), roster.primaryId(OWNER), "retiring the leader promotes the oldest live entry");
+        assertFalse(roster.promote(second), "a retired companion cannot lead");
+        assertFalse(roster.promote(CompanionId.create()), "an unknown companion cannot lead");
+
+        CompanionId reserved = CompanionId.create();
+        roster.reserve(OWNER, reserved, "Cid", CompanionId.create());
+        assertFalse(roster.promote(reserved), "a slot with no admitted body cannot lead");
+        assertEquals(Optional.of(first), roster.primaryId(OWNER));
+    }
+
+    @Test
+    void aRestoredLeaderMustBeLiveAndBelongToTheSameOwner() {
+        CompanionRoster roster = roster();
+        CompanionId first = CompanionId.create();
+        CompanionId second = CompanionId.create();
+        CompanionId other = CompanionId.create();
+        roster.reserve(OWNER, first, "Ada", CompanionId.create());
+        roster.publish(first, UUID.randomUUID());
+        roster.reserve(OWNER, second, "Beck", CompanionId.create());
+        roster.publish(second, UUID.randomUUID());
+        roster.reserve(OWNER_B, other, "Cid", CompanionId.create());
+        roster.publish(other, UUID.randomUUID());
+
+        roster.restoreLeader(OWNER, other);
+        assertEquals(Optional.of(first), roster.primaryId(OWNER), "another owner's companion is not accepted");
+
+        roster.restoreLeader(OWNER, second);
+        assertEquals(Optional.of(second), roster.primaryId(OWNER));
+    }
+
+    @Test
     void retiringThePrimaryPromotesTheOldestRemainingByCreationOrder() {
         CompanionRoster roster = roster();
         CompanionId first = CompanionId.create();

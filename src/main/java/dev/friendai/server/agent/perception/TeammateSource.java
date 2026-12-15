@@ -62,6 +62,7 @@ public interface TeammateSource {
                 return List.of();
             }
             long tick = observer.level().getGameTime();
+            CompanionId leader = manager.roster().roster().primaryId(owner).orElse(null);
             List<TeammateView> found = new ArrayList<>();
             for (CompanionEntity body : manager.loadedForOwner(owner)) {
                 if (body == observer || !body.isAlive() || body.isRemoved() || body.level() != observer.level()) {
@@ -83,7 +84,8 @@ public interface TeammateSource {
                         body.getName().getString(),
                         Math.sqrt(body.distanceToSqr(observer)),
                         activityOf(body),
-                        tick));
+                        tick,
+                        id.equals(leader)));
             }
             // Nearest first, and bounded: a body standing next to ten siblings still reads the eight closest.
             found.sort(java.util.Comparator.comparingDouble(TeammateView::distance));

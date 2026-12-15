@@ -722,6 +722,50 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** A GameTest with no reachable iron stops the acquisition after the second identical walk failure and reports it with the typed blocker, instead of spending the 40-step cap; a different nearby source is still attempted once.
 
+- [ ] **311. Let companions talk, delegate and share one plan.**
+
+  **Problem and result.** `0.248.0` gives the owner a leader (`CompanionRoster.primary`, reassignable) and tells each
+  companion in its prompt whether it leads the crew (`CrewText`, `CompanionPerception`), but the crew still cannot work
+  as a team: companions never receive a message from another companion, the leader cannot hand a named piece of work to
+  a named teammate, and a plan lives in one body's queue. `TeamAssignment`/`TeamDispatch` already divide one explicit
+  tree-felling order across bodies (TODO 310), but no general delegation or shared plan exists. The owner should be able
+  to say "Ada, take Bo and build the wall" and get one plan whose parts run on different companions, with one aggregate
+  report and one stop.
+
+  **Where to work.** Per-body events: `server/agent/CompanionSessions.post(owner, target, event)` already narrows a
+  `BrainEvent` to one body, and `agent/turn/BrainEvent` is the sealed event set; add a bounded teammate-message event
+  there. Prompt: the crew line is built in `server/agent/CompanionPerception.withCrew` from
+  `engine/.../agent/perception/CrewText`. Work admission: `server/execution/ExecutionCoordinator` and
+  `engine/.../execution/queue/JobQueue` already own one queue per body; a delegation must enqueue through them, never
+  through a second queue. Tools: `features/coordination/minecraft/tool/CoordinationTools` and the `CoordinationAccess`
+  port (the live adapter is `server/agent/coordination/CoordinationToolAccess`). The existing assignment ledger is
+  `engine/.../agent/coordination/TeamAssignment`; extend it instead of adding a parallel plan store. The leader is
+  `CompanionRoster.primaryId`.
+
+  **Mini-plan.**
+  1. Add a bounded `tell_teammate` tool: the target is one live companion of the same owner; the message is a short
+     line delivered as a new `BrainEvent.TeammateSaid` to that body's next turn, with the sender's name and identity.
+     Cap the length, forbid automatic replies and give it a small per-turn rate, so two companions cannot loop.
+  2. Add an owner-only `assign_task` tool for the leader: a named teammate and one existing tool call (name plus
+     arguments). Revalidate the teammate, the caller's access and the tool schema on the server, enqueue it in that
+     body's existing queue with the owner as principal, and return a typed admitted/refused result. A refused
+     assignment changes nothing.
+  3. Group the delegated jobs into one shared plan with the existing assignment token (or a bounded team token carried
+     by the job and its save), not a second store; derive the aggregate report from each job's `TaskWorkResult` as
+     `TeamAssignment.summarize` already does. A shared plan is done only when every assignment is settled.
+  4. Add `team_status` (roster, current assignments, per-worker receipts) and surface it in the existing tasks/roster
+     UI. Propagate an owner stop to every assignment in the plan, leaving unrelated work on the same body alone.
+  5. Extend the crew prompt line with the assignment/status sentence, and the capability map. Tests cover a leader
+     delegating to one teammate, a refused assignment, a repeated message rate-limited, a two-body plan reported once,
+     stop propagation and a reload that reaches the same split.
+
+  **Dependencies.** Requires the leader role (0.248.0) and TODO 310's admission/restore gates. Do not open a second
+  queue, store or turn loop; if a step seems to need one, stop and ask the maintainer.
+
+  **Done when.** A leader divides one order between two companions, each body runs only its own part, one aggregate
+  report names verified and remaining work, a teammate message is bounded and never crosses owners, stop cancels the
+  whole team, and a restart restores the same split without repeating settled work.
+
 ## Audit coverage
 
 The static inventory covers every current registry name. `ToolInventoryTest` enumerates 152 names and checks unique names, nonempty descriptions and top-level parameter count. The nine configuration-dependent names were verified in the `MemoryTools` and `SelfTools` registrations and their runtime enablement. Exact tool-name literals appear for 159 tools in GameTest source and for 142 in JVM test source. `logs_search` and `reset_manner` appear only in the JVM tests. Each row below names existing test families as traceable starting points. A literal may come from a catalog assertion or scripted response. Individual tool execution is verified only where a test drives that entry point and checks its world outcome. The full 111-class server matrix and paid provider tests were outside this pass.

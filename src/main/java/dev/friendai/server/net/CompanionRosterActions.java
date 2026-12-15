@@ -86,6 +86,29 @@ public final class CompanionRosterActions {
         player.sendSystemMessage(message);
     }
 
+    /** Hands the crew's leadership to the exact companion the owner picked; the roster keeps the choice. */
+    public static void promote(ServerRuntime runtime, ServerPlayer player, ControlRequest.Promote request) {
+        if (CompanionRosterRequests.resolve(runtime.companions(), player.getUUID(), request.target())
+                .isEmpty()) {
+            player.sendSystemMessage(Component.translatable(
+                    "friendai.command.unknown_companion",
+                    request.target().value().toString()));
+            return;
+        }
+        boolean changed = runtime.companions().promote(player.getUUID(), request.target());
+        boolean already = runtime.companions()
+                .roster()
+                .roster()
+                .primaryId(player.getUUID())
+                .equals(java.util.Optional.of(request.target()));
+        if (!changed && !already) {
+            player.sendSystemMessage(Component.translatable("friendai.command.leader_failed"));
+            return;
+        }
+        player.sendSystemMessage(
+                Component.translatable("friendai.roster.leader", shown(runtime, player, request.target())));
+    }
+
     public static void teleport(ServerRuntime runtime, ServerPlayer player, ControlRequest.TeleportNamed request) {
         CompanionControlResult result =
                 CompanionRosterRequests.teleport(runtime.companions(), player, request.target());

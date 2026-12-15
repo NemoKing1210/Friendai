@@ -30,6 +30,23 @@ class LocalOrdersTest {
     }
 
     @Test
+    void theOwnerCanHandOverLeadershipWithoutAModel() {
+        assertEquals("set_leader", name("you are the leader now"));
+        assertEquals("set_leader", name("You're in charge now."));
+        assertEquals("set_leader", name("lead the crew"));
+        assertEquals("set_leader", name("теперь ты главный"));
+        assertEquals("set_leader", name("Ты теперь лидер!"));
+        assertEquals("set_leader", name("командуй"));
+    }
+
+    @Test
+    void aQuestionAboutLeadershipStaysWithTheModel() {
+        assertTrue(LocalOrders.parse("who is the leader?").isEmpty());
+        assertTrue(LocalOrders.parse("кто теперь главный?").isEmpty());
+        assertTrue(LocalOrders.parse("are you in charge?").isEmpty());
+    }
+
+    @Test
     void aPoliteQuestionIsStillAnOrder() {
         assertEquals("follow_player", name("can you follow me?"));
         assertEquals("stay", name("could you stay?"));

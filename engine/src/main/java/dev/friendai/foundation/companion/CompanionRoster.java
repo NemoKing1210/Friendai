@@ -158,6 +158,40 @@ public final class CompanionRoster {
         primary.putIfAbsent(current.owner(), id);
     }
 
+    /**
+     * Makes one live companion its owner's primary, which is the leader the owner's crew and legacy owner-keyed
+     * callers resolve to. An unknown or retired identity is ignored.
+     *
+     * @return true when the primary actually changed
+     */
+    public boolean promote(CompanionId id) {
+        Entry current = id == null ? null : entries.get(id);
+        if (current == null || current.state() != State.PUBLISHED) {
+            return false;
+        }
+        CompanionId held = primary.get(current.owner());
+        if (id.equals(held)) {
+            return false;
+        }
+        primary.put(current.owner(), id);
+        return true;
+    }
+
+    /**
+     * Applies a leader selection restored from storage after the entries are in place. Only a live entry of the same
+     * owner is accepted, so a stale or foreign row can never hand leadership to the wrong companion.
+     */
+    public void restoreLeader(UUID owner, CompanionId id) {
+        if (owner == null || id == null) {
+            return;
+        }
+        Entry current = entries.get(id);
+        if (current == null || !current.owner().equals(owner) || current.state() != State.PUBLISHED) {
+            return;
+        }
+        primary.put(owner, id);
+    }
+
     /** Records the current vanilla body of a published companion after a respawn or dimension change. */
     public void bindBody(CompanionId id, UUID body) {
         Entry current = entries.get(id);

@@ -65,7 +65,7 @@ public final class VoiceTranscriptHandler {
         // configured default name is the crew address rather than one body's name, so it routes by proximity exactly
         // as an unaddressed line does; every default summon carries that tag, and reading it as an explicit name
         // would make it ambiguous for every owner on a server with two of them.
-        String addressed = leadingName(runtime, player, clean);
+        String addressed = CompanionRouting.leadingName(runtime, player, clean, false);
         boolean byDefaultName = !addressed.isBlank() && CompanionRouting.isConfiguredName(runtime, addressed);
         CompanionRouting.Picked picked = CompanionRouting.pick(runtime, player, byDefaultName ? null : addressed);
         Optional<UUID> owner = picked.owner();
@@ -90,7 +90,7 @@ public final class VoiceTranscriptHandler {
         // Accepted before the turn is delivered: the confirmation must not wait for a model reply.
         acknowledge(context, SpeechAcknowledgement.Outcome.ACCEPTED);
         String name = player.getName().getString();
-        String heard = stripLeadingName(addressed, clean);
+        String heard = CompanionRouting.stripLeadingName(addressed, clean);
         // Push-to-talk is private: the transcript line and the reply stay with the player who spoke.
         player.sendSystemMessage(Component.translatable("friendai.voice.chat_line", name, heard), false);
         // A spoken line gets the same exact-order shortcut as an addressed chat line, so a stop or follow phrase works
@@ -108,42 +108,6 @@ public final class VoiceTranscriptHandler {
                 heard,
                 BrainEvent.Source.VOICE,
                 AudienceOrigin.of(true));
-    }
-
-    /** The leading word of the line when it names one of the loaded companions, otherwise empty. */
-    private static String leadingName(ServerRuntime runtime, ServerPlayer player, String text) {
-        String stripped = text.strip();
-        int end = 0;
-        while (end < stripped.length()) {
-            char c = stripped.charAt(end);
-            if (!(Character.isLetterOrDigit(c) || c == '_' || c == '-')) {
-                break;
-            }
-            end++;
-        }
-        if (end == 0) {
-            return "";
-        }
-        String first = stripped.substring(0, end);
-        boolean namesACompanion = CompanionRouting.candidates(runtime, player).stream()
-                .anyMatch(candidate -> candidate.name().equalsIgnoreCase(first));
-        return namesACompanion ? first : "";
-    }
-
-    /** The line without the companion name it opens with, so the order is read as an order and not an address. */
-    private static String stripLeadingName(String name, String text) {
-        if (name == null || name.isBlank()) {
-            return text;
-        }
-        String stripped = text.strip();
-        if (!stripped.regionMatches(true, 0, name, 0, name.length())) {
-            return text;
-        }
-        String rest = stripped.substring(name.length()).stripLeading();
-        if (!rest.isEmpty() && ",:!".indexOf(rest.charAt(0)) >= 0) {
-            rest = rest.substring(1).stripLeading();
-        }
-        return rest.isBlank() ? text : rest;
     }
 
     private static void acknowledge(AuthenticatedRequestContext context, SpeechAcknowledgement.Outcome outcome) {

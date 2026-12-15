@@ -44,6 +44,24 @@ final class RosterPageProtocolCodecTest {
     }
 
     @Test
+    void roundTripsTheLeaderMarkAndAnOldPageWithoutItReadsFalse() {
+        RosterPageView page = new RosterPageView(
+                4, List.of(new RosterPageView.Entry(id(1), "Ada", true, "idle", 0, true)), null, false);
+        DecodeResult.Valid<ProtocolView<RosterPageView>> decoded = assertInstanceOf(
+                DecodeResult.Valid.class, RosterPageProtocolCodec.decode(RosterPageProtocolCodec.encode(page, 1)));
+        assertTrue(decoded.value().value().entries().getFirst().leader());
+
+        String old = "{\"revision\":4,\"entries\":[{\"id\":{\"value\":\"" + id(1).value()
+                + "\"},\"name\":\"Ada\",\"present\":true,\"status\":\"idle\",\"creationOrder\":0}],"
+                + "\"next\":null,\"hasMore\":false}";
+        byte[] encoded = ProtocolViewCodec.encode(
+                ProtocolFamily.CONTROL, RosterPageProtocolCodec.OPERATION_ID, 1, old.getBytes(StandardCharsets.UTF_8));
+        DecodeResult.Valid<ProtocolView<RosterPageView>> legacy =
+                assertInstanceOf(DecodeResult.Valid.class, RosterPageProtocolCodec.decode(encoded));
+        assertFalse(legacy.value().value().entries().getFirst().leader(), "an old page has no leader mark");
+    }
+
+    @Test
     void roundTripsTheOwnersCountAndQuota() {
         RosterPageView page = new RosterPageView(3, List.of(), null, false, 4, 10);
         DecodeResult.Valid<ProtocolView<RosterPageView>> decoded = assertInstanceOf(

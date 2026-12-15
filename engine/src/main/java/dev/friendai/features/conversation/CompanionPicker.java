@@ -80,6 +80,23 @@ public final class CompanionPicker {
             double hearingRadius,
             boolean guestsEnabled,
             String addressedName) {
+        return pick(sender, companions, hearingRadius, guestsEnabled, addressedName, null);
+    }
+
+    /**
+     * Picks the companion a line reaches, including the one the speaker is looking at.
+     *
+     * <p>An explicit name still wins. Without one, a watched companion that can hear the speaker and is allowed to
+     * answer (the speaker's own, or another owner's with guests enabled and that owner online) is addressed directly:
+     * looking at a body is how a player talks to it without saying its name. Everything else keeps the old order.
+     */
+    public static Pick pick(
+            UUID sender,
+            List<Candidate> companions,
+            double hearingRadius,
+            boolean guestsEnabled,
+            String addressedName,
+            CompanionId watched) {
         if (addressedName != null && !addressedName.isBlank()) {
             String wanted = normalize(addressedName);
             List<Candidate> named = companions.stream()
@@ -100,6 +117,17 @@ public final class CompanionPicker {
             return eligible.isEmpty()
                     ? Pick.none(Reason.UNAVAILABLE)
                     : Pick.of(eligible.getFirst().id());
+        }
+        if (watched != null) {
+            Optional<Candidate> looking = companions.stream()
+                    .filter(candidate -> candidate.id().equals(watched))
+                    .filter(Candidate::sameDimension)
+                    .filter(candidate -> candidate.distance() <= hearingRadius)
+                    .filter(candidate -> candidate.owner().equals(sender) || (guestsEnabled && candidate.ownerOnline()))
+                    .findFirst();
+            if (looking.isPresent()) {
+                return Pick.of(looking.get().id());
+            }
         }
         Optional<Candidate> own = companions.stream()
                 .filter(c -> c.owner().equals(sender))

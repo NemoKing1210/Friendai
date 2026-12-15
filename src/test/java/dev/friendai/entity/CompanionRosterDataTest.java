@@ -62,6 +62,104 @@ class CompanionRosterDataTest {
     }
 
     @Test
+    void aPromotedLeaderSurvivesARoundTrip() {
+        CompanionRosterData data = new CompanionRosterData();
+        CompanionId first = CompanionId.create();
+        CompanionId second = CompanionId.create();
+        data.reserve(OWNER, first, "Ada", CompanionId.create(), 0);
+        data.publish(first, UUID.randomUUID());
+        data.reserve(OWNER, second, "Beck", CompanionId.create(), 0);
+        data.publish(second, UUID.randomUUID());
+        assertEquals(Optional.of(first), data.roster().primaryId(OWNER));
+
+        assertTrue(data.promote(second));
+        CompanionRosterData decoded = decode(encode(data));
+
+        assertEquals(Optional.of(second), decoded.roster().primaryId(OWNER), "the chosen leader is the one restored");
+        assertFalse(decoded.readOnly());
+    }
+
+    @Test
+    void aVersionOneFileLoadsWithTheFirstPublishedLeaderAndSavesAsVersionTwo() {
+        CompanionId first = CompanionId.create();
+        CompanionId second = CompanionId.create();
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("version", 1);
+        var rows = new net.minecraft.nbt.ListTag();
+        rows.add(entry(first, "Ada", CompanionRoster.State.PUBLISHED, 0));
+        rows.add(entry(second, "Beck", CompanionRoster.State.PUBLISHED, 1));
+        tag.put("entries", rows);
+
+        CompanionRosterData decoded = decode(tag);
+
+        assertEquals(
+                Optional.of(first),
+                decoded.roster().primaryId(OWNER),
+                "an old file has no leader row, so the first published keeps the role");
+        assertEquals(
+                CompanionRosterData.SAVE_VERSION,
+                ((CompoundTag) encode(decoded)).getInt("version").orElse(CompanionRosterData.SAVE_VERSION),
+                "a supported old file is written back as the current format, never as version 1");
+    }
+
+    @Test
+    void aLeaderRowForAForeignOrRetiredCompanionIsIgnored() {
+        CompanionId own = CompanionId.create();
+        CompanionId retired = CompanionId.create();
+        CompanionId foreign = CompanionId.create();
+        UUID otherOwner = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("version", CompanionRosterData.SAVE_VERSION);
+        var rows = new net.minecraft.nbt.ListTag();
+        rows.add(entry(own, "Ada", CompanionRoster.State.PUBLISHED, 0));
+        rows.add(entry(retired, "Bo", CompanionRoster.State.RETIRED, 1));
+        var other = entry(foreign, "Cid", CompanionRoster.State.PUBLISHED, 0);
+        other.putString("owner", otherOwner.toString());
+        rows.add(other);
+        tag.put("entries", rows);
+        var leaders = new net.minecraft.nbt.ListTag();
+        leaders.add(leader(otherOwner, foreign));
+        leaders.add(leader(OWNER, retired));
+        tag.put("leaders", leaders);
+
+        CompanionRosterData decoded = decode(tag);
+
+        assertEquals(
+                Optional.of(own),
+                decoded.roster().primaryId(OWNER),
+                "a foreign owner's leader and a retired leader cannot take the role");
+    }
+
+    @Test
+    void anUnreadableLeaderRowKeepsTheStoreReadOnlyAndIsWrittenBack() {
+        CompanionId good = CompanionId.create();
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("version", CompanionRosterData.SAVE_VERSION);
+        var rows = new net.minecraft.nbt.ListTag();
+        rows.add(entry(good, "Ada", CompanionRoster.State.PUBLISHED, 0));
+        tag.put("entries", rows);
+        var leaders = new net.minecraft.nbt.ListTag();
+        CompoundTag garbage = new CompoundTag();
+        garbage.putString("owner", OWNER.toString());
+        garbage.putString("id", "not-a-uuid");
+        leaders.add(garbage);
+        tag.put("leaders", leaders);
+
+        CompanionRosterData decoded = decode(tag);
+
+        assertTrue(decoded.readOnly(), "one unreadable leader row makes the store read-only");
+        assertTrue(decoded.roster().entry(good).isPresent(), "the readable entry still loads");
+        assertFalse(decoded.promote(good), "a read-only store refuses to change the leader");
+        var reencoded = (CompoundTag) encode(decoded);
+        var written = reencoded.getList("leaders").orElseThrow();
+        assertEquals(2, written.size(), "the derived leader and the unreadable row are both written back");
+        assertEquals(
+                good.value().toString(),
+                written.getCompound(0).orElseThrow().getString("id").orElse(""),
+                "the readable companion's derived leader row comes first");
+    }
+
+    @Test
     void aRetiredIdentityStaysRetiredAndIsNotResurrectedByALoad() {
         CompanionRosterData data = new CompanionRosterData();
         CompanionId id = CompanionId.create();
@@ -122,6 +220,23 @@ class CompanionRosterDataTest {
         var reencoded = (CompoundTag) encode(decoded);
         var written = reencoded.getList("entries").orElseThrow();
         assertEquals(2, written.size(), "the unreadable row is written back");
+    }
+
+    private static CompoundTag entry(CompanionId id, String name, CompanionRoster.State state, long order) {
+        CompoundTag row = new CompoundTag();
+        row.putString("id", id.value().toString());
+        row.putString("owner", OWNER.toString());
+        row.putString("name", name);
+        row.putString("state", state.name());
+        row.putLong("order", order);
+        return row;
+    }
+
+    private static CompoundTag leader(UUID owner, CompanionId id) {
+        CompoundTag row = new CompoundTag();
+        row.putString("owner", owner.toString());
+        row.putString("id", id.value().toString());
+        return row;
     }
 
     @Test

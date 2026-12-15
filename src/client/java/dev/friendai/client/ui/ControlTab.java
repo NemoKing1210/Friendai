@@ -39,6 +39,7 @@ final class ControlTab extends StatefulMenuTab {
     private static final String[] BUTTON_KEYS = {
         "friendai.menu.summon",
         "friendai.menu.teleport",
+        "friendai.menu.make_leader",
         "friendai.menu.dismiss",
         "friendai.menu.stop",
         "friendai.menu.pause",
@@ -55,6 +56,7 @@ final class ControlTab extends StatefulMenuTab {
 
     private FlatButton summon;
     private FlatButton teleport;
+    private FlatButton leader;
     private FlatButton dismiss;
     private FlatButton stop;
     private FlatButton pause;
@@ -68,8 +70,8 @@ final class ControlTab extends StatefulMenuTab {
 
     @Override
     public void init(Host host, int left, int top, int width, int height) {
-        // Six buttons, laid out by how many fit side by side; each must hold its own translated label.
-        int buttons = 6;
+        // Every button, laid out by how many fit side by side; each must hold its own translated label.
+        int buttons = 9;
         int perButton = widestLabel(host) + BUTTON_TEXT_PAD;
         int columns = columnsFor(width, buttons, perButton);
         int rows = (buttons + columns - 1) / columns;
@@ -99,6 +101,8 @@ final class ControlTab extends StatefulMenuTab {
         summon = place(host, columns, buttonWidth, "friendai.menu.summon", Ui.GOOD, left, index++, this::summon);
         teleport =
                 place(host, columns, buttonWidth, "friendai.menu.teleport", Ui.ACCENT, left, index++, this::teleport);
+        leader = place(
+                host, columns, buttonWidth, "friendai.menu.make_leader", Ui.ACCENT, left, index++, this::makeLeader);
         dismiss = place(host, columns, buttonWidth, "friendai.menu.dismiss", Ui.WARN, left, index++, this::dismiss);
         stop = place(host, columns, buttonWidth, "friendai.menu.stop", Ui.BAD, left, index++, this::stop);
         int pauseIndex = index++;
@@ -221,6 +225,21 @@ final class ControlTab extends StatefulMenuTab {
                 Component.translatable("friendai.roster.cancel")));
     }
 
+    /** Hands the crew's leadership to the selected companion; the strip's star follows on the refreshed page. */
+    private void makeLeader() {
+        CompanionId target = selectedTarget();
+        if (target == null) {
+            return;
+        }
+        CompanionRequests.send(new ControlRequest.Promote(target));
+        host().rosterChanged();
+    }
+
+    /** Whether the selected companion already leads the crew, from the last roster page. */
+    private boolean selectedIsLeader() {
+        return state.rosterTabModel().selected().map(entry -> entry.leader()).orElse(false);
+    }
+
     /** Stop the selected companion's work, or the primary through the legacy operation. */
     private void stop() {
         CompanionId target = selectedTarget();
@@ -297,6 +316,9 @@ final class ControlTab extends StatefulMenuTab {
         boolean connected = CompanionRequests.serverSupported() && !state.isStale();
         summon.active = connected && !present;
         teleport.active = connected && present;
+        leader.visible = CompanionRequests.rosterSupported();
+        leader.active =
+                leader.visible && connected && present && CompanionRequests.leaderSupported() && !selectedIsLeader();
         dismiss.active = connected && present;
         stop.active = connected && present;
         pause.active = connected && present;
