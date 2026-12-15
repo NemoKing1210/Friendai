@@ -21,6 +21,11 @@ class ExpeditionKitPolicyTest {
         return new ExpeditionKitPolicy.Stack(PICKAXE, 1, durability, Set.of(kind), "", 0.0, Map.of());
     }
 
+    private static ExpeditionKitPolicy.Stack pickaxe(String id, int durability, boolean harvestsTarget) {
+        return new ExpeditionKitPolicy.Stack(
+                id, 1, durability, Set.of(ExpeditionKitPolicy.PICKAXE_TOOL), "", 0.0, Map.of(), harvestsTarget);
+    }
+
     private static ExpeditionKitPolicy.Facts ready() {
         return new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), false, false);
     }
@@ -60,6 +65,40 @@ class ExpeditionKitPolicyTest {
         List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
         assertEquals(1, problems.size(), problems.toString());
         assertTrue(problems.get(0).contains("160 durability"), problems.toString());
+    }
+
+    @Test
+    void twoStonePickaxesCarryADeepMineTogether() {
+        // 131 each: neither one reaches 160, but a player swaps them as they break and together they cover the trip.
+        var facts = new ExpeditionKitPolicy.Facts(
+                20,
+                10,
+                List.of(pickaxe("minecraft:stone_pickaxe", 131, true), pickaxe("minecraft:stone_pickaxe", 131, true)),
+                Map.of(),
+                0,
+                Set.of(),
+                false,
+                false);
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts)
+                .isEmpty());
+    }
+
+    @Test
+    void aPickaxeThatCannotHarvestTheTargetAddsNoCapacity() {
+        // A high-durability pickaxe of the wrong tier must not pass a mine it would only destroy the drops of.
+        var facts = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(pickaxe("minecraft:wooden_pickaxe", 300, false)), Map.of(), 0, Set.of(), false, false);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("160 durability"), problems.toString());
+    }
+
+    @Test
+    void theRefusalNamesTheTotalTheBagMustReach() {
+        var facts = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(pickaxe("minecraft:stone_pickaxe", 131, true)), Map.of(), 0, Set.of(), false, false);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
+        assertTrue(problems.get(0).contains("in total"), problems.toString());
     }
 
     @Test

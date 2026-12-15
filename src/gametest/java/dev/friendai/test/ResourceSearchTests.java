@@ -838,6 +838,48 @@ public final class ResourceSearchTests {
         h.succeed();
     }
 
+    /**
+     * Two stone pickaxes are one deep-mine capability, not two failed ones: 131 + 131 covers the 160 the stage asks
+     * for, the way a player carries spares and swaps them as they break.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void twoStonePickaxesStartADeepMine(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().setItem(0, Items.STONE_PICKAXE.getDefaultInstance());
+        companion.inventory().setItem(1, Items.STONE_PICKAXE.getDefaultInstance());
+
+        var result = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
+                .bind(companion)
+                .execute(
+                        searchCall("minecraft:iron_ore", "mine", "local"),
+                        new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
+
+        h.assertTrue(!result.error(), result.content());
+        SearchSession.Snapshot session =
+                GameTestSupport.runtime(h.getLevel().getServer())
+                        .knowledge()
+                        .book(owner.getUUID())
+                        .searchLedger()
+                        .snapshot()
+                        .stream()
+                        .findFirst()
+                        .orElse(null);
+        h.assertTrue(session != null, "two stone pickaxes must acquire a deep-mine session");
+        h.assertTrue(
+                !companion
+                        .executionCoordinator()
+                        .current()
+                        .map(task -> task.resultSummary())
+                        .orElse("")
+                        .contains("durable pickaxe"),
+                "enough total durability must not be refused for its pickaxe");
+        companion.executionCoordinator().stop("test cleanup");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
     public void miningSearchRejectsInsufficientEquipmentBeforeAcquiringBudget(GameTestHelper h) {
         GameTestSupport.platform(h, 12);

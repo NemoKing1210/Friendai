@@ -59,7 +59,13 @@ public final class ExpeditionKitPolicy {
         }
     }
 
-    /** One carried or worn stack, read from the world by the adapter. */
+    /**
+     * One carried or worn stack, read from the world by the adapter.
+     *
+     * @param harvestsTarget whether this stack can harvest the current stage's target blocks; the adapter reads it
+     *     from the live block rules, and it stays {@code true} when the stage names no specific block. A pickaxe that
+     *     cannot harvest the target contributes no digging capacity even when its durability is high.
+     */
     public record Stack(
             String itemId,
             int count,
@@ -67,7 +73,8 @@ public final class ExpeditionKitPolicy {
             Set<String> tools,
             String armorSlot,
             double armorPoints,
-            Map<String, Integer> enchantmentLevels) {
+            Map<String, Integer> enchantmentLevels,
+            boolean harvestsTarget) {
         public Stack {
             itemId = itemId == null ? "" : itemId;
             tools = Set.copyOf(tools == null ? Set.of() : tools);
@@ -75,8 +82,20 @@ public final class ExpeditionKitPolicy {
             enchantmentLevels = Map.copyOf(enchantmentLevels == null ? Map.of() : enchantmentLevels);
         }
 
+        /** A stack that carries no target information, treated as able to harvest whatever the stage asks for. */
+        public Stack(
+                String itemId,
+                int count,
+                int remainingDurability,
+                Set<String> tools,
+                String armorSlot,
+                double armorPoints,
+                Map<String, Integer> enchantmentLevels) {
+            this(itemId, count, remainingDurability, tools, armorSlot, armorPoints, enchantmentLevels, true);
+        }
+
         public Stack(String itemId, int count) {
-            this(itemId, count, Integer.MAX_VALUE, Set.of(), "", 0.0, Map.of());
+            this(itemId, count, Integer.MAX_VALUE, Set.of(), "", 0.0, Map.of(), true);
         }
 
         /** Whether this stack is a tool of the kind the stage's work needs. */
@@ -213,30 +232,40 @@ public final class ExpeditionKitPolicy {
     }
 
     /**
-     * The pickaxe rule alone, for a caller that asks after departure as the mine deepens. A pickaxe parked in the
-     * offhand is named separately: the tool selector only looks at the main hand and the bag, so the stage would
-     * start without ever using it.
+     * The pickaxe rule alone, for a caller that asks after departure as the mine deepens.
+     *
+     * <p>The stage asks for a total amount of digging, so the bag answers with the total it can still do: every
+     * carried pickaxe that can harvest the target contributes the blocks it has left. A player at the iron tier
+     * carries two or three stone pickaxes and swaps them as they break; the tool selector does the same for the
+     * companion, so one full stone pickaxe (131) is not the ceiling of what a 160-block trip can use.
+     *
+     * <p>A pickaxe parked in the offhand is named separately: the tool selector only looks at the main hand and the
+     * bag, so the stage would start without ever using it.
      */
     public static String pickaxeProblem(Stage stage, Facts facts) {
         if (!stage.mine()) {
             return null;
         }
         Stack offhand = facts.worn().get(SLOT_OFFHAND);
-        boolean offhandTool = offhand != null && offhand.count() > 0 && offhand.isTool(PICKAXE_TOOL);
+        boolean offhandTool =
+                offhand != null && offhand.count() > 0 && offhand.isTool(PICKAXE_TOOL) && offhand.harvestsTarget();
+        long capacity = 0L;
         for (Stack stack : facts.carried()) {
-            if (!stack.isTool(PICKAXE_TOOL)) {
+            if (!stack.isTool(PICKAXE_TOOL) || !stack.harvestsTarget() || stack.count() <= 0) {
                 continue;
             }
-            if (stack.remainingDurability() >= stage.pickaxeDurability()) {
-                return null;
-            }
+            capacity += (long) Math.max(0, stack.remainingDurability()) * stack.count();
+        }
+        if (capacity >= stage.pickaxeDurability()) {
+            return null;
         }
         if (offhandTool) {
             return "need the pickaxe in the bag or main hand, not the offhand";
         }
         return stage == Stage.MINE_SHALLOW
-                ? "need a suitable pickaxe with " + stage.pickaxeDurability() + " durability left"
-                : "need a suitable durable pickaxe (" + stage.pickaxeDurability() + " durability for deep mining)";
+                ? "need a suitable pickaxe with " + stage.pickaxeDurability() + " durability left in total"
+                : "need a suitable durable pickaxe (" + stage.pickaxeDurability()
+                        + " durability in total for deep mining)";
     }
 
     /**

@@ -190,7 +190,8 @@ public final class SearchResourceTask implements Task {
         }
         boolean shallow = profile.shallowStone();
         ExpeditionKitPolicy.Stage kitStage = kitStage(context, target, strategy, shallow);
-        ExpeditionKit kit = new ExpeditionKit(context.companion());
+        Set<String> targetBlocks = target instanceof TargetKind.BlockFamily family ? family.blockIds() : Set.of();
+        ExpeditionKit kit = new ExpeditionKit(context.companion(), targetBlocks);
         if (kit.wouldWearBetter(kitStage)) {
             // The bag holds armor the stage would wear: put it on before judging the kit, the way a player would.
             Equipment.equipBestArmor(context.companion(), ExpeditionKitPolicy.relevantEnchantments(kitStage));

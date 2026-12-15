@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.250.1] - 2026-12-15
+
+### Fixed
+
+- A deep mining trip now counts every pickaxe your companion carries, not just one: two stone pickaxes add their remaining durability together, so the companion can go after iron ore with the tools a player would actually bring instead of being refused for not owning a single better pickaxe.
+
 ## [0.250.0] - 2026-12-15
 
 ### Added

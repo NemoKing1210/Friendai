@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -38,10 +39,20 @@ import org.jetbrains.annotations.Nullable;
 public final class ExpeditionKit {
     private final CompanionEntity companion;
     private final ServerLevel level;
+    /**
+     * Block ids the current departure is looking for; a pickaxe that cannot harvest any of them contributes no
+     * digging capacity. Empty when the caller has no specific target, and then every pickaxe counts.
+     */
+    private final Set<String> targetBlocks;
 
     public ExpeditionKit(CompanionEntity companion) {
+        this(companion, Set.of());
+    }
+
+    public ExpeditionKit(CompanionEntity companion, Set<String> targetBlocks) {
         this.companion = companion;
         this.level = (ServerLevel) companion.level();
+        this.targetBlocks = Set.copyOf(targetBlocks == null ? Set.of() : targetBlocks);
     }
 
     /** Every unmet requirement for the stage, most fundamental first; empty means ready to leave. */
@@ -152,7 +163,37 @@ public final class ExpeditionKit {
         Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
         String armorSlot = equippable == null ? "" : slotName(equippable.slot());
         double armor = equippable == null ? 0.0 : armorPoints(stack, equippable.slot());
-        return new Stack(id, stack.getCount(), durability, toolKind(id), armorSlot, armor, enchantments(stack));
+        return new Stack(
+                id,
+                stack.getCount(),
+                durability,
+                toolKind(id),
+                armorSlot,
+                armor,
+                enchantments(stack),
+                harvestsTarget(stack));
+    }
+
+    /**
+     * Whether a pickaxe can harvest any block the current stage is looking for. A pickaxe of too low a tier still
+     * breaks the block, but it destroys the drop; counting it as digging capacity would send the companion on a trip
+     * it cannot finish. Non-pickaxes are not asked: the capacity rule only sums pickaxes.
+     */
+    private boolean harvestsTarget(ItemStack stack) {
+        if (targetBlocks.isEmpty() || !stack.is(ItemTags.PICKAXES)) {
+            return true;
+        }
+        for (String id : targetBlocks) {
+            Identifier key = Identifier.tryParse(id);
+            if (key == null || !BuiltInRegistries.BLOCK.containsKey(key)) {
+                continue;
+            }
+            if (stack.isCorrectToolForDrops(
+                    BuiltInRegistries.BLOCK.getValue(key).defaultBlockState())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The tool kind the item serves, through the same vanilla tag lookup the acquisition adapter uses. */
