@@ -5,6 +5,7 @@ import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.CompanionRenamer;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.InventoryAccess;
@@ -20,6 +21,7 @@ import dev.friendai.task.Task;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
 
 /** Owner controls and task cancellation for the companion. */
@@ -129,10 +131,12 @@ public final class ControlTools implements FeatureToolContributor {
             case StopScope.Current ignored -> {
                 companion.executionCoordinator().markStoppedByOrder();
                 companion.executionCoordinator().stop(STOP_REASON);
+                stopTeamIfLeader(companion);
                 yield ToolResult.ok("stopped");
             }
             case StopScope.All ignored -> {
                 companion.executionCoordinator().markStoppedByOrder();
+                stopTeamIfLeader(companion);
                 yield stopEverything(companion);
             }
             case StopScope.Named named -> {
@@ -150,6 +154,31 @@ public final class ControlTools implements FeatureToolContributor {
                 yield ToolResult.error("not running: " + name + "; current task: " + current);
             }
         };
+    }
+
+    /** The owner's leader stops the team plan with its own work; a named or narrow stop leaves the team alone. */
+    private static void stopTeamIfLeader(CompanionEntity companion) {
+        UUID owner = companion.ownerUuid();
+        if (owner == null) {
+            return;
+        }
+        var server = companion.level().getServer();
+        if (server == null) {
+            return;
+        }
+        boolean leader = companion
+                .companionId()
+                .filter(id -> CompanionManager.get(server)
+                        .roster()
+                        .roster()
+                        .primaryId(owner)
+                        .equals(java.util.Optional.of(id)))
+                .isPresent();
+        if (!leader) {
+            return;
+        }
+        dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                .ifPresent(runtime -> runtime.coordination().stopTeamAssignments(owner));
     }
 
     private static ToolResult stopEverything(CompanionEntity companion) {

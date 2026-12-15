@@ -1217,6 +1217,8 @@
   "friendai.team.unsupported": "%s companheiros podem ouvir você, mas este pedido ainda não pode ser dividido; nada foi iniciado.",
   "friendai.team.started": "%s assume o pedido da equipe.",
   "friendai.team.report": "A equipe terminou: %s de %s coletados, %s faltando, %s bloqueados.",
+  "friendai.team.delegation_done": "A equipe terminou o trabalho atribuído.",
+  "friendai.team.delegation_blocked": "A equipe fez o que pôde; %s tarefa(s) bloqueada(s).",
   "friendai.team.stopped": "A equipe parou.",
   "friendai.team.no_order": "A equipe não tem um pedido ativo.",
   "friendai.team.no_workers": "Nenhum dos seus companheiros está livre para esse trabalho.",

@@ -4,6 +4,7 @@ import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.features.conversation.AudienceOrigin;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.conversation.Audience;
 import java.util.Optional;
 import java.util.UUID;
@@ -404,6 +405,31 @@ public sealed interface BrainEvent {
                 line.append(" Do not ask a question this time.");
             }
             return line.toString();
+        }
+    }
+
+    /**
+     * A short line from another companion of the same owner. It is crew talk, not an owner order; the receiver decides
+     * whether it needs an answer or an action, and the length and rate are bounded by the sender's tool.
+     */
+    record TeammateSaid(CompanionId senderId, String senderName, String text, long tick) implements BrainEvent {
+        public static final int MAX_TEXT = 200;
+
+        public TeammateSaid {
+            if (senderId == null) throw new IllegalArgumentException("a teammate message needs a sender");
+            senderName = senderName == null || senderName.isBlank() ? "a teammate" : senderName.strip();
+            text = text == null ? "" : text.strip();
+            if (text.isEmpty()) throw new IllegalArgumentException("a teammate message cannot be empty");
+            if (text.length() > MAX_TEXT) {
+                text = text.substring(0, MAX_TEXT);
+            }
+        }
+
+        @Override
+        public String toPromptLine() {
+            return "[event] teammate " + senderName + " says: " + text
+                    + ". This is crew talk, not an owner order. If it asks for something you can do, do it or answer"
+                    + " with tell_teammate; otherwise reply exactly [silent].";
         }
     }
 

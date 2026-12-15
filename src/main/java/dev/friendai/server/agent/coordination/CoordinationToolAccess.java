@@ -107,6 +107,30 @@ public final class CoordinationToolAccess implements CoordinationAccess {
     }
 
     @Override
+    public ToolResult tellTeammate(CompanionEntity sender, String targetName, String message) {
+        return runtime()
+                .map(runtime -> runtime.coordination().tellTeammate(sender, targetName, message))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
+    public ToolResult assignTask(CompanionEntity sender, String targetName, String tool, String argumentsJson) {
+        return runtime()
+                .map(runtime -> runtime.coordination().assignTask(sender, targetName, tool, argumentsJson))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
+    public ToolResult teamStatus(CompanionEntity sender) {
+        if (sender == null || sender.ownerUuid() == null) {
+            return ToolResult.error("that companion has no owner");
+        }
+        return runtime()
+                .map(runtime -> ToolResult.ok(runtime.coordination().teamStatus(sender.ownerUuid())))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
     public void requestReplan(UUID owner, long planId, String reason) {
         runtime().ifPresent(runtime -> runtime.sessions().post(owner, new BrainEvent.Replan(planId, reason)));
     }

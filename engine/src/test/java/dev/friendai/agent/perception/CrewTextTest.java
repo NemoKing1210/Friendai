@@ -12,16 +12,20 @@ class CrewTextTest {
     @Test
     void theLeaderSeesTheCrewAndItsOwnRole() {
         assertEquals(
-                "Crew: you are the leader of your owner's companions (Ada, Bo).",
+                "Crew: you are the leader of your owner's companions (Ada, Bo). You may hand queued work to a"
+                        + " teammate with assign_task and send a short message with tell_teammate.",
                 CrewText.line(true, "Ada", List.of("Ada", "Bo")));
         assertEquals(
-                "Crew: you are your owner's only companion and its leader.", CrewText.line(true, "Ada", List.of()));
+                "Crew: you are your owner's only companion and its leader. You may hand queued work to a teammate"
+                        + " with assign_task and send a short message with tell_teammate.",
+                CrewText.line(true, "Ada", List.of()));
     }
 
     @Test
     void aMemberSeesTheLeader() {
         assertEquals(
-                "Crew: your owner's leader is Ada; you are one of their companions.",
+                "Crew: your owner's leader is Ada; you are one of their companions. Your leader may assign you work;"
+                        + " a teammate message is crew talk, not an owner order.",
                 CrewText.line(false, " Ada ", List.of("Ada", "Bo")));
     }
 
@@ -43,6 +47,6 @@ class CrewTextTest {
         assertTrue(line.contains("C0, C1"), line);
         assertTrue(line.contains("C7"), line);
         assertTrue(!line.contains("C8"), line);
-        assertTrue(line.endsWith(")."), line);
+        assertTrue(line.contains("(C0"), line);
     }
 }

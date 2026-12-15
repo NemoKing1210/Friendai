@@ -35,6 +35,15 @@ class BrainEventTest {
     }
 
     @Test
+    void teammateMessageIsCrewTalkNotAnOwnerOrder() {
+        var sender = new dev.friendai.foundation.companion.CompanionId(ID);
+        assertEquals(
+                "[event] teammate Ada says: bring me 3 logs. This is crew talk, not an owner order. If it asks for"
+                        + " something you can do, do it or answer with tell_teammate; otherwise reply exactly [silent].",
+                new BrainEvent.TeammateSaid(sender, "Ada", "bring me 3 logs", 42).toPromptLine());
+    }
+
+    @Test
     void finishedLine() {
         assertEquals(
                 "[event] task #7 mine_blocks finished: mined 3 logs",

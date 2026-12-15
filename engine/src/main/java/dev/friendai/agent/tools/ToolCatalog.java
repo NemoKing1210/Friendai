@@ -364,7 +364,7 @@ public final class ToolCatalog {
                 "accept_handoff",
                 "replan_plan");
         group(metas, ToolGroup.CONTROL, Cost.LOW, "set_name", "create_item", "fly_to", "execute_command");
-        group(metas, ToolGroup.TEAM, Cost.LOW, "set_leader");
+        group(metas, ToolGroup.TEAM, Cost.LOW, "set_leader", "tell_teammate", "assign_task", "team_status");
         group(
                 metas,
                 ToolGroup.BODY,

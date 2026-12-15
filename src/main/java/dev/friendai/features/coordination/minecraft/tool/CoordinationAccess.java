@@ -64,6 +64,21 @@ public interface CoordinationAccess {
         }
 
         @Override
+        public ToolResult tellTeammate(CompanionEntity sender, String targetName, String message) {
+            return ToolResult.error("the server runtime is not available");
+        }
+
+        @Override
+        public ToolResult assignTask(CompanionEntity sender, String targetName, String tool, String argumentsJson) {
+            return ToolResult.error("the server runtime is not available");
+        }
+
+        @Override
+        public ToolResult teamStatus(CompanionEntity sender) {
+            return ToolResult.error("the server runtime is not available");
+        }
+
+        @Override
         public void requestReplan(UUID owner, long planId, String reason) {}
     };
 
@@ -91,6 +106,15 @@ public interface CoordinationAccess {
      * @return the new leader's name
      */
     ToolResult setLeader(CompanionEntity body, String name);
+
+    /** Sends one short crew message to one live sibling of the same owner. */
+    ToolResult tellTeammate(CompanionEntity sender, String targetName, String message);
+
+    /** The leader hands one plannable task to a live sibling; the inner call runs through that body's own queue. */
+    ToolResult assignTask(CompanionEntity sender, String targetName, String tool, String argumentsJson);
+
+    /** The roster plus the active or most recent team plan, as the model reads it. */
+    ToolResult teamStatus(CompanionEntity sender);
 
     /** Posts a repair request for one queued plan to its owner's brain. */
     void requestReplan(UUID owner, long planId, String reason);

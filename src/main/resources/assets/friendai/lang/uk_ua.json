@@ -1214,6 +1214,8 @@
   "friendai.team.unsupported": "Вас чують %s компаньйонів, але цей наказ поки не можна поділити, тому нічого не розпочато.",
   "friendai.team.started": "%s бере командний наказ.",
   "friendai.team.report": "Екіпаж завершив: зібрано %s з %s, залишилося %s, заблоковано %s.",
+  "friendai.team.delegation_done": "Екіпаж виконав доручену роботу.",
+  "friendai.team.delegation_blocked": "Екіпаж зробив, що зміг; заблоковано завдань: %s.",
   "friendai.team.stopped": "Екіпаж зупинився.",
   "friendai.team.no_order": "У екіпажу немає активного наказу.",
   "friendai.team.no_workers": "Жоден із ваших компаньйонів не вільний для цієї роботи.",

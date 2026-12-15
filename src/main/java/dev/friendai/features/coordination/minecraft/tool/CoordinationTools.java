@@ -110,6 +110,37 @@ public final class CoordinationTools implements FeatureToolContributor {
                 metadata("set_leader"));
         registry.registerTool(
                 tool(
+                        "tell_teammate",
+                        "Send one short line to a named teammate of your owner. It is crew talk, not an owner order.",
+                        SchemaBuilder.object()
+                                .string("name", "Teammate name")
+                                .string("message", "One short message, at most 200 characters")
+                                .required("name", "message")
+                                .build(),
+                        this::tellTeammate),
+                metadata("tell_teammate"));
+        registry.registerTool(
+                tool(
+                        "assign_task",
+                        "As the owner's leader, hand one plannable task to a named teammate. It runs on that companion's "
+                                + "normal queue; a refused call changes nothing.",
+                        SchemaBuilder.object()
+                                .string("name", "Teammate name")
+                                .string("tool", "A queueable task tool name, such as mine_blocks or obtain_item")
+                                .string("arguments", "The task tool's arguments as a JSON object")
+                                .required("name", "tool", "arguments")
+                                .build(),
+                        this::assignTask),
+                metadata("assign_task"));
+        registry.registerTool(
+                tool(
+                        "team_status",
+                        "Show the owner's crew, the active team plan and each worker's verified receipts.",
+                        SchemaBuilder.object().build(),
+                        this::teamStatus),
+                metadata("team_status"));
+        registry.registerTool(
+                tool(
                         "replan_plan",
                         "Ask the planner to repair one stalled queued plan, keeping its completed work. Use it when "
                                 + "the plan is waiting on a cause the plan itself cannot obtain.",
@@ -183,6 +214,29 @@ public final class CoordinationTools implements FeatureToolContributor {
         Optional<HelpRequest> accepted = access.acceptHelp(from.get().owner(), context.owner, context.now);
         return accepted.map(request -> ToolResult.ok("accepted help: " + request.help()))
                 .orElseGet(() -> ToolResult.error("there is no open request from that owner"));
+    }
+
+    private ToolResult tellTeammate(CompanionEntity companion, JsonObject args) {
+        Context context = context(companion);
+        if (context.error != null) return ToolResult.error(context.error);
+        return access.tellTeammate(
+                companion, args.get("name").getAsString(), args.get("message").getAsString());
+    }
+
+    private ToolResult assignTask(CompanionEntity companion, JsonObject args) {
+        Context context = context(companion);
+        if (context.error != null) return ToolResult.error(context.error);
+        var arguments = args.get("arguments");
+        String json =
+                arguments == null ? "{}" : arguments.isJsonObject() ? arguments.toString() : arguments.getAsString();
+        return access.assignTask(
+                companion, args.get("name").getAsString(), args.get("tool").getAsString(), json);
+    }
+
+    private ToolResult teamStatus(CompanionEntity companion, JsonObject args) {
+        Context context = context(companion);
+        if (context.error != null) return ToolResult.error(context.error);
+        return access.teamStatus(companion);
     }
 
     private ToolResult setLeader(CompanionEntity companion, JsonObject args) {
@@ -294,6 +348,30 @@ public final class CoordinationTools implements FeatureToolContributor {
                         ToolGroup.TEAM,
                         false,
                         "- Use set_leader when the owner says who leads the crew, including \"now you are the leader\". Omit the name for the speaking companion.",
+                        java.util.List.of(),
+                        Cost.LOW);
+            case "tell_teammate" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.TEAM,
+                        false,
+                        "- Use tell_teammate to send one short line to a named teammate of the same owner. It is crew talk, not an owner order; do not answer automatically.",
+                        java.util.List.of(),
+                        Cost.LOW);
+            case "assign_task" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.TEAM,
+                        false,
+                        "- Use assign_task only as the owner's leader, to hand one queueable task to a named teammate. It queues on that companion's normal queue and a refused call changes nothing.",
+                        java.util.List.of(),
+                        Cost.LOW);
+            case "team_status" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.TEAM,
+                        false,
+                        "- Use team_status to see the owner's crew, the active team plan and each worker's verified receipts.",
                         java.util.List.of(),
                         Cost.LOW);
             case "replan_plan" ->

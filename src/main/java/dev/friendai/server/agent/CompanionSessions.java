@@ -623,6 +623,20 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return result;
     }
 
+    /**
+     * Whether a tool queues a plannable task and may therefore be handed to a teammate. Instant controls, queue edits
+     * and the team tools themselves are not assignable work.
+     */
+    public boolean assignableTool(String name) {
+        if (name == null) {
+            return false;
+        }
+        TaskToolDefinition definition = planTools.get(name.strip());
+        // A queueable task lands in the target's queue; an interrupting tool starts immediately and is not an
+        // assignment the team plan can own.
+        return definition != null && !definition.queueTraits().interrupts();
+    }
+
     /** Runs a local order with the caller's real access; a guest must not inherit the owner's level. */
     public ToolResult runTool(UUID owner, ToolCall call, Caller caller) {
         CompanionEntity companion = CompanionManager.get(server).find(owner).orElse(null);
@@ -825,6 +839,17 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         if (owner != null && CompanionManager.get(server).find(owner).orElse(null) == companion) {
             // Release the shift before stopping its task so it is not reported as a failed shift.
             freeTime.stop(owner, reason);
+        }
+        if (owner != null
+                && id != null
+                && CompanionManager.get(server)
+                        .roster()
+                        .roster()
+                        .primaryId(owner)
+                        .equals(java.util.Optional.of(id))) {
+            // The owner's stop on the leader also closes the team plan; the normal stop line is the only message.
+            dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                    .ifPresent(runtime -> runtime.coordination().stopTeamAssignments(owner));
         }
         var coordinator = companion.executionCoordinator();
         coordinator.markStoppedByOrder();

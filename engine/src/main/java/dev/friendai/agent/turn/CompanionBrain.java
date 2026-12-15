@@ -1172,6 +1172,11 @@ public final class CompanionBrain {
                 named.add(ToolGroup.AUTONOMY);
                 continue;
             }
+            if (event instanceof BrainEvent.TeammateSaid) {
+                // A crew message may ask for help or need an answer; the team tools are its subject.
+                named.add(ToolGroup.TEAM);
+                continue;
+            }
             String tool = event instanceof BrainEvent.TaskFinished task
                     ? task.toolName()
                     : event instanceof BrainEvent.PlanBlocked blocked ? blocked.toolName() : "";
