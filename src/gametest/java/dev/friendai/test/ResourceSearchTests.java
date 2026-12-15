@@ -802,7 +802,6 @@ public final class ResourceSearchTests {
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         companion.setOwner(owner.getUUID());
         companion.inventory().setItem(0, Items.IRON_PICKAXE.getDefaultInstance());
-        companion.inventory().setItem(1, Items.TORCH.getDefaultInstance().copyWithCount(16));
 
         var result = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
                 .bind(companion)
@@ -820,7 +819,7 @@ public final class ResourceSearchTests {
                         .stream()
                         .findFirst()
                         .orElse(null);
-        h.assertTrue(session != null, "mine search should acquire a persistent bounded session");
+        h.assertTrue(session != null, "mine search should acquire a persistent bounded session without torches");
         h.assertTrue(
                 session.limits().radius() == 64
                         && session.limits().travelBlocks() == 256
@@ -845,7 +844,8 @@ public final class ResourceSearchTests {
         var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         companion.setOwner(owner.getUUID());
-        companion.inventory().setItem(0, Items.IRON_PICKAXE.getDefaultInstance());
+        // A wooden pickaxe still has life left, but not the 160 a deep mine needs; torches are irrelevant now.
+        companion.inventory().setItem(0, Items.WOODEN_PICKAXE.getDefaultInstance());
 
         var result = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
                 .bind(companion)
@@ -866,9 +866,9 @@ public final class ResourceSearchTests {
                 companion
                         .executionCoordinator()
                         .current()
-                        .map(task -> task.resultSummary().contains("16 torches"))
+                        .map(task -> task.resultSummary().contains("durable pickaxe"))
                         .orElse(false),
-                "mining readiness failure must report its torch requirement");
+                "mining readiness failure must report the pickaxe requirement");
         h.succeed();
     }
 
@@ -884,7 +884,6 @@ public final class ResourceSearchTests {
         companion.setOwner(owner.getUUID());
         companion.setItemSlot(
                 net.minecraft.world.entity.EquipmentSlot.OFFHAND, Items.DIAMOND_PICKAXE.getDefaultInstance());
-        companion.inventory().setItem(0, Items.TORCH.getDefaultInstance().copyWithCount(16));
 
         var result = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
                 .bind(companion)
@@ -1234,19 +1233,22 @@ public final class ResourceSearchTests {
         runner.start(created.task(), "obtain_item");
         runner.tick();
 
-        h.assertTrue(result.status == TaskStatus.FAILED, "the unequipped search should refuse: " + result.summary);
+        h.assertTrue(result.status == null, "an equipped downward ore step should keep digging: " + result.summary);
+        String summary = companion
+                .executionCoordinator()
+                .current()
+                .map(task -> task.resultSummary())
+                .orElse("");
+        h.assertTrue(summary.contains("searching for"), summary);
         h.assertTrue(
-                result.summary != null && result.summary.contains("16 torches"),
-                "a downward ore step must dig and name the light it needs instead of walking the surface: "
-                        + result.summary);
-        h.assertTrue(
-                GameTestSupport.runtime(h.getLevel().getServer())
+                !GameTestSupport.runtime(h.getLevel().getServer())
                         .knowledge()
                         .book(owner.getUUID())
                         .searchLedger()
                         .snapshot()
                         .isEmpty(),
-                "a departure refused for its gear must not acquire a search session");
+                "a downward ore step that can dig must acquire its search session without torches");
+        companion.executionCoordinator().stop("test cleanup");
         h.succeed();
     }
 

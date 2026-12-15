@@ -367,7 +367,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Ask for `strategy=cave` without a recently observed open descending entrance: it refuses departure and does not turn toward unseen ore.
 - [ ] Observe an open descending entrance with a visible interior wall, then request `strategy=cave`: the companion routes to that observed interior point, searches by direct sight, and returns without treating the entrance itself as a resource.
 - [ ] Seal the visible opening or wait for its evidence to expire: a cave search refuses departure until a qualifying entrance is observed again.
-- [ ] Ask for `strategy=mine` with and without a durable pickaxe and 16 torches: it refuses departure when unprepared, respects the excavation cap, and reports a find only after direct sight.
+- [ ] Ask for `strategy=mine` with and without a durable pickaxe: it refuses departure when the pickaxe is missing or too worn, and a deep mine with no torches still starts and digs (carried torches only light the way). It respects the excavation cap and reports a find only after direct sight.
 - [ ] Restart during a resource search: the active search is reported interrupted and does not resume or excavate automatically.
 - [ ] With expeditions disabled (the default), request an expedition: it is refused. With chunk loading disabled, verify no expedition ticket is held and search stops at the loaded frontier.
 - [ ] Ore under the companion's feet: it moves to a dry supported side stance before breaking the ore and collects the drop.

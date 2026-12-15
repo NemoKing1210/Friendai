@@ -11,7 +11,8 @@ import java.util.Set;
  * <p>Pure policy: the adapter reads the live body into {@link Facts} and this class answers one question — may the
  * companion leave for this stage, and if not, what is missing. Every rule is bounded (a stage asks for a fixed,
  * small list of things) and ordered, so the refusal names the most fundamental gap first: food and room, then the
- * tool the stage's own work needs, then ammunition, lighting, effects and the gear itself.
+ * tool the stage's own work needs, then ammunition and effects. Light is not a requirement: torches are carried
+ * when they are at hand, and a stage digs in the dark without them.
  *
  * <p>Readiness is a gate, not a plan: an unmet requirement is a useful reason back to the owner, never an automatic
  * purchase. The acquisition, brewing, enchanting and equip tasks fill the gap through ordinary orders.
@@ -107,7 +108,6 @@ public final class ExpeditionKitPolicy {
      *     stacks are omitted
      * @param arrows carried arrows
      * @param availableEffects effect ids the body has now or that a carried potion would grant
-     * @param torches carried torches
      * @param hasBow whether a bow is carried or held
      * @param expedition whether the trip leaves the owner's surroundings, so the stage's hazards are real
      */
@@ -118,7 +118,6 @@ public final class ExpeditionKitPolicy {
             Map<String, Stack> worn,
             int arrows,
             Set<String> availableEffects,
-            int torches,
             boolean hasBow,
             boolean expedition) {
         public Facts {
@@ -146,8 +145,6 @@ public final class ExpeditionKitPolicy {
     public static final int MIN_FOOD_LOCAL = 3;
     /** Room the trip needs for what it picks up. */
     public static final int MIN_FREE_SLOTS = 2;
-    /** Torches a deeper mining stage carries, because it cannot see without them. */
-    public static final int MIN_TORCHES = 16;
 
     /** The acquisition tool kind name a pickaxe serves; knowledge names it as text so it does not own acquisition. */
     public static final String PICKAXE_TOOL = "PICKAXE";
@@ -188,9 +185,6 @@ public final class ExpeditionKitPolicy {
         String pickaxe = pickaxeProblem(stage, facts);
         if (pickaxe != null) {
             problems.add(pickaxe);
-        }
-        if (stage == Stage.MINE_DEEP && facts.torches() < MIN_TORCHES) {
-            problems.add("need " + MIN_TORCHES + " torches to bring the found blocks back up in the dark");
         }
         if (fights(stage) && facts.hasBow() && facts.arrows() <= 0) {
             problems.add("need arrows: a bow without arrows is dead weight in a fight");

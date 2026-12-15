@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.249.0] - 2026-12-15
+
+### Changed
+
+- Deep mining no longer needs torches. Your companion goes after ore with a suitable pickaxe whether or not it carries torches; when it does carry them, it still lights the way as it digs. A missing torch no longer stops a mining search from starting.
+
 ## [0.248.0] - 2026-12-15
 
 ### Added

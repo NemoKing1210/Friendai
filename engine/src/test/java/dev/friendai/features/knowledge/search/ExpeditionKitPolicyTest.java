@@ -22,7 +22,7 @@ class ExpeditionKitPolicyTest {
     }
 
     private static ExpeditionKitPolicy.Facts ready() {
-        return new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), 0, false, false);
+        return new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), false, false);
     }
 
     @Test
@@ -33,7 +33,7 @@ class ExpeditionKitPolicyTest {
 
     @Test
     void lowFoodAndAFullBagAreBothNamed() {
-        var facts = new ExpeditionKitPolicy.Facts(5, 1, List.of(), Map.of(), 0, Set.of(), 0, false, true);
+        var facts = new ExpeditionKitPolicy.Facts(5, 1, List.of(), Map.of(), 0, Set.of(), false, true);
         List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, facts);
         assertEquals(2, problems.size(), problems.toString());
         assertTrue(problems.get(0).contains("need food"), problems.toString());
@@ -42,25 +42,33 @@ class ExpeditionKitPolicyTest {
 
     @Test
     void aShortLocalWalkToleratesLessFoodThanAnExpedition() {
-        var local = new ExpeditionKitPolicy.Facts(4, 10, List.of(), Map.of(), 0, Set.of(), 0, false, false);
+        var local = new ExpeditionKitPolicy.Facts(4, 10, List.of(), Map.of(), 0, Set.of(), false, false);
         assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, local)
                 .isEmpty());
-        var starving = new ExpeditionKitPolicy.Facts(2, 10, List.of(), Map.of(), 0, Set.of(), 0, false, false);
+        var starving = new ExpeditionKitPolicy.Facts(2, 10, List.of(), Map.of(), 0, Set.of(), false, false);
         assertFalse(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, starving)
                 .isEmpty());
-        var expedition = new ExpeditionKitPolicy.Facts(4, 10, List.of(), Map.of(), 0, Set.of(), 0, false, true);
+        var expedition = new ExpeditionKitPolicy.Facts(4, 10, List.of(), Map.of(), 0, Set.of(), false, true);
         assertFalse(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, expedition)
                 .isEmpty());
     }
 
     @Test
-    void aDeepMineNeedsADurablePickaxeAndTorches() {
+    void aDeepMineStillNeedsADurablePickaxe() {
         var facts = new ExpeditionKitPolicy.Facts(
-                20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 100)), Map.of(), 0, Set.of(), 5, false, false);
+                20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 100)), Map.of(), 0, Set.of(), false, false);
         List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
-        assertEquals(2, problems.size(), problems.toString());
+        assertEquals(1, problems.size(), problems.toString());
         assertTrue(problems.get(0).contains("160 durability"), problems.toString());
-        assertTrue(problems.get(1).contains("16 torches"), problems.toString());
+    }
+
+    @Test
+    void torchesAreOptionalForADeepMine() {
+        // Torches only light the way when the companion happens to carry them; a missing torch never stops a dig.
+        var facts = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 300)), Map.of(), 0, Set.of(), false, true);
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts)
+                .isEmpty());
     }
 
     @Test
@@ -72,7 +80,6 @@ class ExpeditionKitPolicyTest {
                 Map.of(ExpeditionKitPolicy.SLOT_OFFHAND, tool(ExpeditionKitPolicy.PICKAXE_TOOL, 500)),
                 0,
                 Set.of(),
-                16,
                 false,
                 false);
         List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
@@ -81,9 +88,9 @@ class ExpeditionKitPolicyTest {
     }
 
     @Test
-    void aShallowMineAcceptsAWoodenPickaxeWithoutTorches() {
+    void aShallowMineAcceptsAWoodenPickaxe() {
         var facts = new ExpeditionKitPolicy.Facts(
-                20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 24)), Map.of(), 0, Set.of(), 0, false, false);
+                20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 24)), Map.of(), 0, Set.of(), false, false);
         assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_SHALLOW, facts)
                 .isEmpty());
     }
@@ -91,7 +98,7 @@ class ExpeditionKitPolicyTest {
     @Test
     void aBowWithoutArrowsStopsACounter() {
         var facts = new ExpeditionKitPolicy.Facts(
-                20, 10, List.of(stack("minecraft:bow", 1)), Map.of(), 0, Set.of(), 0, true, false);
+                20, 10, List.of(stack("minecraft:bow", 1)), Map.of(), 0, Set.of(), true, false);
         List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.COMBAT, facts);
         assertEquals(1, problems.size(), problems.toString());
         assertTrue(problems.get(0).contains("need arrows"), problems.toString());
@@ -99,7 +106,7 @@ class ExpeditionKitPolicyTest {
 
     @Test
     void theNetherNeedsFireResistance() {
-        var facts = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), 0, false, true);
+        var facts = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), false, true);
         List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.NETHER, facts);
         assertEquals(1, problems.size(), problems.toString());
         assertTrue(problems.get(0).contains("fire resistance"), problems.toString());
@@ -107,7 +114,7 @@ class ExpeditionKitPolicyTest {
 
     @Test
     void theOceanNeedsWaterBreathing() {
-        var facts = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), 0, false, true);
+        var facts = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), false, true);
         List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.OCEAN, facts);
         assertEquals(1, problems.size(), problems.toString());
         assertTrue(problems.get(0).contains("water breathing"), problems.toString());
@@ -116,7 +123,7 @@ class ExpeditionKitPolicyTest {
     @Test
     void anAvailableEffectSatisfiesTheEffectRule() {
         var active = new ExpeditionKitPolicy.Facts(
-                20, 10, List.of(), Map.of(), 0, Set.of("minecraft:fire_resistance"), 0, false, true);
+                20, 10, List.of(), Map.of(), 0, Set.of("minecraft:fire_resistance"), false, true);
         assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.NETHER, active)
                 .isEmpty());
         // The adapter turns a carried potion into the effect it would grant, so the pure policy sees one rule.
@@ -127,7 +134,6 @@ class ExpeditionKitPolicyTest {
                 Map.of(),
                 0,
                 Set.of("minecraft:water_breathing"),
-                0,
                 false,
                 true);
         assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.OCEAN, carriedPotion)
@@ -138,7 +144,7 @@ class ExpeditionKitPolicyTest {
     void aLocalWalkDoesNotDemandTheStagesPotion() {
         // An owner sending the companion into the nearby Nether for a minute does not have to brew first; the
         // hazard rules belong to a trip that leaves.
-        var facts = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), 0, false, false);
+        var facts = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), false, false);
         assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.NETHER, facts)
                 .isEmpty());
         assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.OCEAN, facts)
@@ -147,26 +153,32 @@ class ExpeditionKitPolicyTest {
 
     @Test
     void anExpeditionMineAlsoAsksForTheHazardsProtection() {
-        // A deep expedition carries the pickaxe and torches and still asks for what the trip itself risks.
+        // A deep expedition carries the pickaxe and still asks for what the trip itself risks; torches are optional.
         var facts = new ExpeditionKitPolicy.Facts(
-                20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 300)), Map.of(), 0, Set.of(), 20, false, true);
+                20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 300)), Map.of(), 0, Set.of(), false, true);
         assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts)
                 .isEmpty());
-        var hazarding = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), 0, false, true);
+        var hazarding = new ExpeditionKitPolicy.Facts(20, 10, List.of(), Map.of(), 0, Set.of(), false, true);
         assertFalse(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.NETHER, hazarding)
                 .isEmpty());
     }
 
     @Test
     void theRefusalNamesAtMostThreeReasons() {
-        var facts = new ExpeditionKitPolicy.Facts(2, 0, List.of(), Map.of(), 0, Set.of(), 0, false, false);
-        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
-        assertEquals(4, problems.size(), problems.toString());
-        String refusal = ExpeditionKitPolicy.refusal(problems);
-        assertFalse(refusal.isBlank());
+        String refusal = ExpeditionKitPolicy.refusal(List.of("one", "two", "three", "four"));
         assertEquals(3, refusal.split("; ", -1).length, "the refusal is bounded: " + refusal);
-        assertTrue(refusal.contains("need food"), refusal);
-        assertFalse(refusal.contains("16 torches"), "the fourth reason is beyond the bound: " + refusal);
+        assertFalse(refusal.contains("four"), refusal);
+    }
+
+    @Test
+    void aStarvingBagWithNoPickaxeNamesEveryReason() {
+        var facts = new ExpeditionKitPolicy.Facts(2, 0, List.of(), Map.of(), 0, Set.of(), false, false);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
+        assertEquals(3, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("need food"), problems.toString());
+        assertTrue(problems.get(1).contains("free inventory slots"), problems.toString());
+        assertTrue(problems.get(2).contains("pickaxe"), problems.toString());
+        assertEquals(3, ExpeditionKitPolicy.refusal(problems).split("; ", -1).length, problems.toString());
     }
 
     @Test
