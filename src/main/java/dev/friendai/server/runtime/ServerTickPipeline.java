@@ -38,6 +38,7 @@ public final class ServerTickPipeline {
         services.terrainSampler().tick(runtime);
         services.chunkLoader().tick();
         CompanionManager.get(server).tick();
+        runtime.coordination().tickTeams();
         services.tick(System.currentTimeMillis());
         services.memory().flushIfDue();
         services.transcripts().maintain(System.currentTimeMillis());

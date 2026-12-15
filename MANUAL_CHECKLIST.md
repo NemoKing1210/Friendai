@@ -1057,6 +1057,17 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Turn on a wake word and repeat the named order from across the room: the wake indicator arms, the line is
       accepted under the wake word, and the same one companion answers.
 
+## Crew orders
+
+- [ ] With two idle companions beside a small stand of trees, say "everyone gather wood": exactly one companion
+      acknowledges, two different trees are felled by the two companions, and one report names how many logs the crew
+      collected. A tree outside the immediate area is left standing.
+- [ ] Queue an unrelated `fell_tree` on one companion, then say "everyone stop" while the crew is working: only the
+      crew's two trees stop, and the unrelated order keeps running.
+- [ ] Say "everyone dance" to two companions: the typed "team work is not available" refusal appears and neither body
+      starts anything.
+- [ ] A guest who owns no companion says "everyone gather wood": no companion of another owner hears it.
+
 ## Choosing the leader and addressing a companion
 
 - [ ] With two companions, open the menu, select the second tab and press **Make leader**: the star moves to that tab,

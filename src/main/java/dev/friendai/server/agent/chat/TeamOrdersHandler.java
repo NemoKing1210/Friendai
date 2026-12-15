@@ -1,6 +1,9 @@
 package dev.friendai.server.agent.chat;
 
+import dev.friendai.agent.chat.LocalOrders;
 import dev.friendai.agent.chat.TeamOrders;
+import dev.friendai.agent.chat.TeamWorkload;
+import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.common.Components;
 import dev.friendai.features.conversation.AudienceOrigin;
@@ -19,10 +22,10 @@ import net.minecraft.server.level.ServerPlayer;
  * crew address still reaches that companion.
  *
  * <p>One body is not a crew: when hearing leaves exactly one companion the order is that companion's ordinary line
- * and nothing team-shaped happens. When several can hear it, this build has no adapter that can divide real work
- * between them yet (plan Task 6 introduces it after the restore and budget contracts), so the caller gets a typed
- * refusal naming the audience size and no body starts anything. That is deliberate: a team order quietly answered
- * by one body and acted on by that body alone looks like cooperation and is not.
+ * and nothing team-shaped happens. With several bodies, a divisible workload (today tree felling) is split once by
+ * {@code ServerCoordination} and dispensed through the shared team admission; the owner gets exactly one
+ * acknowledgement and no body is asked to start the same work again. A workload this build cannot divide keeps the
+ * typed refusal, so a crew order never turns into one body quietly doing the work alone.
  */
 public final class TeamOrdersHandler {
 
@@ -66,8 +69,23 @@ public final class TeamOrdersHandler {
                     AudienceOrigin.of(source == BrainEvent.Source.VOICE));
             return true;
         }
-        sender.sendSystemMessage(
-                Components.of(UserMessage.of("friendai.team.unsupported", Integer.toString(crew.size()))));
+        // A crew stop is the same exact grammar an ordinary body uses; it closes this order's admission and cancels
+        // only the jobs that order created.
+        if (LocalOrders.parse(order).map(call -> "stop".equals(call.name())).orElse(false)) {
+            if (!runtime.coordination().stopCrewOrder(sender.getUUID())) {
+                sender.sendSystemMessage(Component.translatable("friendai.team.no_order"));
+            }
+            return true;
+        }
+        if (TeamWorkload.classify(order) == TeamAssignment.Workload.UNSUPPORTED) {
+            sender.sendSystemMessage(
+                    Components.of(UserMessage.of("friendai.team.unsupported", Integer.toString(crew.size()))));
+            return true;
+        }
+        runtime.coordination()
+                .startCrewOrder(
+                        sender,
+                        crew.stream().map(CompanionRouting.Candidate::companion).toList());
         return true;
     }
 }

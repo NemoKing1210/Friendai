@@ -6,6 +6,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.250.0] - 2026-12-15
+
+### Added
+
+- A crew order now divides real work. Say "everyone gather wood" with several companions nearby and the trees around you are split between them: one companion acknowledges, each fells its own reserved tree through its normal queue, and you get one report of what the crew collected. "Everyone stop" ends only that order's jobs, so an unrelated order on the same companion keeps running.
+
 ## [0.249.0] - 2026-12-15
 
 ### Changed

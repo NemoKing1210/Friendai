@@ -1760,6 +1760,12 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     String summary,
                     long execution,
                     Optional<TaskWorkResult> workResult) {
+                // A crew order's jobs are ordinary direct jobs; the team report needs their verified receipts even
+                // when this body's conversation is no longer the current one.
+                dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                        .ifPresent(runtime -> runtime.coordination()
+                                .onTeamJobFinished(
+                                        owner, companion.companionId().orElse(null), jobId, disposition, workResult));
                 if (!isCurrent(session, companion)) return;
                 if (planId != 0) { // direct jobs are recorded through onFinished/onCancelled
                     record.accept(new TaskRecord((int) jobId, toolName, disposition, summary, workResult));

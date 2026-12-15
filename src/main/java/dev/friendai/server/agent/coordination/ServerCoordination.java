@@ -1,30 +1,49 @@
 package dev.friendai.server.agent.coordination;
 
+import com.google.gson.JsonObject;
 import dev.friendai.agent.coordination.CompanionClaim;
 import dev.friendai.agent.coordination.HandoffBook;
 import dev.friendai.agent.coordination.HandoffRequest;
 import dev.friendai.agent.coordination.HandoffRun;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.coordination.HelpRequestBook;
+import dev.friendai.agent.coordination.TeamAssignment;
+import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.execution.TaskDisposition;
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.queue.Job;
+import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.coordination.minecraft.task.HandoffReceiveTask;
 import dev.friendai.features.coordination.minecraft.task.HandoffThrowTask;
 import dev.friendai.features.coordination.minecraft.tool.HandoffValidation;
+import dev.friendai.features.mining.minecraft.mining.TreeFinder;
+import dev.friendai.features.mining.minecraft.tool.GatheringTools;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.server.creative.CreativeModeService;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -164,6 +183,390 @@ public final class ServerCoordination {
 
     public int openCount() {
         return requests.size();
+    }
+
+    /** One shared per-tick allowance for crew orders, and the runs still waiting for it or for receipts. */
+    private final TeamDispatch teamDispatch = new TeamDispatch();
+
+    private final Map<UUID, TeamRun> teamRuns = new LinkedHashMap<>();
+    private final Map<UUID, TeamResult> lastTeamResults = new LinkedHashMap<>();
+
+    private static final int TEAM_TARGET_LIMIT = TeamAssignment.MAX_WORKERS * TeamAssignment.MAX_TARGETS_PER_WORKER;
+    private static final long TEAM_PENDING_TICKS = 200;
+    private static final long TEAM_RUN_TICKS = 24_000;
+    private static final int MAX_TEAM_RESULTS = 8;
+
+    /**
+     * Starts one divisible crew order from the body that answered it. The split is decided once, from the owner's own
+     * position and the owner's companion roster; the jobs are dispensed through the shared per-tick admission and
+     * land in each worker's ordinary queue. Nothing here is a second queue or a persisted team store.
+     */
+    public boolean startCrewOrder(ServerPlayer sender, List<CompanionEntity> crew) {
+        if (sender == null || crew == null || crew.isEmpty()) {
+            return false;
+        }
+        UUID owner = sender.getUUID();
+        if (teamRuns.containsKey(owner)) {
+            send(owner, Component.translatable("friendai.team.busy"));
+            return false;
+        }
+        if (!(sender.level() instanceof ServerLevel level)) {
+            send(owner, Component.translatable("friendai.team.failed"));
+            return false;
+        }
+        CrewPlan plan = planCrewOrder(sender, level, crew);
+        if (plan == null) {
+            return false;
+        }
+        CompanionEntity speaker = speakerOf(owner, crew);
+        TeamRun run = new TeamRun(owner, clock());
+        for (TeamAssignment.Assignment assignment : plan.decision().assignments()) {
+            run.pending.add(new PendingAssignment(
+                    assignment, plan.types().getOrDefault(assignment.target().key(), "")));
+        }
+        teamRuns.put(owner, run);
+        send(
+                owner,
+                Component.translatable(
+                        "friendai.team.started",
+                        Component.literal(
+                                speaker == null ? "" : speaker.getName().getString())));
+        return true;
+    }
+
+    /** The one decision, or null after a typed refusal has been sent. */
+    private CrewPlan planCrewOrder(ServerPlayer sender, ServerLevel level, List<CompanionEntity> crew) {
+        int radius = Math.max(4, Math.min(64, runtime.config().tasks.treeSearchRadius));
+        List<TreeFinder.TreeInfo> trees =
+                TreeFinder.find(level, sender.blockPosition(), radius, null, TEAM_TARGET_LIMIT, true);
+        List<TeamAssignment.WorkTarget> targets = new ArrayList<>();
+        Map<String, String> types = new LinkedHashMap<>();
+        for (TreeFinder.TreeInfo tree : trees) {
+            BlockPos base = tree.base();
+            BlockState state = level.getBlockState(base);
+            if (!state.is(net.minecraft.tags.BlockTags.LOGS)) {
+                continue;
+            }
+            List<TeamAssignment.Cell> logs = new ArrayList<>(tree.logs().size());
+            for (BlockPos log : tree.logs()) {
+                logs.add(new TeamAssignment.Cell(log.getX(), log.getY(), log.getZ()));
+            }
+            TeamAssignment.WorkTarget target = new TeamAssignment.WorkTarget(
+                    level.dimension().identifier().toString(),
+                    new TeamAssignment.Cell(base.getX(), base.getY(), base.getZ()),
+                    logs);
+            if (targets.contains(target)) {
+                continue;
+            }
+            targets.add(target);
+            types.put(
+                    target.key(),
+                    BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
+        }
+        if (targets.isEmpty()) {
+            send(sender.getUUID(), Component.translatable("friendai.team.no_target"));
+            return null;
+        }
+        List<TeamAssignment.WorkerFacts> workers = workerFacts(sender, level, crew);
+        if (workers.isEmpty()) {
+            send(sender.getUUID(), Component.translatable("friendai.team.no_workers"));
+            return null;
+        }
+        TeamAssignment.Decision decision = TeamAssignment.allocate(
+                new TeamAssignment.TeamOrder(TeamAssignment.Workload.TREE_FELLING, 0), workers, targets);
+        if (decision.kind() == TeamAssignment.Decision.Kind.BLOCKED
+                || decision.assignments().isEmpty()) {
+            send(
+                    sender.getUUID(),
+                    Component.translatable(
+                            "no-target".equals(decision.reason())
+                                    ? "friendai.team.no_target"
+                                    : "friendai.team.no_workers"));
+            return null;
+        }
+        return new CrewPlan(decision, Map.copyOf(types));
+    }
+
+    private List<TeamAssignment.WorkerFacts> workerFacts(
+            ServerPlayer sender, ServerLevel level, List<CompanionEntity> crew) {
+        List<TeamAssignment.WorkerFacts> facts = new ArrayList<>();
+        for (CompanionEntity body : crew) {
+            if (body == null || body.isRemoved() || !body.isAlive() || body.level() != level) {
+                continue;
+            }
+            CompanionId id = body.companionId().orElse(null);
+            if (id == null) {
+                continue;
+            }
+            ExecutionCoordinator runner = body.executionCoordinator();
+            List<TeamAssignment.WorkTarget> claims = new ArrayList<>();
+            for (Job job : runner.queue().jobs()) {
+                if (JobQueue.terminal(job)) {
+                    continue;
+                }
+                TeamAssignment.WorkTarget claim = TeamAssignment.targetOf(job);
+                if (claim != null) {
+                    claims.add(claim);
+                }
+            }
+            long creationOrder = runtime.companions()
+                    .roster()
+                    .roster()
+                    .entry(id)
+                    .map(dev.friendai.foundation.companion.CompanionRoster.Entry::creationOrder)
+                    .orElse(Long.MAX_VALUE);
+            facts.add(new TeamAssignment.WorkerFacts(
+                    id,
+                    true,
+                    runner.paused() || runner.suspended(),
+                    runner.hasWork(),
+                    body.distanceTo(sender),
+                    creationOrder,
+                    claims));
+        }
+        return facts;
+    }
+
+    /** The leader when it is in the crew, otherwise the nearest body; it only acknowledges, it is not forced into work. */
+    private CompanionEntity speakerOf(UUID owner, List<CompanionEntity> crew) {
+        CompanionId leader =
+                runtime.companions().roster().roster().primaryId(owner).orElse(null);
+        if (leader != null) {
+            for (CompanionEntity body : crew) {
+                if (body.companionId().filter(leader::equals).isPresent()) {
+                    return body;
+                }
+            }
+        }
+        return crew.isEmpty() ? null : crew.getFirst();
+    }
+
+    /** One shared per-tick admission call per pending owner; each granted assignment starts on its worker's queue. */
+    public void tickTeams() {
+        if (teamRuns.isEmpty()) {
+            return;
+        }
+        long tick = clock();
+        List<UUID> finished = new ArrayList<>();
+        for (TeamRun run : teamRuns.values()) {
+            if (!run.pending.isEmpty()) {
+                int grant = teamDispatch.admit(run.owner, run.pending.size(), tick);
+                for (int i = 0; i < grant && !run.pending.isEmpty(); i++) {
+                    enqueue(run, run.pending.removeFirst());
+                }
+            }
+            if (!run.pending.isEmpty() && tick - run.startedTick >= TEAM_PENDING_TICKS) {
+                run.blockedWithoutJob += run.pending.size();
+                run.pending.clear();
+            }
+            if (!run.refs.isEmpty() && tick - run.startedTick >= TEAM_RUN_TICKS) {
+                for (TeamAssignment.AssignmentRef ref : run.refs.values()) {
+                    run.outcomes.add(new TeamAssignment.Outcome(ref, "", 0, 0, true));
+                }
+                run.refs.clear();
+            }
+            if (run.pending.isEmpty() && run.refs.isEmpty()) {
+                finished.add(run.owner);
+            }
+        }
+        for (UUID owner : finished) {
+            TeamRun run = teamRuns.remove(owner);
+            if (run != null) {
+                finish(run);
+            }
+        }
+    }
+
+    private boolean enqueue(TeamRun run, PendingAssignment pending) {
+        TeamAssignment.Assignment assignment = pending.assignment();
+        CompanionEntity worker =
+                runtime.companions().findById(assignment.worker()).orElse(null);
+        if (worker == null || worker.isRemoved() || !worker.isAlive()) {
+            run.blockedWithoutJob++;
+            return false;
+        }
+        ExecutionCoordinator runner = worker.executionCoordinator();
+        boolean alreadyUsed = run.used.contains(assignment.worker());
+        if (runner.paused() || runner.suspended() || (!alreadyUsed && runner.hasWork())) {
+            run.blockedWithoutJob++;
+            return false;
+        }
+        String dimension = assignment.target().dimension();
+        if (!dimension.isBlank()
+                && !worker.level().dimension().identifier().toString().equals(dimension)) {
+            run.blockedWithoutJob++;
+            return false;
+        }
+        TeamAssignment.Cell base = assignment.target().base();
+        List<BlockPos> logs = new ArrayList<>(assignment.target().footprint().size());
+        for (TeamAssignment.Cell cell : assignment.target().footprint()) {
+            logs.add(new BlockPos(cell.x(), cell.y(), cell.z()));
+        }
+        JsonObject args = GatheringTools.assignedFellArgs(
+                dimension, new BlockPos(base.x(), base.y(), base.z()), logs, pending.type());
+        ToolCall call = new ToolCall("team-" + assignment.assignmentId(), "fell_tree", args, args.toString(), null);
+        ToolResult started = runtime.sessions()
+                .runTool(worker, call, new Caller(run.owner, playerName(run.owner), AccessLevel.OWNER));
+        if (started.error()) {
+            run.blockedWithoutJob++;
+            return false;
+        }
+        long jobId = findJob(worker, assignment.target());
+        if (jobId < 1) {
+            run.blockedWithoutJob++;
+            return false;
+        }
+        run.used.add(assignment.worker());
+        run.refs.put(new JobKey(assignment.worker(), jobId), assignment.withJob(jobId));
+        return true;
+    }
+
+    /** A job this run created, never a settled row with the same footprint from an earlier order. */
+    private static long findJob(CompanionEntity worker, TeamAssignment.WorkTarget target) {
+        for (Job job : worker.executionCoordinator().queue().jobs()) {
+            if (!JobQueue.terminal(job) && target.equals(TeamAssignment.targetOf(job))) {
+                return job.id();
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * One worker's settled job, from the production task sink. A result this run did not create is ignored; when the
+     * last assignment settles, one aggregate line reports the whole order.
+     */
+    public void onTeamJobFinished(
+            UUID owner,
+            CompanionId worker,
+            long jobId,
+            TaskDisposition disposition,
+            Optional<TaskWorkResult> workResult) {
+        if (owner == null || worker == null) {
+            return;
+        }
+        TeamRun run = teamRuns.get(owner);
+        if (run == null) {
+            return;
+        }
+        TeamAssignment.AssignmentRef ref = run.refs.remove(new JobKey(worker, jobId));
+        if (ref == null) {
+            return;
+        }
+        if (disposition == TaskDisposition.SUCCESS && workResult.isPresent()) {
+            run.outcomes.addAll(TeamAssignment.receipts(ref, workResult.get(), false));
+        } else {
+            run.outcomes.add(new TeamAssignment.Outcome(ref, "", 0, 0, true));
+        }
+        if (run.pending.isEmpty() && run.refs.isEmpty()) {
+            teamRuns.remove(owner);
+            finish(run);
+        }
+    }
+
+    /**
+     * Stops one active crew order. Pending assignments are dropped and only the run's own jobs are cancelled with the
+     * persisted team-stop marker; an unrelated direct job on the same body is not named and keeps running.
+     */
+    public boolean stopCrewOrder(UUID owner) {
+        TeamRun run = teamRuns.remove(owner);
+        if (run == null) {
+            return false;
+        }
+        run.pending.clear();
+        for (Map.Entry<JobKey, TeamAssignment.AssignmentRef> entry : run.refs.entrySet()) {
+            CompanionEntity worker =
+                    runtime.companions().findById(entry.getKey().worker()).orElse(null);
+            if (worker != null) {
+                worker.executionCoordinator().cancelJob(entry.getKey().jobId(), Job.TEAM_STOPPED);
+            }
+        }
+        send(owner, Component.translatable("friendai.team.stopped"));
+        return true;
+    }
+
+    /** The active or most recent crew report, for the menu and tests. */
+    public Optional<TeamAssignment.Report> teamReport(UUID owner) {
+        TeamRun run = owner == null ? null : teamRuns.get(owner);
+        if (run != null) {
+            return Optional.of(reportOf(run));
+        }
+        TeamResult result = owner == null ? null : lastTeamResults.get(owner);
+        return result == null ? Optional.empty() : Optional.of(result.report());
+    }
+
+    /** The active or most recent per-assignment receipts, oldest first. */
+    public List<TeamAssignment.Outcome> teamOutcomes(UUID owner) {
+        TeamRun run = owner == null ? null : teamRuns.get(owner);
+        if (run != null) {
+            return List.copyOf(run.outcomes);
+        }
+        TeamResult result = owner == null ? null : lastTeamResults.get(owner);
+        return result == null ? List.of() : result.outcomes();
+    }
+
+    private void finish(TeamRun run) {
+        TeamAssignment.Report report = reportOf(run);
+        int blocked = report.blocked();
+        send(
+                run.owner,
+                Component.translatable(
+                        "friendai.team.report", report.verified(), report.requested(), report.remaining(), blocked));
+        remember(run.owner, new TeamResult(report, List.copyOf(run.outcomes)));
+    }
+
+    /** The pure summary plus the assignments that could not be enqueued at all, which have no job receipt. */
+    private static TeamAssignment.Report reportOf(TeamRun run) {
+        TeamAssignment.Report report = TeamAssignment.summarize(run.outcomes);
+        if (run.blockedWithoutJob == 0) {
+            return report;
+        }
+        return new TeamAssignment.Report(
+                report.requested(),
+                report.verified(),
+                report.remaining(),
+                report.workers(),
+                report.blocked() + run.blockedWithoutJob);
+    }
+
+    private void remember(UUID owner, TeamResult result) {
+        lastTeamResults.remove(owner);
+        lastTeamResults.put(owner, result);
+        while (lastTeamResults.size() > MAX_TEAM_RESULTS) {
+            var iterator = lastTeamResults.keySet().iterator();
+            if (!iterator.hasNext()) {
+                break;
+            }
+            iterator.next();
+            iterator.remove();
+        }
+    }
+
+    private String playerName(UUID owner) {
+        ServerPlayer player = runtime.server().getPlayerList().getPlayer(owner);
+        return player == null ? "" : player.getName().getString();
+    }
+
+    private record PendingAssignment(TeamAssignment.Assignment assignment, String type) {}
+
+    private record JobKey(CompanionId worker, long jobId) {}
+
+    private record CrewPlan(TeamAssignment.Decision decision, Map<String, String> types) {}
+
+    private record TeamResult(TeamAssignment.Report report, List<TeamAssignment.Outcome> outcomes) {}
+
+    private static final class TeamRun {
+        private final UUID owner;
+        private final long startedTick;
+        private final ArrayDeque<PendingAssignment> pending = new ArrayDeque<>();
+        private final Map<JobKey, TeamAssignment.AssignmentRef> refs = new LinkedHashMap<>();
+        private final List<TeamAssignment.Outcome> outcomes = new ArrayList<>();
+        private final Set<CompanionId> used = new HashSet<>();
+        private int blockedWithoutJob;
+
+        private TeamRun(UUID owner, long startedTick) {
+            this.owner = owner;
+            this.startedTick = startedTick;
+        }
     }
 
     public long clock() {

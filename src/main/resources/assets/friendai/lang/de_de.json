@@ -1214,5 +1214,13 @@
   "friendai.config.voice.field.voice.tooltip": "Stimme dieses Anbieters aus seiner Liste; der Standard ist vorausgewählt. Cloud-Stimmen kosten pro Zeichen. Wird beim Speichern übernommen.",
   "friendai.config.voice.field.voice_id.tooltip": "Stimm-ID aus dem Anbieter-Dashboard. Für ElevenLabs erforderlich; Freitext. Cloud-Stimmen kosten pro Zeichen. Wird beim Speichern übernommen.",
   "friendai.config.voice.tts.speed.cloud.tooltip": "Wie schnell die Cloud-Stimme spricht. Die Reglergrenzen folgen dem Anbieter: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Standard 1.0.",
-  "friendai.team.unsupported": "%s Begleiter hören dich, aber Teamarbeit ist noch nicht verfügbar, daher wurde nichts begonnen."
+  "friendai.team.unsupported": "%s Begleiter können dich hören, aber dieser Auftrag lässt sich noch nicht aufteilen; es wurde nichts gestartet.",
+  "friendai.team.started": "%s übernimmt den Trupp-Auftrag.",
+  "friendai.team.report": "Der Trupp ist fertig: %s von %s gesammelt, %s fehlen, %s blockiert.",
+  "friendai.team.stopped": "Der Trupp hat gestoppt.",
+  "friendai.team.no_order": "Der Trupp hat keinen laufenden Auftrag.",
+  "friendai.team.no_workers": "Kein Begleiter von dir ist frei für diese Arbeit.",
+  "friendai.team.no_target": "In der Nähe gibt es keine Bäume zum Sammeln.",
+  "friendai.team.busy": "Der Trupp arbeitet bereits an einem Auftrag.",
+  "friendai.team.failed": "Der Trupp-Auftrag konnte nicht starten."
 }

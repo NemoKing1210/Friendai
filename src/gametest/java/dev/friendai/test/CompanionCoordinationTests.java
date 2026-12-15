@@ -28,6 +28,7 @@ import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.coordination.minecraft.task.HandoffThrowTask;
 import dev.friendai.features.memory.minecraft.tool.MemoryAccess;
 import dev.friendai.features.mining.minecraft.tool.GatheringTools;
+import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.agent.coordination.ServerCoordination;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
@@ -1033,6 +1034,144 @@ public class CompanionCoordinationTests {
      * The team stop reaches only the jobs the order named: each worker's own reserved row closes with the team, while
      * a third independent order already running on the same crew keeps going and finishes untouched.
      */
+    /**
+     * The same split, now driven by the real chat ingress: one crew address, one acknowledgement, two exact-target jobs
+     * on two ordinary queues, two separately scoped receipts and one verified aggregate. The tree outside the order's
+     * area is never touched.
+     */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void aCrewOrderFromChatSplitsTreesAndReportsTheAggregate(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "crew-ingress", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(
+                second.created(),
+                "a second worker is admitted: " + second.reason().orElse("ok"));
+        CompanionEntity secondBody = second.body().orElseThrow();
+        var config = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        config.tasks.treeSearchRadius = 8;
+        runtime.applyConfig(config);
+
+        BlockPos firstTree = new BlockPos(4, 2, 4);
+        BlockPos secondTree = new BlockPos(6, 2, 2);
+        BlockPos independentTree = new BlockPos(14, 2, 14);
+        ReservedWorkRestartFixtures.oak(h, firstTree);
+        ReservedWorkRestartFixtures.oak(h, secondTree);
+        ReservedWorkRestartFixtures.oak(h, independentTree);
+
+        ChatRouter.onChat(runtime, owner, "everyone gather wood");
+
+        h.succeedWhen(() -> {
+            first.executionCoordinator().tick();
+            secondBody.executionCoordinator().tick();
+            List<TeamAssignment.Outcome> outcomes = runtime.coordination().teamOutcomes(owner.getUUID());
+            long workers = outcomes.stream()
+                    .map(outcome -> outcome.ref().worker())
+                    .distinct()
+                    .count();
+            if (workers < 2) {
+                return;
+            }
+            TeamAssignment.Report report =
+                    runtime.coordination().teamReport(owner.getUUID()).orElseThrow();
+            h.assertValueEqual(workers, 2L, "two separately scoped receipts: " + outcomes);
+            h.assertValueEqual(report.workers(), 2, "the aggregate counts both workers");
+            h.assertValueEqual(report.remaining(), 0, "the aggregate is complete: " + report);
+            h.assertValueEqual(report.blocked(), 0, "nothing is blocked: " + report);
+            h.assertTrue(report.verified() > 0, "the aggregate verified collected wood: " + report);
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, reservedTarget(h, firstTree)),
+                    0,
+                    "the first reserved tree is gone");
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, reservedTarget(h, secondTree)),
+                    0,
+                    "the second reserved tree is gone");
+            h.assertValueEqual(
+                    ReservedWorkRestartFixtures.standing(h, reservedTarget(h, independentTree)),
+                    4,
+                    "the tree outside the crew area was never touched");
+            ownerOnline.channel().flushOutbound();
+            List<String> keys = ownerOnline.drainSystemMessages().stream()
+                    .map(message -> message.getContents() instanceof TranslatableContents text ? text.getKey() : "?")
+                    .toList();
+            h.assertTrue(keys.contains("friendai.team.started"), "one acknowledgement: " + keys);
+            h.assertTrue(keys.contains("friendai.team.report"), "one aggregate line: " + keys);
+        });
+    }
+
+    /** A crew stop closes the order's own jobs and leaves an unrelated body's work alone. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aCrewStopStopsOnlyTheOrdersJobs(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "crew-stop", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(
+                second.created(),
+                "a second worker is admitted: " + second.reason().orElse("ok"));
+        CompanionEntity secondBody = second.body().orElseThrow();
+        var config = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        config.tasks.treeSearchRadius = 8;
+        runtime.applyConfig(config);
+        BlockPos firstTree = new BlockPos(4, 2, 4);
+        BlockPos secondTree = new BlockPos(6, 2, 2);
+        BlockPos independentTree = new BlockPos(14, 2, 14);
+        ReservedWorkRestartFixtures.oak(h, firstTree);
+        ReservedWorkRestartFixtures.oak(h, secondTree);
+        ReservedWorkRestartFixtures.oak(h, independentTree);
+
+        ChatRouter.onChat(runtime, owner, "everyone gather wood");
+
+        boolean[] stopped = {false};
+        long[] independentJob = {-1};
+        long[] teamJobIds = {-1, -1};
+        h.succeedWhen(() -> {
+            first.executionCoordinator().tick();
+            secondBody.executionCoordinator().tick();
+            List<Job> teamJobs = new ArrayList<>();
+            for (Job job : first.executionCoordinator().queue().jobs()) {
+                if (TeamAssignment.targetOf(job) != null) teamJobs.add(job);
+            }
+            for (Job job : secondBody.executionCoordinator().queue().jobs()) {
+                if (TeamAssignment.targetOf(job) != null) teamJobs.add(job);
+            }
+            if (!stopped[0]) {
+                if (teamJobs.size() < 2) return;
+                teamJobIds[0] = teamJobs.get(0).id();
+                teamJobIds[1] = teamJobs.get(1).id();
+                // An unrelated order on the same body was queued after the split; the team stop must not name it.
+                Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
+                independentJob[0] = startAssigned(first, caller, reservedTarget(h, independentTree));
+                ChatRouter.onChat(runtime, owner, "everyone stop");
+                stopped[0] = true;
+            }
+            for (long id : teamJobIds) {
+                Job job = first.executionCoordinator().queue().job(id).orElse(null);
+                if (job == null) {
+                    job = secondBody.executionCoordinator().queue().job(id).orElse(null);
+                }
+                h.assertTrue(job != null, "the team job " + id + " is still in its queue");
+                h.assertTrue(
+                        Job.TEAM_STOPPED.equals(job.result()),
+                        "every team job carries the persisted stop marker: " + job.result());
+            }
+            Job independent =
+                    first.executionCoordinator().queue().job(independentJob[0]).orElse(null);
+            h.assertTrue(independent != null, "the unrelated order is still in its queue");
+            h.assertFalse(
+                    Job.TEAM_STOPPED.equals(independent.result()),
+                    "the team stop did not touch the unrelated order: " + independent.result());
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
     public void stoppingTheTeamLeavesAThirdIndependentOrderRunning(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

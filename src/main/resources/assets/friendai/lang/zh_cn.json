@@ -1211,5 +1211,13 @@
   "friendai.config.voice.field.voice.tooltip": "此提供商列表中的语音；默认值已预先选中。云端语音按字符计费。保存后生效。",
   "friendai.config.voice.field.voice_id.tooltip": "提供商控制台中的语音 ID。ElevenLabs 必填；自由文本。云端语音按字符计费。保存后生效。",
   "friendai.config.voice.tts.speed.cloud.tooltip": "云端语音的语速。滑块范围随提供商而定：0.5–2.0、ElevenLabs 0.7–1.2、Yandex 0.1–3.0。默认 1.0。",
-  "friendai.team.unsupported": "有 %s 个伙伴能听到你，但团队协作尚不可用，因此没有开始任何工作。"
+  "friendai.team.unsupported": "%s 名同伴能听到你，但这个任务暂时无法拆分，因此没有开始任何工作。",
+  "friendai.team.started": "%s 接下团队任务。",
+  "friendai.team.report": "团队完成：已收集 %s/%s，剩余 %s，受阻 %s。",
+  "friendai.team.stopped": "团队已停止。",
+  "friendai.team.no_order": "团队没有进行中的任务。",
+  "friendai.team.no_workers": "你没有空闲的同伴可以承担这项工作。",
+  "friendai.team.no_target": "附近没有可采集的树木。",
+  "friendai.team.busy": "团队已经在执行任务。",
+  "friendai.team.failed": "团队任务无法开始。"
 }

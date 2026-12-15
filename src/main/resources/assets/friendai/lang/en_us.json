@@ -1214,5 +1214,13 @@
   "friendai.config.voice.field.voice.tooltip": "Voice this provider uses, from its own list; the default is pre-selected. Cloud voices bill per character. Applies on Save.",
   "friendai.config.voice.field.voice_id.tooltip": "Voice id from the provider's dashboard. Required for ElevenLabs; free text. Cloud voices bill per character. Applies on Save.",
   "friendai.config.voice.tts.speed.cloud.tooltip": "How fast the cloud voice speaks. Slider limits follow the provider: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Default 1.0.",
-  "friendai.team.unsupported": "%s companions can hear you, but no team work is available yet, so nothing was started."
+  "friendai.team.unsupported": "%s companions can hear you, but this order cannot be divided yet, so nothing was started.",
+  "friendai.team.started": "%s takes the crew order.",
+  "friendai.team.report": "The crew finished: %s of %s collected, %s missing, %s blocked.",
+  "friendai.team.stopped": "The crew stopped.",
+  "friendai.team.no_order": "The crew has no active order.",
+  "friendai.team.no_workers": "No companion of yours is free to take that work.",
+  "friendai.team.no_target": "No trees are nearby to gather.",
+  "friendai.team.busy": "The crew is already working on an order.",
+  "friendai.team.failed": "The crew order could not start."
 }

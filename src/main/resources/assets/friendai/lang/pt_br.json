@@ -1214,5 +1214,13 @@
   "friendai.config.voice.field.voice.tooltip": "Voz deste provedor, da lista dele; a padrão vem selecionada. Vozes na nuvem cobram por caractere. Aplica ao salvar.",
   "friendai.config.voice.field.voice_id.tooltip": "ID de voz do painel do provedor. Obrigatório para ElevenLabs; texto livre. Vozes na nuvem cobram por caractere. Aplica ao salvar.",
   "friendai.config.voice.tts.speed.cloud.tooltip": "Velocidade da voz na nuvem. Os limites do controle seguem o provedor: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Padrão 1.0.",
-  "friendai.team.unsupported": "%s companheiros ouvem você, mas o trabalho em equipe ainda não está disponível, então nada foi iniciado."
+  "friendai.team.unsupported": "%s companheiros podem ouvir você, mas este pedido ainda não pode ser dividido; nada foi iniciado.",
+  "friendai.team.started": "%s assume o pedido da equipe.",
+  "friendai.team.report": "A equipe terminou: %s de %s coletados, %s faltando, %s bloqueados.",
+  "friendai.team.stopped": "A equipe parou.",
+  "friendai.team.no_order": "A equipe não tem um pedido ativo.",
+  "friendai.team.no_workers": "Nenhum dos seus companheiros está livre para esse trabalho.",
+  "friendai.team.no_target": "Não há árvores por perto para coletar.",
+  "friendai.team.busy": "A equipe já está trabalhando em um pedido.",
+  "friendai.team.failed": "O pedido da equipe não pôde começar."
 }

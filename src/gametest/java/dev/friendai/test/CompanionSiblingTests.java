@@ -921,7 +921,7 @@ public class CompanionSiblingTests {
         var sessions = runtime(h).sessions();
         sessions.setGatewayOverride(pair.firstId(), script);
         sessions.setGatewayOverride(pair.secondId(), script);
-        String order = "gather wood";
+        String order = "dance";
 
         ChatRouter.onChat(runtime(h), pair.owner(), "everyone " + order);
 
