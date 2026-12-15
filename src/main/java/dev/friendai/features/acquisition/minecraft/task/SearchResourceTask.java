@@ -17,6 +17,7 @@ import dev.friendai.features.knowledge.search.SearchPlanner;
 import dev.friendai.features.knowledge.search.SearchSession;
 import dev.friendai.features.knowledge.search.StructurePolicy;
 import dev.friendai.features.knowledge.search.TargetKind;
+import dev.friendai.features.survival.minecraft.task.EatTask;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.perception.resource.CaveEntranceObservation;
 import dev.friendai.task.Task;
@@ -25,6 +26,7 @@ import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.equipment.Equipment;
+import dev.friendai.world.food.Food;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -48,6 +50,9 @@ public final class SearchResourceTask implements Task {
     private final UUID restoreSessionId;
 
     private Task driver;
+    /** A meal the search is taking before it gives up for hunger; null when it is not eating. */
+    private Task eating;
+
     private SearchSession session;
     private TargetKind target;
     private SearchHint hint;
@@ -170,6 +175,7 @@ public final class SearchResourceTask implements Task {
             summary = "no search strategy for " + target.label() + " in " + dimension;
             return;
         }
+        boolean shallow = profile.shallowStone();
         ResourceSearchProfile.Strategy strategy = target instanceof TargetKind.BlockFamily
                 ? chooseStrategy(profile, context.companion().blockPosition().getY())
                 : ResourceSearchProfile.Strategy.SURFACE;
@@ -178,8 +184,24 @@ public final class SearchResourceTask implements Task {
                     + target.label();
             return;
         }
+        Set<String> targetBlocks = target instanceof TargetKind.BlockFamily family ? family.blockIds() : Set.of();
+        ExpeditionKit kit = new ExpeditionKit(context.companion(), targetBlocks);
         CaveEntranceObservation caveEntrance = null;
-        if (strategy == ResourceSearchProfile.Strategy.CAVE) {
+        boolean automatic = requestedStrategy.equalsIgnoreCase("auto");
+        if (automatic && strategy == ResourceSearchProfile.Strategy.MINE) {
+            // A mine the carried pickaxe cannot finish is not the only route: a known cave reaches the same depth
+            // with a stone tool, and that is what a player would take. Without one the mine stays and the kit gate
+            // names the missing pickaxe.
+            boolean suitable =
+                    ExpeditionKitPolicy.hasPickaxe(kitStage(context, target, strategy, shallow), kit.facts(expedition));
+            if (!suitable && profile.allows(dimension, ResourceSearchProfile.Strategy.CAVE)) {
+                caveEntrance = context.resources().observedCaveEntrances(context.companion()).stream()
+                        .findFirst()
+                        .orElse(null);
+            }
+            strategy = profile.whenPickaxeMissing(strategy, suitable, caveEntrance != null);
+        }
+        if (strategy == ResourceSearchProfile.Strategy.CAVE && caveEntrance == null) {
             caveEntrance = context.resources().observedCaveEntrances(context.companion()).stream()
                     .findFirst()
                     .orElse(null);
@@ -188,10 +210,7 @@ public final class SearchResourceTask implements Task {
                 return;
             }
         }
-        boolean shallow = profile.shallowStone();
         ExpeditionKitPolicy.Stage kitStage = kitStage(context, target, strategy, shallow);
-        Set<String> targetBlocks = target instanceof TargetKind.BlockFamily family ? family.blockIds() : Set.of();
-        ExpeditionKit kit = new ExpeditionKit(context.companion(), targetBlocks);
         if (kit.wouldWearBetter(kitStage)) {
             // The bag holds armor the stage would wear: put it on before judging the kit, the way a player would.
             Equipment.equipBestArmor(context.companion(), ExpeditionKitPolicy.relevantEnchantments(kitStage));
@@ -268,13 +287,9 @@ public final class SearchResourceTask implements Task {
                         .identifier()
                         .equals(context.level().dimension().identifier());
         boolean ownerInCurrentDimension = !ownerOnline || sameDimension;
-        // Night is a real risk only when nobody safe is at hand: an autonomous search or an expedition far from
-        // home. A short owner-led local search keeps going; the owner chose to send it out.
-        var origin = session.snapshot().origin();
-        var here = position(context);
-        double fromOrigin = Math.hypot((double) here.x() - origin.x(), (double) here.z() - origin.z());
-        boolean nightRisk =
-                context.level().isDarkOutside() && (autonomous || (scope.equals("expedition") && fromOrigin > 16));
+        // Night is a risk the companion takes on its own time. An owner-ordered trip keeps going: a player does not
+        // cancel a search because the sun went down, and an autonomous body still needs the shelter rule.
+        boolean nightRisk = context.level().isDarkOutside() && autonomous;
         var abandon = AbandonPolicy.check(new AbandonPolicy.Facts(
                 context.companion().getHealth(),
                 context.companion().getMaxHealth(),
@@ -284,6 +299,10 @@ public final class SearchResourceTask implements Task {
                 ownerOnline || autonomous,
                 ownerInCurrentDimension));
         if (abandon.isPresent()) {
+            // Hunger is not a reason to give up while the bag has food: a player eats and carries on.
+            if (abandon.get() == AbandonPolicy.Reason.HUNGER && eatForHunger(context)) {
+                return TaskStatus.RUNNING;
+            }
             stop(context);
             session.interrupt();
             summary = abandon.get().text();
@@ -456,7 +475,42 @@ public final class SearchResourceTask implements Task {
     @Override
     public void stop(TaskContext context) {
         if (driver != null) driver.stop(context);
+        if (eating != null) {
+            eating.stop(context);
+            eating = null;
+        }
         if (session != null && !session.terminal()) session.interrupt();
+    }
+
+    /**
+     * Whether the search is eating instead of abandoning for hunger. One meal per call, then the next tick rechecks:
+     * a small item is followed by another until the body is out of the abandon threshold, and no safe food at all
+     * lets the ordinary hunger stop speak.
+     */
+    private boolean eatForHunger(TaskContext context) {
+        if (eating == null) {
+            int slot = Food.choose(context.companion(), false).orElse(-1);
+            if (slot < 0) {
+                return false;
+            }
+            var stack = context.companion().inventory().getItem(slot);
+            if (stack.isEmpty() || stack.get(net.minecraft.core.component.DataComponents.FOOD) == null) {
+                return false;
+            }
+            eating = new EatTask(stack.getItem());
+            eating.start(context);
+        }
+        TaskStatus status = eating.tick(context);
+        if (status == TaskStatus.RUNNING) {
+            summary = "eating before continuing the search";
+            return true;
+        }
+        eating = null;
+        if (status == TaskStatus.SUCCESS) {
+            summary = "ate before continuing the search";
+            return true;
+        }
+        return false;
     }
 
     @Override

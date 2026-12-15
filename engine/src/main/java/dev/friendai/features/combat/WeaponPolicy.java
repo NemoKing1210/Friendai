@@ -9,8 +9,6 @@ public final class WeaponPolicy {
     public static final double BAND_ENTER_REACH = 0.5;
     /** Leave melee only after this much beyond reach. */
     public static final double BAND_LEAVE_REACH = 1.0;
-    /** Below this durability fraction a weapon is not considered usable. */
-    public static final double MIN_DURABILITY = 0.1;
     /** Useful bow distance; close enough to hit, far enough to react. */
     public static final double BOW_DISTANCE = 8.0;
     /** A bow already in hand stays until the target closes this far inside the style's start distance. */
@@ -64,9 +62,7 @@ public final class WeaponPolicy {
     public record Score(double utility, double preferredDistance, Intent intent, boolean usable) {}
 
     public static Score score(Facts facts, FightingStyle style) {
-        if (facts.durabilityFraction() < MIN_DURABILITY) {
-            return new Score(0.0, 0.0, Intent.FALLBACK, false);
-        }
+        // A carried weapon is used until it breaks, the way a player uses the last durability instead of dropping it.
         if (facts.bow()) {
             return scoreBow(facts, style);
         }
@@ -109,7 +105,7 @@ public final class WeaponPolicy {
     }
 
     private static Score scoreBow(Facts facts, FightingStyle style) {
-        double utility = 6.0 * (facts.durabilityFraction() >= MIN_DURABILITY ? 1.0 : 0.0) + (facts.safe() ? 2.0 : 0.0);
+        double utility = 6.0 + (facts.safe() ? 2.0 : 0.0);
         return switch (style) {
             case RANGED -> new Score(utility * 1.5, BOW_DISTANCE, Intent.KEEP_RANGE, true);
             case CAUTIOUS -> new Score(utility, BOW_DISTANCE, Intent.KEEP_RANGE, true);

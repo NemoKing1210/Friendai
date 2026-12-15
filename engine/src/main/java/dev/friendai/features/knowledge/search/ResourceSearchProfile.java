@@ -48,6 +48,17 @@ public record ResourceSearchProfile(
         return Strategy.CAVE;
     }
 
+    /**
+     * The strategy to use when the automatic choice is a mine the carried pickaxe cannot finish. A known cave is the
+     * route a player with a stone pickaxe takes, so it replaces the mine; without one the mine stays and the departure
+     * gate names the missing tool. A surface walk is never the fallback for a target far below: it would pass over the
+     * ore without ever seeing it.
+     */
+    public Strategy whenPickaxeMissing(Strategy wanted, boolean suitablePickaxe, boolean caveEntranceObserved) {
+        if (wanted != Strategy.MINE || suitablePickaxe) return wanted;
+        return caveEntranceObserved && supports(Strategy.CAVE) ? Strategy.CAVE : wanted;
+    }
+
     private boolean supports(Strategy strategy) {
         return strategies.contains(Strategy.AUTO) || strategies.contains(strategy);
     }

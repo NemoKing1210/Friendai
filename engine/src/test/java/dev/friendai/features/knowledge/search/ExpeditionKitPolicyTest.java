@@ -59,6 +59,17 @@ class ExpeditionKitPolicyTest {
     }
 
     @Test
+    void carriedFoodCountsTowardTheHungerRequirement() {
+        var withoutFood = new ExpeditionKitPolicy.Facts(2, 10, List.of(), Map.of(), 0, Set.of(), false, false);
+        assertFalse(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, withoutFood)
+                .isEmpty());
+        // Hunger 2 plus one bread's five points is enough for a short walk: the companion eats and goes.
+        var withFood = new ExpeditionKitPolicy.Facts(2, 10, List.of(), Map.of(), 0, Set.of(), false, false, 5);
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.SURFACE, withFood)
+                .isEmpty());
+    }
+
+    @Test
     void aDeepMineStillNeedsADurablePickaxe() {
         var facts = new ExpeditionKitPolicy.Facts(
                 20, 10, List.of(tool(ExpeditionKitPolicy.PICKAXE_TOOL, 100)), Map.of(), 0, Set.of(), false, false);
@@ -111,7 +122,8 @@ class ExpeditionKitPolicyTest {
     }
 
     @Test
-    void aWornPickaxeCannotDigAndAnOffhandOneIsNamed() {
+    void anOffhandPickaxeCountsTowardTheTrip() {
+        // The tool selector swaps a useful offhand tool into the main hand, so it is not a lost pickaxe.
         var facts = new ExpeditionKitPolicy.Facts(
                 20,
                 10,
@@ -121,9 +133,8 @@ class ExpeditionKitPolicyTest {
                 Set.of(),
                 false,
                 false);
-        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
-        assertEquals(1, problems.size(), problems.toString());
-        assertTrue(problems.get(0).contains("not the offhand"), problems.toString());
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts)
+                .isEmpty());
     }
 
     @Test
@@ -135,12 +146,12 @@ class ExpeditionKitPolicyTest {
     }
 
     @Test
-    void aBowWithoutArrowsStopsACounter() {
+    void aBowWithoutArrowsIsNotADepartureProblem() {
+        // A bow with no arrows is inert; a player puts it away and uses a sword instead of cancelling the trip.
         var facts = new ExpeditionKitPolicy.Facts(
                 20, 10, List.of(stack("minecraft:bow", 1)), Map.of(), 0, Set.of(), true, false);
-        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.COMBAT, facts);
-        assertEquals(1, problems.size(), problems.toString());
-        assertTrue(problems.get(0).contains("need arrows"), problems.toString());
+        assertTrue(ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.COMBAT, facts)
+                .isEmpty());
     }
 
     @Test

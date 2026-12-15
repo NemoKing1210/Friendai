@@ -114,11 +114,11 @@ class WeaponPolicyTest {
     }
 
     @Test
-    void damagedWeaponFallsBack() {
+    void aNearlyBrokenWeaponIsStillUsed() {
+        // The game lets a player swing a weapon down to its last durability; the policy no longer discards it early.
         WeaponPolicy.Score score = WeaponPolicy.score(
                 WeaponPolicy.Facts.melee(12.0, 4.0, 0.05, false, true, 2.0, true), FightingStyle.BALANCED);
-        assertFalse(score.usable());
-        assertEquals(WeaponPolicy.Intent.FALLBACK, score.intent());
-        assertEquals(0.0, score.utility(), 1e-9);
+        assertTrue(score.usable());
+        assertTrue(score.utility() > 0.0);
     }
 }

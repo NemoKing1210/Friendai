@@ -88,6 +88,27 @@ class ResourceSearchProfileTest {
     }
 
     @Test
+    void aKnownCaveReplacesAMineThePickaxeCannotFinish() {
+        var iron = ResourceSearchProfile.builtin("minecraft:raw_iron", "minecraft:overworld");
+        assertEquals(
+                ResourceSearchProfile.Strategy.MINE,
+                iron.whenPickaxeMissing(ResourceSearchProfile.Strategy.MINE, false, false),
+                "without a cave the mine stays and the departure gate names the missing pickaxe");
+        assertEquals(
+                ResourceSearchProfile.Strategy.CAVE,
+                iron.whenPickaxeMissing(ResourceSearchProfile.Strategy.MINE, false, true),
+                "a known cave reaches the ore with the stone pickaxe a player would bring");
+        assertEquals(
+                ResourceSearchProfile.Strategy.MINE,
+                iron.whenPickaxeMissing(ResourceSearchProfile.Strategy.MINE, true, true),
+                "a suitable pickaxe keeps the direct mine");
+        assertEquals(
+                ResourceSearchProfile.Strategy.SURFACE,
+                iron.whenPickaxeMissing(ResourceSearchProfile.Strategy.SURFACE, false, true),
+                "a non-mine choice is left alone");
+    }
+
+    @Test
     void theAutomaticChoiceKeepsEachResourcesOwnReach() {
         var coal = ResourceSearchProfile.builtin("minecraft:coal", "minecraft:overworld");
         assertEquals(

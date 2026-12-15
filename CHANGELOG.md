@@ -11,6 +11,13 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 
 - A deep mining trip now counts every pickaxe your companion carries, not just one: two stone pickaxes add their remaining durability together, so the companion can go after iron ore with the tools a player would actually bring instead of being refused for not owning a single better pickaxe.
+- A pickaxe in the left hand is used now: the companion moves it into the main hand before mining instead of refusing the trip.
+- Food in the bag counts when a trip is judged, and a hungry companion eats it during a search instead of giving up.
+- A carried bow with no arrows no longer cancels a trip: the companion simply puts it away.
+- An automatic ore search takes a known cave when the carried pickaxe cannot finish a deep mine, instead of repeating the same refused departure.
+- Unloading at storage no longer leaves spare tools behind: every carried tool stays in the bag, so the next trip still has its second pickaxe.
+- Night no longer cancels a trip you ordered; the shelter rule stays for the companion's own free-time searches.
+- A nearly broken weapon is still used for its last hits instead of being ignored.
 
 ## [0.250.0] - 2026-12-15
 

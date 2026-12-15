@@ -117,7 +117,8 @@ const RU = {
   "Vein follower": "Следование за жилой",
   "Mines a whole vein, not one block.": "Добывает всю жилу, а не один блок.",
   "Tool selection": "Выбор инструмента",
-  "Picks the best tool from the stack's tool component.": "Берёт лучший инструмент по компоненту предмета.",
+  "Picks the best tool from the main hand, the offhand and the bag, swapping a useful offhand tool into the main hand.":
+    "Берёт лучший инструмент из главной руки, левой руки и сумки, перекладывая полезный инструмент из левой руки в главную.",
   "Safe digging": "Безопасное копание",
   "Checks support and hazards before approaching.": "Проверяет опору и опасности перед подходом.",
   "Smooth descent": "Плавный спуск",
@@ -186,7 +187,8 @@ const RU = {
   "Potion use": "Использование зелий",
   "Drinks the right potion at the right time.": "Пьёт нужное зелье в нужный момент.",
   "Weapon choice": "Выбор оружия",
-  "Scores weapons by DPS and durability.": "Оценивает оружие по DPS и прочности.",
+  "Scores weapons by damage and reach, and uses one down to its last durability.":
+    "Оценивает оружие по урону и дальности и использует его до последней прочности.",
   "Group pressure": "Давление группы",
   "Sidesteps away from a second attacker.": "Уходит в сторону от второго нападающего.",
   "Hostiles target it": "Враждебные цели",
@@ -291,8 +293,8 @@ const RU = {
     "Вырубленная лестница держит выбранное направление и не выкапывает пол под уже пройденной ступенью, поэтому проход остаётся прямым, а путь назад — проходимым.",
   "Search budget": "Бюджет поиска",
   "Departure check": "Проверка перед выходом",
-  "A trip away is judged by its stage before it starts: food and free room, a pickaxe with enough life in total across the bag and main hand (never the offhand; spare stone pickaxes add up), arrows for a carried bow, and fire resistance or water breathing for the Nether and the ocean. Torches are never required: a deep mine goes ahead without them, and carried torches only light the way. Missing gear is named in one sentence, and the bag's better armor is put on first. A short local search asks for less food.":
-    "Выход проверяется по цели похода ещё до старта: еда и свободное место, кирка с запасом прочности суммарно по сумке и главной руке (но не в левой; запасные каменные кирки складываются), стрелы для лука, огнестойкость для Нижнего мира и подводное дыхание для океана. Факелы не обязательны: глубокая шахта начинается и без них, а взятые факелы лишь освещают путь. Чего не хватает, сказано одной фразой, а лучшая броня из сумки надевается заранее. Короткий местный поиск требует меньше еды.",
+  "A trip away is judged by its stage before it starts: food and free room (food in the bag counts), a pickaxe with enough life in total across the bag, main hand and offhand (spare stone pickaxes add up), and fire resistance or water breathing for the Nether and the ocean. A carried bow without arrows is simply put away, and torches are never required: a deep mine goes ahead without them, and carried torches only light the way. Missing gear is named in one sentence, and the bag's better armor is put on first. A short local search asks for less food. An automatic search takes a known cave instead of a mine the carried pickaxe cannot finish.":
+    "Выход проверяется по цели похода ещё до старта: еда и свободное место (еда в сумке считается), кирка с запасом прочности суммарно по сумке, главной и левой руке (запасные каменные кирки складываются), огнестойкость для Нижнего мира и подводное дыхание для океана. Лук без стрел просто убирается, а факелы не обязательны: глубокая шахта начинается и без них, а взятые факелы лишь освещают путь. Чего не хватает, сказано одной фразой, а лучшая броня из сумки надевается заранее. Короткий местный поиск требует меньше еды. Автоматический поход выбирает известную пещеру вместо шахты, которую не осилит взятая кирка.",
   "Gives up sensibly; a restart resumes the same trip with the budget it already spent.":
     "Вовремя сдаётся; после перезапуска тот же поход продолжается с уже потраченным бюджетом.",
 

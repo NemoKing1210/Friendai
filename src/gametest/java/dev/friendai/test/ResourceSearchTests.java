@@ -915,11 +915,11 @@ public final class ResourceSearchTests {
     }
 
     /**
-     * A pickaxe in the offhand is not in the bag the tool selector reads, so departure is refused and names where
-     * the pickaxe is instead of starting a mining search that could never dig.
+     * A pickaxe in the offhand is usable: the tool selector swaps it into the main hand before the first swing, the
+     * way a player swaps it, so departure counts it instead of refusing.
      */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
-    public void anOffhandPickaxeDoesNotStartAMiningSearch(GameTestHelper h) {
+    public void anOffhandPickaxeStartsAMiningSearch(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
@@ -934,32 +934,51 @@ public final class ResourceSearchTests {
                         new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
 
         h.assertTrue(!result.error(), result.content());
-        h.assertTrue(
+        SearchSession.Snapshot session =
                 GameTestSupport.runtime(h.getLevel().getServer())
                         .knowledge()
                         .book(owner.getUUID())
                         .searchLedger()
                         .snapshot()
-                        .isEmpty(),
-                "a departure refused for its gear must not acquire a session");
+                        .stream()
+                        .findFirst()
+                        .orElse(null);
+        h.assertTrue(session != null, "an offhand pickaxe must count toward the departure");
         h.assertTrue(
-                companion
+                !companion
                         .executionCoordinator()
                         .current()
-                        .map(task -> task.resultSummary().contains("not the offhand"))
-                        .orElse(false),
-                "the refusal names the offhand pickaxe: "
-                        + companion
-                                .executionCoordinator()
-                                .current()
-                                .map(task -> task.resultSummary())
-                                .orElse(""));
+                        .map(task -> task.resultSummary())
+                        .orElse("")
+                        .contains("not the offhand"),
+                "a usable offhand pickaxe is no longer a refusal");
+        companion.executionCoordinator().stop("test cleanup");
         h.succeed();
     }
 
-    /** A bow with no arrows is a fight the companion cannot finish, so the stage refuses before it starts. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
-    public void aBowWithoutArrowsNamesTheMissingAmmunition(GameTestHelper h) {
+    public void anOffhandPickaxeMovesToTheMainHand(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setItemSlot(
+                net.minecraft.world.entity.EquipmentSlot.OFFHAND, Items.IRON_PICKAXE.getDefaultInstance());
+
+        dev.friendai.world.block.ToolSelector.equipBest(companion, Blocks.STONE.defaultBlockState());
+
+        h.assertTrue(
+                companion.getMainHandItem().is(Items.IRON_PICKAXE),
+                "the offhand pickaxe must be swapped into the main hand");
+        h.assertTrue(
+                companion
+                        .getItemBySlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND)
+                        .isEmpty(),
+                "the swap leaves the offhand empty");
+        h.succeed();
+    }
+
+    /** A bow with no arrows is inert, not a reason to cancel the trip: the companion puts it away and uses a sword. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void aBowWithoutArrowsDoesNotBlockADeparture(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
@@ -970,8 +989,8 @@ public final class ResourceSearchTests {
                 new dev.friendai.features.acquisition.minecraft.kit.ExpeditionKit(companion);
         List<String> problems = kit.problems(dev.friendai.features.knowledge.search.ExpeditionKitPolicy.Stage.COMBAT);
         h.assertTrue(
-                problems.stream().anyMatch(problem -> problem.contains("need arrows")),
-                "the combat stage must name the missing arrows: " + problems);
+                problems.stream().noneMatch(problem -> problem.contains("need arrows")),
+                "an unloaded bow must not refuse the stage: " + problems);
         h.succeed();
     }
 
@@ -1007,6 +1026,44 @@ public final class ResourceSearchTests {
                         .orElse(false),
                 "low food failure must be reported before departure");
         h.succeed();
+    }
+
+    /** Hunger 1 is below the floor, but one bread covers it; the search eats instead of abandoning for hunger. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void carriedFoodStartsTheSearchAndIsEatenWhenHungry(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.hunger().load(1, 0.0F, 0.0F);
+        companion.inventory().setItem(1, Items.BREAD.getDefaultInstance());
+
+        var result = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
+                .bind(companion)
+                .execute(
+                        searchCall("minecraft:coal_ore", "surface", "local"),
+                        new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
+
+        h.assertTrue(!result.error(), result.content());
+        h.assertTrue(
+                GameTestSupport.runtime(h.getLevel().getServer())
+                        .knowledge()
+                        .book(owner.getUUID())
+                        .searchLedger()
+                        .snapshot()
+                        .stream()
+                        .findFirst()
+                        .isPresent(),
+                "carried food must cover the hunger floor");
+        var task = companion.executionCoordinator().current().orElseThrow();
+        var context = new dev.friendai.task.TaskContext(companion, h.getLevel());
+        h.succeedWhen(() -> {
+            task.tick(context);
+            h.assertTrue(
+                    companion.hunger().food() > 1,
+                    "the search must eat its carried bread instead of abandoning for hunger");
+        });
+        companion.executionCoordinator().stop("test cleanup");
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)

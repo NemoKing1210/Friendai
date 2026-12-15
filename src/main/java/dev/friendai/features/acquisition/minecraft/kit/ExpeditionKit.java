@@ -7,6 +7,7 @@ import dev.friendai.features.acquisition.minecraft.search.DropIndex;
 import dev.friendai.features.knowledge.search.ExpeditionKitPolicy;
 import dev.friendai.features.knowledge.search.ExpeditionKitPolicy.Facts;
 import dev.friendai.features.knowledge.search.ExpeditionKitPolicy.Stack;
+import dev.friendai.world.food.Food;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -113,6 +114,7 @@ public final class ExpeditionKit {
         List<Stack> carried = new ArrayList<>();
         int free = 0;
         int arrows = 0;
+        int foodPoints = 0;
         boolean bow = false;
         Set<String> effects = new LinkedHashSet<>();
         for (MobEffectInstance instance : companion.getActiveEffects()) {
@@ -136,6 +138,10 @@ public final class ExpeditionKit {
             if (stack.is(Items.BOW)) {
                 bow = true;
             }
+            var food = stack.get(DataComponents.FOOD);
+            if (food != null && Food.isSafe(companion, stack, false)) {
+                foodPoints += food.nutrition() * stack.getCount();
+            }
             effects.addAll(grantedEffects(stack));
         }
         ItemStack offhand = companion.getItemBySlot(EquipmentSlot.OFFHAND);
@@ -147,7 +153,7 @@ public final class ExpeditionKit {
         worn.put(ExpeditionKitPolicy.SLOT_CHEST, stackOf(companion.getItemBySlot(EquipmentSlot.CHEST)));
         worn.put(ExpeditionKitPolicy.SLOT_LEGS, stackOf(companion.getItemBySlot(EquipmentSlot.LEGS)));
         worn.put(ExpeditionKitPolicy.SLOT_FEET, stackOf(companion.getItemBySlot(EquipmentSlot.FEET)));
-        return new Facts(companion.hunger().food(), free, carried, worn, arrows, effects, bow, expedition);
+        return new Facts(companion.hunger().food(), free, carried, worn, arrows, effects, bow, expedition, foodPoints);
     }
 
     /**

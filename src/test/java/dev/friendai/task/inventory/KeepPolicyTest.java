@@ -57,14 +57,15 @@ class KeepPolicyTest {
     }
 
     @Test
-    void keepsBestPickaxeOnly() {
+    void keepsEveryToolInTheBag() {
+        // A spare pickaxe is not left in the chest: the next mining trip may need both, as it would for a player.
         Map<Integer, Integer> keep = KeepPolicy.keep(
                 List.of(
                         tool(0, "minecraft:wooden_pickaxe", "minecraft:pickaxes", "PICKAXE", 1),
                         tool(1, "minecraft:iron_pickaxe", "minecraft:pickaxes", "PICKAXE", 3),
                         tool(2, "minecraft:stone_axe", "minecraft:axes", "AXE", 2)),
                 KEEP);
-        assertNull(keep.get(0));
+        assertEquals(1, keep.get(0));
         assertEquals(1, keep.get(1));
         assertEquals(1, keep.get(2));
     }

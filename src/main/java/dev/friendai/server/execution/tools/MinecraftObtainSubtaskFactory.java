@@ -96,16 +96,11 @@ public final class MinecraftObtainSubtaskFactory
                                 options.exploreRadius(),
                                 options.exploreBlocks(),
                                 options.exploreTicks())
-                        // The step's own direction cannot be dropped here: a downward step plans to dig to the ore's
-                        // depth, and asking for an automatic strategy instead sent the companion on a surface walk
-                        // above a target sixteen metres down, where no amount of walking can see it.
+                        // Automatic still respects the step's depth: a target far below the body plans a mine, and
+                        // only a known cave replaces a mine the carried pickaxe cannot finish. Forcing "mine" here
+                        // made a stone-pickaxe companion repeat a departure the gate had to refuse.
                         : new SearchResourceTask(
-                                explore.block(),
-                                explore.down() ? "mine" : "auto",
-                                options.searchScope(),
-                                null,
-                                options.caller(),
-                                this);
+                                explore.block(), "auto", options.searchScope(), null, options.caller(), this);
             case ObtainStep.Trade trade -> tradeTask(context, trade, options.caller(), options.tradingContext());
             case ObtainStep.InspectTrader inspect -> new InspectTraderTask(inspect.trader());
         };

@@ -11,8 +11,8 @@ import java.util.Set;
  * <p>Pure policy: the adapter reads the live body into {@link Facts} and this class answers one question — may the
  * companion leave for this stage, and if not, what is missing. Every rule is bounded (a stage asks for a fixed,
  * small list of things) and ordered, so the refusal names the most fundamental gap first: food and room, then the
- * tool the stage's own work needs, then ammunition and effects. Light is not a requirement: torches are carried
- * when they are at hand, and a stage digs in the dark without them.
+ * tool the stage's own work needs, then effects. Light and optional gear are not requirements: torches are carried
+ * when they are at hand, a stage digs in the dark without them, and a bow without arrows is simply put away.
  *
  * <p>Readiness is a gate, not a plan: an unmet requirement is a useful reason back to the owner, never an automatic
  * purchase. The acquisition, brewing, enchanting and equip tasks fill the gap through ordinary orders.
@@ -125,10 +125,12 @@ public final class ExpeditionKitPolicy {
      * @param carried every stack in the bag, including the held one the adapter adds
      * @param worn pieces in the main hand and the armor slots, by {@link #SLOT_MAINHAND} and the armor names; empty
      *     stacks are omitted
-     * @param arrows carried arrows
+     * @param arrows carried arrows, read for the record; a carried bow is never a departure requirement
      * @param availableEffects effect ids the body has now or that a carried potion would grant
-     * @param hasBow whether a bow is carried or held
+     * @param hasBow whether a bow is carried or held, read for the record
      * @param expedition whether the trip leaves the owner's surroundings, so the stage's hazards are real
+     * @param foodPoints hunger points the safe food in the bag can still restore; the companion eats on the trip, so
+     *     this counts toward what the stage needs
      */
     public record Facts(
             int food,
@@ -138,11 +140,26 @@ public final class ExpeditionKitPolicy {
             int arrows,
             Set<String> availableEffects,
             boolean hasBow,
-            boolean expedition) {
+            boolean expedition,
+            int foodPoints) {
         public Facts {
             carried = List.copyOf(carried == null ? List.of() : carried);
             worn = Map.copyOf(worn == null ? Map.of() : worn);
             availableEffects = Set.copyOf(availableEffects == null ? Set.of() : availableEffects);
+            foodPoints = Math.max(0, foodPoints);
+        }
+
+        /** Facts from a caller that does not read the bag's food; it then counts only the hunger the body has now. */
+        public Facts(
+                int food,
+                int freeSlots,
+                List<Stack> carried,
+                Map<String, Stack> worn,
+                int arrows,
+                Set<String> availableEffects,
+                boolean hasBow,
+                boolean expedition) {
+            this(food, freeSlots, carried, worn, arrows, availableEffects, hasBow, expedition, 0);
         }
     }
 
@@ -195,8 +212,8 @@ public final class ExpeditionKitPolicy {
     public static List<String> problems(Stage stage, Facts facts) {
         List<String> problems = new ArrayList<>(5);
         int minFood = facts.expedition() ? MIN_FOOD : MIN_FOOD_LOCAL;
-        if (facts.food() < minFood) {
-            problems.add("need food: leave with at least " + minFood + " hunger points in the bag");
+        if (facts.food() + facts.foodPoints() < minFood) {
+            problems.add("need food: carry at least " + minFood + " hunger points of food or eat before leaving");
         }
         if (facts.freeSlots() < MIN_FREE_SLOTS) {
             problems.add("need at least two free inventory slots for the trip");
@@ -205,9 +222,8 @@ public final class ExpeditionKitPolicy {
         if (pickaxe != null) {
             problems.add(pickaxe);
         }
-        if (fights(stage) && facts.hasBow() && facts.arrows() <= 0) {
-            problems.add("need arrows: a bow without arrows is dead weight in a fight");
-        }
+        // A carried bow with no arrows is inert, not a reason to cancel the trip: a player puts it away and uses a
+        // sword. Ranged equipment is scored where the weapon is chosen, not here.
         if (stage.fireEffect()
                 && facts.expedition()
                 && !facts.availableEffects().contains(FIRE_RESISTANCE)) {
@@ -219,11 +235,6 @@ public final class ExpeditionKitPolicy {
             problems.add("need water breathing for the ocean: a potion in the bag or the effect active");
         }
         return List.copyOf(problems);
-    }
-
-    /** Whether the stage expects a fight, so a carried bow needs its ammunition. */
-    public static boolean fights(Stage stage) {
-        return stage == Stage.COMBAT || stage == Stage.NETHER || stage == Stage.OCEAN;
     }
 
     /** Whether one stage's work has a usable tool in the bag. */
@@ -239,16 +250,13 @@ public final class ExpeditionKitPolicy {
      * carries two or three stone pickaxes and swaps them as they break; the tool selector does the same for the
      * companion, so one full stone pickaxe (131) is not the ceiling of what a 160-block trip can use.
      *
-     * <p>A pickaxe parked in the offhand is named separately: the tool selector only looks at the main hand and the
-     * bag, so the stage would start without ever using it.
+     * <p>The offhand counts too: the tool selector moves a useful offhand tool into the main hand before the first
+     * swing, the way a player swaps it, so a pickaxe parked there is not lost.
      */
     public static String pickaxeProblem(Stage stage, Facts facts) {
         if (!stage.mine()) {
             return null;
         }
-        Stack offhand = facts.worn().get(SLOT_OFFHAND);
-        boolean offhandTool =
-                offhand != null && offhand.count() > 0 && offhand.isTool(PICKAXE_TOOL) && offhand.harvestsTarget();
         long capacity = 0L;
         for (Stack stack : facts.carried()) {
             if (!stack.isTool(PICKAXE_TOOL) || !stack.harvestsTarget() || stack.count() <= 0) {
@@ -256,11 +264,12 @@ public final class ExpeditionKitPolicy {
             }
             capacity += (long) Math.max(0, stack.remainingDurability()) * stack.count();
         }
+        Stack offhand = facts.worn().get(SLOT_OFFHAND);
+        if (offhand != null && offhand.isTool(PICKAXE_TOOL) && offhand.harvestsTarget() && offhand.count() > 0) {
+            capacity += (long) Math.max(0, offhand.remainingDurability()) * offhand.count();
+        }
         if (capacity >= stage.pickaxeDurability()) {
             return null;
-        }
-        if (offhandTool) {
-            return "need the pickaxe in the bag or main hand, not the offhand";
         }
         return stage == Stage.MINE_SHALLOW
                 ? "need a suitable pickaxe with " + stage.pickaxeDurability() + " durability left in total"
