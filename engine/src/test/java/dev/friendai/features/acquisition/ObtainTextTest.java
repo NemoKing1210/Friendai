@@ -69,8 +69,12 @@ class ObtainTextTest {
                 "explore down to Y 16 for minecraft:iron_ore",
                 ObtainText.stepText(new ObtainStep.Explore("minecraft:iron_ore", true, 16)));
         assertEquals(
-                "explore up to 64 blocks around for #minecraft:logs",
+                "explore for #minecraft:logs",
                 ObtainText.stepText(new ObtainStep.Explore("#minecraft:logs", false, 0)));
+        assertFalse(
+                ObtainText.stepText(new ObtainStep.Explore("#minecraft:logs", false, 0))
+                        .contains("64 blocks around"),
+                "the search radius is policy, not a fixed step label");
     }
 
     @Test
@@ -85,7 +89,7 @@ class ObtainTextTest {
         String preview = ObtainText.previewText(plan, "minecraft:stone_pickaxe", 1, Map.of(), "local", 64, 600);
 
         assertTrue(
-                preview.contains("explore up to 64 blocks around for #minecraft:logs (not yet located)"),
+                preview.contains("explore for #minecraft:logs (not yet located)"),
                 "a speculative search is labeled: " + preview);
         assertTrue(preview.contains("search scope: local (64 blocks, 600 ticks)"), preview);
         assertFalse(

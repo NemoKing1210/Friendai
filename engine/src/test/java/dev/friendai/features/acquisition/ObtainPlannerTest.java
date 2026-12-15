@@ -646,6 +646,25 @@ class ObtainPlannerTest {
     }
 
     @Test
+    void cobblestonePrefersTheStoneSourceOverTheCobblestoneBlockItself() {
+        FakeSourceBook both = FakeSourceBook.vanillaLike()
+                .add(COBBLESTONE, new Source.Mine(COBBLESTONE, new ToolNeed(ToolKind.PICKAXE, Tier.WOOD), 1, true, 0));
+        ObtainPlan plan = ObtainPlanner.plan(COBBLESTONE, 3, Map.of(), book(), both, world(Map.of(), true));
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        assertTrue(
+                plan.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Mine mine
+                                && mine.block().equals(STONE)),
+                plan.steps().toString());
+        assertFalse(
+                plan.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Mine mine
+                                && mine.block().equals(COBBLESTONE)),
+                plan.steps().toString());
+    }
+
+    @Test
     void cobblestoneWithoutMineOrExploreReportsTheBlock() {
         ObtainPlan plan = ObtainPlanner.plan(
                 COBBLESTONE,

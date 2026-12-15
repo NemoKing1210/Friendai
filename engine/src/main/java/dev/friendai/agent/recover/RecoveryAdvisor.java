@@ -177,6 +177,41 @@ public final class RecoveryAdvisor {
                     List.of("go_to a closer open spot first", "try a different target"),
                     false),
             new Rule(
+                    Pattern.compile("repeat of [a-z0-9_:./ -]+ changed nothing"),
+                    FailureKind.RESOURCE_NOT_FOUND,
+                    0,
+                    "the search made no progress",
+                    List.of("search_resource for the material", "try another source or a new area"),
+                    false),
+            new Rule(
+                    Pattern.compile("not ready for resource search: need .*pickaxe"),
+                    FailureKind.NO_TOOL,
+                    0,
+                    "no suitable pickaxe",
+                    List.of("obtain_item minecraft:stone_pickaxe", "craft_item minecraft:stone_pickaxe"),
+                    false),
+            new Rule(
+                    Pattern.compile("fallback descents capped at \\d+"),
+                    FailureKind.UNREACHABLE,
+                    0,
+                    "the dig ran out of safe descents",
+                    List.of("search_resource for the material", "move to open ground and dig a new stair"),
+                    false),
+            new Rule(
+                    Pattern.compile("a cell cannot be reached safely"),
+                    FailureKind.UNREACHABLE,
+                    0,
+                    "a cell cannot be reached safely",
+                    List.of("mine_block_at a neighbouring cell", "go_to a closer open spot"),
+                    false),
+            new Rule(
+                    Pattern.compile("stuck at explore [^:]+"),
+                    FailureKind.RESOURCE_NOT_FOUND,
+                    0,
+                    "the search kept failing",
+                    List.of("search_resource for the material", "go_to a different area"),
+                    false),
+            new Rule(
                     Pattern.compile(
                             "no (?:growing crops|furnace|beehive|cows or goats|open water|dark spots|storage container|"
                                     + "known storage container|directly visible|unvisited local frontier|observed entrance|block source)"),

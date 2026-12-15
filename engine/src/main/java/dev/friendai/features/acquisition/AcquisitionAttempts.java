@@ -54,6 +54,11 @@ public final class AcquisitionAttempts {
     private int blockerAttempts;
     private final LinkedHashSet<String> blockerSources = new LinkedHashSet<>();
 
+    /** The last two failed step keys, so an A, B, A alternation is still visible as one repeated step. */
+    private String lastStepKey = "";
+
+    private String previousStepKey = "";
+
     /**
      * Records one failed attempt. Recording the same source again raises its count instead of adding a row, and the
      * ledger stays within {@link #MAX_ENTRIES}, dropping the oldest source when it is full.
@@ -95,6 +100,19 @@ public final class AcquisitionAttempts {
     }
 
     /**
+     * Records one failed step key and answers whether it closes a short cycle. Two sources of one family can
+     * alternate ({@code A, B, A}) without either key ever repeating consecutively; comparing with both remembered
+     * keys catches that without forbidding one genuinely different source (A, B, C stays allowed once).
+     */
+    public boolean noteFailedStep(String key) {
+        if (key == null || key.isBlank()) return false;
+        boolean repeated = key.equals(lastStepKey) || key.equals(previousStepKey);
+        previousStepKey = lastStepKey;
+        lastStepKey = key;
+        return repeated;
+    }
+
+    /**
      * The blocker repeated by consecutive failed attempts once it reached {@link #MAX_SAME_BLOCKER}, else empty. It is
      * the reason the job stopped, so it names what actually refuses the route instead of the last child's prose.
      */
@@ -121,6 +139,8 @@ public final class AcquisitionAttempts {
         blocker = "";
         blockerAttempts = 0;
         blockerSources.clear();
+        lastStepKey = "";
+        previousStepKey = "";
     }
 
     /**
@@ -142,6 +162,10 @@ public final class AcquisitionAttempts {
         // the step cap instead of reporting the blocked way.
         String walkFailed = wholeToken(cause, start, "walk-failed");
         if (!walkFailed.isEmpty()) return walkFailed;
+        // A resource search that returned without evidence is a blocked route: two sources of one family ending
+        // this way must stop the acquisition instead of alternating until the step cap.
+        String searchExhausted = wholeToken(cause, start, "search-exhausted");
+        if (!searchExhausted.isEmpty()) return searchExhausted;
         if (!cause.startsWith("return-", start)) return "";
         int end = start;
         while (end < cause.length()) {

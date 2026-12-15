@@ -93,6 +93,22 @@ class CompanionBrainRecoveryIncidentTest {
     }
 
     @Test
+    void anUntriedToolRemedyKeepsToolsInTheRecoveryTurn() {
+        gateway.enqueue(text("I need the right pickaxe."));
+        gateway.enqueue(text("I will make one."));
+        gateway.enqueue(text("Crafting it now."));
+        String cause =
+                "not ready for resource search: need a suitable durable pickaxe (160 durability in total for deep mining)";
+        brain.post(new BrainEvent.PlanBlocked(7, "mine iron", 12, "search_resource", cause, 5));
+        brain.post(new BrainEvent.TaskFinished(1, 1, 0, "excavate", false, cause, "facts: +1 cobblestone"));
+        brain.post(new BrainEvent.TaskFinished(2, 1, 0, "mine_blocks", false, cause, "facts: +1 cobblestone"));
+
+        assertEquals(3, gateway.requests.size());
+        assertFalse(gateway.requests.get(2).tools().isEmpty(), "obtain_item is suggested and still untried");
+        assertFalse(lastUserText(gateway.requests.get(2)).contains("[recovery] paused"));
+    }
+
+    @Test
     void aToolCallInThePausedTurnIsNotExecuted() {
         gateway.enqueue(text("I will reach it another way."));
         gateway.enqueue(text("That did not work either."));

@@ -778,7 +778,7 @@ public final class ResourceSearchDriver implements Task {
         String reason = returnFailureReason.isBlank()
                 ? "no confirmed evidence for " + target.label() + " after " + inspected + " viewpoints"
                 : returnFailureReason;
-        summary = diagnostic(reason + "; returned to origin");
+        summary = diagnostic("why=search-exhausted " + reason + "; returned to origin");
         return TaskStatus.FAILED;
     }
 

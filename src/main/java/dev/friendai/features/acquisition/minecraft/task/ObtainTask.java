@@ -134,7 +134,6 @@ public final class ObtainTask implements Task {
     private long creativeRequested;
     private long creativeDelivered;
     private String summary = "";
-    private String lastFailedKey;
     private int ticks;
     private int stepsRun;
     /** Failed child attempts and unverified no-yield settlements; they share the step budget. */
@@ -363,7 +362,6 @@ public final class ObtainTask implements Task {
         creativeRequested = 0;
         creativeDelivered = 0;
         summary = "";
-        lastFailedKey = null;
         ticks = 0;
         stepsRun = 0;
         failedSteps = 0;
@@ -482,10 +480,9 @@ public final class ObtainTask implements Task {
                     return fail(blockedText(blocker, subSummary));
                 }
                 String key = stepKey(step);
-                if (key.equals(lastFailedKey)) {
+                if (attempts.noteFailedStep(key)) {
                     return fail("stuck at " + ObtainText.stepText(step) + ": " + subSummary);
                 }
-                lastFailedKey = key;
                 return TaskStatus.RUNNING;
             }
         }
@@ -537,7 +534,6 @@ public final class ObtainTask implements Task {
                 stepsRun++;
                 verifiedProgress++;
                 history.add(pastText(step));
-                lastFailedKey = null;
                 noYieldKey = null;
                 // A verified effect is the relevant change: a route that failed before is eligible again.
                 attempts.clearBlockers();
@@ -550,7 +546,8 @@ public final class ObtainTask implements Task {
                 }
                 recordFailedSource(step, "the step reported success but nothing changed");
                 failedSteps++;
-                boolean repeated = key.equals(noYieldKey) && !now.betterThan(noYieldEvidence);
+                boolean repeated =
+                        (key.equals(noYieldKey) && !now.betterThan(noYieldEvidence)) || attempts.noteFailedStep(key);
                 noYieldKey = key;
                 noYieldEvidence = now;
                 if (repeated) {
@@ -1005,7 +1002,7 @@ public final class ObtainTask implements Task {
     /**
      * Records the material source a failed step tried, so the next plan prefers another reachable source and stops
      * offering one that already failed twice. Only source-bearing steps count: a craft or a container take has no
-     * source to exclude and its own repetition is already caught by {@link #lastFailedKey}.
+     * source to exclude and its own repetition is already caught by the step-repeat guard.
      */
     private void recordFailedSource(ObtainStep step, String cause) {
         switch (step) {
