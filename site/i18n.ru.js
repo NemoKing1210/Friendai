@@ -710,6 +710,8 @@ const RU = {
   "Pure code never imports Minecraft.": "Чистый код никогда не импортирует Minecraft.",
   "Cheap per tick": "Дёшево на тик",
   "Bounded work, resumable state.": "Ограниченная работа, возобновляемое состояние.",
+  "Quiet screen": "Тихий экран",
+  "Status lines, counters and failure reasons stay in the companion menu and logs, never in chat, the HUD or voice chat.": "Строки статуса, счётчики и причины отказов остаются в меню компаньона и логах, а не в чате, на экране или в голосовом чате.",
 
   /* ---- Memory & data ---- */
   "Per-owner files": "Файлы владельца",
