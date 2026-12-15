@@ -16,8 +16,11 @@ public record SavedExecution(
         boolean manualPause,
         boolean stoppedByOrder,
         Map<Long, RetryCheckpoints.Entry> retryProgress) {
-    /** The format that carries the owner's own stop beside the pause; older documents read it as not stopped. */
-    public static final int CURRENT_VERSION = 6;
+    /**
+     * The format that carries the owner's own stop beside the pause and the bounded team token on a queued job;
+     * older documents read the stop as absent and every job as ordinary work.
+     */
+    public static final int CURRENT_VERSION = 7;
     /** The first format that writes the stop; a document that predates it cannot claim the owner ended the work. */
     public static final int STOP_VERSION = 6;
     /** The format before the stop was saved; the stop reads as absent. */

@@ -6,6 +6,16 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Changed
+
+- Planning a hard order no longer gives up after a minute: the planner's deadline defaults to 400 seconds (adjustable up to 600) and covers the whole attempt, retries included. Your companion only falls back to planning the steps itself after that deadline passes.
+
+## [0.251.0] - 2026-12-15
+
+### Added
+
+- Your companions can talk to each other now. The leader can send a short message to a named teammate, and it can hand one queued task to that teammate through its normal queue. Ask for a team status and the leader reports the crew, the running assignments and what each one verified. Messages are bounded and never cross owners, and the team plan's jobs carry a saved token, so a reload still groups them and a leader or crew stop cancels only that plan's work.
+
 ## [0.250.1] - 2026-12-15
 
 ### Fixed

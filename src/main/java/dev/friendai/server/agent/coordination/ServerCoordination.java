@@ -230,7 +230,7 @@ public final class ServerCoordination {
             return false;
         }
         CompanionEntity speaker = speakerOf(owner, crew);
-        TeamRun run = new TeamRun(owner, clock(), false);
+        TeamRun run = new TeamRun(owner, clock(), false, teamToken());
         for (TeamAssignment.Assignment assignment : plan.decision().assignments()) {
             run.pending.add(new PendingAssignment(
                     assignment, plan.types().getOrDefault(assignment.target().key(), "")));
@@ -438,7 +438,7 @@ public final class ServerCoordination {
         }
         boolean created = false;
         if (run == null) {
-            run = new TeamRun(owner, clock(), true);
+            run = new TeamRun(owner, clock(), true, teamToken());
             teamRuns.put(owner, run);
             created = true;
         }
@@ -462,6 +462,7 @@ public final class ServerCoordination {
             }
             return ToolResult.error("that tool did not queue a job");
         }
+        worker.executionCoordinator().queue().tagTeam(jobId, run.team);
         run.refs.put(
                 new JobKey(target.id(), jobId),
                 new TeamAssignment.AssignmentRef(java.util.UUID.randomUUID(), target.id(), jobId));
@@ -496,6 +497,21 @@ public final class ServerCoordination {
         }
         TeamRun run = teamRuns.get(owner);
         if (run == null) {
+            List<PersistedTeamJob> saved = persistedTeamJobs(owner);
+            if (!saved.isEmpty()) {
+                text.append("\nSaved team plan:");
+                for (PersistedTeamJob row : saved) {
+                    text.append("\n- ")
+                            .append(nameOf(row.worker()))
+                            .append(": ")
+                            .append(row.job().tool())
+                            .append(" job #")
+                            .append(row.job().id())
+                            .append(' ')
+                            .append(row.job().state().name().toLowerCase(java.util.Locale.ROOT));
+                }
+                return text.toString();
+            }
             TeamResult last = lastTeamResults.get(owner);
             if (last == null) {
                 return text.append("\nNo active team plan.").toString();
@@ -547,19 +563,35 @@ public final class ServerCoordination {
      * whether a plan was there; the caller owns the player-facing line.
      */
     public boolean stopTeamAssignments(UUID owner) {
-        TeamRun run = owner == null ? null : teamRuns.remove(owner);
-        if (run == null) {
+        if (owner == null) {
             return false;
         }
-        run.pending.clear();
-        for (Map.Entry<JobKey, TeamAssignment.AssignmentRef> entry : run.refs.entrySet()) {
-            CompanionEntity worker =
-                    runtime.companions().findById(entry.getKey().worker()).orElse(null);
-            if (worker != null) {
-                worker.executionCoordinator().cancelJob(entry.getKey().jobId(), Job.TEAM_STOPPED);
+        boolean stopped = false;
+        TeamRun run = teamRuns.remove(owner);
+        if (run != null) {
+            run.pending.clear();
+            for (Map.Entry<JobKey, TeamAssignment.AssignmentRef> entry : run.refs.entrySet()) {
+                CompanionEntity worker =
+                        runtime.companions().findById(entry.getKey().worker()).orElse(null);
+                if (worker != null) {
+                    worker.executionCoordinator().cancelJob(entry.getKey().jobId(), Job.TEAM_STOPPED);
+                    stopped = true;
+                }
             }
         }
-        return true;
+        // A reload has no in-memory run: the team token on the jobs is what still identifies the plan's work.
+        for (CompanionEntity body : runtime.companions().all()) {
+            if (!owner.equals(body.ownerUuid())) {
+                continue;
+            }
+            for (Job job : body.executionCoordinator().queue().jobs()) {
+                if (!job.team().isBlank() && owner.equals(job.principal()) && !JobQueue.terminal(job)) {
+                    body.executionCoordinator().cancelJob(job.id(), Job.TEAM_STOPPED);
+                    stopped = true;
+                }
+            }
+        }
+        return stopped;
     }
 
     private boolean allowTeamMessage(UUID owner) {
@@ -574,6 +606,33 @@ public final class ServerCoordination {
         }
         teamMessageWindows.put(owner, new MessageWindow(window.startedTick(), window.used() + 1));
         return true;
+    }
+
+    /** A loaded body's non-terminal team-tagged jobs, for a plan that outlived the in-memory run. */
+    private List<PersistedTeamJob> persistedTeamJobs(UUID owner) {
+        List<PersistedTeamJob> rows = new ArrayList<>();
+        for (CompanionEntity body : runtime.companions().all()) {
+            if (!owner.equals(body.ownerUuid())) {
+                continue;
+            }
+            CompanionId id = body.companionId().orElse(null);
+            if (id == null) {
+                continue;
+            }
+            for (Job job : body.executionCoordinator().queue().jobs()) {
+                if (!job.team().isBlank() && owner.equals(job.principal()) && !JobQueue.terminal(job)) {
+                    rows.add(new PersistedTeamJob(id, job));
+                    if (rows.size() >= MAX_STATUS_ROWS) {
+                        return rows;
+                    }
+                }
+            }
+        }
+        return rows;
+    }
+
+    private static String teamToken() {
+        return java.util.UUID.randomUUID().toString();
     }
 
     private String nameOf(CompanionId id) {
@@ -678,6 +737,7 @@ public final class ServerCoordination {
             return false;
         }
         run.used.add(assignment.worker());
+        worker.executionCoordinator().queue().tagTeam(jobId, run.team);
         run.refs.put(new JobKey(assignment.worker(), jobId), assignment.withJob(jobId));
         return true;
     }
@@ -762,9 +822,12 @@ public final class ServerCoordination {
         if (run.delegated) {
             send(
                     run.owner,
-                    blocked == 0
-                            ? Component.translatable("friendai.team.delegation_done")
-                            : Component.translatable("friendai.team.delegation_blocked", blocked));
+                    Component.translatable(
+                            "friendai.team.delegation_report",
+                            report.verified(),
+                            report.requested(),
+                            report.remaining(),
+                            blocked));
         } else {
             send(
                     run.owner,
@@ -818,20 +881,26 @@ public final class ServerCoordination {
 
     private record TeamResult(TeamAssignment.Report report, List<TeamAssignment.Outcome> outcomes) {}
 
+    private record PersistedTeamJob(CompanionId worker, Job job) {}
+
     private static final class TeamRun {
         private final UUID owner;
         private final long startedTick;
         private final boolean delegated;
+        /** The bounded token carried by every job of this plan, so a reload still groups them. */
+        private final String team;
+
         private final ArrayDeque<PendingAssignment> pending = new ArrayDeque<>();
         private final Map<JobKey, TeamAssignment.AssignmentRef> refs = new LinkedHashMap<>();
         private final List<TeamAssignment.Outcome> outcomes = new ArrayList<>();
         private final Set<CompanionId> used = new HashSet<>();
         private int blockedWithoutJob;
 
-        private TeamRun(UUID owner, long startedTick, boolean delegated) {
+        private TeamRun(UUID owner, long startedTick, boolean delegated, String team) {
             this.owner = owner;
             this.startedTick = startedTick;
             this.delegated = delegated;
+            this.team = team;
         }
     }
 

@@ -31,8 +31,12 @@ public record Job(
          */
         long queuedTick,
         /** The odometer reading when the job was queued, so a distance guard measures its own travel; negative if unknown. */
-        long queuedDistance) {
+        long queuedDistance,
+        /** The bounded team-plan token this direct job belongs to, or empty for ordinary work. */
+        String team) {
     public static final String MISSING_TOOL_RESULT = "tool is no longer available";
+    /** The longest team token a job may carry; it groups sibling jobs in one owner's plan, nothing else. */
+    public static final int MAX_TEAM_TOKEN = 64;
     /** A saved task whose committed progress cannot be read: repeating it could apply its effects twice. */
     public static final String UNREADABLE_PROGRESS_RESULT = "saved progress could not be read";
     /** A step the owner chose not to run; it is not the same as a step the plan did not need. */
@@ -263,7 +267,56 @@ public record Job(
                 creativeSensitive,
                 context == null ? LogContext.NONE : context,
                 queuedTick,
-                queuedDistance);
+                queuedDistance,
+                team);
+    }
+
+    /** The historical shape: a job without a team token. */
+    public Job(
+            long id,
+            long planId,
+            String tool,
+            JsonObject args,
+            int priority,
+            boolean priorityExplicit,
+            long order,
+            JobState state,
+            List<Guard> guards,
+            GuardAction onUnmet,
+            FailurePolicy onFailure,
+            int maxAttempts,
+            int attempts,
+            List<Long> after,
+            String result,
+            long retryAtTick,
+            UUID principal,
+            boolean creativeSensitive,
+            LogContext diagnostic,
+            long queuedTick,
+            long queuedDistance) {
+        this(
+                id,
+                planId,
+                tool,
+                args,
+                priority,
+                priorityExplicit,
+                order,
+                state,
+                guards,
+                onUnmet,
+                onFailure,
+                maxAttempts,
+                attempts,
+                after,
+                result,
+                retryAtTick,
+                principal,
+                creativeSensitive,
+                diagnostic,
+                queuedTick,
+                queuedDistance,
+                "");
     }
 
     public Job {
@@ -276,6 +329,37 @@ public record Job(
         diagnostic = diagnostic == null ? LogContext.NONE : diagnostic;
         queuedTick = Math.max(-1, queuedTick);
         queuedDistance = Math.max(-1, queuedDistance);
+        team = team == null ? "" : team.strip();
+        if (team.length() > MAX_TEAM_TOKEN) {
+            team = team.substring(0, MAX_TEAM_TOKEN);
+        }
+    }
+
+    /** A copy carrying the team plan this job belongs to; the queue keeps it across every later state change. */
+    public Job withTeam(String token) {
+        return new Job(
+                id,
+                planId,
+                tool,
+                args,
+                priority,
+                priorityExplicit,
+                order,
+                state,
+                guards,
+                onUnmet,
+                onFailure,
+                maxAttempts,
+                attempts,
+                after,
+                result,
+                retryAtTick,
+                principal,
+                creativeSensitive,
+                diagnostic,
+                queuedTick,
+                queuedDistance,
+                token);
     }
 
     @Override

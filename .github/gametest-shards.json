@@ -44,6 +44,7 @@
 				"BrewingTests",
 				"TerrainMapTests",
 				"CompanionCoordinationTests",
+				"TeamDelegationTests",
 				"StructureTests",
 				"DropPickupTests",
 				"LightAreaTests",
