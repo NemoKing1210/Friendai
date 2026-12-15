@@ -724,7 +724,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** A GameTest with no reachable iron stops the acquisition after the second identical walk failure and reports it with the typed blocker, instead of spending the 40-step cap; a different nearby source is still attempted once.
 
-- [ ] **316. Let companions talk, delegate and share one plan.**
+- [x] **316. Let companions talk, delegate and share one plan.**
 
   **Problem and result.** `0.248.0` gives the owner a leader (`CompanionRoster.primary`, reassignable) and tells each
   companion in its prompt whether it leads the crew (`CrewText`, `CompanionPerception`), but the crew still cannot work
@@ -767,6 +767,9 @@ The following work removes word and phrase matching from decisions about what th
   **Done when.** A leader divides one order between two companions, each body runs only its own part, one aggregate
   report names verified and remaining work, a teammate message is bounded and never crosses owners, stop cancels the
   whole team, and a restart restores the same split without repeating settled work.
+
+  **Deferred:** a menu/roster panel for the team plan; `team_status` is the model-facing surface for now. The final
+  aggregate line is not replayed after a reload, though the saved team token keeps the jobs grouped and stoppable.
 
 ## Audit coverage
 
