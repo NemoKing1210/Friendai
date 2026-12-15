@@ -257,9 +257,9 @@ final class SettingsCategorySections {
                 .option(Option.<Integer>createBuilder()
                         .name(tr("friendai.config.agent.planner_timeout_sec"))
                         .description(OptionDescription.of(tr("friendai.config.agent.planner_timeout_sec.tooltip")))
-                        .binding(40, () -> agent.plannerTimeoutSec, value -> agent.plannerTimeoutSec = value)
+                        .binding(400, () -> agent.plannerTimeoutSec, value -> agent.plannerTimeoutSec = value)
                         .controller(option ->
-                                IntegerFieldControllerBuilder.create(option).range(5, 120))
+                                IntegerFieldControllerBuilder.create(option).range(5, 600))
                         .build())
                 .option(Option.<String>createBuilder()
                         .name(tr("friendai.config.agent.planner_mode"))

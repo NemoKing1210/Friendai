@@ -71,9 +71,9 @@ public final class ConfigStores {
     }
 
     /**
-     * Adds the planner mode and moves the planner timeout from its old 60 s default to the current one. Every stored
-     * 60 is rewritten, because the file cannot tell the old default from a deliberate 60; a missing key takes the new
-     * default from the field initializer.
+     * Adds the planner mode and moves the planner timeout from its old 60 s default to the version-23 default of
+     * 40. Every stored 60 is rewritten, because the file cannot tell the old default from a deliberate 60; a missing
+     * key takes the current default from the field initializer.
      */
     private static void plannerModeAndTimeout(JsonObject json) {
         JsonObject agent = object(json, "agent");

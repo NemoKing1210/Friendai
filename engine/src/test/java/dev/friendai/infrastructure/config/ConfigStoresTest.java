@@ -147,7 +147,7 @@ class ConfigStoresTest {
     void aFreshFileTakesThePlannerDefaults() {
         ServerConfig config = ConfigStores.server(dir.resolve("absent.json")).load();
         assertEquals("auto", config.agent.plannerMode);
-        assertEquals(40, config.agent.plannerTimeoutSec);
+        assertEquals(400, config.agent.plannerTimeoutSec);
     }
 
     @Test

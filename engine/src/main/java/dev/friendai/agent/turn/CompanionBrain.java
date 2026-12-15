@@ -2017,6 +2017,7 @@ public final class CompanionBrain {
         if (!(cause instanceof PlannerException planner)) return "transport";
         return switch (planner.failure().code()) {
             case REQUEST_FAILED -> "transport";
+            case TIMEOUT -> "timeout";
             case CANCELLED -> "cancelled";
             case LIMIT_EXCEEDED -> "limit";
             default -> "parse";

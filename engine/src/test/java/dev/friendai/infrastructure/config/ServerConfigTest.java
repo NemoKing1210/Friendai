@@ -334,7 +334,7 @@ class ServerConfigTest {
         assertEquals(3, c.agent.maxReplans);
         assertEquals(30, c.agent.goalTickSec);
         assertEquals(24_000, c.agent.promptBudget);
-        assertEquals(40, c.agent.plannerTimeoutSec);
+        assertEquals(400, c.agent.plannerTimeoutSec);
         assertEquals("auto", c.agent.plannerMode);
         assertEquals(null, c.agent.planner);
         assertEquals(2, c.agent.plannerRetries);
@@ -359,14 +359,14 @@ class ServerConfigTest {
     }
 
     @Test
-    void plannerTimeoutIsClampedToFiveThroughOneHundredTwenty() {
+    void plannerTimeoutIsClampedToFiveThroughSixHundred() {
         ServerConfig c = ServerConfig.defaults();
         c.agent.plannerTimeoutSec = 1;
         c.validate();
         assertEquals(5, c.agent.plannerTimeoutSec);
         c.agent.plannerTimeoutSec = 999;
         c.validate();
-        assertEquals(120, c.agent.plannerTimeoutSec);
+        assertEquals(600, c.agent.plannerTimeoutSec);
     }
 
     @Test

@@ -16,8 +16,8 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /**
- * Drafts a bounded plan in one provider request. A rejected reply is final; only a transient transport fault or the
- * planner's own deadline is re-sent. No tools execute on this worker thread.
+ * Drafts a bounded plan in one provider request. A rejected reply is final; only a transient transport fault that
+ * still fits before the planner's deadline is re-sent. No tools execute on this worker thread.
  */
 public final class LlmPlanner implements Planner {
     public record Event(int attempt, String reply, PlanFailure failure, String disposition) {}
@@ -86,6 +86,12 @@ public final class LlmPlanner implements Planner {
         /** The provider future or retry timer. Handoff and cancellation share this consultation's monitor. */
         private CompletableFuture<?> pending;
 
+        /**
+         * One deadline for the whole consultation: a re-send spends what is left of it instead of getting a fresh
+         * window, so {@code plannerTimeoutSec} bounds the wait the owner actually sees.
+         */
+        private final long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSec);
+
         private Consultation(PlannerInput input, BooleanSupplier cancelled) {
             this.input = input;
             this.cancelled = cancelled;
@@ -101,6 +107,11 @@ public final class LlmPlanner implements Planner {
         }
 
         private void attempt(int number) {
+            long remainingNanos = deadlineNanos - System.nanoTime();
+            if (remainingNanos <= 0L) {
+                failTimeout(number, "the planner deadline had already passed");
+                return;
+            }
             CompletableFuture<LlmResponse> request;
             try {
                 synchronized (this) {
@@ -113,7 +124,7 @@ public final class LlmPlanner implements Planner {
                 return;
             }
             // A deadline on the source future would settle it before cancellation could reach the exchange.
-            request.copy().orTimeout(timeoutSec, TimeUnit.SECONDS).whenComplete((response, error) -> {
+            request.copy().orTimeout(remainingNanos, TimeUnit.NANOSECONDS).whenComplete((response, error) -> {
                 Throwable cause = PlanFailure.unwrap(error);
                 if (cause instanceof TimeoutException) request.cancel(true);
                 if (result.isDone() || cancelledAt(number)) return;
@@ -167,7 +178,11 @@ public final class LlmPlanner implements Planner {
                     number);
             boolean transientFault =
                     timedOut || (cause instanceof LlmException llm && llm.kind().retryable());
-            if (!transientFault || number >= attempts) {
+            long pauseMillis = TRANSPORT_RETRY_MILLIS * number;
+            // The deadline covers the whole consultation: a timeout spends it, so a re-send is scheduled only when the
+            // pause and the next send still fit.
+            boolean budgetLeft = deadlineNanos - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(pauseMillis);
+            if (!transientFault || number >= attempts || !budgetLeft) {
                 giveUp(failure, "");
                 return;
             }
@@ -177,8 +192,13 @@ public final class LlmPlanner implements Planner {
                 pending = retry;
             }
             emit(new Event(number, "", failure, "transport-retry"));
-            retry.completeOnTimeout(null, TRANSPORT_RETRY_MILLIS * number, TimeUnit.MILLISECONDS)
-                    .thenRunAsync(() -> attempt(number + 1));
+            retry.completeOnTimeout(null, pauseMillis, TimeUnit.MILLISECONDS).thenRunAsync(() -> attempt(number + 1));
+        }
+
+        /** A deadline that ran out before or between sends; it is never given a fresh window. */
+        private void failTimeout(int number, String detail) {
+            if (result.isDone()) return;
+            giveUp(new PlanFailure(PlanFailure.Code.TIMEOUT, detail, number), "");
         }
 
         private boolean cancelledAt(int number) {
