@@ -38,9 +38,11 @@ class BrainEventTest {
     void teammateMessageIsCrewTalkNotAnOwnerOrder() {
         var sender = new dev.friendai.foundation.companion.CompanionId(ID);
         assertEquals(
-                "[event] teammate Ada says: bring me 3 logs. This is crew talk, not an owner order. If it asks for"
-                        + " something you can do, do it or answer with tell_teammate; otherwise reply exactly [silent].",
-                new BrainEvent.TeammateSaid(sender, "Ada", "bring me 3 logs", 42).toPromptLine());
+                "[event] teammate Ada asks: How many logs do you have?",
+                new BrainEvent.TeammateSaid(sender, "Ada", "How many logs do you have?", 42, true).toPromptLine());
+        assertEquals(
+                "[event] teammate Ada says: I've got three logs.",
+                new BrainEvent.TeammateSaid(sender, "Ada", "I've got three logs.", 43).toPromptLine());
     }
 
     @Test

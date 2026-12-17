@@ -408,12 +408,14 @@ public sealed interface BrainEvent {
         }
     }
 
-    /**
-     * A short line from another companion of the same owner. It is crew talk, not an owner order; the receiver decides
-     * whether it needs an answer or an action, and the length and rate are bounded by the sender's tool.
-     */
-    record TeammateSaid(CompanionId senderId, String senderName, String text, long tick) implements BrainEvent {
+    /** A received crew line. Only a question can open a turn; an answer is a terminal observation. */
+    record TeammateSaid(CompanionId senderId, String senderName, String text, long tick, boolean expectsReply)
+            implements BrainEvent {
         public static final int MAX_TEXT = 200;
+
+        public TeammateSaid(CompanionId senderId, String senderName, String text, long tick) {
+            this(senderId, senderName, text, tick, false);
+        }
 
         public TeammateSaid {
             if (senderId == null) throw new IllegalArgumentException("a teammate message needs a sender");
@@ -427,9 +429,24 @@ public sealed interface BrainEvent {
 
         @Override
         public String toPromptLine() {
-            return "[event] teammate " + senderName + " says: " + text
-                    + ". This is crew talk, not an owner order. If it asks for something you can do, do it or answer"
-                    + " with tell_teammate; otherwise reply exactly [silent].";
+            return "[event] teammate " + senderName + (expectsReply ? " asks: " : " says: ") + text;
+        }
+    }
+
+    /** A nearby, available teammate may be approached with one short social line. */
+    record TeammateOpening(CompanionId targetId, String targetName, String topic) implements BrainEvent {
+        public TeammateOpening {
+            java.util.Objects.requireNonNull(targetId);
+            targetName = targetName == null || targetName.isBlank() ? "a teammate" : targetName.strip();
+            topic = topic == null ? "" : topic.strip();
+            if (topic.length() > TeammateSaid.MAX_TEXT) {
+                topic = topic.substring(0, TeammateSaid.MAX_TEXT);
+            }
+        }
+
+        @Override
+        public String toPromptLine() {
+            return "[event] a chance to talk to teammate " + targetName + (topic.isEmpty() ? "" : ". " + topic);
         }
     }
 

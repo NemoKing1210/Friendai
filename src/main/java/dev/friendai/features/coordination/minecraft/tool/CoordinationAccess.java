@@ -64,12 +64,19 @@ public interface CoordinationAccess {
         }
 
         @Override
-        public ToolResult tellTeammate(CompanionEntity sender, String targetName, String message) {
+        public ToolResult tellTeammate(
+                CompanionEntity sender, String targetName, String message, boolean expectsReply) {
             return ToolResult.error("the server runtime is not available");
         }
 
         @Override
-        public ToolResult assignTask(CompanionEntity sender, String targetName, String tool, String argumentsJson) {
+        public ToolResult assignTask(
+                CompanionEntity sender, String targetName, String tool, String argumentsJson, String message) {
+            return ToolResult.error("the server runtime is not available");
+        }
+
+        @Override
+        public ToolResult shareItems(CompanionEntity sender, String targetName, String item, int count) {
             return ToolResult.error("the server runtime is not available");
         }
 
@@ -108,10 +115,13 @@ public interface CoordinationAccess {
     ToolResult setLeader(CompanionEntity body, String name);
 
     /** Sends one short crew message to one live sibling of the same owner. */
-    ToolResult tellTeammate(CompanionEntity sender, String targetName, String message);
+    ToolResult tellTeammate(CompanionEntity sender, String targetName, String message, boolean expectsReply);
 
     /** The leader hands one plannable task to a live sibling; the inner call runs through that body's own queue. */
-    ToolResult assignTask(CompanionEntity sender, String targetName, String tool, String argumentsJson);
+    ToolResult assignTask(CompanionEntity sender, String targetName, String tool, String argumentsJson, String message);
+
+    /** Starts a physical handoff of the giver's own carried items to a live sibling. */
+    ToolResult shareItems(CompanionEntity sender, String targetName, String item, int count);
 
     /** The roster plus the active or most recent team plan, as the model reads it. */
     ToolResult teamStatus(CompanionEntity sender);

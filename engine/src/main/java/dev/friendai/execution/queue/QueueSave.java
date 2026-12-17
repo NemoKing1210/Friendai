@@ -85,6 +85,7 @@ public final class QueueSave {
             if (j.queuedDistance() >= 0) o.addProperty("queuedDistance", j.queuedDistance());
             if (j.principal() != null) o.addProperty("principal", j.principal().toString());
             if (!j.creativeSensitive()) o.addProperty("creativeSensitive", false);
+            if (!j.team().isBlank()) o.addProperty("team", bounded(j.team(), Job.MAX_TEAM_TOKEN));
             JsonArray guards = new JsonArray();
             j.guards().forEach(g -> guards.add(g.toJson()));
             o.add("guards", guards);
@@ -364,9 +365,11 @@ public final class QueueSave {
                 j.get("retryAt").getAsLong(),
                 j.has("principal") ? java.util.UUID.fromString(field(j, "principal")) : null,
                 !j.has("creativeSensitive") || j.get("creativeSensitive").getAsBoolean(),
+                dev.friendai.foundation.diagnostics.LogContext.NONE,
                 // A file written before the queue kept this tick does not pretend to know it: -1 is "unknown".
                 j.has("queued") ? j.get("queued").getAsLong() : -1,
-                j.has("queuedDistance") ? j.get("queuedDistance").getAsLong() : -1);
+                j.has("queuedDistance") ? j.get("queuedDistance").getAsLong() : -1,
+                j.has("team") ? field(j, "team") : "");
     }
 
     private static JsonObject cursorJson(PlanCursor cursor) {

@@ -46,6 +46,8 @@ An open-source Fabric mod that adds an AI companion to Minecraft. Talk to it in 
 
 Ask any companion to stop routine reports or casual chatter and the whole crew will remember. You can still ask what they are doing, and they will speak up about important blockers. Ask them to chat again to restore casual conversation.
 
+Keep teammates within speaking distance to hear them coordinate. They can ask each other about current work or carried supplies and occasionally chat during a lull. Ask one to share a specific item with a named teammate and watch the giver drop it for the receiver to pick up.
+
 ## Requirements
 
 - Minecraft **26.3**
@@ -78,7 +80,7 @@ One companion leads your crew: the first one you created, unless you choose anot
 
 Which companion answers depends on how you address it. A line that starts with a companion's name reaches only that companion, even when a sibling stands closer, and the name is dropped before the order is read. A line addressed to the whole crew ("everyone", "team", "all of you") reaches your own companions in earshot: with exactly one in range that one takes the order as its own, and with several a divisible order is split across them. Today that means gathering wood: one companion acknowledges, the trees around you are divided into exact targets, each companion fells its own tree through its normal queue, and you get one report of what the crew collected. An order this build cannot divide keeps a typed refusal instead of one body quietly doing it alone, and "everyone stop" ends only that order's jobs while unrelated work keeps running.
 
-Your companions can also talk to each other and hand work over. Ask the leader to pass a queueable task to a named teammate — for example "Ada, ask Bo to mine the oak" — and the task lands on Bo's ordinary queue and runs there. Ask for a team status and the leader reports the crew, the running assignments and what each one verified. A teammate message is short (200 characters, six per minute) and never grants authority or crosses owners. The plan grouping is kept for the session: after a reload each queued job continues on its own, and no work is repeated. When you write nothing at all, the companion you are looking at through your crosshair answers; without one in view, the nearest companion that can hear you answers. A short "hey" or "эй" before the name is ignored, so "hey Friendai, follow me" works like "Friendai, follow me". A companion also knows whether it leads your crew, who does if not, and when you are looking straight at it.
+Your companions can also talk to each other and hand work over. Ask the leader to pass a queueable task to a named teammate — for example "Ada, ask Bo to mine the oak" — and the task lands on Bo's ordinary queue and runs there. Ask for a team status and the leader reports the crew, the running assignments and what each one verified. A teammate message is short (200 characters, six per minute) and never grants authority or crosses owners. The team plan's jobs carry a saved token, so after a reload a team status still groups them and a stop still closes them; only the final aggregate line is not replayed. When you write nothing at all, the companion you are looking at through your crosshair answers; without one in view, the nearest companion that can hear you answers. A short "hey" or "эй" before the name is ignored, so "hey Friendai, follow me" works like "Friendai, follow me". A companion also knows whether it leads your crew, who does if not, and when you are looking straight at it.
 
 ## Configuration upgrades
 
@@ -243,8 +245,8 @@ A complex request, an explicit request for a plan, a live troubled plan, an idle
 | `promptBudget` | `24000` | Character budget of the system prompt; `0` means unlimited. |
 | `planner` | none | Name of a profile to use for planning; empty uses the active profile. |
 | `plannerMode` | `auto` | `auto` plans a complex or explicitly requested order, a troubled plan, an unmet goal and a free-time shift; `off` never asks the planner about any of them, so free time uses its deterministic fallback; `always` asks about every actionable order, for diagnosis. |
-| `plannerRetries` | `2` | Total planner send attempts (1–4). A plan the planner rejects is not sent again; a transport fault *inside* one send is still retried by the HTTP layer, and a call that hits the planner timeout is sent again, so this is a count of sends, not of HTTP requests. |
-| `plannerTimeoutSec` | `40` | How long a planner call may take (5–120). |
+| `plannerRetries` | `2` | Total planner send attempts (1–4). A plan the planner rejects is not sent again; a transport fault *inside* one send is still retried by the HTTP layer, and the planner re-sends a failed send only while its deadline has time left, so this is a count of sends, not of HTTP requests. |
+| `plannerTimeoutSec` | `400` | One deadline for the whole planner consultation, retries included (5–600). The planner keeps its own HTTP budget, so this may be longer than `brain.requestTimeoutSec`. |
 
 ## Routines
 

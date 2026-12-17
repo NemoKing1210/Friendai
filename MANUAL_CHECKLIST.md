@@ -16,6 +16,8 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 ## End to end with a real provider
 
+- [ ] With two nearby named companions, ask the leader to delegate gathering, ask the worker what they carry and then ask them to share a specific amount. Listen for a short request and acknowledgment, one reply to the question, and visible pickup of the world drops. Check that teammates pause casual chatter when asked and cannot hear a question from another dimension.
+
 - [ ] In Russian and English, ask your leader to split gathering wood, stone and food across three companions. Ask why they are standing still after one attempt is blocked. Expect an answer grounded in current work, without an inventory recital or a promise to continue from nowhere. Ask one worker to stop giving you reports, then ask a different worker what it collected. Expect routine narration to stop across the crew and a direct answer backed by what it carried. Reload and verify the preference still applies. Ask to chat again and check that casual conversation can resume.
 
 - [ ] In a fresh birch forest, ask by voice for a stone tool set for yourself and one for the companion. Check that one batch gathers the shared demand of 18 cobblestone and 14 sticks, the companion ends with one of each tool, and exactly one of each is handed to you after it climbs out. Check the transcript and verified per-item results; no individual material-plan or inspection call is needed when the supplied facts are sufficient.
@@ -46,7 +48,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Give a two-kind order ("bring me ten oak logs and then build a three-block wall") with a real provider: the world log shows one `route.decision` naming an `owner_order` subject, then `plan.request` and `plan.delivered` with a plan id and a duration, and the first reply already works from the queued plan instead of one tool call at a time. With the provider unreachable, the same order shows `plan.failed` and `plan.fallback`, and the companion carries on without claiming a plan exists.
 - [ ] With a real provider, ask for a simple order with enough supplied context that does not trigger the preliminary planner. Expect one `llm.request`, one queued plan and a visible acknowledgement. Separately test a complex order: preliminary planning is allowed, but no duplicate plan is added. Test missing context: the model plans the steps itself. Force an invalid plan (a step naming an unknown or forbidden tool): the planner's rejected reply reaches the model once, no second planner request is sent, and the companion carries on. Check first-turn voice and a later turn after a controlled speech-delivery failure.
 - [ ] With a real provider and `agent.plannerMode` set to `always`, a simple one-step order still shows a `plan.request`; back on `auto` the same order answers without one.
-- [ ] With a real provider slower than the 40 s `plannerTimeoutSec` default, the planner call is retried once and then the turn continues without a plan and reports the fallback instead of hanging; when every attempt times out, the companion says the planner did not answer in time rather than blaming the API key.
+- [ ] With a real provider slower than the `plannerTimeoutSec` deadline, the planner gives up once that one deadline has passed and the turn continues without a plan and reports the fallback instead of hanging; the companion says the planner did not answer in time rather than blaming the API key.
 - [ ] While a real provider is drafting a plan, press **Stop**. Check that no draft is queued and that no further planning retry is sent for that turn.
 - [ ] Reload a world mid-plan: ready work resumes, and a job whose tool disappeared reports that it needs repair.
 - [ ] `queue_show` remains readable with 50+ jobs and truncates long arguments and results.
@@ -1059,6 +1061,18 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       silent, in both chat and speech.
 - [ ] Turn on a wake word and repeat the named order from across the room: the wake indicator arms, the line is
       accepted under the wake word, and the same one companion answers.
+
+## Team messages and delegation
+
+- [ ] With two companions, ask the leader to tell the other one to mine a nearby log: the named companion walks over
+      and mines it, and asking for a team status names both companions and the running job.
+- [ ] Ask the leader to hand one queued task to a named teammate: the job appears on that companion's queue, not the
+      leader's, and the owner gets one report when it settles.
+- [ ] Send more than six teammate messages within a minute: the seventh is refused without a loop.
+- [ ] Stop the leader while a team plan is running: only the plan's jobs stop, and an unrelated job on the same
+      companion keeps running.
+- [ ] Reload the world with a team plan running: the jobs continue, a team status still groups them by the saved
+      token, and a leader stop still closes them.
 
 ## Crew orders
 

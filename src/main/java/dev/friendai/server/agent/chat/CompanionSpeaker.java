@@ -78,17 +78,62 @@ public final class CompanionSpeaker implements Speaker {
             return;
         }
         noteSpoken(addressee, text.length());
-        CompanionSpeechView view = new CompanionSpeechView(
-                clampUtf8(name.get(), CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
-                clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
-                addressee,
-                companionId.get(),
-                audibleRange.getAsInt());
+        CompanionSpeechView view = speechView(name.get(), text, addressee, companionId.get(), audibleRange.getAsInt());
         for (ServerPlayer player : recipients(AudienceOrigin.speechFor(audience), addressee)) {
             ServerRuntimeRegistry.getOrCreate(server)
                     .protocolConnections()
                     .sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encode(view));
         }
+    }
+
+    /** Two bodies have to be close enough to talk in the world. The owner is a separate listener. */
+    public static boolean canHearTeammate(CompanionEntity speaker, CompanionEntity listener, int hearingRadius) {
+        return listener != speaker
+                && speaker.isAlive()
+                && listener.isAlive()
+                && withinEarshot(speaker, listener, hearingRadius);
+    }
+
+    /** The crew hears its line through its own event. Only the nearby owner gets a chat and positional audio copy. */
+    public static void teammateLine(CompanionEntity speaker, CompanionEntity listener, String text, int hearingRadius) {
+        if (!canHearTeammate(speaker, listener, hearingRadius)) return;
+        speaker.noteSpokenTo(listener.getUUID(), text.length());
+        speaker.owner()
+                .filter(owner -> withinEarshot(speaker, owner, hearingRadius))
+                .ifPresent(owner -> {
+                    String name = speaker.getName().getString();
+                    owner.sendSystemMessage(chatLine(name, text), false);
+                    var view = speechView(name, text, owner.getUUID(), speaker.getUUID(), hearingRadius);
+                    ServerRuntimeRegistry.getOrCreate(owner.level().getServer())
+                            .protocolConnections()
+                            .sendView(owner, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encode(view));
+                });
+    }
+
+    /** A localizable fallback when the call carried no dialogue from the model. */
+    public static void teammateLine(
+            CompanionEntity speaker, CompanionEntity listener, UserMessage line, int hearingRadius) {
+        if (!canHearTeammate(speaker, listener, hearingRadius)) return;
+        speaker.noteSpokenTo(listener.getUUID(), 0);
+        speaker.owner()
+                .filter(owner -> withinEarshot(speaker, owner, hearingRadius))
+                .ifPresent(owner -> owner.sendSystemMessage(
+                        chatLine(speaker.getName().getString(), "").copy().append(Components.of(line)), false));
+    }
+
+    private static boolean withinEarshot(Entity speaker, Entity listener, int hearingRadius) {
+        return speaker.level() == listener.level()
+                && speaker.distanceToSqr(listener) <= (double) hearingRadius * hearingRadius;
+    }
+
+    private static CompanionSpeechView speechView(
+            String name, String text, UUID addressee, UUID speaker, int hearingRadius) {
+        return new CompanionSpeechView(
+                clampUtf8(name, CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
+                clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
+                addressee,
+                speaker,
+                hearingRadius);
     }
 
     /** The public chat line: only the name carries the derived colour, the reply keeps the default chat colour. */

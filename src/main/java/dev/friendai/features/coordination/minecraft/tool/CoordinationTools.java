@@ -8,6 +8,7 @@ import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
@@ -111,10 +112,13 @@ public final class CoordinationTools implements FeatureToolContributor {
         registry.registerTool(
                 tool(
                         "tell_teammate",
-                        "Send one short line to a named teammate of your owner. It is crew talk, not an owner order.",
+                        "Say one short line to a named teammate. Ask for a reply only for a concrete work or resource question.",
                         SchemaBuilder.object()
                                 .string("name", "Teammate name")
                                 .string("message", "One short message, at most 200 characters")
+                                .bool(
+                                        "expects_reply",
+                                        "True for one concrete question that needs a teammate's answer; defaults to false")
                                 .required("name", "message")
                                 .build(),
                         this::tellTeammate),
@@ -128,10 +132,31 @@ public final class CoordinationTools implements FeatureToolContributor {
                                 .string("name", "Teammate name")
                                 .string("tool", "A queueable task tool name, such as mine_blocks or obtain_item")
                                 .string("arguments", "The task tool's arguments as a JSON object")
+                                .string(
+                                        "message",
+                                        "Optional short spoken task request to the teammate, at most 200 characters")
                                 .required("name", "tool", "arguments")
                                 .build(),
                         this::assignTask),
                 metadata("assign_task"));
+        registry.registerTool(
+                ownerTool(
+                        "share_items",
+                        "Give an exact quantity of carried items to a named teammate of the same owner when the owner "
+                                + "asks. Both companions must be free and in the same dimension. The giver walks up and "
+                                + "tosses the items; the recipient must actually pick them up.",
+                        SchemaBuilder.object()
+                                .string("name", "Receiving teammate name")
+                                .string("item", "One exact item ID, such as minecraft:oak_log")
+                                .integer(
+                                        "count",
+                                        "Exact quantity carried by the giving companion",
+                                        1,
+                                        HandoffRequest.MAX_COUNT)
+                                .required("name", "item", "count")
+                                .build(),
+                        this::shareItems),
+                metadata("share_items"));
         registry.registerTool(
                 tool(
                         "team_status",
@@ -154,6 +179,11 @@ public final class CoordinationTools implements FeatureToolContributor {
     }
 
     private static Tool<CompanionEntity> tool(String name, String description, JsonObject schema, Action action) {
+        return ownerTool(name, description, schema, (body, caller, args) -> action.run(body, args));
+    }
+
+    private static Tool<CompanionEntity> ownerTool(
+            String name, String description, JsonObject schema, OwnerAction action) {
         return new Tool<>() {
             @Override
             public String name() {
@@ -177,7 +207,12 @@ public final class CoordinationTools implements FeatureToolContributor {
 
             @Override
             public ToolResult execute(CompanionEntity companion, JsonObject args) {
-                return action.run(companion, args);
+                return execute(companion, null, args);
+            }
+
+            @Override
+            public ToolResult execute(CompanionEntity companion, Caller caller, JsonObject args) {
+                return action.run(companion, caller, args);
             }
         };
     }
@@ -220,7 +255,10 @@ public final class CoordinationTools implements FeatureToolContributor {
         Context context = context(companion);
         if (context.error != null) return ToolResult.error(context.error);
         return access.tellTeammate(
-                companion, args.get("name").getAsString(), args.get("message").getAsString());
+                companion,
+                args.get("name").getAsString(),
+                args.get("message").getAsString(),
+                args.has("expects_reply") && args.get("expects_reply").getAsBoolean());
     }
 
     private ToolResult assignTask(CompanionEntity companion, JsonObject args) {
@@ -229,8 +267,25 @@ public final class CoordinationTools implements FeatureToolContributor {
         var arguments = args.get("arguments");
         String json =
                 arguments == null ? "{}" : arguments.isJsonObject() ? arguments.toString() : arguments.getAsString();
+        String message = args.has("message") ? args.get("message").getAsString() : "";
         return access.assignTask(
-                companion, args.get("name").getAsString(), args.get("tool").getAsString(), json);
+                companion, args.get("name").getAsString(), args.get("tool").getAsString(), json, message);
+    }
+
+    private ToolResult shareItems(CompanionEntity companion, Caller caller, JsonObject args) {
+        if (caller == null
+                || caller.access() != AccessLevel.OWNER
+                || caller.uuid() == null
+                || !caller.uuid().equals(companion.ownerUuid())) {
+            return ToolResult.error("only the owner can direct a handoff between their companions");
+        }
+        Context context = context(companion);
+        if (context.error != null) return ToolResult.error(context.error);
+        return access.shareItems(
+                companion,
+                args.get("name").getAsString(),
+                args.get("item").getAsString(),
+                args.get("count").getAsInt());
     }
 
     private ToolResult teamStatus(CompanionEntity companion, JsonObject args) {
@@ -366,6 +421,14 @@ public final class CoordinationTools implements FeatureToolContributor {
                         "- Use assign_task only as the owner's leader, to hand one queueable task to a named teammate. It queues on that companion's normal queue and a refused call changes nothing.",
                         java.util.List.of(),
                         Cost.LOW);
+            case "share_items" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.TEAM,
+                        false,
+                        "- Use share_items when the owner asks this companion to give carried items to a sibling. Confirm receipt only after the actual pickup.",
+                        java.util.List.of(),
+                        Cost.MEDIUM);
             case "team_status" ->
                 new ToolMeta(
                         name,
@@ -410,6 +473,11 @@ public final class CoordinationTools implements FeatureToolContributor {
         static Context error(String message) {
             return new Context(null, null, null, 0L, message);
         }
+    }
+
+    @FunctionalInterface
+    private interface OwnerAction {
+        ToolResult run(CompanionEntity companion, Caller caller, JsonObject args);
     }
 
     @FunctionalInterface

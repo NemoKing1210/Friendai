@@ -51,14 +51,20 @@ public final class HandoffReceiveTask implements Task {
     @Override
     public TaskStatus tick(TaskContext c) {
         ticks++;
+        if (!run.targetId().equals(c.companion().getUUID())
+                || !run.toOwner().equals(c.companion().ownerUuid())) {
+            summary = "the receiving companion changed";
+            run.abandon(summary);
+            return TaskStatus.FAILED;
+        }
         if (run.abandoned()) {
-            // The giving companion never placed anything; the owner was already told, and so was this one.
             summary = run.reason().isEmpty() ? "the handoff stopped before the throw" : run.reason();
-            return TaskStatus.SUCCESS;
+            return TaskStatus.FAILED;
         }
         if (run.pending()) {
             if (ticks > WAIT_FOR_THROW_TICKS) {
                 summary = "the other companion never placed the items";
+                run.abandon(summary);
                 return TaskStatus.FAILED;
             }
             return TaskStatus.RUNNING;
@@ -108,7 +114,13 @@ public final class HandoffReceiveTask implements Task {
 
     @Override
     public void stop(TaskContext c) {
+        run.abandon("the receiving companion stopped before the throw");
         if (collector != null) collector.stop(c);
+    }
+
+    @Override
+    public void onTerminal(TaskContext c) {
+        stop(c);
     }
 
     /** The owners hear a receipt from an explicit chat line; the brain does not need a duplicate task event. */

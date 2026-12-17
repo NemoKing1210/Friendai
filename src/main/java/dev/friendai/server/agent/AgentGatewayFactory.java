@@ -54,21 +54,28 @@ public final class AgentGatewayFactory {
         plannerProfileName = cfg.activeProfile;
         plannerModel = profile == null ? "?" : profile.model;
         String selectedProfile = cfg.agent.planner;
-        if (selectedProfile != null && !selectedProfile.isBlank()) {
-            if (cfg.profiles.containsKey(selectedProfile)) {
-                try {
-                    planner = new LlmClient(
-                            ProviderRegistry.withBuiltins(transport),
-                            cfg.toLlmProfile(selectedProfile, System::getenv),
-                            streaming,
-                            timeout);
-                    plannerProfileName = selectedProfile;
-                    plannerModel = cfg.profiles.get(selectedProfile).model;
-                } catch (ConfigException e) {
-                    FriendaiMod.LOGGER.warn("The planner profile is unusable; the main profile plans instead");
-                }
-            } else {
-                FriendaiMod.LOGGER.warn("agent.planner names an unknown profile; the main profile plans instead");
+        boolean separateProfile = selectedProfile != null && !selectedProfile.isBlank();
+        if (separateProfile && !cfg.profiles.containsKey(selectedProfile)) {
+            FriendaiMod.LOGGER.warn("agent.planner names an unknown profile; the main profile plans instead");
+            separateProfile = false;
+        }
+        // The planner keeps its own exchange budget: its deadline is allowed to be longer than the chat request
+        // timeout, which must not cut a slow plan short.
+        Duration plannerTimeout = Duration.ofSeconds(cfg.agent.plannerTimeoutSec);
+        HttpTransport plannerTransport =
+                new HttpTransport(httpClient, plannerTimeout, 2, Duration.ofMillis(500), plannerTimeout);
+        String plannerProfile = separateProfile ? selectedProfile : cfg.activeProfile;
+        try {
+            planner = new LlmClient(
+                    ProviderRegistry.withBuiltins(plannerTransport),
+                    cfg.toLlmProfile(plannerProfile, System::getenv),
+                    null,
+                    plannerTimeout);
+            plannerProfileName = plannerProfile;
+            plannerModel = cfg.profiles.get(plannerProfile) == null ? "?" : cfg.profiles.get(plannerProfile).model;
+        } catch (ConfigException e) {
+            if (separateProfile) {
+                FriendaiMod.LOGGER.warn("The planner profile is unusable; the main profile plans instead");
             }
         }
         FriendaiMod.LOGGER.info(
@@ -82,7 +89,9 @@ public final class AgentGatewayFactory {
     }
 
     LlmGateway planner(CompanionSession session) {
-        return planner == null ? main(session) : planner;
+        LlmGateway override = session.gatewayOverride();
+        if (override != null) return override;
+        return planner == null ? current : planner;
     }
 
     UnaryOperator<String> redactor() {

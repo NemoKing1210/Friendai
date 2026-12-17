@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The shared, server-thread state of one accepted handoff while its two bodies act it out: the giving companion walks
+ * The shared, server-thread state of one authorized handoff while its two bodies act it out: the giving companion walks
  * over and places the offered quantity in the world, and the receiving companion collects exactly those drops.
  *
  * <p>The run is never persisted. Before {@link State#THROWN} nothing has left the giving bag through this path, so an
@@ -23,7 +23,10 @@ public final class HandoffRun {
 
     private static final int MAX_REASON = 160;
 
-    private final HandoffRequest offer;
+    private final UUID fromOwner;
+    private final UUID toOwner;
+    private final String item;
+    private final int count;
     private final UUID sourceId;
     private final UUID targetId;
 
@@ -36,11 +39,26 @@ public final class HandoffRun {
     private List<UUID> drops = List.of();
 
     public HandoffRun(HandoffRequest offer, UUID sourceId, UUID targetId) {
-        if (offer == null) throw new IllegalArgumentException("offer is required");
+        this(offer.fromOwner(), offer.toOwner(), offer.item(), offer.count(), sourceId, targetId);
+    }
+
+    /** The owner directed both companions, so this run needs no offer in the two-owner consent book. */
+    public static HandoffRun forTeammates(UUID owner, String item, int count, UUID sourceId, UUID targetId) {
+        return new HandoffRun(owner, owner, item, count, sourceId, targetId);
+    }
+
+    private HandoffRun(UUID fromOwner, UUID toOwner, String item, int count, UUID sourceId, UUID targetId) {
+        if (fromOwner == null || toOwner == null) throw new IllegalArgumentException("handoff owners are required");
         if (sourceId == null || targetId == null || sourceId.equals(targetId)) {
             throw new IllegalArgumentException("a handoff needs two different companions");
         }
-        this.offer = offer;
+        if (item == null || item.isBlank() || count < 1 || count > HandoffRequest.MAX_COUNT) {
+            throw new IllegalArgumentException("a handoff needs a valid item and count");
+        }
+        this.fromOwner = fromOwner;
+        this.toOwner = toOwner;
+        this.item = item;
+        this.count = count;
         this.sourceId = sourceId;
         this.targetId = targetId;
     }
@@ -52,7 +70,7 @@ public final class HandoffRun {
     public boolean commitThrow(List<UUID> dropIds, int thrown, double originX, double originY, double originZ) {
         if (state != State.PENDING || dropIds == null || dropIds.isEmpty() || thrown <= 0) return false;
         this.drops = List.copyOf(dropIds);
-        this.thrown = Math.min(thrown, offer.count());
+        this.thrown = Math.min(thrown, count);
         this.originX = originX;
         this.originY = originY;
         this.originZ = originZ;
@@ -116,13 +134,8 @@ public final class HandoffRun {
         return originZ;
     }
 
-    /** The owner-authorized offer this run acts out; it also carries the expiry the attempt started with. */
-    public HandoffRequest offer() {
-        return offer;
-    }
-
-    public UUID offerId() {
-        return offer.id();
+    public boolean betweenTeammates() {
+        return fromOwner.equals(toOwner);
     }
 
     public UUID sourceId() {
@@ -134,34 +147,18 @@ public final class HandoffRun {
     }
 
     public UUID fromOwner() {
-        return offer.fromOwner();
+        return fromOwner;
     }
 
     public UUID toOwner() {
-        return offer.toOwner();
+        return toOwner;
     }
 
     public String item() {
-        return offer.item();
+        return item;
     }
 
     public int count() {
-        return offer.count();
-    }
-
-    public String dimension() {
-        return offer.dimension();
-    }
-
-    public int x() {
-        return offer.x();
-    }
-
-    public int y() {
-        return offer.y();
-    }
-
-    public int z() {
-        return offer.z();
+        return count;
     }
 }

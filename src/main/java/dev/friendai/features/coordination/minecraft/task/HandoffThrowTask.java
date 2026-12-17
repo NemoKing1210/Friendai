@@ -41,8 +41,8 @@ public final class HandoffThrowTask implements Task {
     private static final double TOSS_SPEED = 0.5;
 
     private final HandoffRun run;
-    private final UUID targetId;
     private final BiPredicate<ServerLevel, ItemEntity> spawner;
+    private ItemMatcher matcher;
     private MoveHelper mover;
     private int ticks;
     private String summary = "";
@@ -53,11 +53,10 @@ public final class HandoffThrowTask implements Task {
 
     /** A runner that places the drop through an explicit seam; the product path always adds it to the world. */
     public HandoffThrowTask(HandoffRun run, CompanionEntity target, BiPredicate<ServerLevel, ItemEntity> spawner) {
-        if (run == null || target == null || spawner == null) {
+        if (run == null || target == null || spawner == null || !run.targetId().equals(target.getUUID())) {
             throw new IllegalArgumentException("a physical handoff needs a run, a receiver and a spawn rule");
         }
         this.run = run;
-        this.targetId = target.getUUID();
         this.spawner = spawner;
     }
 
@@ -68,6 +67,7 @@ public final class HandoffThrowTask implements Task {
 
     @Override
     public void start(TaskContext c) {
+        matcher = ItemMatcher.parse(run.item()).orElse(null);
         mover = new MoveHelper(1.0, THROW_REACH, false);
     }
 
@@ -84,20 +84,25 @@ public final class HandoffThrowTask implements Task {
             return TaskStatus.FAILED;
         }
         if (++ticks > MAX_TICKS) return abandon("the giving companion could not reach the meeting point in time");
-        CompanionEntity target = HandoffText.body(c, targetId);
-        if (target == null) return abandon("the receiving companion is not there any more");
-        ItemMatcher matcher = ItemMatcher.parse(run.item()).orElse(null);
-        if (matcher == null) return abandon("unknown item or tag: " + run.item());
-        int have = InventoryOps.count(source.inventory(), matcher);
-        if (have < run.count()) {
-            return abandon("the giving companion has only " + have + " " + run.item() + " now");
+        CompanionEntity target = HandoffText.body(c, run.targetId());
+        if (!run.sourceId().equals(source.getUUID()) || !run.fromOwner().equals(source.ownerUuid())) {
+            return abandon("the giving companion changed");
         }
+        if (target == null || !run.toOwner().equals(target.ownerUuid())) {
+            return abandon("the receiving companion is not there any more");
+        }
+        if (matcher == null) return abandon("unknown item or tag: " + run.item());
         if (source.distanceTo(target) > THROW_REACH) {
             MoveHelper.State state = mover.tick(c, target.position());
             if (state == MoveHelper.State.STUCK) return abandon("the giving companion cannot reach the receiver");
             return TaskStatus.RUNNING;
         }
+        if (!source.hasLineOfSight(target)) return abandon("a barrier blocks the throw to the other companion");
         source.facing().lookAt(target, 10);
+        int have = InventoryOps.count(source.inventory(), matcher);
+        if (have < run.count()) {
+            return abandon("the giving companion has only " + have + " " + run.item() + " now");
+        }
         if (!HandoffValidation.hasRoom(target.inventory(), source.inventory(), matcher, run.count())) {
             return abandon("the receiving companion has no room for the exact handoff");
         }
@@ -141,7 +146,9 @@ public final class HandoffThrowTask implements Task {
                 dev.friendai.foundation.diagnostics.LogEvents.INVENTORY_DELTA,
                 "handoff_thrown",
                 Map.of("item", run.item(), "thrown", Integer.toString(count), "drops", Integer.toString(ids.size())));
-        HandoffText.notifyOwners(c, run, "friendai.coordination.handoff_thrown", count, run.item());
+        if (!run.betweenTeammates()) {
+            HandoffText.notifyOwners(c, run, "friendai.coordination.handoff_thrown", count, run.item());
+        }
         return TaskStatus.SUCCESS;
     }
 
@@ -177,7 +184,12 @@ public final class HandoffThrowTask implements Task {
         if (run.pending()) run.abandon("the handoff was stopped before the throw");
     }
 
-    /** The owner hears the throw from an explicit chat line; the brain does not need a duplicate task event. */
+    @Override
+    public void onTerminal(TaskContext c) {
+        stop(c);
+    }
+
+    /** The handoff has its own receipts; the brain does not repeat the physical throw as a separate task event. */
     @Override
     public boolean emitsEvents() {
         return false;
@@ -190,7 +202,7 @@ public final class HandoffThrowTask implements Task {
 
     @Override
     public String debugStatus() {
-        return (mover == null ? "standing" : mover.debugStatus()) + ", elapsed=" + ticks + ", target=" + targetId;
+        return (mover == null ? "standing" : mover.debugStatus()) + ", elapsed=" + ticks + ", target=" + run.targetId();
     }
 
     @Override

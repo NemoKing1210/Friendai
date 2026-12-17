@@ -26,6 +26,21 @@ class HandoffRunTest {
     }
 
     @Test
+    void anAuthorizedTeammateHandoffTracksBothBodiesWithoutCreatingAnOffer() {
+        var run = HandoffRun.forTeammates(FROM, "minecraft:oak_log", 6, SOURCE, TARGET);
+        var drop = UUID.randomUUID();
+
+        assertTrue(run.betweenTeammates());
+        assertEquals(FROM, run.fromOwner());
+        assertEquals(FROM, run.toOwner());
+        assertEquals(SOURCE, run.sourceId());
+        assertEquals(TARGET, run.targetId());
+        assertTrue(run.commitThrow(List.of(drop), 6, 0, 0, 0));
+        assertEquals(List.of(drop), run.drops());
+        assertEquals(6, run.thrownCount());
+    }
+
+    @Test
     void aPendingRunRecordsNothingUntilTheThrow() {
         HandoffRun run = run();
         assertTrue(run.pending());

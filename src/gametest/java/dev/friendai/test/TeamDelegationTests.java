@@ -1,0 +1,356 @@
+package dev.friendai.test;
+
+import com.google.gson.JsonObject;
+import dev.friendai.agent.llm.model.LlmResponse;
+import dev.friendai.agent.llm.model.Message;
+import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ToolCall;
+import dev.friendai.agent.llm.model.Usage;
+import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
+import dev.friendai.execution.TaskDisposition;
+import dev.friendai.execution.TaskWorkResult;
+import dev.friendai.execution.queue.Job;
+import dev.friendai.execution.queue.JobQueue;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
+import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.server.runtime.ServerRuntime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+
+/** Crew talk, leader delegation, the team status view and a leader stop, isolated from the crew-order fixtures. */
+public class TeamDelegationTests {
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aTeammateMessageReachesTheNamedSiblingAndIsRateLimited(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-message", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(
+                second.created(),
+                "a second companion is admitted: " + second.reason().orElse("ok"));
+        CompanionEntity sibling = second.body().orElseThrow();
+        List<List<Message>> requests = java.util.Collections.synchronizedList(new ArrayList<>());
+        runtime.sessions().setGatewayOverride(sibling.companionId().orElseThrow(), (system, messages, tools) -> {
+            synchronized (requests) {
+                requests.add(new ArrayList<>(messages));
+            }
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+
+        for (int i = 1; i <= 6; i++) {
+            JsonObject args = new JsonObject();
+            args.addProperty("name", "Second");
+            args.addProperty("message", "crew-message-" + i);
+            args.addProperty("expects_reply", i == 1);
+            ToolResult sent = run(runtime, leader, "tell_teammate", args, owner);
+            h.assertFalse(sent.error(), "message " + i + ": " + sent.content());
+        }
+        JsonObject seventh = new JsonObject();
+        seventh.addProperty("name", "Second");
+        seventh.addProperty("message", "crew-message-7");
+        h.assertTrue(run(runtime, leader, "tell_teammate", seventh, owner).error(), "the window limits messages");
+        JsonObject unknown = new JsonObject();
+        unknown.addProperty("name", "Nobody");
+        unknown.addProperty("message", "hello");
+        h.assertTrue(run(runtime, leader, "tell_teammate", unknown, owner).error(), "an unknown name is refused");
+
+        h.succeedWhen(() -> {
+            synchronized (requests) {
+                h.assertTrue(
+                        requests.stream()
+                                .flatMap(List::stream)
+                                .anyMatch(message -> message.text().contains("crew-message-1")),
+                        "the first message reached the sibling: " + requests);
+            }
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void theLeaderDelegatesToTwoCompanionsQuietly(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "team-assign", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(
+                second.created(),
+                "a second companion is admitted: " + second.reason().orElse("ok"));
+        CompanionEntity sibling = second.body().orElseThrow();
+        var third = manager.create(owner, "Third");
+        h.assertTrue(
+                third.created(),
+                "a third companion is admitted: " + third.reason().orElse("ok"));
+        CompanionEntity other = third.body().orElseThrow();
+        BlockPos firstTarget = new BlockPos(6, 2, 6);
+        BlockPos secondTarget = new BlockPos(8, 2, 6);
+        h.setBlock(firstTarget, Blocks.BIRCH_LOG);
+        h.setBlock(secondTarget, Blocks.JUNGLE_LOG);
+        JsonObject inner = new JsonObject();
+        inner.addProperty("block", "minecraft:birch_log");
+        inner.addProperty("count", 1);
+        JsonObject assign = assignArgs("Second", "mine_blocks", inner);
+
+        h.assertTrue(run(runtime, sibling, "assign_task", assign, owner).error(), "a non-leader cannot assign work");
+        h.assertTrue(
+                run(runtime, leader, "assign_task", assignArgs("Nobody", "mine_blocks", inner), owner)
+                        .error(),
+                "an unknown teammate is refused");
+        ToolResult first = run(runtime, leader, "assign_task", assign, owner);
+        h.assertFalse(first.error(), "the leader assigns the first task: " + first.content());
+        JsonObject otherTarget = inner.deepCopy();
+        otherTarget.addProperty("block", "minecraft:jungle_log");
+        ToolResult secondTask =
+                run(runtime, leader, "assign_task", assignArgs("Third", "mine_blocks", otherTarget), owner);
+        h.assertFalse(secondTask.error(), "the leader assigns the second task: " + secondTask.content());
+        h.assertTrue(
+                sibling.executionCoordinator().queue().jobs().stream()
+                        .anyMatch(candidate -> "mine_blocks".equals(candidate.tool()) && !JobQueue.terminal(candidate)),
+                "the first sibling queued its job");
+        h.assertTrue(
+                other.executionCoordinator().queue().jobs().stream()
+                        .anyMatch(candidate -> "mine_blocks".equals(candidate.tool()) && !JobQueue.terminal(candidate)),
+                "the second sibling queued its job");
+        ToolResult status = run(runtime, leader, "team_status", new JsonObject(), owner);
+        h.assertFalse(status.error(), "team_status reads the plan: " + status.content());
+        h.assertTrue(status.content().contains("Second"), "the status names the first sibling: " + status.content());
+        h.assertTrue(status.content().contains("Third"), "the status names the second sibling: " + status.content());
+        h.assertTrue(status.content().contains("job #"), "the status names the running jobs: " + status.content());
+
+        TaskTrace.of(h, sibling.executionCoordinator(), sibling).succeedWhen(() -> {
+            sibling.executionCoordinator().tick();
+            other.executionCoordinator().tick();
+            var report = runtime.coordination().teamReport(owner.getUUID()).orElseThrow();
+            h.assertTrue(report.complete() && report.workers() == 2, "both assigned jobs finished");
+            h.assertTrue(h.getBlockState(firstTarget).isAir(), "the first sibling mined its block");
+            h.assertTrue(h.getBlockState(secondTarget).isAir(), "the second sibling mined its block");
+            ownerOnline.channel().flushOutbound();
+            boolean reported = ownerOnline.drainSystemMessages().stream()
+                    .anyMatch(message -> message.getContents() instanceof TranslatableContents text
+                            && text.getKey().startsWith("friendai.team.delegation_"));
+            h.assertFalse(reported, "routine delegated successes need not interrupt the owner");
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aLeaderStopStopsTheDelegatedJobs(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-stop-delegated", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(
+                second.created(),
+                "a second companion is admitted: " + second.reason().orElse("ok"));
+        CompanionEntity sibling = second.body().orElseThrow();
+        h.setBlock(new BlockPos(10, 2, 10), Blocks.OAK_LOG);
+        JsonObject inner = new JsonObject();
+        inner.addProperty("block", "minecraft:oak_log");
+        inner.addProperty("count", 1);
+
+        ToolResult assigned = run(runtime, leader, "assign_task", assignArgs("Second", "mine_blocks", inner), owner);
+        h.assertFalse(assigned.error(), assigned.content());
+        Job job = sibling.executionCoordinator().queue().jobs().stream()
+                .filter(candidate -> "mine_blocks".equals(candidate.tool()) && !JobQueue.terminal(candidate))
+                .findFirst()
+                .orElseThrow();
+        ToolResult stopped = run(runtime, leader, "stop", new JsonObject(), owner);
+        h.assertFalse(stopped.error(), stopped.content());
+        Job after = sibling.executionCoordinator().queue().job(job.id()).orElse(null);
+        h.assertTrue(
+                after == null || Job.TEAM_STOPPED.equals(after.result()),
+                "the leader stop closes the delegated job: after="
+                        + (after == null ? "removed" : after.state() + "/" + after.result()));
+        h.succeed();
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void delegatedAcquisitionVerifiesCarriedStockWithoutAnnouncingRoutineSuccess(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "team-obtain", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(
+                second.created(),
+                "a second companion is admitted: " + second.reason().orElse("ok"));
+        CompanionEntity sibling = second.body().orElseThrow();
+        sibling.inventory().setItem(0, new ItemStack(Items.BIRCH_LOG, 3));
+        JsonObject inner = new JsonObject();
+        inner.addProperty("item", "minecraft:birch_log");
+        inner.addProperty("count", 2);
+        JsonObject assign = assignArgs("Second", "obtain_item", inner);
+
+        h.assertTrue(run(runtime, sibling, "assign_task", assign, owner).error(), "a non-leader cannot assign work");
+        h.assertTrue(
+                run(runtime, leader, "assign_task", assignArgs("Nobody", "obtain_item", inner), owner)
+                        .error(),
+                "an unknown teammate is refused");
+        ToolResult assigned = run(runtime, leader, "assign_task", assign, owner);
+        h.assertFalse(assigned.error(), "the leader assigns one task: " + assigned.content());
+        Job job = sibling.executionCoordinator().queue().jobs().stream()
+                .filter(candidate -> "obtain_item".equals(candidate.tool()) && !JobQueue.terminal(candidate))
+                .findFirst()
+                .orElse(null);
+        h.assertTrue(job != null, "the assignment queued a job on the sibling");
+        ToolResult status = run(runtime, leader, "team_status", new JsonObject(), owner);
+        h.assertFalse(status.error(), "team_status reads the plan: " + status.content());
+        h.assertTrue(status.content().contains("Second"), "the status names the sibling: " + status.content());
+        h.assertTrue(status.content().contains("job #"), "the status names the running job: " + status.content());
+
+        TaskTrace.of(h, sibling.executionCoordinator(), sibling).succeedWhen(() -> {
+            sibling.executionCoordinator().tick();
+            var report = runtime.coordination().teamReport(owner.getUUID()).orElseThrow();
+            h.assertTrue(
+                    report.complete() && report.verified() == 2 && report.workers() == 1,
+                    "the successful acquisition verifies the assigned share without counting surplus");
+            var receipt = runtime.coordination().teamOutcomes(owner.getUUID()).getFirst();
+            h.assertTrue(
+                    receipt.evidence() == TaskWorkResult.Evidence.CARRIED,
+                    "stock in the worker's bag is carrying evidence");
+            ToolResult finished = run(runtime, leader, "team_status", new JsonObject(), owner);
+            h.assertTrue(
+                    finished.content().contains("2/2 minecraft:birch_log carried"),
+                    "the leader can still answer what the worker did: " + finished.content());
+            ownerOnline.channel().flushOutbound();
+            boolean reported = ownerOnline.drainSystemMessages().stream()
+                    .anyMatch(message -> message.getContents() instanceof TranslatableContents text
+                            && text.getKey().startsWith("friendai.team.delegation_"));
+            h.assertFalse(reported, "routine delegated success need not interrupt the owner");
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void savedTeamAssignmentHasQuietSuccessAndCanStillBeStopped(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-restored", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(second.created(), "a second companion is admitted");
+        CompanionEntity sibling = second.body().orElseThrow();
+        sibling.inventory().setItem(0, new ItemStack(Items.JUNGLE_LOG));
+        JsonObject inner = new JsonObject();
+        inner.addProperty("item", "minecraft:jungle_log");
+        inner.addProperty("count", 1);
+
+        ToolResult started = run(runtime, sibling, "obtain_item", inner, owner);
+        h.assertFalse(started.error(), started.content());
+        var queue = sibling.executionCoordinator().queue();
+        Job job = queue.jobs().stream()
+                .filter(candidate -> "obtain_item".equals(candidate.tool()) && !JobQueue.terminal(candidate))
+                .findFirst()
+                .orElseThrow();
+        // Recreate the world-load shape: the job still has its saved team token, with no in-memory TeamRun.
+        queue.tagTeam(job.id(), "restored-team-test");
+        var worker = sibling.companionId().orElseThrow();
+        String status =
+                run(runtime, leader, "team_status", new JsonObject(), owner).content();
+        h.assertTrue(
+                status.contains("Saved team plan") && status.contains("Second"),
+                "the saved assignment is still visible");
+        h.assertTrue(
+                runtime.coordination()
+                        .onTeamJobFinished(
+                                owner.getUUID(), worker, job.id(), TaskDisposition.SUCCESS, java.util.Optional.empty()),
+                "the stored assignment owns its success line");
+        h.assertFalse(
+                runtime.coordination()
+                        .onTeamJobFinished(
+                                owner.getUUID(), worker, job.id(), TaskDisposition.FAILED, java.util.Optional.empty()),
+                "a recovered failure can still reach the owner without an aggregate collector");
+        h.assertTrue(
+                runtime.coordination().stopTeamAssignments(owner.getUUID()),
+                "an owner stop finds the restored assignment");
+        Job after = queue.job(job.id()).orElse(null);
+        h.assertTrue(after == null || Job.TEAM_STOPPED.equals(after.result()), "the saved job actually stops");
+        h.succeed();
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void teammatesShareThroughAWorldDrop(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "crew-share", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity giver = manager.summon(owner);
+        CompanionEntity recipient = manager.create(owner, "Receiver").body().orElseThrow();
+        var giverSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(3.0, 2, 3.0));
+        giver.teleportTo(giverSpot.x, giverSpot.y, giverSpot.z);
+        var recipientSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(6.0, 2, 3.0));
+        recipient.teleportTo(recipientSpot.x, recipientSpot.y, recipientSpot.z);
+        giver.inventory().addItem(new ItemStack(Items.JUNGLE_LOG, 5));
+        var matcher = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                .orElseThrow();
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Receiver");
+        args.addProperty("item", "minecraft:jungle_log");
+        args.addProperty("count", 3);
+        ToolResult started = run(runtime, giver, "share_items", args, owner);
+        h.assertFalse(started.error(), started.content());
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(giver.inventory(), matcher), 5, "no immediate debit");
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(recipient.inventory(), matcher),
+                0,
+                "no immediate credit");
+        boolean[] sawDrop = {false};
+        TaskTrace.of(h, giver.executionCoordinator(), giver).succeedWhen(() -> {
+            giver.executionCoordinator().tick();
+            recipient.executionCoordinator().tick();
+            sawDrop[0] |= !h.getLevel()
+                    .getEntitiesOfClass(
+                            net.minecraft.world.entity.item.ItemEntity.class,
+                            giver.getBoundingBox().inflate(10),
+                            entity -> entity.getItem().is(Items.JUNGLE_LOG))
+                    .isEmpty();
+            h.assertTrue(sawDrop[0], "the transferred items existed in the world");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(recipient.inventory(), matcher),
+                    3,
+                    "the receiver collected its share");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(giver.inventory(), matcher),
+                    2,
+                    "the giver retained the remainder");
+        });
+    }
+
+    private static JsonObject assignArgs(String name, String tool, JsonObject inner) {
+        JsonObject args = new JsonObject();
+        args.addProperty("name", name);
+        args.addProperty("tool", tool);
+        args.addProperty("arguments", inner.toString());
+        return args;
+    }
+
+    private static ToolResult run(
+            ServerRuntime runtime, CompanionEntity body, String tool, JsonObject args, ServerPlayer owner) {
+        ToolCall call = new ToolCall("test-" + java.util.UUID.randomUUID(), tool, args, args.toString(), null);
+        return runtime.sessions()
+                .runTool(body, call, new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
+    }
+}

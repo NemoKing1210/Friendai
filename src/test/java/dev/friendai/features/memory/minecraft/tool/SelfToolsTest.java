@@ -96,7 +96,7 @@ class SelfToolsTest {
         assertTrue(call("set_companion_chatter", args("enabled", false), TRUSTED_CALLER)
                 .error());
         assertTrue(access.routineSpeech);
-        assertTrue(call("set_companion_chatter", args("enabled", "false"), OWNER_CALLER)
+        assertTrue(call("set_companion_chatter", args("enabled", "maybe"), OWNER_CALLER)
                 .error());
         assertTrue(access.routineSpeech);
         assertFalse(call("set_companion_chatter", args("enabled", false), OWNER_CALLER)

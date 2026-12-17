@@ -93,7 +93,6 @@ final class ShiftReporter {
                 .ifPresent(line -> {
                     brains.logFreeTime(FreeTimeLogEvents.report(
                             owner, companion.getUUID(), brains.logSession(owner), shift.planId(), line.key()));
-                    tell(owner, companion, line);
                 });
     }
 

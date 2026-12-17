@@ -6,20 +6,31 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Changed
+
+- Planning a hard order no longer gives up after a minute: the planner's deadline defaults to 400 seconds (adjustable up to 600) and covers the whole attempt, retries included. Your companion only falls back to planning the steps itself after that deadline passes.
+
 ## [0.252.0] - 2026-12-15
 
 ### Added
 
+- Companions talk face to face, acknowledge delegated work and answer each other's questions about what they are doing or carrying. You can ask them to share supplies, and they pass the actual dropped items in the world.
 - Ask a companion to stop routine reports or casual chatter and the whole crew will remember. They still answer when spoken to and speak up about important events or blockers.
 
 ### Changed
 
-- Teammates carry out successful delegated work quietly. Ask for the crew's progress to hear what each one actually gathered or delivered.
+- Teammates can talk through an assignment with each other. Routine success stays out of the owner’s chat. Ask for the crew's progress to hear what each one actually gathered or delivered.
 
 ### Fixed
 
 - A companion no longer calls out internal gear stages or promises to resume work when it ran out of time to answer.
 - Teammates no longer mark successful gathering as blocked or end another companion's ongoing free-time activity.
+
+## [0.251.0] - 2026-12-15
+
+### Added
+
+- Your companions can talk to each other now. The leader can send a short message to a named teammate, and it can hand one queued task to that teammate through its normal queue. Ask for a team status and the leader reports the crew, the running assignments and what each one verified. Messages are bounded and never cross owners, and the team plan's jobs carry a saved token, so a reload still groups them and a leader or crew stop cancels only that plan's work.
 
 ## [0.250.1] - 2026-12-15
 

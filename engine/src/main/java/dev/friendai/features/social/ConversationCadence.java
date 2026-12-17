@@ -32,6 +32,7 @@ public final class ConversationCadence {
     private int lastWorkAt = Integer.MIN_VALUE / 2;
     private int backoff;
     private boolean awaitingAnswer;
+    private boolean preferTeammate = true;
 
     public boolean maySpeak(Scene scene, int tick) {
         if (tick < nextAllowedAt || tick < lastOwnerAt + QUIET_AFTER_OWNER) {
@@ -65,6 +66,15 @@ public final class ConversationCadence {
     /** Keeps ambient conversation quiet after the companion itself delivered a line. */
     public void companionSpoke(int tick) {
         lastOwnerAt = tick;
+    }
+
+    public boolean prefersTeammate() {
+        return preferTeammate;
+    }
+
+    public void recordTopic(Scene scene, int tick, boolean ownerQuestion, boolean spokeToTeammate) {
+        recordLine(scene, tick, ownerQuestion, false);
+        preferTeammate = !spokeToTeammate;
     }
 
     public void recordLine(Scene scene, int tick, boolean question, boolean gotAnswer) {

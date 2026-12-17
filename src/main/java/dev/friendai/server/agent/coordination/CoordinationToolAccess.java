@@ -107,16 +107,24 @@ public final class CoordinationToolAccess implements CoordinationAccess {
     }
 
     @Override
-    public ToolResult tellTeammate(CompanionEntity sender, String targetName, String message) {
+    public ToolResult tellTeammate(CompanionEntity sender, String targetName, String message, boolean expectsReply) {
         return runtime()
-                .map(runtime -> runtime.coordination().tellTeammate(sender, targetName, message))
+                .map(runtime -> runtime.coordination().tellTeammate(sender, targetName, message, expectsReply))
                 .orElseGet(() -> ToolResult.error("the server runtime is not available"));
     }
 
     @Override
-    public ToolResult assignTask(CompanionEntity sender, String targetName, String tool, String argumentsJson) {
+    public ToolResult assignTask(
+            CompanionEntity sender, String targetName, String tool, String argumentsJson, String message) {
         return runtime()
-                .map(runtime -> runtime.coordination().assignTask(sender, targetName, tool, argumentsJson))
+                .map(runtime -> runtime.coordination().assignTask(sender, targetName, tool, argumentsJson, message))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
+    public ToolResult shareItems(CompanionEntity sender, String targetName, String item, int count) {
+        return runtime()
+                .map(runtime -> runtime.coordination().shareItems(sender, targetName, item, count))
                 .orElseGet(() -> ToolResult.error("the server runtime is not available"));
     }
 

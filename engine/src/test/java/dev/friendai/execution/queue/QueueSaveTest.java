@@ -249,6 +249,58 @@ class QueueSaveTest {
     }
 
     @Test
+    void roundTripsTheTeamTokenAcrossStateChangesAndReload() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long jobId = queue.addDirect(new QueuedStep(
+                        "mine_blocks",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.STOP_PLAN,
+                        1,
+                        List.of()))
+                .id();
+        queue.tagTeam(jobId, "owner-plan-1");
+        queue.markRunning(jobId);
+        queue.finish(jobId, "mined one log");
+
+        Job restored = QueueSave.decode(QueueSave.encode(queue, 0), QueueLimits.DEFAULTS)
+                .orElseThrow()
+                .queue()
+                .job(jobId)
+                .orElseThrow();
+
+        assertEquals("owner-plan-1", restored.team(), "the token survives a state change and a reload");
+        assertEquals(JobState.DONE, restored.state());
+    }
+
+    @Test
+    void anOlderQueueWithoutTeamReadsAsOrdinaryWork() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long jobId = queue.addDirect(new QueuedStep(
+                        "mine_blocks",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.STOP_PLAN,
+                        1,
+                        List.of()))
+                .id();
+        JsonObject encoded = QueueSave.encode(queue, 0);
+        encoded.getAsJsonArray("jobs").get(0).getAsJsonObject().remove("team");
+
+        Job restored = QueueSave.decode(encoded, QueueLimits.DEFAULTS)
+                .orElseThrow()
+                .queue()
+                .job(jobId)
+                .orElseThrow();
+
+        assertEquals("", restored.team());
+    }
+
+    @Test
     void roundTripsSelectedBranchAndMidLoopCursorWithoutReplayingPendingAction() {
         PlanDefinition definition = new PlanDefinition(List.of(new PlanNode.Conditional(
                 new Guard.FluidAhead(),

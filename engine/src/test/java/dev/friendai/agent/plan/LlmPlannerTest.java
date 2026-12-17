@@ -143,34 +143,22 @@ class LlmPlannerTest {
     }
 
     @Test
-    void aCallThatOutlivesThePlannerDeadlineIsRetried() throws Exception {
+    void aCallThatOutlivesTheWholeDeadlineIsNotSentAgain() {
         ScriptedGateway slow = new ScriptedGateway();
         CompletableFuture<LlmResponse> abandoned = slow.pending();
         slow.enqueue(GOOD);
         List<LlmPlanner.Event> events = new ArrayList<>();
-        AtomicInteger sends = new AtomicInteger();
-        AtomicBoolean previousWasCancelled = new AtomicBoolean();
-        LlmPlanner retrying = new LlmPlanner(
-                () -> {
-                    if (sends.getAndIncrement() == 1) previousWasCancelled.set(abandoned.isCancelled());
-                    return slow;
-                },
-                text -> text,
-                1,
-                12,
-                8192,
-                49152,
-                2,
-                events::add);
+        LlmPlanner once = new LlmPlanner(() -> slow, text -> text, 1, 12, 8192, 49152, 2, events::add);
 
-        PlanProposal proposal = retrying.propose(input()).get(5, TimeUnit.SECONDS);
+        ExecutionException error = assertThrows(
+                ExecutionException.class, () -> once.propose(input()).get(5, TimeUnit.SECONDS));
 
-        assertEquals("r", proposal.rationale());
-        assertEquals(2, slow.jsonRequests.size(), "a passed deadline is sent once more");
+        PlanFailure failure = ((PlannerException) error.getCause()).failure();
+        assertEquals(PlanFailure.Code.TIMEOUT, failure.code());
+        assertEquals(1, slow.jsonRequests.size(), "the deadline covers the whole consultation, so it is not re-sent");
         assertTrue(abandoned.isDone(), "the deadline settles the abandoned request");
-        assertTrue(previousWasCancelled.get(), "the old provider request was cancelled before the next send");
         assertEquals(PlanFailure.Code.TIMEOUT, events.getFirst().failure().code());
-        assertEquals("transport-retry", events.getFirst().disposition());
+        assertEquals("given up", events.getFirst().disposition());
     }
 
     @Test

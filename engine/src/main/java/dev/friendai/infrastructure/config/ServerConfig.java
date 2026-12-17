@@ -149,7 +149,11 @@ public class ServerConfig {
          */
         public int plannerRetries = 2;
 
-        public int plannerTimeoutSec = 40;
+        /**
+         * One deadline for the whole planner consultation, every send attempt included. The planner keeps its own
+         * HTTP exchange budget, so this may be longer than {@code brain.requestTimeoutSec}.
+         */
+        public int plannerTimeoutSec = 400;
         /** auto plans complex or explicit orders and troubled plans; off never asks; always asks for every order. */
         public String plannerMode = "auto";
     }
@@ -516,7 +520,7 @@ public class ServerConfig {
         }
         agent.maxReplans = clamp(problems, "agent.maxReplans", agent.maxReplans, 0, 10);
         agent.goalTickSec = clamp(problems, "agent.goalTickSec", agent.goalTickSec, 10, 600);
-        agent.plannerTimeoutSec = clamp(problems, "agent.plannerTimeoutSec", agent.plannerTimeoutSec, 5, 120);
+        agent.plannerTimeoutSec = clamp(problems, "agent.plannerTimeoutSec", agent.plannerTimeoutSec, 5, 600);
         agent.plannerRetries = clamp(problems, "agent.plannerRetries", agent.plannerRetries, 1, 4);
         String plannerMode =
                 agent.plannerMode == null ? "" : agent.plannerMode.strip().toLowerCase(Locale.ROOT);

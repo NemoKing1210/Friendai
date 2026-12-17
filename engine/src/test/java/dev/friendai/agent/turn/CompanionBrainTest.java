@@ -1473,6 +1473,81 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aCrewQuestionReadsCurrentFactsAndAnswersOnceWithoutOwnerAuthority() {
+        tools.offers("get_inventory", "queue_show", "team_status", "tell_teammate", "assign_task", "share_items");
+        gateway.enqueue(text("I heard you."));
+        brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "private owner detail", BrainEvent.Source.VOICE));
+
+        var question = new BrainEvent.TeammateSaid(
+                new dev.friendai.foundation.companion.CompanionId(GUEST), "Ada", "Do you have any logs?", 42, true);
+        CompletableFuture<LlmResponse> reply = gateway.enqueuePending();
+        gateway.enqueue(calls(
+                "I'll tell the owner too.",
+                call("answer", "tell_teammate"),
+                call("again", "tell_teammate"),
+                call("share", "share_items")));
+        brain.post(question);
+
+        assertEquals(Optional.of(question), brain.activeTeammateQuestion());
+        var firstCrewRequest = gateway.requests.get(1);
+        assertEquals(
+                Set.of("get_inventory", "queue_show", "team_status", "tell_teammate"),
+                Set.copyOf(toolNames(firstCrewRequest)));
+        assertFalse(firstCrewRequest.messages().stream()
+                .anyMatch(message -> message.text().contains("private owner detail")));
+
+        reply.complete(calls("", call("read", "get_inventory"), call("forged", "assign_task")));
+
+        assertEquals(List.of("get_inventory", "tell_teammate"), tools.executed);
+        assertEquals(3, gateway.requests.size(), "one read and one answer request");
+        assertEquals(List.of("tell_teammate"), toolNames(gateway.requests.getLast()));
+        assertTrue(gateway.requests.getLast().messages().stream()
+                .anyMatch(message ->
+                        "read".equals(message.toolCallId()) && message.text().contains("ok get_inventory")));
+        assertEquals(List.of("I heard you."), speaker.said, "crew talk cannot narrate to the owner");
+        assertTrue(brain.activeTeammateQuestion().isEmpty());
+    }
+
+    @Test
+    void aCrewOpeningIsOneShortDirectedTurnAndCanBeMuted() {
+        var chatter = new java.util.concurrent.atomic.AtomicBoolean(true);
+        brain.setAllowRoutineSpeech(chatter::get);
+        tools.offers("tell_teammate", "get_inventory");
+        var opening = new BrainEvent.TeammateOpening(
+                new dev.friendai.foundation.companion.CompanionId(GUEST), "Ada", "Ask about the tools.");
+        CompletableFuture<LlmResponse> reply = gateway.enqueuePending();
+        brain.post(opening);
+
+        assertEquals(Optional.of(opening), brain.activeTeammateOpening());
+        assertEquals(List.of("tell_teammate"), toolNames(gateway.requests.getFirst()));
+        reply.complete(calls("", call("greeting", "tell_teammate"), call("second-message", "tell_teammate")));
+
+        assertEquals(List.of("tell_teammate"), tools.executed);
+        assertEquals(1, gateway.requests.size());
+        assertTrue(brain.activeTeammateOpening().isEmpty());
+        assertTrue(speaker.said.isEmpty());
+
+        chatter.set(false);
+        brain.post(opening);
+        assertEquals(1, gateway.requests.size(), "a muted opener does not spend a provider request");
+    }
+
+    @Test
+    void aCrewAnswerIsPassiveAndIsKeptOutOfPublicDialogue() {
+        brain.post(new BrainEvent.TeammateSaid(
+                new dev.friendai.foundation.companion.CompanionId(GUEST), "Ada", "I have three logs.", 43, false));
+        assertTrue(gateway.requests.isEmpty(), "an answer cannot open another crew turn");
+
+        gateway.enqueue(text("Sure."));
+        brain.post(said("Do we have supplies?"));
+        assertFalse(gateway.requests.getFirst().system().contains("I have three logs."));
+
+        gateway.enqueue(text("I'll check what we can use."));
+        brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "What did Ada say?", BrainEvent.Source.VOICE));
+        assertTrue(gateway.requests.getLast().system().contains("I have three logs."));
+    }
+
+    @Test
     void quietPreferenceSuppressesAnInFlightSocialReplyButAnswersThePlayer() {
         var chatter = new java.util.concurrent.atomic.AtomicBoolean(true);
         brain.setAllowRoutineSpeech(chatter::get);

@@ -67,6 +67,7 @@
 			"dev.friendai.test.BrewingTests",
 			"dev.friendai.test.TerrainMapTests",
 			"dev.friendai.test.CompanionCoordinationTests",
+			"dev.friendai.test.TeamDelegationTests",
 			"dev.friendai.test.CombatTests",
 			"dev.friendai.test.ThreatClassificationTests",
 			"dev.friendai.test.CombatMechanicsTests",

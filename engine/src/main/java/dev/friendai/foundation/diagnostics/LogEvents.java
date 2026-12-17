@@ -7,6 +7,7 @@ import java.util.List;
  * kind of record adds a constant here and a row to the log README in the same change.
  */
 public final class LogEvents {
+    public static final String TEAM_REPORT = "team.report";
     public static final String TURN_START = "turn.start";
     public static final String TURN_END = "turn.end";
     public static final String EVENT_DROPPED = "event.dropped";

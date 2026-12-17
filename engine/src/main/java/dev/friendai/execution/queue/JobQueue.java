@@ -415,7 +415,8 @@ public final class JobQueue {
                         target.creativeSensitive(),
                         target.diagnostic(),
                         target.queuedTick(),
-                        target.queuedDistance()));
+                        target.queuedDistance(),
+                        target.team()));
         return Result.ok("inserted prerequisite #" + id + " before #" + beforeId);
     }
 
@@ -590,7 +591,8 @@ public final class JobQueue {
                         old.creativeSensitive(),
                         old.diagnostic(),
                         old.queuedTick(),
-                        old.queuedDistance()));
+                        old.queuedDistance(),
+                        old.team()));
     }
     /** Returns a job that was running when the world saved, but has no live task, to the pending pool. */
     public void requeue(long id) {
@@ -675,6 +677,14 @@ public final class JobQueue {
         return Result.ok("moved #" + jobId + " before #" + beforeJobId);
     }
 
+    /** Tags one queued job with its team plan token; every later state change keeps it. */
+    public Result tagTeam(long id, String team) {
+        Job job = jobs.get(id);
+        if (job == null) return Result.error("unknown job #" + id);
+        jobs.put(id, job.withTeam(team));
+        return Result.ok("tagged #" + id);
+    }
+
     public Result setPriority(long id, int priority) {
         Job job = jobs.get(id);
         if (job == null) return Result.error("unknown job #" + id);
@@ -701,7 +711,8 @@ public final class JobQueue {
                         job.creativeSensitive(),
                         job.diagnostic(),
                         job.queuedTick(),
-                        job.queuedDistance()));
+                        job.queuedDistance(),
+                        job.team()));
         return Result.ok("#" + id + " priority is now " + priority);
     }
 
@@ -745,7 +756,8 @@ public final class JobQueue {
                                 job.creativeSensitive(),
                                 job.diagnostic(),
                                 job.queuedTick(),
-                                job.queuedDistance()));
+                                job.queuedDistance(),
+                                job.team()));
         return Result.ok("plan #" + planId + " priority is now " + priority);
     }
 
@@ -789,7 +801,8 @@ public final class JobQueue {
                         creativeSensitive,
                         job.diagnostic(),
                         job.queuedTick(),
-                        job.queuedDistance()));
+                        job.queuedDistance(),
+                        job.team()));
         syncPendingAction(id, args, principal, creativeSensitive);
         return Result.ok("updated #" + id);
     }
@@ -997,7 +1010,8 @@ public final class JobQueue {
                 j.creativeSensitive(),
                 j.diagnostic(),
                 j.queuedTick(),
-                j.queuedDistance());
+                j.queuedDistance(),
+                j.team());
     }
 
     public Result cancelPlan(long planId) {

@@ -17,6 +17,7 @@ import dev.friendai.features.social.TopicRing;
 import dev.friendai.features.social.TopicTaste;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.foundation.diagnostics.LogKind;
+import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -235,9 +236,10 @@ public final class SocialDirector {
             if (runtime.freeTime().state(owner).on()) {
                 continue;
             }
-            // Nothing to report: the companion may open a subject of its own, in the owner's own language.
-            boolean mayAsk = pace.mayAskQuestion();
-            TopicCandidate topic = nextTopic(runtime, owner, mayAsk);
+            CompanionEntity listener =
+                    pace.prefersTeammate() ? idleListener(runtime, companion, player, companions, hearing) : null;
+            boolean mayAsk = listener != null || pace.mayAskQuestion();
+            TopicCandidate topic = nextTopic(runtime, owner, mayAsk, listener == null);
             if (topic == null) {
                 continue;
             }
@@ -246,14 +248,16 @@ public final class SocialDirector {
             TopicRing ring = topicRing(owner);
             ring.remember(topic.id());
             persist(owner);
-            runtime.sessions()
-                    .post(
-                            owner,
-                            companion.companionId().orElse(null),
-                            new BrainEvent.SocialOpening(
-                                    BrainEvent.SocialOpening.Urgency.ORDINARY, List.of(), topic.text(), asks));
-            // A question waits for the owner to speak; an ignored one backs the next line off.
-            pace.recordLine(scene, (int) now, asks, false);
+            BrainEvent opening = listener == null
+                    ? new BrainEvent.SocialOpening(
+                            BrainEvent.SocialOpening.Urgency.ORDINARY, List.of(), topic.text(), asks)
+                    : new BrainEvent.TeammateOpening(
+                            listener.companionId().orElseThrow(),
+                            listener.getName().getString(),
+                            topic.text());
+            runtime.sessions().post(owner, companion.companionId().orElse(null), opening);
+            // Only a question to the owner waits for an owner answer.
+            pace.recordTopic(scene, (int) now, listener == null && asks, listener != null);
             activityOf(owner).line(false);
         }
     }
@@ -323,18 +327,48 @@ public final class SocialDirector {
         }
     }
 
+    private static CompanionEntity idleListener(
+            ServerRuntime runtime,
+            CompanionEntity speaker,
+            ServerPlayer player,
+            Iterable<CompanionEntity> companions,
+            int hearing) {
+        CompanionEntity nearest = null;
+        double best = Double.POSITIVE_INFINITY;
+        for (CompanionEntity candidate : companions) {
+            if (!speaker.ownerUuid().equals(candidate.ownerUuid())
+                    || !CompanionSpeaker.canHearTeammate(speaker, candidate, hearing)
+                    || !free(player, candidate)
+                    || candidate.companionId().isEmpty()
+                    || runtime.sessions()
+                            .brainOf(candidate.companionId().orElseThrow())
+                            .map(dev.friendai.agent.turn.CompanionBrain::hasPendingWork)
+                            .orElse(false)) {
+                continue;
+            }
+            double distance = speaker.distanceToSqr(candidate);
+            if (distance < best) {
+                best = distance;
+                nearest = candidate;
+            }
+        }
+        return nearest;
+    }
+
     /**
      * The next subject to raise: a grounded fact the ring has not used, else a neutral question from the bank. The
      * identity is committed by the caller only when the event is actually posted; choosing alone changes nothing.
      */
-    private TopicCandidate nextTopic(ServerRuntime runtime, UUID owner, boolean allowQuestion) {
+    private TopicCandidate nextTopic(ServerRuntime runtime, UUID owner, boolean allowQuestion, boolean allowGrounded) {
         String language = runtime.memory().book(owner).ownerLanguage(owner).orElse(null);
         TopicRing ring = topicRing(owner);
         TopicTaste learned = tasteOf(owner);
-        List<TopicCandidate> grounded =
-                TopicCandidates.allowed(groundedTopics(runtime, owner), ring, language, allowQuestion);
-        if (!grounded.isEmpty()) {
-            return preferTaste(grounded, learned);
+        if (allowGrounded) {
+            List<TopicCandidate> grounded =
+                    TopicCandidates.allowed(groundedTopics(runtime, owner), ring, language, allowQuestion);
+            if (!grounded.isEmpty()) {
+                return preferTaste(grounded, learned);
+            }
         }
         List<TopicCandidate> bank = new ArrayList<>();
         for (String opener : TopicBank.forLanguage(language)) {

@@ -179,7 +179,7 @@ Una solicitud compleja, una petición explícita de plan, un plan con problemas,
 | `planner` | ninguno | Nombre de un perfil para la planificación; vacío usa el perfil activo. |
 | `plannerMode` | `auto` | `auto` planifica un pedido complejo o pedido explícitamente, un plan con problemas, un objetivo pendiente y un turno de tiempo libre; `off` no consulta al planificador por ningún motivo, y el tiempo libre usa su alternativa determinista; `always` consulta por cada pedido accionable (para diagnóstico). |
 | `plannerRetries` | `2` | Envíos totales al planificador (1–4). Un plan rechazado no se reenvía; un fallo de transporte dentro de un envío lo sigue reintentando la capa HTTP. |
-| `plannerTimeoutSec` | `20` | Cuánto puede tardar una llamada al planificador (5–120). |
+| `plannerTimeoutSec` | `400` | Un plazo para toda la consulta al planificador, reintentos incluidos (5–600). El planificador tiene su propio presupuesto HTTP, así que puede durar más que `brain.requestTimeoutSec`. |
 
 ## Comercio
 
