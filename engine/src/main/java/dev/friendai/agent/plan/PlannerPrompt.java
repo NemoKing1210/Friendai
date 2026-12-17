@@ -17,7 +17,9 @@ public final class PlannerPrompt {
                 + "- Conditions use a type field. Example: {\"type\":\"not\",\"condition\":{\"type\":\"has_item\",\"item\":\"minecraft:oak_log\",\"count\":16}}. all_of/any_of use {\"type\":\"all_of\",\"conditions\":[condition,...]} with 1..8 children.\n"
                 + "- Other existing conditions include inventory_space, health_at_least, owner_within, block_within, dimension, block_in_front, biome, fluid_ahead, distance_travelled and time_elapsed. Nesting is limited to 8.\n"
                 + "- Keep the worst-case action count within the supplied queue limit; normalized plans are limited to 49152 characters and each args object to 8192 characters. Every repeat needs a cap.\n"
-                + "- Cover the whole objective in one plan. Each step is one tool call, so use a composite tool once (obtain_items, mine_blocks with a count, craft_item with a count) instead of one step per item. Do not split one materials run across steps.\n"
+                + "- Plan one bounded stage of the objective at a time: the smallest next chunk that ends at a result the world can check, not the whole objective in one plan. Later stages are planned after this one is verified. Each step is one tool call, so use a composite tool once (obtain_items, mine_blocks with a count, craft_item with a count) instead of one step per item. Do not split one materials run across steps.\n"
+                + "- Name the stage this plan completes with \"stage\": {\"objective\": \"one short sentence\", \"done_when\": <condition>}. done_when uses one of has_item, inventory_space, handed_over, picked_up, possesses, delivered, block_at, block_within or dimension (or all_of/any_of/not of them). The stage advances only when the world confirms that condition.\n"
+                + "- When the next stage cannot be planned from the facts given (missing tool, unknown place, needs the owner's decision), answer with {\"blocker\": \"what is missing\"} and no steps instead of guessing.\n"
                 + "- For an owner order with several finished items, use one obtain_items action for the batch; set each count to the owner share plus the number the companion must retain. Then queue one give_items action per exact item for the authenticated owner, with count, retain and strict=true.\n"
                 + "- Goal criteria cover each requested item, quantity, recipient and retained count. A handover drop is not proof that the owner picked it up.\n"
                 + "- Prefer obtain_item over hand-written gathering chains.\n"
@@ -67,6 +69,13 @@ public final class PlannerPrompt {
             for (Criterion c : in.goal().criteria()) {
                 out.append("- ").append(c.text()).append('\n');
             }
+        }
+        if (in.goal().stage() != null) {
+            out.append("Current stage: ")
+                    .append(in.goal().stage().objective())
+                    .append(" (done when: ")
+                    .append(in.goal().stage().doneWhen().describe())
+                    .append(")\n");
         }
         out.append("World:\n").append(in.world()).append('\n');
         if (!in.dialogue().isEmpty()) {

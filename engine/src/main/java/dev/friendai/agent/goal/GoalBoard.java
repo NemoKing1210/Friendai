@@ -292,6 +292,46 @@ public final class GoalBoard {
         }
     }
 
+    /**
+     * Records the bounded stage the goal is working on. A live goal only: a finished or unknown goal is not touched.
+     */
+    public boolean setStage(long goalId, GoalStage stage) {
+        Optional<Goal> found = find(goalId);
+        if (found.isEmpty()) return false;
+        replace(found.get().withStage(stage));
+        return true;
+    }
+
+    /**
+     * Clears the goal's stage when its done condition is confirmed by live facts. A false or unknown answer keeps the
+     * stage exactly as it was, so a failed check never advances a goal to the next stage.
+     */
+    public boolean advanceStage(long goalId, GuardFacts facts) {
+        Optional<Goal> found = find(goalId);
+        if (found.isEmpty() || found.get().stage() == null || facts == null) return false;
+        if (found.get().stage().doneWhen().evaluate(facts) != dev.friendai.execution.queue.Guard.Truth.TRUE) {
+            return false;
+        }
+        replace(found.get().withStage(null));
+        return true;
+    }
+
+    /**
+     * Blocks a goal with a bounded reason the planner reported: automatic nudges stop until the owner resumes it, and
+     * the reason stays as the latest lesson for the prompt.
+     */
+    public boolean block(long goalId, String reason) {
+        Optional<Goal> found = find(goalId);
+        if (found.isEmpty() || found.get().status().terminal()) return false;
+        String cleaned = clean(reason, MAX_LESSON_TEXT);
+        Goal blocked = found.get().withStatus(GoalStatus.BLOCKED);
+        replace(blocked);
+        if (!cleaned.isEmpty()) {
+            addLesson(goalId, "blocked: " + cleaned);
+        }
+        return true;
+    }
+
     /** Spends one replan; returns false and blocks the goal when the budget is already used up. */
     public boolean recordReplan(long goalId) {
         Optional<Goal> found = find(goalId);

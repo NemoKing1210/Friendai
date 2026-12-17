@@ -12,6 +12,8 @@ import java.util.List;
  *     ends: completion is proved at those places, not at any block that happens to match
  * @param planOwner the companion whose own queue holds {@code planId}, or null for a link recorded before the owner
  *     was kept: plan ids are counted per companion queue, so the number alone does not say which body runs it
+ * @param stage the bounded stage the goal is working on, or null when it has none; a verified stage is cleared so the
+ *     next plan names the next stage
  */
 public record Goal(
         long id,
@@ -26,7 +28,8 @@ public record Goal(
         long deadlineTick,
         String order,
         List<OrderIntent.BuildNeed> sites,
-        CompanionId planOwner) {
+        CompanionId planOwner,
+        GoalStage stage) {
     public Goal {
         criteria = List.copyOf(criteria);
         lessons = List.copyOf(lessons);
@@ -36,6 +39,38 @@ public record Goal(
                 ? List.of()
                 : List.copyOf(
                         sites.stream().filter(OrderIntent.BuildNeed::hasSite).toList());
+    }
+
+    /** A goal recorded before stages existed. */
+    public Goal(
+            long id,
+            String text,
+            List<Criterion> criteria,
+            GoalStatus status,
+            long planId,
+            int replans,
+            List<String> lessons,
+            long createdTick,
+            boolean background,
+            long deadlineTick,
+            String order,
+            List<OrderIntent.BuildNeed> sites,
+            CompanionId planOwner) {
+        this(
+                id,
+                text,
+                criteria,
+                status,
+                planId,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                sites,
+                planOwner,
+                null);
     }
 
     /** A goal whose plan link does not name its owner, as every record kept before the owner existed. */
@@ -65,6 +100,7 @@ public record Goal(
                 deadlineTick,
                 order,
                 sites,
+                null,
                 null);
     }
 
@@ -81,7 +117,21 @@ public record Goal(
             boolean background,
             long deadlineTick,
             String order) {
-        this(id, text, criteria, status, planId, replans, lessons, createdTick, background, deadlineTick, order, null);
+        this(
+                id,
+                text,
+                criteria,
+                status,
+                planId,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                null,
+                null,
+                null);
     }
 
     /**
@@ -103,7 +153,7 @@ public record Goal(
             List<String> lessons,
             long createdTick,
             boolean background) {
-        this(id, text, criteria, status, planId, replans, lessons, createdTick, background, 0L, "", null);
+        this(id, text, criteria, status, planId, replans, lessons, createdTick, background, 0L, "", null, null, null);
     }
 
     /** A goal recorded before the original order was carried. */
@@ -118,7 +168,21 @@ public record Goal(
             long createdTick,
             boolean background,
             long deadlineTick) {
-        this(id, text, criteria, status, planId, replans, lessons, createdTick, background, deadlineTick, "", null);
+        this(
+                id,
+                text,
+                criteria,
+                status,
+                planId,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                "",
+                null,
+                null,
+                null);
     }
 
     Goal withText(String t) {
@@ -135,7 +199,8 @@ public record Goal(
                 deadlineTick,
                 order,
                 sites,
-                planOwner);
+                planOwner,
+                stage);
     }
 
     Goal withCriteria(List<Criterion> c) {
@@ -152,7 +217,8 @@ public record Goal(
                 deadlineTick,
                 order,
                 sites,
-                planOwner);
+                planOwner,
+                stage);
     }
 
     Goal withStatus(GoalStatus s) {
@@ -169,7 +235,8 @@ public record Goal(
                 deadlineTick,
                 order,
                 sites,
-                planOwner);
+                planOwner,
+                stage);
     }
 
     /** The same goal carrying a plan number whose owning body is unknown; an old link is cleared with it. */
@@ -192,7 +259,8 @@ public record Goal(
                 deadlineTick,
                 order,
                 sites,
-                p <= 0 ? null : owner);
+                p <= 0 ? null : owner,
+                stage);
     }
 
     Goal withReplans(int r) {
@@ -209,7 +277,8 @@ public record Goal(
                 deadlineTick,
                 order,
                 sites,
-                planOwner);
+                planOwner,
+                stage);
     }
 
     Goal withLessons(List<String> l) {
@@ -226,7 +295,8 @@ public record Goal(
                 deadlineTick,
                 order,
                 sites,
-                planOwner);
+                planOwner,
+                stage);
     }
 
     /** The same goal with the build places its current plan will place, replacing any earlier ones. */
@@ -244,7 +314,8 @@ public record Goal(
                 deadlineTick,
                 order,
                 places,
-                planOwner);
+                planOwner,
+                stage);
     }
 
     Goal withDeadline(long tick) {
@@ -261,6 +332,26 @@ public record Goal(
                 tick,
                 order,
                 sites,
-                planOwner);
+                planOwner,
+                stage);
+    }
+
+    /** The same goal working on {@code next}, or with no stage when it is null. */
+    public Goal withStage(GoalStage next) {
+        return new Goal(
+                id,
+                text,
+                criteria,
+                status,
+                planId,
+                replans,
+                lessons,
+                createdTick,
+                background,
+                deadlineTick,
+                order,
+                sites,
+                planOwner,
+                next);
     }
 }

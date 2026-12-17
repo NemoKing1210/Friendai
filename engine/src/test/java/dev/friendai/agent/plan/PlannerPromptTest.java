@@ -88,12 +88,31 @@ class PlannerPromptTest {
     }
 
     @Test
-    void systemPromptAsksForTheWholeObjectiveInOnePlan() {
+    void systemPromptAsksForOneBoundedStageWithATypedResult() {
         String system = PlannerPrompt.system();
-        assertTrue(system.contains("Cover the whole objective in one plan"), system);
+        assertTrue(system.contains("Plan one bounded stage of the objective at a time"), system);
+        assertFalse(system.contains("Cover the whole objective in one plan"), "whole-objective plans are gone");
+        assertTrue(system.contains("\"stage\": {\"objective\""), system);
+        assertTrue(system.contains("\"done_when\""), system);
+        assertTrue(system.contains("{\"blocker\": \"what is missing\"}"), system);
         assertTrue(system.contains("use a composite tool once"), system);
         assertTrue(system.contains("Do not split one materials run across steps."), system);
         assertFalse(system.contains("Keep the plan short and concrete"), "the short-plan advice is gone");
+    }
+
+    @Test
+    void theCurrentStageIsShownToThePlannerWhenTheGoalHasOne() {
+        dev.friendai.agent.goal.GoalStage stage = new dev.friendai.agent.goal.GoalStage(
+                "carry 3 iron ingots", new dev.friendai.execution.queue.Guard.HasItem("minecraft:iron_ingot", 3));
+        PlannerInput in = PlannerInput.promptOnly(
+                goal().withStage(stage), "Position: 1 2 3", "- jump {}", "", Optional.empty(), List.of(), "");
+        String user = PlannerPrompt.user(in, text -> text);
+        assertTrue(user.contains("Current stage: carry 3 iron ingots (done when: 3 minecraft:iron_ingot)"), user);
+
+        String noStage = PlannerPrompt.user(
+                PlannerInput.promptOnly(goal(), "Position: 1 2 3", "- jump {}", "", Optional.empty(), List.of(), ""),
+                text -> text);
+        assertFalse(noStage.contains("Current stage:"), noStage);
     }
 
     @Test

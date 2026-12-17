@@ -358,7 +358,8 @@ final class PlannerFacade {
                     proposal.expectedOutcome(),
                     input.targetPlanId(),
                     input.targetFingerprint(),
-                    goalSnapshot));
+                    goalSnapshot,
+                    proposal.stage()));
             CancelLink.link(tagged, request);
             return tagged;
         }
@@ -390,6 +391,16 @@ final class PlannerFacade {
                     order, java.util.List.of(), proposal.plan());
             debugLog(owner, admitted.error() ? "planner disposition=proposal refused" : "planner disposition=proposed");
             return admitted.error() ? admitted : result;
+        }
+
+        @Override
+        public void blocked(Caller caller, dev.friendai.agent.plan.PlanSubject subject, String reason) {
+            if (!(subject instanceof dev.friendai.agent.plan.PlanSubject.ActiveGoal goal)) return;
+            var board = goals.board(owner);
+            if (board.block(goal.goalId(), reason)) {
+                goals.save(owner);
+                debugLog(owner, "planner blocked goal #" + goal.goalId() + ": " + reason);
+            }
         }
 
         @Override
@@ -492,6 +503,25 @@ final class PlannerFacade {
             // A plan for a live goal the owner has not just ordered is automatic recovery: it must not release the
             // owner's stop. Only a fresh order, or an owner-turn proposal, is new owner work.
             boolean ownerOrderPlan = subject instanceof dev.friendai.agent.plan.PlanSubject.OwnerOrder;
+            // The stage is recorded inside the enqueue's own prepare step, after the goal link and before the plan's
+            // first job can start, so a synchronous first-step failure still belongs to the stage that asked for it.
+            long stageGoalId = activeGoal ? ((dev.friendai.agent.plan.PlanSubject.ActiveGoal) subject).goalId() : 0L;
+            dev.friendai.agent.goal.GoalStage proposalStage = activeGoal ? proposal.stage() : null;
+            java.util.function.LongConsumer onQueued = proposalStage == null
+                    ? null
+                    : planId -> {
+                        var current = board.find(stageGoalId).orElse(null);
+                        if (current == null) return;
+                        var live = new dev.friendai.task.queue.CompanionGuardFacts(companion);
+                        live.refresh();
+                        boolean firstStage = current.stage() == null;
+                        boolean previousProven = !firstStage && board.advanceStage(stageGoalId, live);
+                        // An unproven stage is kept: a new proposal never replaces a stage the world has not confirmed.
+                        if (firstStage || previousProven) {
+                            board.setStage(stageGoalId, proposalStage);
+                            goals.save(owner);
+                        }
+                    };
             ToolResult result = dev.friendai.server.execution.tools.QueueTools.addPlan(
                     queueAccess,
                     companion,
@@ -502,7 +532,7 @@ final class PlannerFacade {
                     java.util.Set.of(),
                     null,
                     order,
-                    null,
+                    onQueued,
                     ownerOrderPlan);
             debugLog(owner, result.error() ? "planner disposition=queued refused" : "planner disposition=queued");
             return result;

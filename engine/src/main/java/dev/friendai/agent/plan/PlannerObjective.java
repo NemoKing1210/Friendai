@@ -29,7 +29,7 @@ public final class PlannerObjective {
         return new Goal(0L, bounded(text), List.of(), GoalStatus.ACTIVE, 0L, 0, List.of(), 0L, false);
     }
 
-    /** An existing goal, with its criteria and lessons, plus the criteria the world still reports unmet. */
+    /** An existing goal, with its criteria, stage and lessons, plus the criteria the world still reports unmet. */
     public static Goal forGoal(Goal goal, List<String> unmet) {
         if (goal == null) return forOrder("");
         return new Goal(
@@ -44,7 +44,9 @@ public final class PlannerObjective {
                 goal.background(),
                 goal.deadlineTick(),
                 goal.order(),
-                goal.sites());
+                goal.sites(),
+                goal.planOwner(),
+                goal.stage());
     }
 
     /** A queued plan: the goal that owns it when there is one, otherwise the plan's own bounded text. */
@@ -63,7 +65,9 @@ public final class PlannerObjective {
                     goal.background(),
                     goal.deadlineTick(),
                     goal.order(),
-                    goal.sites());
+                    goal.sites(),
+                    goal.planOwner(),
+                    goal.stage());
         }
         return new Goal(
                 plan.id(), bounded(plan.goal()), List.of(), GoalStatus.ACTIVE, plan.id(), 0, List.of(), 0L, false);

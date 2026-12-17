@@ -53,6 +53,7 @@ public final class GoalSave {
                 }
                 g.add("sites", sites);
             }
+            if (goal.stage() != null) g.add("stage", goal.stage().toJson());
             JsonArray lessons = new JsonArray();
             goal.lessons().forEach(lessons::add);
             g.add("lessons", lessons);
@@ -135,6 +136,10 @@ public final class GoalSave {
                         g.has("planOwner")
                                 ? CompanionId.parse(g.get("planOwner").getAsString())
                                         .orElse(null)
+                                : null,
+                        // A goal saved before stages existed, or with a broken stage, simply carries no stage.
+                        g.has("stage") && g.get("stage").isJsonObject()
+                                ? GoalStage.fromJson(g.getAsJsonObject("stage")).orElse(null)
                                 : null));
             }
             long nextId = root.has("nextId") ? root.get("nextId").getAsLong() : 1;

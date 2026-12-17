@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Added
+
+- Long orders are now planned in bounded stages: the planner works on one stage at a time, names the world condition that proves it done, and moves on to the next stage only after that condition is true. If something it needs is missing, it says so and stops instead of guessing; a stopped order also stops the next stage from being planned.
+
 ### Changed
 
 - A task in the Tasks tab can now be retried from its own row: open the row, press **Retry**, and that exact task runs again — a failed transfer carries on from the batch it already took, and an older row is never swapped for the newest job. A row that cannot run says why right under it.

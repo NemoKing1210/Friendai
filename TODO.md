@@ -172,7 +172,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** A deterministic acceptance scenario asserts real world effects at each stage and rejects a fake success, a supplied final inventory, or a dragon the owner defeated. Run from an empty bag with one owner order and no in-world help. The companion defeats the vanilla dragon, the vanilla exit portal opens, and the companion returns alive. Report the configuration, seed, time, deaths, recovery events and failure stage.
 
-- [ ] **251. Advance an approved objective in bounded, resumable stages.**
+- [x] **251. Advance an approved objective in bounded, resumable stages.**
 
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/PlannerAdapter.java:64` caps model plans at twelve actions. `engine/src/main/java/dev/friendai/agent/plan/PlannerPrompt.java:20` asks for the whole objective. `src/main/java/dev/friendai/server/agent/AgentIdleTick.java:112` uses nudge backoff and existing goals. `engine/src/main/java/dev/friendai/execution/queue/Guard.java:344` onwards has item, block, dimension and other checkable conditions, but no dragon-fight completion evidence.
 

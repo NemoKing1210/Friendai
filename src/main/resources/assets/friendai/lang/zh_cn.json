@@ -897,6 +897,7 @@
   "friendai.freetime.no_plan.rejected": "计划被拒绝（%s）。请尝试更小的目标，或换一个规划器模型。",
   "friendai.freetime.no_plan.too_large": "计划超出了我的队列上限。请要求一个更小的目标。",
   "friendai.freetime.no_plan.timeout": "规划器未及时响应。请重试、选择更快的规划器模型，或在设置中延长规划器超时时间。",
+  "friendai.freetime.no_plan.blocked": "规划器指出了下一阶段缺少的东西，于是停了下来，没有胡乱猜测。",
   "friendai.freetime.no_plan.unavailable": "无法连接到规划器。请在设置中检查它的配置档、连接和 API 密钥。",
   "friendai.freetime.no_plan.wish": "我无法规划你要求的工作：%s",
   "friendai.config.agent.planner": "规划器配置档",

@@ -1366,7 +1366,18 @@ public final class CompanionBrain {
                 observe(o ->
                         o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", reason, durationMs, 0L, facts)));
                 noPlannerProgress(troubledPlan);
-                plannerNote = "no plan was drafted (" + code + "); plan the next step yourself";
+                if (code == PlanFailure.Code.BLOCKED) {
+                    try {
+                        plannerPort.blocked(turnCaller, subject, planFailure.detail());
+                    } catch (RuntimeException e) {
+                        LOGGER.warn("Could not record the planner blocker", e);
+                    }
+                    plannerNote = "the planner named a blocker instead of a plan ("
+                            + planFailure.detail()
+                            + "); no plan was queued: tell the owner what is missing or resolve it first";
+                } else {
+                    plannerNote = "no plan was drafted (" + code + "); plan the next step yourself";
+                }
             } else if (proposeOnly && subject instanceof PlanSubject.OwnerOrder order) {
                 deliverProposal(subject, order, proposal, durationMs);
             } else {
@@ -2020,6 +2031,7 @@ public final class CompanionBrain {
             case TIMEOUT -> "timeout";
             case CANCELLED -> "cancelled";
             case LIMIT_EXCEEDED -> "limit";
+            case BLOCKED -> "blocked";
             default -> "parse";
         };
     }
