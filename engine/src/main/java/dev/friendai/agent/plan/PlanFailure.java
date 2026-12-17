@@ -25,7 +25,9 @@ public record PlanFailure(Code code, String detail, int attempt, Map<String, Str
         /** The planner's own per-call deadline passed; the HTTP call was abandoned without an answer. */
         TIMEOUT,
         /** The turn that asked for the plan was stopped, so no further attempt belongs to anyone. */
-        CANCELLED
+        CANCELLED,
+        /** The planner named what is missing for the next stage instead of a plan; no steps are queued. */
+        BLOCKED
     }
 
     public PlanFailure {
@@ -61,6 +63,7 @@ public record PlanFailure(Code code, String detail, int attempt, Map<String, Str
             // Both mean the plan as sent is larger than the queue accepts; the fact values stay in the record.
             case LIMIT_EXCEEDED, TOO_LARGE -> UserMessage.of("friendai.freetime.no_plan.too_large");
             case TIMEOUT -> UserMessage.of("friendai.freetime.no_plan.timeout");
+            case BLOCKED -> UserMessage.of("friendai.freetime.no_plan.blocked");
             // A cancelled turn has nobody left to tell: the stop that cancelled it already answered the owner.
             case REQUEST_FAILED, CANCELLED -> UserMessage.of("friendai.freetime.no_plan.unavailable");
         };

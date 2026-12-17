@@ -88,6 +88,12 @@ public final class PlannerParser {
             return failed(PlanFailure.Code.NO_JSON, "reply has no JSON object or steps array");
         }
         JsonObject root = extracted.isJsonArray() ? steps(extracted.getAsJsonArray()) : extracted.getAsJsonObject();
+        // A typed blocker result says what is missing for the next stage; it queues nothing, even beside steps.
+        String blocker = note(root, "blocker");
+        if (!blocker.isEmpty()) {
+            PlanFailure failure = new PlanFailure(PlanFailure.Code.BLOCKED, blocker, 1);
+            return new Parsed(Optional.empty(), List.of("blocker: " + blocker), failure);
+        }
         if (!root.has("steps") || !root.get("steps").isJsonArray()) {
             return failed(PlanFailure.Code.STEPS_INVALID, "the object needs a \"steps\" array");
         }
@@ -129,12 +135,30 @@ public final class PlannerParser {
         }
         // The proposal carries the canonical tree the parser validated, so its wire steps have the documented aliases
         // already applied; a later consumer sees the same arguments as the plan and the queue.
+        dev.friendai.agent.goal.GoalStage stage = null;
+        if (root.has("stage") && !root.get("stage").isJsonNull()) {
+            if (!root.get("stage").isJsonObject()) {
+                return failedStage("stage must be an object with objective and done_when");
+            }
+            Optional<dev.friendai.agent.goal.GoalStage> checked =
+                    dev.friendai.agent.goal.GoalStage.fromJson(root.getAsJsonObject("stage"));
+            if (checked.isEmpty()) {
+                return failedStage(
+                        "stage needs a short objective and a live done_when fact (has_item, inventory_space, "
+                                + "handed_over, picked_up, possesses, delivered, block_at, block_within or dimension)");
+            }
+            stage = checked.get();
+        }
         return new Parsed(
                 Optional.of(new PlanProposal(
                         parsed.plan(),
                         PlanCodec.toJson(parsed.plan()),
                         note(root, "rationale"),
-                        note(root, "expected_outcome"))),
+                        note(root, "expected_outcome"),
+                        0,
+                        "",
+                        null,
+                        stage)),
                 List.of(),
                 null);
     }
@@ -290,5 +314,9 @@ public final class PlannerParser {
     private static Parsed failed(PlanFailure.Code code, String error) {
         PlanFailure failure = new PlanFailure(code, error, 1);
         return new Parsed(Optional.empty(), List.of(failure.detail()), failure);
+    }
+
+    private static Parsed failedStage(String error) {
+        return failed(PlanFailure.Code.STEPS_INVALID, error);
     }
 }

@@ -155,6 +155,18 @@ final class SessionEvents {
                     workResult,
                     false);
             emitOutcomeCheck(outcome, disposition == TaskDisposition.SUCCESS, criteria, execution, planId, 0, tool);
+            String stageLine = "";
+            if (owning != null && owning.stage() != null) {
+                // The stage advances only on a live-fact confirmation; a failed or unknown check keeps it in place.
+                var stageFacts = new CompanionGuardFacts(companion);
+                stageFacts.refresh();
+                if (board.advanceStage(owning.id(), stageFacts)) {
+                    stageLine = "stage verified: " + owning.stage().objective();
+                } else {
+                    stageLine = "stage not verified: " + owning.stage().objective() + " ("
+                            + owning.stage().doneWhen().describe() + ")";
+                }
+            }
             // One receipt per verified item, tagged with the goal and plan it proves, so a later planner call for
             // other work cannot inherit it. A delivery is history; a stock count must still be checked against the
             // live inventory when the planner asks.
@@ -175,6 +187,9 @@ final class SessionEvents {
                         + "not proven yet: "
                         + String.join("; ", outcome.unmetCriteria())
                         + ".";
+            }
+            if (!stageLine.isEmpty()) {
+                factsLine = (factsLine.isBlank() ? "" : factsLine + " ") + stageLine + ".";
             }
             var priorGoals = board.all();
             String extra;

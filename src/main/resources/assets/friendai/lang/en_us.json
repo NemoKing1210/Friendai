@@ -900,6 +900,7 @@
   "friendai.freetime.no_plan.rejected": "The plan was rejected (%s). Try a smaller goal or another planner model.",
   "friendai.freetime.no_plan.too_large": "The plan exceeds my queue limits. Ask for a smaller goal.",
   "friendai.freetime.no_plan.timeout": "The planner did not answer in time. Try again, choose a faster planner model, or raise the planner timeout in settings.",
+  "friendai.freetime.no_plan.blocked": "The planner named something missing for the next stage, so it stopped instead of guessing.",
   "friendai.freetime.no_plan.unavailable": "The planner could not be reached. Check its profile, connection and API key in settings.",
   "friendai.freetime.no_plan.wish": "I could not plan the work you asked for: %s",
   "friendai.config.agent.planner": "Planner profile",

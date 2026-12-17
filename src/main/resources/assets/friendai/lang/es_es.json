@@ -897,6 +897,7 @@
   "friendai.freetime.no_plan.rejected": "El plan fue rechazado (%s). Prueba con un objetivo más pequeño u otro modelo de planificador.",
   "friendai.freetime.no_plan.too_large": "El plan supera los límites de mi cola. Pide un objetivo más pequeño.",
   "friendai.freetime.no_plan.timeout": "El planificador no respondió a tiempo. Inténtalo de nuevo, elige un modelo de planificador más rápido o aumenta el tiempo de espera del planificador en los ajustes.",
+  "friendai.freetime.no_plan.blocked": "El planificador indicó algo que falta para la siguiente etapa y se detuvo en lugar de adivinar.",
   "friendai.freetime.no_plan.unavailable": "No se pudo contactar con el planificador. Comprueba su perfil, la conexión y la clave de API en los ajustes.",
   "friendai.freetime.no_plan.wish": "No pude planificar el trabajo que pediste: %s",
   "friendai.config.agent.planner": "Perfil del planificador",

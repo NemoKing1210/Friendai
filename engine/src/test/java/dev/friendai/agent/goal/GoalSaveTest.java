@@ -44,6 +44,31 @@ class GoalSaveTest {
     }
 
     @Test
+    void stageRoundTripsAndOlderOrBrokenStagesAreSimplyAbsent() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("get iron", List.of(), false, 7).value().id();
+        GoalStage stage = new GoalStage("carry 3 iron ingots", new Guard.HasItem("minecraft:iron_ingot", 3));
+        board.setStage(id, stage);
+
+        GoalBoard back = GoalSave.decode(GoalSave.encode(board), 3, 3).orElseThrow();
+        assertEquals(stage, back.primary().orElseThrow().stage());
+        assertTrue(GoalSave.encode(board).contains("\"stage\""));
+
+        String old = "{\"nextId\":2,\"goals\":["
+                + "{\"id\":1,\"text\":\"wood\",\"status\":\"ACTIVE\",\"plan\":0,\"replans\":0,"
+                + "\"created\":7,\"background\":false,\"lessons\":[],\"criteria\":[{\"text\":\"12 logs\"}]}]}";
+        assertNull(
+                GoalSave.decode(old, 3, 3).orElseThrow().primary().orElseThrow().stage());
+
+        String broken = old.replace(
+                "\"created\":7,",
+                "\"created\":7,\"stage\":{\"objective\":\"x\",\"done_when\":{\"type\":\"plan_done\",\"plan\":1}},");
+        GoalBoard kept = GoalSave.decode(broken, 3, 3).orElseThrow();
+        assertEquals("wood", kept.primary().orElseThrow().text(), "a broken stage must not discard the goal");
+        assertNull(kept.primary().orElseThrow().stage());
+    }
+
+    @Test
     void brokenJsonDecodesToEmpty() {
         assertTrue(GoalSave.decode("{", 3, 3).isEmpty());
         assertTrue(GoalSave.decode(null, 3, 3).isEmpty());

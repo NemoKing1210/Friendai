@@ -75,6 +75,12 @@ public interface PlannerPort {
     CompletableFuture<PlanProposal> propose(PlannerInput input);
 
     /**
+     * A planner reply that named a blocker instead of a plan. The server port records it on the subject's own goal so
+     * automatic nudges stop until the missing thing is available; a port with no durable goal keeps the no-op.
+     */
+    default void blocked(Caller caller, PlanSubject subject, String reason) {}
+
+    /**
      * The same consultation, told when the turn it serves has been stopped so it neither retries nor delivers. Ports
      * that cannot observe the turn keep the plain behaviour.
      */

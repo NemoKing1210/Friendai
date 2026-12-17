@@ -1,15 +1,25 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.goal.GoalStage;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.Usage;
+import dev.friendai.agent.plan.PlanProposal;
+import dev.friendai.agent.plan.PlannerInput;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.execution.queue.Guard;
+import dev.friendai.execution.queue.GuardAction;
+import dev.friendai.execution.queue.PlanDefinition;
+import dev.friendai.execution.queue.PlanNode;
+import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.infrastructure.config.ServerConfig;
@@ -18,9 +28,13 @@ import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public class GoalTickTests {
     private static final class Recorder implements LlmGateway {
@@ -35,7 +49,7 @@ public class GoalTickTests {
         }
 
         boolean sawNudge() {
-            return userLines.stream().anyMatch(line -> line.contains("is not finished"));
+            return userLines.stream().anyMatch(line -> line.contains("is still open"));
         }
     }
 
@@ -205,7 +219,7 @@ public class GoalTickTests {
             int passiveIntervalTicks = state.config().agent.goalTickSec * 20;
             h.runAfterDelay(passiveIntervalTicks * 2 + 20, () -> {
                 long nudgesAfter = recorder.userLines.subList(before, recorder.userLines.size()).stream()
-                        .filter(line -> line.contains("is not finished"))
+                        .filter(line -> line.contains("is still open"))
                         .count();
                 h.assertTrue(
                         nudgesAfter == 0,
@@ -214,5 +228,168 @@ public class GoalTickTests {
                 h.succeed();
             });
         });
+    }
+
+    private static PlanProposal stagedJumpProposal(GoalStage stage) {
+        JsonArray steps = new JsonArray();
+        JsonObject step = new JsonObject();
+        step.addProperty("tool", "jump");
+        steps.add(step);
+        var action = new QueuedStep("jump", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of());
+        return new PlanProposal(
+                new PlanDefinition(List.of(new PlanNode.Action(action))),
+                steps,
+                "one bounded stage",
+                "the stage is done",
+                0,
+                "",
+                null,
+                stage);
+    }
+
+    private static CompanionEntity stagedCompanion(
+            GameTestHelper h, ServerPlayer player, ServerRuntime state, int sticks) {
+        state.sessions().setGatewayOverride(player.getUUID(), (system, messages, tools) -> {
+            return CompletableFuture.completedFuture(new LlmResponse(
+                    "[silent]",
+                    List.of(),
+                    dev.friendai.agent.llm.model.StopReason.END,
+                    new dev.friendai.agent.llm.model.Usage(0, 0)));
+        });
+        CompanionEntity c = CompanionManager.get(h.getLevel().getServer()).summon(player);
+        if (sticks > 0) {
+            c.inventory().addItem(new ItemStack(Items.STICK, sticks));
+        }
+        state.sessions().post(player.getUUID(), new BrainEvent.WorldNotice("ready"));
+        return c;
+    }
+
+    private static long setStagedGoal(GameTestHelper h, CompanionEntity c, ServerPlayer player) {
+        String json = "{\"text\":\"gather sticks\",\"criteria\":["
+                + "{\"text\":\"2 sticks\",\"type\":\"has_item\",\"item\":\"minecraft:stick\",\"count\":2}]}";
+        ToolCall call =
+                new ToolCall("1", "set_goal", JsonParser.parseString(json).getAsJsonObject(), json, null);
+        var result = GameTestToolRegistry.create(c, () -> 32)
+                .bind(c)
+                .execute(call, new Caller(player.getUUID(), "Steve", AccessLevel.OWNER));
+        h.assertFalse(result.error(), "set_goal failed: " + result.content());
+        return GameTestSupport.runtime(h.getLevel().getServer())
+                .goals()
+                .board(player.getUUID())
+                .primary()
+                .orElseThrow()
+                .id();
+    }
+
+    /**
+     * One approved goal whose stage is confirmed by live inventory: the first plan ends, the stage's live check holds,
+     * the stage clears, and the next goal tick makes the planner draft the next bounded stage with no owner message.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2_400, environment = "friendai-gametest:goal_tick_stage")
+    public void a_verified_stage_advances_and_the_next_stage_is_planned_without_an_owner_message(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var state = GameTestSupport.runtime(h.getLevel().getServer());
+        state.applyConfig(fastTicks("assistive"));
+        List<PlannerInput> inputs = new CopyOnWriteArrayList<>();
+        AtomicInteger asked = new AtomicInteger();
+        GoalStage first = new GoalStage("have one stick", new Guard.HasItem("minecraft:stick", 1));
+        GoalStage second = new GoalStage("have two sticks", new Guard.HasItem("minecraft:stick", 2));
+        CompanionEntity c = stagedCompanion(h, player, state, 1);
+        state.sessions().setPlannerOverride(player.getUUID(), input -> {
+            inputs.add(input);
+            int call = asked.incrementAndGet();
+            return CompletableFuture.completedFuture(stagedJumpProposal(call == 1 ? first : second));
+        });
+        long goalId = setStagedGoal(h, c, player);
+
+        h.succeedWhen(() -> {
+            h.assertTrue(asked.get() >= 2, "the next stage was planned; asked=" + asked.get());
+            var goal = state.goals().board(player.getUUID()).find(goalId).orElseThrow();
+            h.assertTrue(
+                    goal.stage() != null && goal.stage().objective().equals("have two sticks"),
+                    "the next stage is recorded: " + goal.stage());
+            h.assertTrue(
+                    inputs.get(1).goal().stage() == null,
+                    "the verified stage was cleared before the next plan: "
+                            + inputs.get(1).goal().stage());
+        });
+    }
+
+    /** A plan that ends without the stage's live fact keeps the same stage, and the planner is shown it again. */
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 2_400,
+            environment = "friendai-gametest:goal_tick_stage_fail")
+    public void a_failed_stage_check_keeps_the_same_stage(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var state = GameTestSupport.runtime(h.getLevel().getServer());
+        state.applyConfig(fastTicks("assistive"));
+        List<PlannerInput> inputs = new CopyOnWriteArrayList<>();
+        AtomicInteger asked = new AtomicInteger();
+        GoalStage stage = new GoalStage("have one stick", new Guard.HasItem("minecraft:stick", 1));
+        CompanionEntity c = stagedCompanion(h, player, state, 0);
+        state.sessions().setPlannerOverride(player.getUUID(), input -> {
+            inputs.add(input);
+            asked.incrementAndGet();
+            return CompletableFuture.completedFuture(stagedJumpProposal(stage));
+        });
+        long goalId = setStagedGoal(h, c, player);
+
+        h.succeedWhen(() -> {
+            h.assertTrue(asked.get() >= 2, "the unproven stage is planned again; asked=" + asked.get());
+            var goal = state.goals().board(player.getUUID()).find(goalId).orElseThrow();
+            h.assertTrue(
+                    goal.stage() != null && goal.stage().objective().equals("have one stick"),
+                    "the stage stays: " + goal.stage());
+            h.assertTrue(
+                    inputs.get(1).goal().stage() != null
+                            && inputs.get(1).goal().stage().objective().equals("have one stick"),
+                    "the planner sees the same unproven stage: "
+                            + inputs.get(1).goal().stage());
+        });
+    }
+
+    /** An owner stop after a verified stage holds the next stage's continuation. */
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 2_400,
+            environment = "friendai-gametest:goal_tick_stage_stop")
+    public void an_owner_stop_holds_stage_continuation(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var state = GameTestSupport.runtime(h.getLevel().getServer());
+        state.applyConfig(fastTicks("assistive"));
+        AtomicInteger asked = new AtomicInteger();
+        GoalStage stage = new GoalStage("have one stick", new Guard.HasItem("minecraft:stick", 1));
+        CompanionEntity c = stagedCompanion(h, player, state, 1);
+        state.sessions().setPlannerOverride(player.getUUID(), input -> {
+            asked.incrementAndGet();
+            return CompletableFuture.completedFuture(stagedJumpProposal(stage));
+        });
+        long goalId = setStagedGoal(h, c, player);
+
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    var goal =
+                            state.goals().board(player.getUUID()).find(goalId).orElse(null);
+                    h.assertTrue(
+                            asked.get() == 1 && goal != null && goal.stage() == null,
+                            "waiting for the verified stage to clear; asked=" + asked.get() + " stage="
+                                    + (goal == null ? null : goal.stage()));
+                })
+                .thenExecute(() -> {
+                    ToolCall stop = new ToolCall(
+                            "2", "stop", JsonParser.parseString("{}").getAsJsonObject(), "{}", null);
+                    var stopped = GameTestToolRegistry.create(c, () -> 32)
+                            .bind(c)
+                            .execute(stop, new Caller(player.getUUID(), "Steve", AccessLevel.OWNER));
+                    h.assertFalse(stopped.error(), "stop failed: " + stopped.content());
+                })
+                .thenIdle(430)
+                .thenExecute(() ->
+                        h.assertTrue(asked.get() == 1, "an owner stop holds stage continuation; asked=" + asked.get()))
+                .thenSucceed();
     }
 }

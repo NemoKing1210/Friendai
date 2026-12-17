@@ -55,6 +55,7 @@ class CompanionBrainPlannerTest {
         final List<PlanSubject> subjects = new ArrayList<>();
         final List<PlannerInput> proposed = new ArrayList<>();
         final List<java.util.function.BooleanSupplier> cancellation = new ArrayList<>();
+        final List<String> blockedReasons = new ArrayList<>();
         boolean hasGoal = true;
         boolean owned = true;
         Optional<PlannerPort.Refusal> refusal = Optional.empty();
@@ -102,6 +103,11 @@ class CompanionBrainPlannerTest {
         public ToolResult apply(Caller caller, PlanSubject subject, PlanProposal proposal) {
             appliedFor.add(caller);
             return applyResult;
+        }
+
+        @Override
+        public void blocked(Caller caller, PlanSubject subject, String reason) {
+            blockedReasons.add(reason);
         }
     }
 
@@ -460,6 +466,22 @@ class CompanionBrainPlannerTest {
         gateway.enqueue(text("Continuing."));
         brain.post(new BrainEvent.GoalTick("stock the chest", List.of("2 logs missing")));
         assertEquals(1, port.proposed.size(), "a goal with queued work is not re-planned");
+    }
+
+    @Test
+    void aBlockerReplyIsRecordedAndTellsTheModelWhatIsMissing() {
+        brain.setGoalSource(caller -> new GoalView(
+                "get iron", List.of("3 iron ingots"), "plan #5 active", "", RiskClass.CAREFUL, "", 5, false));
+        port.answer = CompletableFuture.failedFuture(
+                new PlannerException(new PlanFailure(PlanFailure.Code.BLOCKED, "no reachable iron source", 1)));
+        gateway.enqueue(text("I can't find iron."));
+        brain.post(new BrainEvent.GoalTick("get iron", List.of("3 iron ingots")));
+
+        assertEquals(List.of("no reachable iron source"), port.blockedReasons);
+        assertTrue(port.appliedFor.isEmpty(), "a blocker queues no plan");
+        assertTrue(
+                gateway.requests.getFirst().system().contains("no reachable iron source"),
+                "the model is told what the planner named missing");
     }
 
     @Test

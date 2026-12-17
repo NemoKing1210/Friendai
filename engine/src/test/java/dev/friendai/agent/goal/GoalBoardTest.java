@@ -2,6 +2,7 @@ package dev.friendai.agent.goal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.agent.prompt.MissionText;
@@ -417,5 +418,45 @@ class GoalBoardTest {
 
         assertTrue(board.finishedById(watched).isEmpty(), "the last reference went, so the record is dropped");
         assertEquals(GoalBoard.MAX_FINISHED, board.finished().size(), "the recent history stays readable");
+    }
+
+    @Test
+    void aStageAdvancesOnlyOnAConfirmedLiveFact() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("get iron", List.of(), false, 1).value().id();
+        GoalStage stage = new GoalStage("have one stick", new Guard.HasItem("minecraft:stick", 1));
+        assertTrue(board.setStage(id, stage));
+        assertEquals(stage, board.find(id).orElseThrow().stage());
+
+        assertFalse(board.advanceStage(id, items(Map.of())), "a false fact leaves the stage in place");
+        assertEquals(stage, board.find(id).orElseThrow().stage());
+
+        assertTrue(
+                board.advanceStage(id, items(Map.of("minecraft:stick", 1))), "a true has_item fact proves the stage");
+        assertNull(board.find(id).orElseThrow().stage());
+
+        // An unknown answer (a block in another dimension) must not advance either.
+        long other = board.set("other", List.of(), true, 2).value().id();
+        board.setStage(
+                other,
+                new GoalStage(
+                        "nether ward", new Guard.BlockAt("minecraft:obsidian", 10, 64, 10, "minecraft:the_nether")));
+        assertFalse(board.advanceStage(other, items(Map.of("x", 1))));
+        assertEquals("nether ward", board.find(other).orElseThrow().stage().objective());
+    }
+
+    @Test
+    void blockStopsTheGoalAndRecordsTheBoundedReason() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("get iron", List.of(), false, 1).value().id();
+
+        assertTrue(board.block(id, "no reachable iron source"));
+
+        Goal blocked = board.find(id).orElseThrow();
+        assertEquals(GoalStatus.BLOCKED, blocked.status());
+        assertEquals("blocked: no reachable iron source", blocked.lessons().getLast());
+        assertTrue(board.block(id, "no reachable iron source"));
+        assertEquals(1, board.find(id).orElseThrow().lessons().size(), "the same reason is recorded once");
+        assertFalse(board.block(999, "unknown"));
     }
 }

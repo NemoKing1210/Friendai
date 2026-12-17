@@ -104,6 +104,49 @@ class PlannerParserTest {
     }
 
     @Test
+    void parsesTheBoundedStageAndLeavesAbsentStagesNull() {
+        PlannerParser.Parsed staged = parse("{\"rationale\":\"one stage\",\"stage\":{\"objective\":\"carry 3 ingots\","
+                + "\"done_when\":{\"type\":\"has_item\",\"item\":\"minecraft:iron_ingot\",\"count\":3}},"
+                + "\"steps\":[{\"tool\":\"jump\"}]}");
+        assertTrue(staged.ok(), staged.errors().toString());
+        var stage = staged.proposal().orElseThrow().stage();
+        assertEquals("carry 3 ingots", stage.objective());
+        assertEquals(new dev.friendai.execution.queue.Guard.HasItem("minecraft:iron_ingot", 3), stage.doneWhen());
+
+        PlannerParser.Parsed plain = parse("{\"steps\":[{\"tool\":\"jump\"}]}");
+        assertTrue(plain.ok(), plain.errors().toString());
+        assertEquals(null, plain.proposal().orElseThrow().stage());
+    }
+
+    @Test
+    void aStageWithoutALiveFactIsRefused() {
+        PlannerParser.Parsed nonFact = parse("{\"stage\":{\"objective\":\"queued\",\"done_when\":"
+                + "{\"type\":\"plan_done\",\"plan\":4}},\"steps\":[{\"tool\":\"jump\"}]}");
+        assertFalse(nonFact.ok());
+        assertEquals(PlanFailure.Code.STEPS_INVALID, nonFact.failure().code());
+        assertTrue(
+                nonFact.failure().detail().contains("done_when"),
+                nonFact.failure().detail());
+
+        PlannerParser.Parsed notObject = parse("{\"stage\":\"carry iron\",\"steps\":[{\"tool\":\"jump\"}]}");
+        assertFalse(notObject.ok());
+        assertEquals(PlanFailure.Code.STEPS_INVALID, notObject.failure().code());
+    }
+
+    @Test
+    void aBlockerReplyQueuesNothingAndIsTyped() {
+        PlannerParser.Parsed blocked = parse("{\"rationale\":\"cannot\",\"blocker\":\"no reachable iron source\"}");
+        assertFalse(blocked.ok());
+        assertEquals(PlanFailure.Code.BLOCKED, blocked.failure().code());
+        assertEquals("no reachable iron source", blocked.failure().detail());
+
+        PlannerParser.Parsed blockingWithSteps =
+                parse("{\"blocker\":\"needs the owner's decision\",\"steps\":[{\"tool\":\"jump\"}]}");
+        assertFalse(blockingWithSteps.ok(), "a blocker never lets its steps run");
+        assertEquals(PlanFailure.Code.BLOCKED, blockingWithSteps.failure().code());
+    }
+
+    @Test
     void stripsCodeFencesAndChat() {
         PlannerParser.Parsed p = parse("Sure!\n```json\n{\"steps\":[{\"tool\":\"jump\"}]}\n```\nHope it helps.");
         assertTrue(p.ok(), p.errors().toString());
