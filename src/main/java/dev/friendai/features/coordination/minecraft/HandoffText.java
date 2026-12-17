@@ -8,13 +8,12 @@ import net.minecraft.server.MinecraftServer;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Owner-facing chat lines for the physical handoff. A throw and a receipt are separate outcomes, so they get separate
- * lines: the giving owner learns what left the world, and the receiving owner learns what actually entered the bag.
+ * Diagnostic records for a physical handoff. The throw records what left the giving bag and the receipt records what entered the receiving bag.
  */
 public final class HandoffText {
     private HandoffText() {}
 
-    /** Sends one playable line to both owners when both are online; a missing owner gets nothing. */
+    /** Records the outcome for the involved owners, once when the owner is shared. */
     public static void notifyOwners(TaskContext c, HandoffRun run, String key, Object... args) {
         send(c.level().getServer(), run.fromOwner(), key, args);
         if (!run.betweenTeammates()) send(c.level().getServer(), run.toOwner(), key, args);

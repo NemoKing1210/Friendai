@@ -718,7 +718,7 @@ public class CompanionSiblingTests {
      * session object outlives its brain and the loaded bodies, not the sessions, decide this.
      */
     @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 240)
-    public void theLastBodyLeavingCancelsItsPendingPlannerAnswer(GameTestHelper h) {
+    public void theSelectedBodyLeavingCancelsItsPendingPlannerAnswer(GameTestHelper h) {
         int floor = 150;
         Pair pair = twoCompanions(h, floor);
         UUID ownerId = pair.owner().getUUID();
@@ -754,9 +754,9 @@ public class CompanionSiblingTests {
             // The unload path: the body leaves the world and the roster keeps its slot for a later return.
             CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
             manager.unregister(pair.first());
-            h.assertTrue(!stops.getLast().getAsBoolean(), "a live sibling keeps the owner's place in flight");
+            h.assertTrue(stops.getLast().getAsBoolean(), "the departing executor cancels its pending planner answer");
+            h.assertTrue(manager.findById(pair.secondId()).isPresent(), "the sibling is still live");
             manager.unregister(pair.second());
-            h.assertTrue(stops.getLast().getAsBoolean(), "the last body leaving cancels the pending planner answer");
             h.succeed();
         });
     }

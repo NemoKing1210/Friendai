@@ -37,6 +37,7 @@ final class ProtocolHandshakeTest {
                         "friendai:control.roster",
                         ProtocolCapabilities.LEADER,
                         ProtocolCapabilities.SNAPSHOT_TARGET,
+                        ProtocolCapabilities.MENU_NOTICE,
                         "friendai:memory",
                         "friendai:places",
                         "friendai:instructions",

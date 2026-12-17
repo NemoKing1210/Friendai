@@ -75,12 +75,12 @@ public final class CollectStationTask implements Task {
                 yield TaskStatus.SUCCESS;
             }
             case UNREACHABLE -> {
-                summary = "couldn't get back to the " + station.noun() + " at " + coords();
-                yield TaskStatus.FAILED;
+                summary = "left the " + station.noun() + " at " + coords() + " where I can't reach it";
+                yield TaskStatus.SUCCESS;
             }
             case OUT_OF_SIGHT -> {
-                summary = "couldn't see the " + station.noun() + " at " + coords();
-                yield TaskStatus.FAILED;
+                summary = "left the " + station.noun() + " at " + coords() + " where I can't see it";
+                yield TaskStatus.SUCCESS;
             }
             case PROTECTED -> {
                 summary = breaker.reason(state);

@@ -28,6 +28,7 @@ public final class RecoveryIncidentBook {
 
     static final int MAX_INCIDENTS = 8;
     static final int MAX_REMEDIES = 6;
+    private static final int MAX_SUGGESTIONS = 6;
     private static final int MAX_DETAIL = 120;
     private static final String FACTS_PREFIX = "facts: ";
 
@@ -50,6 +51,8 @@ public final class RecoveryIncidentBook {
     private final RecoveryAdvisor advisor;
     /** Insertion order is least recently touched first; re-touching an incident moves it to the end. */
     private final LinkedHashMap<String, Incident> incidents = new LinkedHashMap<>();
+    /** Model-facing remedies each incident's diagnosis offered; an untried executable one keeps the turn open. */
+    private final LinkedHashMap<String, Set<String>> suggestedRemedies = new LinkedHashMap<>();
 
     private String activeKey;
 
@@ -62,19 +65,21 @@ public final class RecoveryIncidentBook {
      * episode even when the plan's own failure arrived after other work.
      */
     public void blocked(long planId, long jobId, String tool, String reason, String extra) {
+        Diagnosis diagnosis = advisor.diagnose(tool, reason, Set.of());
         Incident active = activeIncident();
         // A second plan that blocks while the first one is still stuck is another failed remedy, not a new episode:
         // otherwise every replacement plan would buy a fresh budget and the chain would never stop.
         boolean anotherPlanOrJob =
                 active != null && active.planId() > 0 && (active.planId() != planId || active.jobId() != jobId);
         if (anotherPlanOrJob) {
+            noteSuggestions(activeKey, diagnosis);
             put(activeKey, charge(active, tool, evidenceOf(extra)));
             return;
         }
-        Diagnosis diagnosis = advisor.diagnose(tool, reason, Set.of());
         String key = "plan:" + planId + ":" + jobId;
         Incident incident = incidents.getOrDefault(
                 key, new Incident(planId, jobId, diagnosis.kind(), detail(diagnosis), Set.of(), 0, List.of()));
+        noteSuggestions(key, diagnosis);
         put(key, charge(incident, tool, evidenceOf(extra)));
         activeKey = key;
     }
@@ -102,6 +107,7 @@ public final class RecoveryIncidentBook {
                 && normalize(diagnosis.detail()).equals(normalize(active.detail()));
         if (remedyOfTheOpenPlan || sameDirectCause) {
             String key = activeKey;
+            noteSuggestions(key, diagnosis);
             put(key, charge(active, tool, evidence));
             activeKey = key;
             return;
@@ -114,6 +120,7 @@ public final class RecoveryIncidentBook {
                 : "cause:" + diagnosis.kind().name() + ":" + normalize(diagnosis.detail());
         Incident incident = incidents.getOrDefault(
                 key, new Incident(planId, 0, diagnosis.kind(), detail(diagnosis), Set.of(), 0, List.of()));
+        noteSuggestions(key, diagnosis);
         put(key, charge(incident, tool, evidence));
         activeKey = key;
     }
@@ -205,6 +212,7 @@ public final class RecoveryIncidentBook {
     /** The owner stopped the work: the episode is over and a later failure starts a fresh one. */
     public void cancelled() {
         incidents.clear();
+        suggestedRemedies.clear();
         activeKey = null;
     }
 
@@ -215,6 +223,7 @@ public final class RecoveryIncidentBook {
             return;
         }
         String key = activeKey;
+        suggestedRemedies.remove(key);
         put(key, new Incident(active.planId(), active.jobId(), active.kind(), active.detail(), Set.of(), 0, List.of()));
         activeKey = key;
     }
@@ -230,10 +239,12 @@ public final class RecoveryIncidentBook {
                         incident.remedies()));
     }
 
-    /** The open incident has spent its whole budget without a relevant fact changing. */
+    /** The open incident has spent its whole budget and has no untried local remedy left. */
     public boolean paused() {
         Incident active = activeIncident();
-        return active != null && active.failures() >= FAILURE_BUDGET;
+        return active != null
+                && active.failures() >= FAILURE_BUDGET
+                && untriedSuggestions(activeKey, active).isEmpty();
     }
 
     /** One model-facing line for a paused incident, or empty while the incident may still be worked on. */
@@ -297,6 +308,7 @@ public final class RecoveryIncidentBook {
         while (incidents.size() > MAX_INCIDENTS) {
             String eldest = incidents.keySet().iterator().next();
             incidents.remove(eldest);
+            suggestedRemedies.remove(eldest);
             if (eldest.equals(activeKey)) {
                 activeKey = null;
             }
@@ -305,9 +317,46 @@ public final class RecoveryIncidentBook {
 
     private void remove(String key) {
         incidents.remove(key);
+        suggestedRemedies.remove(key);
         if (key.equals(activeKey)) {
             activeKey = null;
         }
+    }
+
+    /** Keeps the executable tool hints a diagnosis offered; prose remedies do not keep a recovery turn open. */
+    private void noteSuggestions(String key, Diagnosis diagnosis) {
+        if (key == null || diagnosis == null || diagnosis.remedies().isEmpty()) {
+            return;
+        }
+        Set<String> suggested = suggestedRemedies.computeIfAbsent(key, ignored -> new LinkedHashSet<>());
+        for (String remedy : diagnosis.remedies()) {
+            if (suggested.size() >= MAX_SUGGESTIONS) break;
+            suggested.add(remedy);
+        }
+    }
+
+    /**
+     * The suggested remedies that name a tool the incident has not tried. A tool hint is the first token when it
+     * carries an underscore (all tool names do); a sentence such as "try a different target" cannot be executed by
+     * the model from this book, so it neither pauses nor opens the turn forever.
+     */
+    private List<String> untriedSuggestions(String key, Incident incident) {
+        Set<String> suggested = suggestedRemedies.getOrDefault(key, Set.of());
+        List<String> untried = new ArrayList<>();
+        for (String remedy : suggested) {
+            String tool = executableTool(remedy);
+            if (!tool.isEmpty() && !incident.remedies().contains(tool)) {
+                untried.add(remedy);
+            }
+        }
+        return untried;
+    }
+
+    private static String executableTool(String remedy) {
+        if (remedy == null) return "";
+        int space = remedy.indexOf(' ');
+        String token = space < 0 ? remedy : remedy.substring(0, space);
+        return token.indexOf('_') >= 0 ? token : "";
     }
 
     /**

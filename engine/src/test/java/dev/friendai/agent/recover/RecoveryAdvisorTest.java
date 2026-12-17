@@ -2,6 +2,7 @@ package dev.friendai.agent.recover;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -67,6 +68,54 @@ class RecoveryAdvisorTest {
         assertTrue(
                 d.remedies().stream().anyMatch(r -> r.startsWith("search_resource")),
                 d.remedies().toString());
+    }
+
+    @Test
+    void acquisitionAndMiningSummariesGetTypedDiagnoses() {
+        Diagnosis repeated = advisor.diagnose(
+                "obtain_items",
+                "couldn't get 9 minecraft:iron_ingot: repeat of explore up to 64 blocks around for "
+                        + "minecraft:cobblestone changed nothing",
+                Set.of());
+        assertNotEquals(FailureKind.UNKNOWN, repeated.kind());
+        assertEquals("the search made no progress", repeated.detail());
+        assertFalse(repeated.remedies().isEmpty());
+
+        Diagnosis pickaxe = advisor.diagnose(
+                "search_resource",
+                "not ready for resource search: need a suitable durable pickaxe (160 durability in total for deep mining)",
+                Set.of());
+        assertEquals(FailureKind.NO_TOOL, pickaxe.kind());
+        assertEquals("no suitable pickaxe", pickaxe.detail());
+        assertTrue(
+                pickaxe.remedies().getFirst().startsWith("obtain_item "),
+                pickaxe.remedies().toString());
+
+        Diagnosis cap = advisor.diagnose(
+                "excavate",
+                "mined 63 blocks in the stair; stopped: the search limit was reached (fallback descents capped at 3)",
+                Set.of());
+        assertEquals(FailureKind.UNREACHABLE, cap.kind());
+        assertEquals("the dig ran out of safe descents", cap.detail());
+        assertFalse(cap.remedies().isEmpty());
+
+        Diagnosis reach = advisor.diagnose(
+                "excavate",
+                "mined 15 blocks in the stair and took 15 minecraft:cobblestone; stopped: a cell cannot be reached safely",
+                Set.of());
+        assertEquals(FailureKind.UNREACHABLE, reach.kind());
+        assertTrue(
+                reach.remedies().stream().anyMatch(r -> r.startsWith("mine_block_at ")),
+                reach.remedies().toString());
+
+        Diagnosis stuck = advisor.diagnose(
+                "obtain_item",
+                "stuck at explore down to Y 16 for minecraft:deepslate_iron_ore: no confirmed evidence",
+                Set.of());
+        assertEquals(FailureKind.RESOURCE_NOT_FOUND, stuck.kind());
+        assertTrue(
+                stuck.remedies().stream().anyMatch(r -> r.startsWith("search_resource ")),
+                stuck.remedies().toString());
     }
 
     @Test

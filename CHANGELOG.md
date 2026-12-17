@@ -8,9 +8,17 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
-- Planning a hard order no longer gives up after a minute: the planner's deadline defaults to 400 seconds (adjustable up to 600) and covers the whole attempt, retries included. Your companion only falls back to planning the steps itself after that deadline passes.
+- A task in the Tasks tab can now be retried from its own row: open the row, press **Retry**, and that exact task runs again — a failed transfer carries on from the batch it already took, and an older row is never swapped for the newest job. A row that cannot run says why right under it.
 
-## [0.252.0] - 2026-12-15
+### Fixed
+
+- Companions no longer abort a stone or iron tool order on a cobblestone count: they mine stone for it and keep going.
+- A search that finds nothing stops after a bounded number of tries instead of repeating the same cave or shaft for minutes.
+- A stuck companion now names the real problem and tries the local fix before asking you; common mining and search failures no longer show as “unclear cause”.
+- A dig that stops short says which cell was refused and why, instead of the generic “cannot be reached safely”.
+- Crafting uses a table it carries when the remembered table cannot be reached, instead of failing the craft.
+
+## [0.254.0] - 2026-12-18
 
 ### Added
 
@@ -25,6 +33,19 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 - A companion no longer calls out internal gear stages or promises to resume work when it ran out of time to answer.
 - Teammates no longer mark successful gathering as blocked or end another companion's ongoing free-time activity.
+
+## [0.251.2] - 2026-12-15
+
+### Changed
+
+- Finished crew and team work is no longer posted to chat as a line of counts; the result goes to the debug log and the game log instead.
+
+## [0.251.1] - 2026-12-15
+
+### Changed
+
+- Planning a hard order no longer gives up after a minute: the planner's deadline defaults to 400 seconds (adjustable up to 600) and covers the whole attempt, retries included. Your companion only falls back to planning the steps itself after that deadline passes.
+- Mining failures, a full inventory and fire alarms no longer flash text above your hotbar; they go to the debug panel and the game log instead.
 
 ## [0.251.0] - 2026-12-15
 

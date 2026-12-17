@@ -78,6 +78,7 @@ public class CraftingTests {
     private static final int COLLECT_DECK = 264;
     private static final int PIT_DECK = 288;
     private static final int CANOPY_DECK = -24;
+    private static final int UNREACHABLE_DECK = 310;
 
     /**
      * Station scenes live on separate stone decks away from the shared test grid, each at its own height, so no
@@ -598,6 +599,65 @@ public class CraftingTests {
     }
 
     /** The errand the companion runs later for a station it left out: walk back, break it, keep the drop. */
+    @GameTest(maxTicks = 1200)
+    public void unreachableLeasedStationFallsBackToCarriedTable(GameTestHelper h) {
+        deck(h, 16, UNREACHABLE_DECK);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, UNREACHABLE_DECK + 1, 2);
+        addLogs(c, Items.JUNGLE_LOG, 3);
+        c.inventory().addItem(new ItemStack(Items.CRAFTING_TABLE));
+        BlockPos table = new BlockPos(6, UNREACHABLE_DECK + 1, 2);
+        h.setBlock(table, Blocks.CRAFTING_TABLE);
+        for (int x = 5; x <= 7; x++) {
+            for (int z = 1; z <= 3; z++) {
+                for (int dy = 0; dy <= 1; dy++) {
+                    BlockPos cell = new BlockPos(x, UNREACHABLE_DECK + 1 + dy, z);
+                    if (!cell.equals(table)) h.setBlock(cell, Blocks.OBSIDIAN);
+                }
+            }
+        }
+        c.stationLease()
+                .keep(
+                        Station.CRAFTING_TABLE,
+                        h.absolutePos(table).asLong(),
+                        h.getLevel().getGameTime());
+        Result result = new Result();
+        ExecutionCoordinator runner = craft(c, result, "minecraft:wooden_pickaxe", 1, StationPolicy.KEEP);
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertValueEqual(1, c.inventory().countItem(Items.WOODEN_PICKAXE), "pickaxes");
+            h.assertBlockPresent(Blocks.CRAFTING_TABLE, table);
+        });
+    }
+
+    @GameTest(maxTicks = 400)
+    public void collectStationForgetsAnOutOfSightTable(GameTestHelper h) {
+        deck(h, 16, UNREACHABLE_DECK);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, UNREACHABLE_DECK + 1, 10);
+        BlockPos table = new BlockPos(12, UNREACHABLE_DECK + 1, 12);
+        h.setBlock(table, Blocks.CRAFTING_TABLE);
+        for (int x = 11; x <= 13; x++) {
+            for (int z = 11; z <= 13; z++) {
+                for (int dy = 0; dy <= 2; dy++) {
+                    BlockPos cell = new BlockPos(x, UNREACHABLE_DECK + 1 + dy, z);
+                    if (!cell.equals(table)) h.setBlock(cell, Blocks.STONE);
+                }
+            }
+        }
+        Task task = new CollectStationTask(Station.CRAFTING_TABLE, h.absolutePos(table));
+        TaskContext ctx = new TaskContext(c, h.getLevel());
+
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(ctx);
+            h.assertTrue(status != TaskStatus.RUNNING, "still working: " + task.resultSummary());
+            h.assertValueEqual(TaskStatus.SUCCESS, status, "an unreachable station is forgotten");
+            h.assertTrue(
+                    task.resultSummary().contains("left the crafting table"), "summary was " + task.resultSummary());
+            h.assertBlockPresent(Blocks.CRAFTING_TABLE, table);
+        });
+    }
+
     @GameTest(maxTicks = 600)
     public void collectStationPutsTheTableBack(GameTestHelper h) {
         deck(h, 16, COLLECT_DECK);

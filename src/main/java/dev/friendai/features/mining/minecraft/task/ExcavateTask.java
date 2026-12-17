@@ -431,7 +431,10 @@ public final class ExcavateTask implements Task {
                                                         && MiningToolView.currentToolFor(c.companion(), state)
                                                                 .isEmpty()
                                                 ? "no suitable tool for the next block"
-                                                : "a cell cannot be reached safely";
+                                                : progress.refusalSummary().isEmpty()
+                                                        ? "a cell is still solid after the dig"
+                                                        : "a cell is still solid after the dig; refused: "
+                                                                + progress.refusalSummary();
                 return finish(
                         TaskStatus.FAILED,
                         ExcavationReport.partial(

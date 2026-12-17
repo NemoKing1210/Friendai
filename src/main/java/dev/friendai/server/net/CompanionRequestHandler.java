@@ -1,12 +1,15 @@
 package dev.friendai.server.net;
 
 import com.google.gson.JsonObject;
+import dev.friendai.common.Components;
 import dev.friendai.debug.DebugAccess;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.CompanionRenamer;
 import dev.friendai.execution.queue.HoldKey;
 import dev.friendai.execution.queue.QueueHold;
+import dev.friendai.execution.queue.QueueTradeScope;
+import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.memory.MemoryMenuActions;
 import dev.friendai.features.memory.MenuStatus;
 import dev.friendai.features.memory.PlayerRef;
@@ -16,10 +19,12 @@ import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceLimits;
 import dev.friendai.foundation.places.PlaceNames;
+import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.presentation.companion.TaskArgs;
 import dev.friendai.protocol.ClientRequest;
 import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.control.ControlRequest;
+import dev.friendai.protocol.control.MenuNoticeView;
 import dev.friendai.protocol.debug.DebugRequest;
 import dev.friendai.protocol.debug.PromptProtocolViewCodec;
 import dev.friendai.protocol.memory.MemoryRequest;
@@ -27,6 +32,7 @@ import dev.friendai.protocol.places.PlaceRequest;
 import dev.friendai.server.agent.CompanionSessions;
 import dev.friendai.server.creative.CreativeModeService;
 import dev.friendai.server.execution.ExecutionCoordinator;
+import dev.friendai.server.execution.tools.QueueTools;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
 import java.util.List;
@@ -225,9 +231,9 @@ public final class CompanionRequestHandler {
                 c.executionCoordinator().wakeQueue();
             });
         } else if (request instanceof ControlRequest.RetryLast) {
-            shown.ifPresent(c -> retry(c, player, 0, ""));
+            shown.ifPresent(c -> retry(runtime, c, player, 0, ""));
         } else if (request instanceof ControlRequest.RetryJob retry) {
-            shown.ifPresent(c -> retry(c, player, retry.jobId(), retry.expectedStatus()));
+            shown.ifPresent(c -> retry(runtime, c, player, retry.jobId(), retry.expectedStatus()));
         } else if (request instanceof ControlRequest.Stop) {
             shown.ifPresent(c -> brains.stopOne(c, "stopped from menu"));
         } else if (request instanceof ControlRequest.Call call) {
@@ -328,25 +334,64 @@ public final class CompanionRequestHandler {
     }
 
     /**
-     * Answers a Retry with one translated line: the queued case is silent because the queue panel already shows the
-     * job, and every refusal says why nothing ran instead of leaving an unexplained click.
+     * Answers a Retry with one translated line and the same row notice the Tasks tab draws: the queued case is silent
+     * in the actionbar because the queue panel already shows the job, and every refusal says why nothing ran instead of
+     * leaving an unexplained click. The row notice is what the owner sees while looking at the history, where the
+     * actionbar line can be missed.
      */
     private static void retry(
-            dev.friendai.entity.CompanionEntity companion, ServerPlayer player, long jobId, String expectedStatus) {
+            ServerRuntime runtime,
+            dev.friendai.entity.CompanionEntity companion,
+            ServerPlayer player,
+            long jobId,
+            String expectedStatus) {
+        var job =
+                jobId > 0 ? companion.executionCoordinator().queue().job(jobId).orElse(null) : null;
+        if (job != null) {
+            // The menu answers with the same safeguards the model's queue edit applies: a lost tool, a committed
+            // attempt without a usable checkpoint, a creative grant or a spending scope is refused before the replay.
+            Caller owner = runtime.sessions()
+                    .currentCaller(companion, player.getUUID())
+                    .withTradingScope(QueueTradeScope.read(job.args()));
+            String refusal =
+                    QueueTools.retryRefusal(companion, job, runtime.sessions().taskTools(), owner);
+            if (refusal != null) {
+                UserMessage message =
+                        UserMessage.of("friendai.menu.retry.refused_detail", TaskArgs.title(job.tool()), refusal);
+                answer(runtime, player, new MenuNoticeView(job.id(), false, message));
+                player.sendSystemMessage(Components.of(message), true);
+                return;
+            }
+        }
         ExecutionCoordinator.RetryAnswer answer =
                 companion.executionCoordinator().retryLast(jobId, expectedStatus);
-        Component message = switch (answer.outcome()) {
+        UserMessage refusal = refusalMessage(answer);
+        if (refusal == null) return;
+        // The frame names the row the click concerned; a notice with no row still explains an untargeted request.
+        answer(runtime, player, new MenuNoticeView(answer.jobId(), false, refusal));
+        player.sendSystemMessage(Components.of(refusal), true);
+    }
+
+    /** Sends the same answer the actionbar shows, for the Tasks tab to draw under the row it concerns. */
+    private static void answer(ServerRuntime runtime, ServerPlayer player, MenuNoticeView notice) {
+        runtime.debugStream().notice(runtime, player, notice);
+    }
+
+    /** The localized answer a refused retry carries, or null when the job was queued again. */
+    private static dev.friendai.foundation.text.UserMessage refusalMessage(ExecutionCoordinator.RetryAnswer answer) {
+        String tool = TaskArgs.title(answer.tool());
+        return switch (answer.outcome()) {
             case QUEUED -> null;
-            case NOTHING -> Component.translatable("friendai.menu.retry.nothing");
-            case STALE -> Component.translatable("friendai.menu.retry.stale");
-            case BUSY -> Component.translatable("friendai.menu.retry.busy");
-            case LIVE -> Component.translatable("friendai.menu.retry.live");
-            case SUCCEEDED -> Component.translatable("friendai.menu.retry.succeeded", TaskArgs.title(answer.tool()));
-            case PARTIAL -> Component.translatable("friendai.menu.retry.partial", TaskArgs.title(answer.tool()));
-            case REFUSED -> Component.translatable("friendai.menu.retry.refused", TaskArgs.title(answer.tool()));
-            case UNRECORDED -> Component.translatable("friendai.menu.retry.unrecorded", TaskArgs.title(answer.tool()));
+            case NOTHING -> UserMessage.of("friendai.menu.retry.nothing");
+            case STALE -> UserMessage.of("friendai.menu.retry.stale");
+            case BUSY -> UserMessage.of("friendai.menu.retry.busy");
+            case LIVE -> UserMessage.of("friendai.menu.retry.live");
+            case SUCCEEDED -> UserMessage.of("friendai.menu.retry.succeeded", tool);
+            case PARTIAL -> UserMessage.of("friendai.menu.retry.partial", tool);
+            case REFUSED -> UserMessage.of("friendai.menu.retry.refused", tool);
+            case UNRECORDED -> UserMessage.of("friendai.menu.retry.unrecorded", tool);
+            case PLAN_NEEDS_DECISION -> UserMessage.of("friendai.menu.retry.plan_decision", tool);
         };
-        if (message != null) player.sendSystemMessage(message, true);
     }
 
     private static MenuStatus applyMemoryRequest(

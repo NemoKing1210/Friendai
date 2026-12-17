@@ -9,6 +9,14 @@ import org.junit.jupiter.api.Test;
 
 class FreeTimeTextTest {
     @Test
+    void oldAutomaticBlockersStayOutOfConversation() {
+        assertTrue(FreeTimeText.retiredNotice("friendai.freetime.stage_reached"));
+        assertTrue(FreeTimeText.retiredNotice("friendai.freetime.shift_report.food_not_found"));
+        assertTrue(FreeTimeText.retiredNotice("friendai.freetime.storage_full"));
+        org.junit.jupiter.api.Assertions.assertFalse(FreeTimeText.retiredNotice("friendai.freetime.idle_start"));
+    }
+
+    @Test
     void offSaysNothing() {
         assertEquals("", FreeTimeText.stateLine(FreeTime.OFF, 0));
     }

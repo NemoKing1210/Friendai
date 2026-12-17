@@ -198,6 +198,23 @@ class RecoveryIncidentBookTest {
     }
 
     @Test
+    void anUntriedLocalRemedyKeepsTheIncidentOpen() {
+        String cause =
+                "not ready for resource search: need a suitable durable pickaxe (160 durability in total for deep mining)";
+        book.failed(0, "search_resource", cause, "");
+        book.failed(0, "excavate", cause, "");
+        book.failed(0, "mine_blocks", cause, "");
+
+        assertFalse(book.paused(), "obtain_item is suggested and has not been tried");
+
+        book.attempted("obtain_item");
+        assertFalse(book.paused(), "craft_item is still an untried local remedy");
+
+        book.attempted("craft_item");
+        assertTrue(book.paused());
+    }
+
+    @Test
     void incidentsStayBounded() {
         for (int item = 0; item < 12; item++) {
             book.failed(0, "craft_item", "can't craft minecraft:item_" + item, "");

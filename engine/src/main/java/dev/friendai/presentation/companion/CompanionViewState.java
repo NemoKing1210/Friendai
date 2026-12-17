@@ -7,6 +7,7 @@ import dev.friendai.features.places.PlaceView;
 import dev.friendai.features.trading.TradeView;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.session.ClientSessionId;
+import dev.friendai.protocol.control.MenuNoticeView;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +38,8 @@ public final class CompanionViewState {
     private SkillView skillsView;
     private SkillView skillsResponse;
     private TerrainMapView terrainMap = TerrainMapView.EMPTY;
+    /** The last menu answer, until the row it concerns changes or the menu closes. */
+    private MenuNoticeView menuNotice;
 
     public CompanionViewState(ClientSessionId sessionId) {
         this.sessionId = Objects.requireNonNull(sessionId, "sessionId");
@@ -52,6 +55,25 @@ public final class CompanionViewState {
         if (!accepts(source)) return false;
         terrainMap = map == null ? TerrainMapView.EMPTY : map;
         return true;
+    }
+
+    /**
+     * One answer to a menu action, shown until the next answer replaces it or the menu closes. It belongs to the
+     * connection that asked, so a notice from another server or a previous session is dropped.
+     */
+    public boolean onMenuNotice(ClientSessionId source, MenuNoticeView notice) {
+        if (!accepts(source) || notice == null) return false;
+        menuNotice = notice;
+        return true;
+    }
+
+    public Optional<MenuNoticeView> menuNotice() {
+        return Optional.ofNullable(menuNotice);
+    }
+
+    /** Forgets the shown answer once the action that produced it is over, such as a retry that ran. */
+    public void clearMenuNotice() {
+        menuNotice = null;
     }
 
     public TerrainMapView terrainMap() {
@@ -260,6 +282,7 @@ public final class CompanionViewState {
         tradeView = null;
         skillsView = null;
         skillsResponse = null;
+        menuNotice = null;
         log.clear();
         memoryTabModel.reset();
         placesTabModel.reset();

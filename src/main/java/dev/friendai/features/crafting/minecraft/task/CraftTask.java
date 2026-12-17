@@ -24,6 +24,7 @@ import it.unimi.dsi.fastutil.ints.IntList;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -99,6 +100,9 @@ public final class CraftTask implements Task {
     private Direction face;
     private final Map<Station, BlockPos> placedStations = new LinkedHashMap<>();
     private final Map<Station, BlockPos> usedStations = new LinkedHashMap<>();
+    /** Stations this task could not walk to, so the same table is never chosen twice. */
+    private final Set<Long> refusedStations = new LinkedHashSet<>();
+
     private final List<String> stationNotes = new ArrayList<>();
     private final List<Station> takeBacks = new ArrayList<>();
     private boolean leavingStarted;
@@ -298,8 +302,13 @@ public final class CraftTask implements Task {
         }
         if (state == Approach.State.UNREACHABLE) {
             approach.stop(c);
-            summary = "can't reach the " + station.noun() + " at " + coords(stationPos);
-            return TaskStatus.FAILED;
+            refusedStations.add(stationPos.asLong());
+            if (stationPos.equals(placedStations.get(station))) {
+                placedStations.remove(station);
+            }
+            c.companion().stationLease().release(station);
+            resetStation();
+            return TaskStatus.RUNNING;
         }
         approach = null;
         phase = StationPhase.NONE;
@@ -328,10 +337,17 @@ public final class CraftTask implements Task {
             placedStations.remove(station);
         }
         OptionalLong leased = companion.stationLease().held(station, now);
-        if (leased.isPresent() && leaseUsable(c, station, BlockPos.of(leased.getAsLong()), now)) {
-            return TaskStatus.RUNNING;
+        if (leased.isPresent()) {
+            long leasedKey = leased.getAsLong();
+            if (refusedStations.contains(leasedKey)) {
+                companion.stationLease().release(station);
+            } else if (leaseUsable(c, station, BlockPos.of(leasedKey), now)) {
+                return TaskStatus.RUNNING;
+            }
         }
-        Optional<BlockPos> nearby = Stations.nearby(companion, station);
+        Optional<BlockPos> nearby = Stations.nearbyAll(companion, station, 8).stream()
+                .filter(pos -> !refusedStations.contains(pos.asLong()))
+                .findFirst();
         if (nearby.isPresent()) {
             BlockPos pos = nearby.get();
             usedStations.putIfAbsent(station, pos);

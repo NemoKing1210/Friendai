@@ -40,6 +40,13 @@ public final class ObtainPlanner {
      */
     public static final int MAX_SIMULATION_COPIES = WorkAllowance.DEFAULT_COPIES;
 
+    /**
+     * Extra cost for a mine source whose block is the item itself. Stone drops cobblestone and the registered
+     * cobblestone block drops cobblestone too; without this, an even tie could send the companion to look for a
+     * placed cobblestone block instead of the stone a player would mine. A self-only source stays plannable.
+     */
+    private static final int SELF_SOURCE_PENALTY = 40;
+
     /** Items the planner will burn; the first obtainable one is used. */
     private static final List<String> FUELS = List.of(
             "minecraft:coal",
@@ -1202,6 +1209,9 @@ public final class ObtainPlanner {
                 }
                 attempt.add(new ObtainStep.Mine(source.block(), blocks, source.tool()));
                 attempt.cost += 4 * blocks;
+                if (source.block().equals(item)) {
+                    attempt.cost += SELF_SOURCE_PENALTY;
+                }
                 // A single failure must not exclude the source- the terrain may have been the problem- but it must
                 // lose a tie against an untried member of the same need, so an alternative source is tried next.
                 attempt.cost += failures * AcquisitionAttempts.PENALTY_PER_FAILURE;

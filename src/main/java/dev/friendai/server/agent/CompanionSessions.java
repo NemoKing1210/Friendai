@@ -953,6 +953,14 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return new TaskRestoreRegistry(taskTools, planTools, restorableTaskNames, settings, this::currentCaller);
     }
 
+    /**
+     * The task tools this server registered, for the checks a retry runs before it replays anything. The menu button
+     * and the model's queue edit answer from the same definitions, so neither can replay a tool the other refuses.
+     */
+    public Map<String, TaskToolDefinition> taskTools() {
+        return taskTools;
+    }
+
     /** Installs event routing before TaskPersistenceCoordinator publishes any restore notices. */
     public void prepareForTaskRestore(CompanionEntity companion) {
         if (companion.ownerUuid() != null) entryFor(companion.ownerUuid());

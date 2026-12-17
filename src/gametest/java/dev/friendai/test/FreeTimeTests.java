@@ -1475,7 +1475,7 @@ public class FreeTimeTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
-    public void awayLinesWaitForTheOwner(GameTestHelper h) {
+    public void failedAwayShiftKeepsItsHistoryWithoutAnAutomaticMessage(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         h.setBlock(6, 2, 6, Blocks.CHEST);
         Container full = chest(h, 6, 2, 6);
@@ -1497,8 +1497,9 @@ public class FreeTimeTests {
                     "the need cools down");
             h.assertTrue(state.lessons().isEmpty(), "a template failing teaches the director nothing");
             h.assertTrue(
-                    state.away().stream().anyMatch(line -> !line.isBlank()),
-                    "the line waits for the offline owner: " + state.away());
+                    state.away().isEmpty(),
+                    "the diagnostics stay in the shift history instead of queuing an automatic message: "
+                            + state.away());
             driver(h).stop(owner, "test over");
         });
     }

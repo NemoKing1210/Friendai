@@ -917,18 +917,8 @@ public final class QueueTools implements FeatureToolContributor {
                 }
                 case "retry" -> {
                     long id = required(args, "job");
-                    var job = q.job(id).orElse(null);
-                    JobData.validateTool(job, all, caller);
-                    var blocked = runner.retryBlockedReason(job);
-                    if (blocked.isPresent()) return error(blocked.get());
-                    if (job.creativeSensitive() && !CreativeModeService.mayStartWorldChangingTask(c, caller.uuid())) {
-                        return error(
-                                "Creative mode is active; only its online operator owner can retry world-changing tasks.");
-                    }
-                    TaskToolDefinition def = all.get(job.tool());
-                    boolean spending = job.args().has(TRADING_SCOPE_ARG)
-                            || (def != null && def.queueTraits().requiresTradingScope());
-                    QueueTradeScope.retry(job.args(), spending, caller.access() == AccessLevel.OWNER);
+                    String refusal = retryRefusal(c, q.job(id).orElse(null), all, caller);
+                    if (refusal != null) return error(refusal);
                     var r = q.retry(id);
                     if (!r.ok()) return error(r.text());
                 }
@@ -1080,6 +1070,37 @@ public final class QueueTools implements FeatureToolContributor {
         }
         runner.wakeQueue();
         return ToolResult.ok("queue updated");
+    }
+
+    /**
+     * The checks both retry paths share — the model's {@code queue_edit action=retry} and the owner's Tasks-tab
+     * button — so the two cannot disagree about what may be replayed: the tool must still exist, an attempt that may
+     * have committed without recording is refused by name, a world-changing tool needs the creative authority, and a
+     * spending step keeps the owner scope it was queued under.
+     *
+     * @return the refusal to answer with, or null when the retry may run
+     */
+    public static String retryRefusal(
+            CompanionEntity companion, Job job, Map<String, TaskToolDefinition> all, Caller caller) {
+        try {
+            JobData.validateTool(job, all, caller);
+        } catch (IllegalArgumentException invalid) {
+            return invalid.getMessage();
+        }
+        var blocked = companion.executionCoordinator().retryBlockedReason(job);
+        if (blocked.isPresent()) return blocked.get();
+        if (job.creativeSensitive() && !CreativeModeService.mayStartWorldChangingTask(companion, caller.uuid())) {
+            return "Creative mode is active; only its online operator owner can retry world-changing tasks.";
+        }
+        TaskToolDefinition def = all.get(job.tool());
+        boolean spending = job.args().has(TRADING_SCOPE_ARG)
+                || (def != null && def.queueTraits().requiresTradingScope());
+        try {
+            QueueTradeScope.retry(job.args(), spending, caller.access() == AccessLevel.OWNER);
+        } catch (IllegalArgumentException refused) {
+            return refused.getMessage();
+        }
+        return null;
     }
 
     /**

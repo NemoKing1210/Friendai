@@ -2642,7 +2642,7 @@ public class ObtainTests {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.FAILED, "not finished: " + result.status + " " + result.summary);
             h.assertTrue(
-                    result.summary.startsWith("couldn't get 1 minecraft:dragon_egg for minecraft:dragon_egg:"),
+                    result.summary.startsWith("couldn't get 1 minecraft:dragon_egg for minecraft:dragon_egg x1:"),
                     result.summary);
         });
     }

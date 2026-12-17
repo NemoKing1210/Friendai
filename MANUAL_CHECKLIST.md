@@ -765,6 +765,12 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] After a transfer fails at the destination, retry it from the Tasks tab (not the menu button) once the destination is back: the first batch is delivered, exactly 5 ingots left the source, and the job row reads done. The failed row stays listed in between, so the retry still has a job to name.
 - [ ] A step that died by itself (a crash) instead of reporting a failure stays listed and refuses both retries with a line naming the tool; check what it did before asking again.
 
+## Retry the row you opened (TODO 304)
+
+- [ ] In the Tasks tab, open a **failed** history row: a **Retry** button appears inside that row. Press it and only that task runs again; the newest row is never swapped in for it. Open an older failed row while a newer task is in history, and check the retry still names the older one.
+- [ ] A row that cannot run says so under itself: an already-finished row is refused, a crash that may have changed the world is refused with the tool named, and a failed step of a multi-step plan points at repairing the plan instead of rerunning one step.
+- [ ] Close and reopen the menu after a refusal: the notice does not follow you to another row.
+
 ## Merging queued steps (TODO 146)
 
 - [ ] Queue two brewing steps of two bottles each for the same potion, then ask to optimize the plan: the two steps stay separate; two steps of two and one bottle may become one three-bottle step.
@@ -1067,7 +1073,7 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] With two companions, ask the leader to tell the other one to mine a nearby log: the named companion walks over
       and mines it, and asking for a team status names both companions and the running job.
 - [ ] Ask the leader to hand one queued task to a named teammate: the job appears on that companion's queue, not the
-      leader's, and the owner gets one report when it settles.
+      leader's, and the final receipts appear in the debug log and team status.
 - [ ] Send more than six teammate messages within a minute: the seventh is refused without a loop.
 - [ ] Stop the leader while a team plan is running: only the plan's jobs stop, and an unrelated job on the same
       companion keeps running.

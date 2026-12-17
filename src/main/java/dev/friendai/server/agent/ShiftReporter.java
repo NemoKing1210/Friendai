@@ -72,7 +72,7 @@ final class ShiftReporter {
         }
     }
 
-    /** One short translated line when a shift ends; an absent owner hears it when they come back. */
+    /** Records a newly encountered blocker in the diagnostic log. */
     private void reportEnd(
             UUID owner,
             CompanionEntity companion,

@@ -1,6 +1,6 @@
 package dev.friendai.features.mining.minecraft.mining;
 
-import dev.friendai.common.Components;
+import dev.friendai.FriendaiMod;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.mining.ExplorationPlanner;
 import dev.friendai.features.mining.MiningBounds;
@@ -35,6 +35,7 @@ import dev.friendai.world.movement.PathExecutor;
 import dev.friendai.world.placement.PlacementLedger;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -938,7 +939,7 @@ public final class MiningSession {
             search = null;
             descent = false;
             diagnostic = "inventory-full";
-            return fail(UserMessage.of("friendai.mining.inventory_full"));
+            return fail(context, UserMessage.of("friendai.mining.inventory_full"));
         }
         if (!catchChecked) {
             catchChecked = true;
@@ -1182,30 +1183,46 @@ public final class MiningSession {
         exploration = null;
         remainingSteps = List.of();
         if (noProgressPlans >= 3) {
-            return fail(reason);
+            return fail(context, reason);
         }
         return State.WORKING;
     }
 
-    private State fail(String key) {
-        return fail(UserMessage.of(key));
-    }
-
-    private State fail(UserMessage reason) {
+    private State fail(TaskContext context, UserMessage reason) {
         // A missing tool is the actionable cause; retries after excluding that target only see "no candidates"
         // and would otherwise report the vague "unreachable" instead.
         failure = toolFailure != null ? toolFailure : primaryFailure != null ? primaryFailure : reason;
-        companion.owner().ifPresent(player -> player.sendSystemMessage(Components.of(failure), true));
+        logFailure(context, failure);
         lastState = State.FAILED;
         return lastState;
     }
 
     private State exhaust(TaskContext context) {
         failure = UserMessage.of("friendai.mining.search_limit");
-        companion.owner().ifPresent(player -> player.sendSystemMessage(Components.of(failure), true));
+        logFailure(context, failure);
         lastState = State.EXHAUSTED;
         stop(context);
         return lastState;
+    }
+
+    /** Records why mining stopped in the task log and the game log instead of a screen message. */
+    private void logFailure(TaskContext context, UserMessage reason) {
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put("failure", reason.key());
+        facts.put("diagnostic", diagnostic.isEmpty() ? "none" : diagnostic);
+        facts.put("target", target == null ? "none" : coords(target));
+        facts.put("candidates", Integer.toString(targets.size()));
+        facts.put("excludedTargets", Integer.toString(excludedTargets.size()));
+        facts.put("excludedStances", Integer.toString(excludedStances.size()));
+        facts.put("broken", Integer.toString(brokenBlocks));
+        context.decision(LogEvents.RESOURCE_DECISION, "mining_failed", facts);
+        FriendaiMod.LOGGER.warn(
+                "Mining stopped for {}: {} (diagnostic={}, target={}, candidates={})",
+                companion.getName().getString(),
+                reason.key(),
+                diagnostic.isEmpty() ? "none" : diagnostic,
+                target == null ? "none" : coords(target),
+                targets.size());
     }
 
     private void setPhase(String next) {

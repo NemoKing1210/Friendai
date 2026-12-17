@@ -1,6 +1,5 @@
 package dev.friendai.features.mining.minecraft.task;
 
-import dev.friendai.common.Components;
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.DebugTarget;
 import dev.friendai.debug.WorkCell;
@@ -718,6 +717,17 @@ public final class MineBlocksTask implements Task {
         c.decision(dev.friendai.foundation.diagnostics.LogEvents.INVENTORY_DELTA, reason, facts);
     }
 
+    /** Logs an early stop for a full inventory to the task log and game log, never as a screen notice. */
+    private void reportInventoryFull(TaskContext c) {
+        reportMiningFailure(c, "inventory_full");
+        LOGGER.warn(
+                "Mining stopped for {}: inventory full before the next {} drop (mined {}/{})",
+                c.companion().getName().getString(),
+                matcher.label(),
+                mined,
+                count);
+    }
+
     private TaskStatus tickMiningSession(TaskContext c) {
         MiningSession.State state = miningSession.tick(c);
         return switch (state) {
@@ -953,11 +963,7 @@ public final class MineBlocksTask implements Task {
                 // breaker instead: no unplaced block is ever broken to reach a recorded one.
                 if (!DropRoom.hasRoom(c, candidates.get(0))) {
                     summary = "mined " + mined + " of " + count + ", inventory full before the next drop";
-                    c.owner()
-                            .ifPresent(player -> player.sendSystemMessage(
-                                    Components.of(dev.friendai.foundation.text.UserMessage.of(
-                                            "friendai.mining.inventory_full")),
-                                    true));
+                    reportInventoryFull(c);
                     return TaskStatus.FAILED;
                 }
                 breaker = new BlockBreaker(candidates, matcher::test, true, true, false, false, placements);
@@ -979,11 +985,7 @@ public final class MineBlocksTask implements Task {
         // Tree felling keeps its existing placement route and connected-log behavior.
         if (!DropRoom.hasRoom(c, candidates.get(0))) {
             summary = "mined " + mined + " of " + count + ", inventory full before the next drop";
-            c.owner()
-                    .ifPresent(player -> player.sendSystemMessage(
-                            Components.of(
-                                    dev.friendai.foundation.text.UserMessage.of("friendai.mining.inventory_full")),
-                            true));
+            reportInventoryFull(c);
             return TaskStatus.FAILED;
         }
         breaker = new BlockBreaker(candidates, matcher::test, true, true, !placedOnly, false, placements);

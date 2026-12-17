@@ -197,6 +197,43 @@ class AcquisitionAttemptsTest {
     }
 
     @Test
+    void alternatingStepKeysCloseACycle() {
+        AcquisitionAttempts attempts = new AcquisitionAttempts();
+
+        assertFalse(attempts.noteFailedStep("explore:minecraft:iron_ore"));
+        assertFalse(attempts.noteFailedStep("explore:minecraft:deepslate_iron_ore"));
+        assertTrue(attempts.noteFailedStep("explore:minecraft:iron_ore"), "A, B, A is still one repeated step");
+    }
+
+    @Test
+    void aVerifiedStepClearsTheCycle() {
+        AcquisitionAttempts attempts = new AcquisitionAttempts();
+        attempts.noteFailedStep("explore:minecraft:iron_ore");
+        attempts.noteFailedStep("explore:minecraft:deepslate_iron_ore");
+
+        attempts.clearBlockers();
+
+        assertFalse(attempts.noteFailedStep("explore:minecraft:iron_ore"));
+    }
+
+    @Test
+    void anEmptySearchCauseCarriesATypedBlocker() {
+        AcquisitionAttempts attempts = new AcquisitionAttempts();
+        attempts.recordFailure(
+                "minecraft:iron_ingot",
+                "minecraft:iron_ore",
+                "phase=travel; no confirmed evidence; why=search-exhausted: no evidence; returned to origin");
+        assertEquals("", attempts.repeatedBlocker(), "one empty search is not yet a blocked way");
+
+        attempts.recordFailure(
+                "minecraft:iron_ingot",
+                "minecraft:deepslate_iron_ore",
+                "phase=travel; no confirmed evidence; why=search-exhausted: no evidence; returned to origin");
+
+        assertEquals("search-exhausted", attempts.repeatedBlocker());
+    }
+
+    @Test
     void aBlankSourceIsIgnoredAndClearForgetsEverything() {
         AcquisitionAttempts attempts = new AcquisitionAttempts();
         attempts.recordFailure("family", "  ", "failed");

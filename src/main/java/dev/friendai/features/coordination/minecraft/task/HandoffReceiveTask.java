@@ -123,7 +123,7 @@ public final class HandoffReceiveTask implements Task {
         stop(c);
     }
 
-    /** The owners hear a receipt from an explicit chat line; the brain does not need a duplicate task event. */
+    /** The receipt has its own diagnostic record; the brain does not repeat it as a separate task event. */
     @Override
     public boolean emitsEvents() {
         return false;

@@ -10,6 +10,8 @@ import java.util.regex.Pattern;
 
 public final class ProtocolCapabilities {
     public static final String SNAPSHOT_TARGET = "friendai:control.snapshot_target";
+    /** Whether the peer understands a menu notice: one answer drawn under the row the action named. */
+    public static final String MENU_NOTICE = "friendai:control.notice";
     /** Whether the peer understands the roster {@code Promote} operation. */
     public static final String LEADER = "friendai:control.leader";
 
@@ -22,6 +24,7 @@ public final class ProtocolCapabilities {
             "friendai:control.roster",
             LEADER,
             SNAPSHOT_TARGET,
+            MENU_NOTICE,
             "friendai:memory",
             "friendai:places",
             "friendai:instructions",
@@ -59,6 +62,7 @@ public final class ProtocolCapabilities {
                 "friendai:control.roster",
                 LEADER,
                 SNAPSHOT_TARGET,
+                MENU_NOTICE,
                 "friendai:memory",
                 "friendai:places",
                 "friendai:instructions",

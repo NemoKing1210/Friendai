@@ -35,7 +35,17 @@ public final class FreeTimeText {
 
     /** Older saves may still contain these lines in the owner's away summary. */
     public static boolean retiredNotice(String key) {
-        return "friendai.freetime.stage_reached".equals(key) || "friendai.freetime.shift_report.failed".equals(key);
+        return switch (key == null ? "" : key) {
+            case "friendai.freetime.stage_reached",
+                    "friendai.freetime.shift_report.failed",
+                    "friendai.freetime.shift_report.scaffold_needed",
+                    "friendai.freetime.shift_report.food_not_found",
+                    "friendai.freetime.shift_report.support_needed",
+                    "friendai.freetime.shift_report.place_protected",
+                    "friendai.freetime.shift_report.tree_unreachable",
+                    "friendai.freetime.storage_full" -> true;
+            default -> false;
+        };
     }
 
     /** A translated owner line for an actionable blocker. Other failures stay in shift history. */

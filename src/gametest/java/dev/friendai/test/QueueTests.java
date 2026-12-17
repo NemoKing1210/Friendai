@@ -117,6 +117,35 @@ public final class QueueTests {
         }
     }
 
+    /** Ends at once with a plain failure, the shape an ordinary task reports when it cannot do its work. */
+    private static final class FailingTask implements Task {
+        @Override
+        public String type() {
+            return "failing_work";
+        }
+
+        @Override
+        public void start(TaskContext context) {}
+
+        @Override
+        public TaskStatus tick(TaskContext context) {
+            return TaskStatus.FAILED;
+        }
+
+        @Override
+        public void stop(TaskContext context) {}
+
+        @Override
+        public String describe() {
+            return "failing work";
+        }
+
+        @Override
+        public String resultSummary() {
+            return "could not do the work";
+        }
+    }
+
     /** Ends at once with a measured remainder, the shape a delivery that ran short reports. */
     private static final class PartialWorkTask implements Task {
         @Override
@@ -561,6 +590,98 @@ public final class QueueTests {
         h.assertFalse(coordinator.retryLast() == false, "the last direct job can be retried");
         h.assertValueEqual(coordinator.queue().jobCount(), 1, "retry queues exactly one job again");
         h.assertValueEqual(coordinator.queue().jobs().getFirst().tool(), "stay", "retry keeps the same tool");
+        h.succeed();
+    }
+
+    /**
+     * A history row that names an older direct job is retried by its own identity: the newest activation of another
+     * job is never replayed in its place, and a row that left both the queue and this session's record is refused
+     * with a reason instead of doing something else.
+     */
+    @GameTest(maxTicks = 300)
+    public void anOlderHistoryRowIsRetriedByItsOwnIdentity(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        ExecutionCoordinator coordinator = companion.executionCoordinator();
+        coordinator.resume();
+
+        long first = coordinator.enqueue(
+                new QueuedStep(
+                        "give_items",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of()),
+                ctx -> new FailingTask());
+        for (int i = 0; i < 40 && coordinator.queue().job(first).isPresent(); i++) coordinator.tick();
+        h.assertValueEqual(
+                coordinator.retryLast(first, "FAILED").outcome(),
+                RetryPolicy.Outcome.QUEUED,
+                "a row that failed without remarking on its work is replayed from this session's record");
+
+        long second = coordinator.enqueue(stayStep(owner.getUUID()), ctx -> new StayTask(1));
+        for (int i = 0; i < 40 && coordinator.queue().job(second).isPresent(); i++) coordinator.tick();
+        h.assertTrue(first != second, "the two activations are distinct jobs");
+
+        // The older row is still remembered by its own id, so a click on it replays that row — never the newer job.
+        h.assertValueEqual(
+                coordinator.retryLast(first, "FAILED").outcome(),
+                RetryPolicy.Outcome.QUEUED,
+                "an older history row is retried by its own identity");
+        Job retried = coordinator.queue().jobs().getFirst();
+        h.assertValueEqual(retried.tool(), "give_items", "the queued job is the older row, not the newer stay");
+        h.assertTrue(retried.id() != second, "the newer activation is never chosen to stand in for the older row");
+        h.succeed();
+    }
+
+    /**
+     * A failed job the queue still lists answers from its own state: an attempt that may have changed the world
+     * without recording where is refused under that row's own identity, and the row stays exactly as it stopped.
+     */
+    @GameTest(maxTicks = 300)
+    public void aListedFailedRowIsAnsweredFromItsOwnState(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        ExecutionCoordinator coordinator = companion.executionCoordinator();
+        coordinator.setCommitsWorldEffects(tool -> tool.equals("move_items"));
+        coordinator.resume();
+
+        long job = coordinator.enqueue(
+                new QueuedStep(
+                        "move_items",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of()),
+                ctx -> new CrashOnTickTask());
+        for (int i = 0;
+                i < 20
+                        && coordinator
+                                .queue()
+                                .job(job)
+                                .filter(queued -> queued.state() == JobState.FAILED)
+                                .isEmpty();
+                i++) coordinator.tick();
+        h.assertValueEqual(
+                coordinator.queue().job(job).orElseThrow().state(), JobState.FAILED, "the crash settles failed");
+
+        // A crash without a readable checkpoint must still refuse the replay, or the withdrawal would apply twice.
+        h.assertValueEqual(
+                coordinator.retryLast(job, "FAILED").outcome(),
+                RetryPolicy.Outcome.UNRECORDED,
+                "a committed attempt with no usable checkpoint is refused by its own row");
+        h.assertValueEqual(
+                coordinator.queue().job(job).orElseThrow().state(), JobState.FAILED, "the refused row stays failed");
         h.succeed();
     }
 
