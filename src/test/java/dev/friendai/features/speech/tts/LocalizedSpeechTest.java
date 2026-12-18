@@ -39,6 +39,26 @@ class LocalizedSpeechTest {
     }
 
     @Test
+    void resolvesTheAssignmentAcknowledgementWithTheLeaderName() throws IOException {
+        String key = "friendai.team.assignment_accepted";
+        JsonObject english = lang("en_us");
+        JsonObject russian = lang("ru_ru");
+        UserMessage line = UserMessage.of(key, "Kite");
+
+        assertEquals(
+                Optional.of(String.format(english.get(key).getAsString(), "Kite")),
+                LocalizedSpeech.resolve(
+                        line, k -> english.has(k) ? english.get(k).getAsString() : null));
+        assertEquals(
+                Optional.of(String.format(russian.get(key).getAsString(), "Kite")),
+                LocalizedSpeech.resolve(
+                        line, k -> russian.has(k) ? russian.get(k).getAsString() : null));
+        assertTrue(LocalizedSpeech.resolve(line, k -> english.get(key).getAsString())
+                .orElseThrow()
+                .contains("Kite"));
+    }
+
+    @Test
     void anUnknownBlankOrMalformedKeyProducesNoSpeech() throws IOException {
         JsonObject english = lang("en_us");
         UserMessage unknown = UserMessage.of("friendai.team.does_not_exist", "x");

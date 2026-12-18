@@ -1245,7 +1245,7 @@
   "friendai.team.report": "The crew finished: %s of %s collected, %s missing, %s blocked.",
   "friendai.team.delegation_done": "The team finished the assigned work.",
   "friendai.team.assignment_request": "%s, could you take this one?",
-  "friendai.team.assignment_accepted": "Sure, I’ll take it.",
+  "friendai.team.assignment_accepted": "%s, sure, I’ll take it.",
   "friendai.team.delegation_blocked": "Things didn’t quite work out for %s.",
   "friendai.team.delegation_report": "The team finished the assigned work: %s of %s verified, %s missing, %s blocked.",
   "friendai.team.stopped": "The crew stopped.",

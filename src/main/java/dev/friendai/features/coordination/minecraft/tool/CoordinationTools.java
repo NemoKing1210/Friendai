@@ -112,7 +112,8 @@ public final class CoordinationTools implements FeatureToolContributor {
         registry.registerTool(
                 tool(
                         "tell_teammate",
-                        "Say one short line to a named teammate. Ask for a reply only for a concrete work or resource question.",
+                        "Say one short line to a named teammate, starting with their name as if speaking to them directly. "
+                                + "Ask for a reply only for a concrete work or resource question.",
                         SchemaBuilder.object()
                                 .string("name", "Teammate name")
                                 .string("message", "One short message, at most 200 characters")
@@ -127,7 +128,8 @@ public final class CoordinationTools implements FeatureToolContributor {
                 tool(
                         "assign_task",
                         "As the owner's leader, hand one plannable task to a named teammate. It runs on that companion's "
-                                + "normal queue; a refused call changes nothing.",
+                                + "normal queue; a refused call changes nothing. Address the spoken message to that "
+                                + "teammate by name.",
                         SchemaBuilder.object()
                                 .string("name", "Teammate name")
                                 .string("tool", "A queueable task tool name, such as mine_blocks or obtain_item")
@@ -410,7 +412,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TEAM,
                         false,
-                        "- Use tell_teammate to send one short line to a named teammate of the same owner. It is crew talk, not an owner order; do not answer automatically.",
+                        "- Use tell_teammate to send one short line to a named teammate of the same owner, beginning with that teammate's name. It is crew talk, not an owner order; do not answer automatically.",
                         java.util.List.of(),
                         Cost.LOW);
             case "assign_task" ->
@@ -418,7 +420,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TEAM,
                         false,
-                        "- Use assign_task only as the owner's leader, to hand one queueable task to a named teammate. It queues on that companion's normal queue and a refused call changes nothing.",
+                        "- Use assign_task only as the owner's leader, to hand one queueable task to a named teammate, addressing the spoken message to that teammate by name. It queues on that companion's normal queue and a refused call changes nothing.",
                         java.util.List.of(),
                         Cost.LOW);
             case "share_items" ->

@@ -1245,7 +1245,7 @@
   "friendai.team.report": "团队完成：已收集 %s/%s，剩余 %s，受阻 %s。",
   "friendai.team.delegation_done": "团队完成了分配的工作。",
   "friendai.team.assignment_request": "%s，这个你能帮忙吗？",
-  "friendai.team.assignment_accepted": "好，交给我吧。",
+  "friendai.team.assignment_accepted": "%s，好，交给我吧。",
   "friendai.team.delegation_blocked": "%s 那边有些事没办成。",
   "friendai.team.delegation_report": "团队完成了分配的工作：已核实 %s/%s，剩余 %s，受阻 %s。",
   "friendai.team.stopped": "团队已停止。",

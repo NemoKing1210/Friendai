@@ -103,6 +103,8 @@ public final class CompanionSpeaker implements Speaker {
      */
     public static void teammateLine(CompanionEntity speaker, CompanionEntity listener, String text, int hearingRadius) {
         if (!canHearTeammate(speaker, listener, hearingRadius)) return;
+        text = dev.friendai.agent.coordination.TeammateAddress.address(
+                text, listener.getName().getString());
         speaker.noteSpokenTo(listener.getUUID(), text.length());
         String name = speaker.getName().getString();
         UUID addressee = speaker.ownerUuid();

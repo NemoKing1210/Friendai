@@ -1245,7 +1245,7 @@
   "friendai.team.report": "Экипаж закончил: собрано %s из %s, осталось %s, заблокировано %s.",
   "friendai.team.delegation_done": "Экипаж выполнил порученную работу.",
   "friendai.team.assignment_request": "%s, возьмёшься за это?",
-  "friendai.team.assignment_accepted": "Да, возьмусь.",
+  "friendai.team.assignment_accepted": "%s, да, возьмусь.",
   "friendai.team.delegation_blocked": "Не всё получилось у %s.",
   "friendai.team.delegation_report": "Экипаж выполнил порученную работу: подтверждено %s из %s, осталось %s, заблокировано %s.",
   "friendai.team.stopped": "Экипаж остановился.",

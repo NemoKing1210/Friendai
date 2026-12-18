@@ -612,7 +612,8 @@ public final class ServerCoordination {
         if (question.isEmpty() && !assignmentReply && !allowTeamMessage(owner)) {
             return ToolResult.error("too many teammate messages right now; wait a moment");
         }
-        text = runtime.sessions().redactor().apply(text);
+        text = dev.friendai.agent.coordination.TeammateAddress.address(
+                runtime.sessions().redactor().apply(text), target.name());
         CompanionSpeaker.teammateLine(sender, listener, text, hearing);
         runtime.sessions()
                 .post(owner, target.id(), new BrainEvent.TeammateSaid(from, nameOf(from), text, clock(), expectsReply));
@@ -717,16 +718,16 @@ public final class ServerCoordination {
         run.refs.put(
                 new JobKey(target.id(), job.id()),
                 new TeamAssignment.AssignmentRef(UUID.randomUUID(), target.id(), job.id()));
+        String summary = spokenOrder.isEmpty()
+                ? "a queued task"
+                : dev.friendai.agent.coordination.TeammateAddress.address(
+                        runtime.sessions().redactor().apply(spokenOrder), target.name());
         if (spokenOrder.isEmpty()) {
             CompanionSpeaker.teammateLine(
                     sender, worker, UserMessage.of("friendai.team.assignment_request", target.name()), hearing);
         } else {
-            CompanionSpeaker.teammateLine(
-                    sender, worker, runtime.sessions().redactor().apply(spokenOrder), hearing);
+            CompanionSpeaker.teammateLine(sender, worker, summary, hearing);
         }
-        String summary = spokenOrder.isEmpty()
-                ? "a queued task"
-                : runtime.sessions().redactor().apply(spokenOrder);
         expectAssignmentReply(target.id(), leader);
         runtime.sessions().post(owner, target.id(), new BrainEvent.AssignmentGiven(leader, nameOf(leader), summary));
         return ToolResult.ok("assigned " + name + " to " + target.name());
@@ -744,7 +745,11 @@ public final class ServerCoordination {
         if (leader == null || leader.isRemoved() || !leader.isAlive()) return;
         int hearing = runtime.config().chat.hearingRadius;
         if (!CompanionSpeaker.canHearTeammate(worker, leader, hearing)) return;
-        CompanionSpeaker.teammateLine(worker, leader, UserMessage.of("friendai.team.assignment_accepted"), hearing);
+        CompanionSpeaker.teammateLine(
+                worker,
+                leader,
+                UserMessage.of("friendai.team.assignment_accepted", nameOf(assignment.fromId())),
+                hearing);
     }
 
     /** A bounded, model-facing view of the owner's crew and the active or most recent team plan. */

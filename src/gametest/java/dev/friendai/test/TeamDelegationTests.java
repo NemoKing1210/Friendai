@@ -145,9 +145,14 @@ public class TeamDelegationTests {
             h.assertTrue(h.getBlockState(secondTarget).isAir(), "the second sibling mined its block");
             ownerOnline.channel().flushOutbound();
             delivered.addAll(ownerOnline.drainSystemMessages());
-            boolean asked = delivered.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_request"));
-            boolean answered =
-                    delivered.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted"));
+            String leaderName = leader.getName().getString();
+            boolean asked = delivered.stream()
+                    .anyMatch(message -> hasKey(message, "friendai.team.assignment_request")
+                            && message.getString().contains("Second,")
+                            && message.getString().contains("Third,"));
+            boolean answered = delivered.stream()
+                    .anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")
+                            && message.getString().contains(leaderName));
             if (!asked || !answered) return;
             boolean reported = delivered.stream()
                     .anyMatch(message -> message.getContents() instanceof TranslatableContents text
@@ -495,8 +500,8 @@ public class TeamDelegationTests {
                 worker.executionCoordinator().tick();
                 ownerOnline.channel().flushOutbound();
                 seen.addAll(ownerOnline.drainSystemMessages());
-                boolean own =
-                        seen.stream().anyMatch(message -> message.getString().contains("I can take that."));
+                boolean own = seen.stream()
+                        .anyMatch(message -> message.getString().contains(leaderName + ", I can take that."));
                 if (!own) return;
                 h.assertFalse(
                         seen.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")),
@@ -514,7 +519,7 @@ public class TeamDelegationTests {
                                                         dev.friendai.protocol.ProtocolView<
                                                                 dev.friendai.protocol.speech.CompanionSpeechView>>
                                                 valid
-                                && "I can take that."
+                                && (leaderName + ", I can take that.")
                                         .equals(valid.value().value().text())) {
                             spoke = true;
                             h.assertValueEqual(
@@ -646,8 +651,10 @@ public class TeamDelegationTests {
                 h.assertTrue(
                         seen.stream()
                                 .anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")
-                                        && message.getString().startsWith("<Second>")),
-                        "the localized line is spoken as the worker: " + seen);
+                                        && message.getString().startsWith("<Second>")
+                                        && message.getString()
+                                                .contains(leader.getName().getString() + ",")),
+                        "the localized line is spoken as the worker and names the leader: " + seen);
                 boolean localized = false;
                 synchronized (speechFrames) {
                     for (byte[] frame : speechFrames) {
