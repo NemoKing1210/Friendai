@@ -338,8 +338,18 @@ public final class QueueTools implements FeatureToolContributor {
             dev.friendai.agent.goal.OrderIntent order,
             java.util.List<dev.friendai.agent.goal.Criterion> proved,
             PlanDefinition plan) {
+        return admitOrder(order, proved, null, plan);
+    }
+
+    /** The same admission with live delivery facts, so an accepted partial hand-over shrinks the outstanding count. */
+    public static ToolResult admitOrder(
+            dev.friendai.agent.goal.OrderIntent order,
+            java.util.List<dev.friendai.agent.goal.Criterion> criteria,
+            dev.friendai.execution.queue.GuardFacts facts,
+            PlanDefinition plan) {
         if (order == null || !order.recognised()) return ToolResult.ok("");
-        dev.friendai.agent.goal.OrderIntent owed = dev.friendai.agent.goal.GoalCoverage.residual(order, proved);
+        dev.friendai.agent.goal.OrderIntent owed =
+                dev.friendai.agent.goal.GoalCoverage.residual(order, criteria, facts);
         if (!owed.recognised()) return ToolResult.ok("");
         var coverage = dev.friendai.agent.goal.GoalCoverage.checkPlan(owed, plan);
         if (coverage.covered()) return ToolResult.ok("");
@@ -506,7 +516,15 @@ public final class QueueTools implements FeatureToolContributor {
         // demanding a delivery the world already proved would refuse it or force a second hand-over. An order with
         // nothing measurable left is accounted for the same way as no order at all.
         if (orderIntent.isPresent() && orderIntent.get().recognised()) {
-            ToolResult refused = admitOrder(orderIntent.get(), provedCriteria(selected, orderIntent.get(), c), bound);
+            java.util.List<dev.friendai.agent.goal.Criterion> orderCriteria = selected.filter(goalValue -> goalValue
+                            .order()
+                            .strip()
+                            .equalsIgnoreCase(orderIntent.get().text().strip()))
+                    .map(dev.friendai.agent.goal.Goal::criteria)
+                    .orElse(java.util.List.of());
+            dev.friendai.task.queue.CompanionGuardFacts orderFacts = c == null ? null : new CompanionGuardFacts(c);
+            if (orderFacts != null) orderFacts.refresh();
+            ToolResult refused = admitOrder(orderIntent.get(), orderCriteria, orderFacts, bound);
             if (refused.error()) return refused;
         }
         java.util.function.LongConsumer attach = planId -> {

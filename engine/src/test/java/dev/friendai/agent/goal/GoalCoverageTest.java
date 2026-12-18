@@ -452,6 +452,109 @@ class GoalCoverageTest {
                 GoalCoverage.checkPlan(residual, plan).describeMissing());
     }
 
+    /** A partial hand-over shrinks the outstanding count without repeating what the owner already accepted. */
+    @Test
+    void anAcceptedPartialHandOverShrinksTheOutstandingCount() {
+        OrderIntent order = OrderIntent.parse("give me 12 bread");
+        List<Criterion> criteria =
+                List.of(criterion("twelve handed over", new Guard.HandedOver("minecraft:bread", 12, 10)));
+        GuardFacts facts = new GuardFacts() {
+            @Override
+            public int countItems(String idOrTag) {
+                return 0;
+            }
+
+            @Override
+            public int emptySlots() {
+                return 0;
+            }
+
+            @Override
+            public float healthFraction() {
+                return 1f;
+            }
+
+            @Override
+            public int ownerDistance() {
+                return 0;
+            }
+
+            @Override
+            public int countBlocks(String idOrTag, int radius) {
+                return 0;
+            }
+
+            @Override
+            public String dimension() {
+                return "minecraft:overworld";
+            }
+
+            @Override
+            public int handedOverItems(String idOrTag, long afterTick) {
+                return idOrTag.equals("minecraft:bread") ? 4 : 0;
+            }
+        };
+
+        OrderIntent residual = GoalCoverage.residual(order, criteria, facts);
+
+        assertEquals(8, residual.items().getFirst().ownerCount());
+        assertFalse(
+                GoalCoverage.checkPlan(residual, plan(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":4}")))
+                        .covered(),
+                "the accepted four are not demanded again");
+        assertTrue(
+                GoalCoverage.checkPlan(residual, plan(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":8}")))
+                        .covered());
+    }
+
+    /** A different wood does not inherit the accepted delivery of the old one. */
+    @Test
+    void aReplacementMaterialGetsNoCreditFromAnotherItemsDelivery() {
+        OrderIntent order = OrderIntent.parse("give me 4 spruce logs");
+        List<Criterion> criteria =
+                List.of(criterion("four oak handed over", new Guard.HandedOver("minecraft:oak_log", 4, 10)));
+        GuardFacts facts = new GuardFacts() {
+            @Override
+            public int countItems(String idOrTag) {
+                return 0;
+            }
+
+            @Override
+            public int emptySlots() {
+                return 0;
+            }
+
+            @Override
+            public float healthFraction() {
+                return 1f;
+            }
+
+            @Override
+            public int ownerDistance() {
+                return 0;
+            }
+
+            @Override
+            public int countBlocks(String idOrTag, int radius) {
+                return 0;
+            }
+
+            @Override
+            public String dimension() {
+                return "minecraft:overworld";
+            }
+
+            @Override
+            public int handedOverItems(String idOrTag, long afterTick) {
+                return idOrTag.equals("minecraft:oak_log") ? 4 : 0;
+            }
+        };
+
+        OrderIntent residual = GoalCoverage.residual(order, criteria, facts);
+        assertEquals("minecraft:spruce_log", residual.items().getFirst().item());
+        assertEquals(4, residual.items().getFirst().ownerCount());
+    }
+
     /** A partial residual is still refused: proving one loaf does not cover an order for two. */
     @Test
     void aPartialResidualStillRejectsAnIncompletePlan() {

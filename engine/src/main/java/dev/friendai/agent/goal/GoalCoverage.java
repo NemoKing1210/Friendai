@@ -234,11 +234,24 @@ public final class GoalCoverage {
      * a delivery and never shrinks the order.
      */
     public static OrderIntent residual(OrderIntent intent, List<Criterion> criteria) {
+        return residual(intent, criteria, null);
+    }
+
+    /**
+     * The same residual with live facts: a delivery criterion can be partly satisfied, so only the quantity actually
+     * handed over or picked up is credited and the outstanding count keeps the difference. Existing stock and items
+     * of another kind never shrink the order.
+     */
+    public static OrderIntent residual(OrderIntent intent, List<Criterion> criteria, GuardFacts facts) {
         if (intent == null || !intent.recognised() || intent.possession()) return intent;
         List<OrderIntent.ItemNeed> remaining = new ArrayList<>(intent.items().size());
         boolean changed = false;
         for (OrderIntent.ItemNeed need : intent.items()) {
-            int proven = need.ownerCount() == 0 ? 0 : provenDelivery(need.item(), criteria);
+            int proven = need.ownerCount() == 0
+                    ? 0
+                    : facts == null
+                            ? provenDelivery(need.item(), criteria)
+                            : provenLiveDelivery(need.item(), criteria, facts);
             int ownerLeft = Math.max(0, need.ownerCount() - proven);
             if (ownerLeft == 0 && need.companionCount() == 0) {
                 changed = true;
@@ -251,6 +264,23 @@ public final class GoalCoverage {
                             : new OrderIntent.ItemNeed(need.item(), ownerLeft, need.companionCount()));
         }
         return changed ? intent.withItems(remaining) : intent;
+    }
+
+    private static int provenLiveDelivery(String item, List<Criterion> criteria, GuardFacts facts) {
+        if (facts == null || criteria == null) return 0;
+        int proven = 0;
+        for (Criterion criterion : criteria) {
+            Guard guard = criterion.check().orElse(null);
+            if (guard instanceof Guard.HandedOver handover && handover.item().equals(item)) {
+                proven = Math.max(
+                        proven,
+                        Math.min(handover.count(), Math.max(0, facts.handedOverItems(item, handover.afterTick()))));
+            } else if (guard instanceof Guard.PickedUp pickup && pickup.item().equals(item)) {
+                proven = Math.max(
+                        proven, Math.min(pickup.count(), Math.max(0, facts.pickedUpItems(item, pickup.afterTick()))));
+            }
+        }
+        return proven;
     }
 
     /**
