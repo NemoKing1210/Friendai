@@ -205,6 +205,42 @@ public final class RecoveryAdvisor {
                     List.of("mine_block_at a neighbouring cell", "go_to a closer open spot"),
                     false),
             new Rule(
+                    Pattern.compile(
+                            "exploring is off|explore is disabled|expedition search(?:ing)? is (?:off|disabled)"),
+                    FailureKind.EXPLORE_DISABLED,
+                    0,
+                    "explore disabled",
+                    List.of("queue the step with explore enabled", "search_resource for the material"),
+                    false),
+            new Rule(
+                    Pattern.compile("needs a furnace"),
+                    FailureKind.PREREQUISITE,
+                    0,
+                    "needs a furnace",
+                    List.of("obtain_item minecraft:furnace", "place a furnace and retry"),
+                    false),
+            new Rule(
+                    Pattern.compile("needs a hunt.*?no ([a-z0-9_:./-]+) nearby"),
+                    FailureKind.PREREQUISITE,
+                    1,
+                    "needs a hunt ",
+                    List.of("search_resource for the animal", "go_to another area and look_around"),
+                    false),
+            new Rule(
+                    Pattern.compile("needs a hunt"),
+                    FailureKind.PREREQUISITE,
+                    0,
+                    "needs a hunt",
+                    List.of("search_resource for the animal", "go_to another area and look_around"),
+                    false),
+            new Rule(
+                    Pattern.compile("no source for ([a-z0-9_:./-]+)"),
+                    FailureKind.NO_SOURCE,
+                    1,
+                    "no source for ",
+                    List.of("search_resource for {1}", "go_to another area and look_around"),
+                    false),
+            new Rule(
                     Pattern.compile("stuck at explore [^:]+"),
                     FailureKind.RESOURCE_NOT_FOUND,
                     0,

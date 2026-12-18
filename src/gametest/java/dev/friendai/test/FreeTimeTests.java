@@ -1072,6 +1072,139 @@ public class FreeTimeTests {
         });
     }
 
+    /** A planner proposal with one obtain_item step, the shape a free-time director receives. */
+    private static dev.friendai.agent.plan.PlanProposal obtainProposal(String item, int count, boolean explore) {
+        com.google.gson.JsonObject args = new com.google.gson.JsonObject();
+        args.addProperty("item", item);
+        args.addProperty("count", count);
+        if (!explore) args.addProperty("explore", false);
+        var step = new dev.friendai.execution.queue.QueuedStep(
+                "obtain_item",
+                args.deepCopy(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                List.of());
+        com.google.gson.JsonArray steps = new com.google.gson.JsonArray();
+        com.google.gson.JsonObject node = new com.google.gson.JsonObject();
+        node.addProperty("tool", "obtain_item");
+        node.add("args", args.deepCopy());
+        steps.add(node);
+        return new dev.friendai.agent.plan.PlanProposal(
+                new dev.friendai.execution.queue.PlanDefinition(
+                        List.of(new dev.friendai.execution.queue.PlanNode.Action(step))),
+                steps,
+                "",
+                "");
+    }
+
+    /** An autonomous gather step written with explore=false keeps exploring and completes. */
+    @GameTest(
+            environment = "friendai-gametest:free_time_daylight",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 2400)
+    public void anAutonomousGatherStepKeepsExploringOn(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        for (int x = 8; x <= 10; x++) {
+            for (int y = 2; y <= 3; y++) {
+                for (int z = 8; z <= 10; z++) h.setBlock(x, y, z, Blocks.STONE);
+            }
+        }
+        c.inventory().addItem(new ItemStack(Items.WOODEN_PICKAXE));
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setPlannerOverride(
+                owner, input -> CompletableFuture.completedFuture(obtainProposal("minecraft:cobblestone", 8, false)));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] chosen = {false};
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            if (!chosen[0]) {
+                h.assertTrue(state.awaitingChoice(), "the director is asked to choose");
+                var result = driver(h).choose(c, "mine cobblestone", List.of(), "", 5, "GEAR");
+                h.assertTrue(!result.error(), result.content());
+                chosen[0] = true;
+                h.assertTrue(false, "wait for the queued plan");
+            }
+            h.assertTrue(
+                    c.inventory().countItem(Items.COBBLESTONE) >= 8,
+                    "exploration was kept on and the gather ran: " + state + " have="
+                            + c.inventory().countItem(Items.COBBLESTONE));
+            h.assertTrue(
+                    state.history().stream().anyMatch(record -> record.success()),
+                    "the shift finished successfully: " + state.history());
+            driver(h).stop(owner, "test over");
+        });
+    }
+
+    /** A food activity without a furnace falls back to ready food already carried. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void foodActivityFallsBackToCarriedReadyFood(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        c.inventory().addItem(new ItemStack(Items.BEEF, 3));
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setPlannerOverride(
+                owner, input -> CompletableFuture.completedFuture(obtainProposal("minecraft:cooked_beef", 3, false)));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] chosen = {false};
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            if (!chosen[0]) {
+                h.assertTrue(state.awaitingChoice(), "the director is asked to choose");
+                var result = driver(h).choose(c, "cook food", List.of(), "", 5, "FOOD");
+                h.assertTrue(!result.error(), result.content());
+                chosen[0] = true;
+                h.assertTrue(false, "wait for the fallback plan");
+            }
+            h.assertTrue(!state.history().isEmpty(), "the shift settles: " + state);
+            var record = state.history().getFirst();
+            h.assertTrue(record.success(), "the fallback food activity succeeds: " + record);
+            h.assertTrue(
+                    record.summary().contains("minecraft:beef"),
+                    "the plan fell back to the carried food: " + record.summary());
+            h.assertFalse(
+                    record.summary().contains("cooked_beef"),
+                    "the impossible food was not attempted: " + record.summary());
+            driver(h).stop(owner, "test over");
+        });
+    }
+
+    /** A food activity with neither a source nor ready food is refused before its shift starts. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void impossibleFoodActivityIsRefusedBeforeStarting(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setPlannerOverride(
+                owner, input -> CompletableFuture.completedFuture(obtainProposal("minecraft:cooked_beef", 3, false)));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] chosen = {false};
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            if (!chosen[0]) {
+                h.assertTrue(state.awaitingChoice(), "the director is asked to choose");
+                var result = driver(h).choose(c, "cook food", List.of(), "", 5, "FOOD");
+                h.assertTrue(!result.error(), result.content());
+                chosen[0] = true;
+                h.assertTrue(false, "wait for the admission decision");
+            }
+            h.assertTrue(!state.history().isEmpty(), "the shift settles: " + state);
+            var record = state.history().getFirst();
+            h.assertFalse(record.success(), "the impossible activity is refused: " + record);
+            h.assertTrue(
+                    record.summary().startsWith("no plan: needs a hunt for minecraft:cooked_beef"),
+                    "the refusal names the missing hunt: " + record.summary());
+            h.assertValueEqual(c.executionCoordinator().queue().planCount(), 0, "no plan was queued");
+            driver(h).stop(owner, "test over");
+        });
+    }
+
     /** An owner who is online, whose brain never reaches a real model. */
     private static CompanionEntity onlineCompanion(GameTestHelper h) {
         var player = mockOwner(h).player();

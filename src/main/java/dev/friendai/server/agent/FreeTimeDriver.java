@@ -240,6 +240,7 @@ public final class FreeTimeDriver {
                 taskTools,
                 planTools,
                 (companion, ownerGoalActive, steps) -> refusalToStart(companion, ownerGoalActive, steps),
+                (companion, shift, steps) -> FreeTimePlanGate.review(config.get(), companion, shift, steps),
                 new ShiftPlanRequester.Queuer() {
                     @Override
                     public Optional<Long> queueJson(

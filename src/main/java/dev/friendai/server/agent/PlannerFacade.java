@@ -149,10 +149,19 @@ final class PlannerFacade {
                 autonomous,
                 true,
                 combat);
+        java.util.List<dev.friendai.agent.prompt.PromptSection> sections =
+                new java.util.ArrayList<>(skillSession.sections());
+        if (autonomous) {
+            sections.add(new dev.friendai.agent.prompt.SkillPromptSection(
+                    "free-time-gather",
+                    "Free-time gathering: leave explore enabled (omit it or set it true) on obtain_item and"
+                            + " obtain_items steps so the companion may look around and dig for a resource that is not"
+                            + " known yet. Set explore=false only when the settings forbid that search or the player"
+                            + " forbade leaving the spot.",
+                    35));
+        }
         return planners.propose(
-                sessionFor.apply(owner),
-                input.withInstructions(skillSession.sections(), config.get().agent.promptBudget),
-                cancelled);
+                sessionFor.apply(owner), input.withInstructions(sections, config.get().agent.promptBudget), cancelled);
     }
 
     /** Test hook: use this planner instead of the model-backed one for one owner. */

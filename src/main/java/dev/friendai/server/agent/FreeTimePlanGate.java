@@ -1,0 +1,356 @@
+package dev.friendai.server.agent;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.friendai.agent.autonomy.NeedKind;
+import dev.friendai.agent.autonomy.Shift;
+import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.acquisition.ObtainPlan;
+import dev.friendai.features.acquisition.ObtainPlanner;
+import dev.friendai.features.acquisition.ObtainStep;
+import dev.friendai.features.acquisition.Source;
+import dev.friendai.features.acquisition.WorkAllowance;
+import dev.friendai.features.acquisition.WorldFacts;
+import dev.friendai.features.acquisition.minecraft.search.DropIndex;
+import dev.friendai.features.acquisition.minecraft.search.WorldScan;
+import dev.friendai.features.crafting.Recipe;
+import dev.friendai.features.crafting.minecraft.RecipeIndex;
+import dev.friendai.infrastructure.config.ServerConfig;
+import dev.friendai.task.TaskContext;
+import dev.friendai.world.food.Food;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+
+/**
+ * Admission gate for a free-time plan before its shift starts. It keeps exploratory gathering on for autonomous
+ * obtain steps (the planner sometimes writes {@code explore:false}, which turns every unseen resource into a
+ * tick-one missing item), and it runs one bounded feasibility pass for the first obtain step so an impossible
+ * activity is refused with a concrete reason instead of failing on its first active tick.
+ */
+final class FreeTimePlanGate {
+    /** The bounded neighbourhood one feasibility pass reads; the same radius the session-level scan uses. */
+    static final int FEASIBILITY_RADIUS = 24;
+
+    private static final java.util.Set<String> OBTAIN_TOOLS = java.util.Set.of("obtain_item", "obtain_items");
+
+    /** Cooked or ready foods tried when the chosen food cannot be obtained here. */
+    private static final List<String> FOOD_FALLBACKS = List.of(
+            "minecraft:bread",
+            "minecraft:apple",
+            "minecraft:carrot",
+            "minecraft:baked_potato",
+            "minecraft:cooked_beef",
+            "minecraft:cooked_porkchop",
+            "minecraft:cooked_chicken",
+            "minecraft:cooked_mutton",
+            "minecraft:cooked_rabbit",
+            "minecraft:cooked_cod",
+            "minecraft:cooked_salmon",
+            "minecraft:beef",
+            "minecraft:porkchop",
+            "minecraft:chicken",
+            "minecraft:mutton",
+            "minecraft:rabbit",
+            "minecraft:cod",
+            "minecraft:salmon",
+            "minecraft:potato",
+            "minecraft:sweet_berries");
+
+    private FreeTimePlanGate() {}
+
+    /** The reviewed plan and, when refused, the typed code and human-readable reason for the shift record. */
+    record Outcome(JsonArray steps, String code, String reason) {
+        boolean allowed() {
+            return code == null || code.isBlank();
+        }
+
+        static Outcome allow(JsonArray steps) {
+            return new Outcome(steps, "", "");
+        }
+
+        static Outcome refuse(String code, String reason) {
+            return new Outcome(null, code == null ? "" : code, reason == null ? "" : reason);
+        }
+    }
+
+    private record Target(String item, int count) {}
+
+    static Outcome review(ServerConfig config, CompanionEntity companion, Shift shift, JsonArray steps) {
+        if (steps == null || steps.isEmpty()) return Outcome.allow(steps);
+        JsonArray normalized = steps.deepCopy();
+        normalizeExplore(normalized, config);
+        if (!(companion.level() instanceof ServerLevel level)) return Outcome.allow(normalized);
+        List<JsonObject> actions = new ArrayList<>();
+        collectActions(normalized, actions);
+        JsonObject action = actions.stream()
+                .filter(node -> node.has("tool") && node.get("tool").isJsonPrimitive())
+                .filter(node -> OBTAIN_TOOLS.contains(node.get("tool").getAsString()))
+                .findFirst()
+                .orElse(null);
+        if (action == null) return Outcome.allow(normalized);
+        JsonObject args = args(action);
+        if (args == null) return Outcome.allow(normalized);
+        boolean expedition = "expedition".equalsIgnoreCase(optionalString(args, "scope"));
+        if (expedition && !config.tasks.resources.allowExpeditions) {
+            return Outcome.refuse(
+                    "explore-disabled", "explore is disabled: expedition searches are turned off in the settings");
+        }
+        List<Target> targets = targets(action.get("tool").getAsString(), args);
+        if (targets.isEmpty()) return Outcome.allow(normalized);
+        boolean containers = flag(args, "use_containers", true);
+        boolean explore = flag(args, "explore", true);
+        WorldFacts facts = WorldScan.scan(new TaskContext(companion, level), FEASIBILITY_RADIUS, containers, explore);
+        Map<String, Integer> inventory = inventory(companion);
+        RecipeIndex book = RecipeIndex.of(level);
+        DropIndex drops = DropIndex.of(level);
+        WorkAllowance allowance = WorkAllowance.of(4_000, 8_000);
+        for (Target target : targets) {
+            ObtainPlan plan =
+                    ObtainPlanner.plan(target.item, target.count, inventory, book, drops, facts, null, allowance);
+            if (feasible(plan)) continue;
+            if (fallBackToFood(companion, shift, action, args, target, inventory, book, drops, facts, allowance)) {
+                return Outcome.allow(normalized);
+            }
+            String reason = refusalReason(plan, target, facts, book, drops, !explore);
+            return Outcome.refuse(codeFor(reason), reason);
+        }
+        return Outcome.allow(normalized);
+    }
+
+    private static boolean feasible(ObtainPlan plan) {
+        return !plan.limited() && (plan.ok() || plan.actionable());
+    }
+
+    /** A carried resource is already obtainable; a limited check is not evidence that it is absent. */
+    private static void normalizeExplore(JsonArray nodes, ServerConfig config) {
+        for (JsonElement element : nodes) {
+            if (!element.isJsonObject()) continue;
+            JsonObject node = element.getAsJsonObject();
+            if (node.has("tool")
+                    && node.get("tool").isJsonPrimitive()
+                    && OBTAIN_TOOLS.contains(node.get("tool").getAsString())) {
+                boolean stringArgs = node.has("args")
+                        && node.get("args").isJsonPrimitive()
+                        && node.get("args").getAsJsonPrimitive().isString();
+                JsonObject args = args(node);
+                if (args != null) {
+                    boolean expedition = "expedition".equalsIgnoreCase(optionalString(args, "scope"));
+                    if (!(expedition && !config.tasks.resources.allowExpeditions)
+                            && (!args.has("explore")
+                                    || args.get("explore").isJsonNull()
+                                    || !args.get("explore").getAsBoolean())) {
+                        args.addProperty("explore", true);
+                        writeArgs(node, args, stringArgs);
+                    }
+                }
+            }
+            if (node.has("then") && node.get("then").isJsonArray()) {
+                normalizeExplore(node.getAsJsonArray("then"), config);
+            }
+            if (node.has("else") && node.get("else").isJsonArray()) {
+                normalizeExplore(node.getAsJsonArray("else"), config);
+            }
+            if (node.has("repeat") && node.get("repeat").isJsonObject()) {
+                JsonObject repeat = node.getAsJsonObject("repeat");
+                if (repeat.has("steps") && repeat.get("steps").isJsonArray()) {
+                    normalizeExplore(repeat.getAsJsonArray("steps"), config);
+                }
+            }
+        }
+    }
+
+    private static void collectActions(JsonArray nodes, List<JsonObject> actions) {
+        for (JsonElement element : nodes) {
+            if (!element.isJsonObject()) continue;
+            JsonObject node = element.getAsJsonObject();
+            if (node.has("tool")) {
+                actions.add(node);
+                continue;
+            }
+            if (node.has("then") && node.get("then").isJsonArray()) {
+                collectActions(node.getAsJsonArray("then"), actions);
+            }
+            if (node.has("else") && node.get("else").isJsonArray()) {
+                collectActions(node.getAsJsonArray("else"), actions);
+            }
+            if (node.has("repeat") && node.get("repeat").isJsonObject()) {
+                JsonObject repeat = node.getAsJsonObject("repeat");
+                if (repeat.has("steps") && repeat.get("steps").isJsonArray()) {
+                    collectActions(repeat.getAsJsonArray("steps"), actions);
+                }
+            }
+        }
+    }
+
+    private static boolean fallBackToFood(
+            CompanionEntity companion,
+            Shift shift,
+            JsonObject action,
+            JsonObject args,
+            Target target,
+            Map<String, Integer> inventory,
+            RecipeIndex book,
+            DropIndex drops,
+            WorldFacts facts,
+            WorkAllowance allowance) {
+        if (!"obtain_item".equals(action.get("tool").getAsString())) return false;
+        if (shift != null && shift.need() != null && shift.need() != NeedKind.FOOD && shift.need() != NeedKind.HUNGER) {
+            return false;
+        }
+        if (!isSafeFood(companion, target.item)) return false;
+        for (String candidate : FOOD_FALLBACKS) {
+            if (candidate.equals(target.item)) continue;
+            if (!isSafeFood(companion, candidate)) continue;
+            ObtainPlan plan =
+                    ObtainPlanner.plan(candidate, target.count, inventory, book, drops, facts, null, allowance);
+            // A fallback must be obtainable from what is already here: replacing one uncertain search for a meal
+            // with another search is not a fallback and would still start with no visible source.
+            boolean immediate = plan.ok()
+                    && plan.steps().stream()
+                            .noneMatch(step ->
+                                    step instanceof ObtainStep.Explore || step instanceof ObtainStep.VisitResource);
+            if (!immediate) continue;
+            boolean stringArgs = action.has("args")
+                    && action.get("args").isJsonPrimitive()
+                    && action.get("args").getAsJsonPrimitive().isString();
+            args.addProperty("item", candidate);
+            writeArgs(action, args, stringArgs);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isSafeFood(CompanionEntity companion, String id) {
+        if (id == null) return false;
+        Identifier key = Identifier.tryParse(id);
+        if (key == null || !BuiltInRegistries.ITEM.containsKey(key)) return false;
+        Item item = BuiltInRegistries.ITEM.getValue(key);
+        return Food.isSafe(companion, new ItemStack(item), false);
+    }
+
+    private static String refusalReason(
+            ObtainPlan plan, Target target, WorldFacts facts, RecipeIndex book, DropIndex drops, boolean exploreOff) {
+        List<Recipe> cooking = book.producing(target.item).stream()
+                .filter(recipe -> recipe.station().isCooking())
+                .toList();
+        if (!cooking.isEmpty()) {
+            Recipe recipe = cooking.getFirst();
+            if (!recipe.ingredients().isEmpty()) {
+                String mob = null;
+                boolean huntNearby = false;
+                for (String raw : recipe.ingredients().getFirst().items()) {
+                    for (Source source : drops.sourcesOf(raw)) {
+                        if (source instanceof Source.Hunt hunt) {
+                            if (mob == null) mob = hunt.mob();
+                            if (facts.mobsNearby().getOrDefault(hunt.mob(), 0) > 0) huntNearby = true;
+                        }
+                    }
+                }
+                if (mob != null && !huntNearby) {
+                    return "needs a hunt for " + target.item + ": no " + mob + " nearby";
+                }
+                return "needs a furnace for " + target.item;
+            }
+        }
+        if (exploreOff) return "exploring is off for " + target.item + " and no source is known here";
+        return "no source for " + target.item + " within " + FEASIBILITY_RADIUS + " blocks";
+    }
+
+    private static String codeFor(String reason) {
+        if (reason.startsWith("needs a hunt")) return "needs-hunt";
+        if (reason.startsWith("needs a furnace")) return "needs-furnace";
+        if (reason.startsWith("exploring is off")) return "explore-disabled";
+        return "no-source";
+    }
+
+    private static List<Target> targets(String tool, JsonObject args) {
+        List<Target> targets = new ArrayList<>();
+        if ("obtain_item".equals(tool)) {
+            String item = optionalString(args, "item");
+            if (item.isBlank()) return List.of();
+            int count = intValue(args, "count", 1);
+            targets.add(new Target(item, Math.max(1, count)));
+        } else if ("obtain_items".equals(tool)) {
+            if (args.has("items") && args.get("items").isJsonArray()) {
+                for (JsonElement element : args.getAsJsonArray("items")) {
+                    if (!element.isJsonObject()) continue;
+                    JsonObject entry = element.getAsJsonObject();
+                    String item = optionalString(entry, "item");
+                    if (item.isBlank()) continue;
+                    targets.add(new Target(item, Math.max(1, intValue(entry, "count", 1))));
+                    if (targets.size() >= 8) break;
+                }
+            } else {
+                String item = optionalString(args, "item");
+                if (!item.isBlank()) targets.add(new Target(item, Math.max(1, intValue(args, "count", 1))));
+            }
+        }
+        return targets;
+    }
+
+    private static Map<String, Integer> inventory(CompanionEntity companion) {
+        Map<String, Integer> items = new LinkedHashMap<>();
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            add(items, companion.inventory().getItem(slot));
+        }
+        add(items, companion.getMainHandItem());
+        return items;
+    }
+
+    private static void add(Map<String, Integer> items, ItemStack stack) {
+        if (stack.isEmpty()) return;
+        items.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
+    }
+
+    private static JsonObject args(JsonObject node) {
+        if (!node.has("args") || node.get("args").isJsonNull()) return null;
+        JsonElement element = node.get("args");
+        if (element.isJsonObject()) return element.getAsJsonObject().deepCopy();
+        if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+            String raw = element.getAsString();
+            if (raw.isBlank()) return null;
+            try {
+                JsonElement parsed = JsonParser.parseString(raw);
+                return parsed.isJsonObject() ? parsed.getAsJsonObject().deepCopy() : null;
+            } catch (RuntimeException invalid) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static void writeArgs(JsonObject node, JsonObject args, boolean string) {
+        if (string) node.addProperty("args", args.toString());
+        else node.add("args", args);
+    }
+
+    private static boolean flag(JsonObject args, String name, boolean fallback) {
+        if (args == null || !args.has(name) || args.get(name).isJsonNull()) return fallback;
+        JsonElement value = args.get(name);
+        return value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean() ? value.getAsBoolean() : fallback;
+    }
+
+    private static int intValue(JsonObject args, String name, int fallback) {
+        if (args == null || !args.has(name) || args.get(name).isJsonNull()) return fallback;
+        try {
+            return args.get(name).getAsInt();
+        } catch (RuntimeException invalid) {
+            return fallback;
+        }
+    }
+
+    private static String optionalString(JsonObject args, String name) {
+        if (args == null || !args.has(name) || args.get(name).isJsonNull()) return "";
+        JsonElement value = args.get(name);
+        return value.isJsonPrimitive() ? value.getAsString() : "";
+    }
+}

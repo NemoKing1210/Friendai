@@ -119,6 +119,41 @@ class RecoveryAdvisorTest {
     }
 
     @Test
+    void prerequisiteExploreDisabledAndNoSourceAreDistinctDiagnoses() {
+        Diagnosis furnace =
+                advisor.diagnose("obtain_item", "no plan: needs a furnace for minecraft:cooked_beef", Set.of());
+        assertEquals(FailureKind.PREREQUISITE, furnace.kind());
+        assertEquals("needs a furnace", furnace.detail());
+        assertFalse(furnace.remedies().isEmpty());
+
+        Diagnosis hunt = advisor.diagnose(
+                "obtain_item", "no plan: needs a hunt for minecraft:cooked_beef: no minecraft:cow nearby", Set.of());
+        assertEquals(FailureKind.PREREQUISITE, hunt.kind());
+        assertEquals("needs a hunt minecraft:cow", hunt.detail());
+        assertFalse(hunt.remedies().isEmpty());
+
+        Diagnosis exploreOff = advisor.diagnose(
+                "obtain_item",
+                "can't get 8 minecraft:cobblestone here: missing: 8 × minecraft:cobblestone (exploring is off)",
+                Set.of());
+        assertEquals(FailureKind.EXPLORE_DISABLED, exploreOff.kind());
+        assertEquals("explore disabled", exploreOff.detail());
+        assertFalse(exploreOff.remedies().isEmpty());
+
+        Diagnosis noSource = advisor.diagnose(
+                "obtain_item", "no plan: no source for minecraft:cobblestone within 24 blocks", Set.of());
+        assertEquals(FailureKind.NO_SOURCE, noSource.kind());
+        assertEquals("no source for minecraft:cobblestone", noSource.detail());
+        assertTrue(
+                noSource.remedies().stream().anyMatch(remedy -> remedy.startsWith("search_resource ")),
+                noSource.remedies().toString());
+
+        Diagnosis generic = advisor.diagnose(
+                "obtain_item", "can't get 3 minecraft:stone here: missing: 3 × minecraft:stone", Set.of());
+        assertEquals(FailureKind.RESOURCE_NOT_FOUND, generic.kind());
+    }
+
+    @Test
     void unrecognizedTextIsUnknownWithNoRemedies() {
         Diagnosis d = advisor.diagnose("stay", "the moon is in the wrong phase", Set.of());
         assertEquals(FailureKind.UNKNOWN, d.kind());

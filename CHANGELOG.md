@@ -29,6 +29,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A free-time search no longer spends a model turn on its routine “searching on its own” status, and a late activity choice says plainly that the shift already started instead of failing as an unoffered tool.
 - A started plan can now replace its failed step in place, by hand or through the planner, without losing the steps after it; step arguments are accepted as a JSON object or string.
 - Making charcoal now uses the logs the companion already carries instead of setting off to find a particular log species, and it crafts a missing furnace and fuel before the search.
+- Free-time activities that would fail on their first tick are now caught before they start: autonomous gathering keeps exploring on, a food activity falls back to ready food that is already available, and a refused activity names what was missing — a furnace, a hunt, exploration switched off, or no source nearby.
 
 ## [0.254.0] - 2026-12-18
 

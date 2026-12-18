@@ -68,6 +68,14 @@ final class ShiftPlanRequester {
                 Runnable recordStart);
     }
 
+    /**
+     * Admission gate for a proposed free-time plan before its shift starts: it normalizes autonomous gathering
+     * options and runs the bounded feasibility check, refusing with a typed reason when the activity cannot run.
+     */
+    interface PlanGate {
+        FreeTimePlanGate.Outcome review(CompanionEntity companion, Shift shift, JsonArray steps);
+    }
+
     /** Closing the shift the driver owns. */
     interface ShiftEnd {
         void finish(
@@ -142,6 +150,7 @@ final class ShiftPlanRequester {
     private final Map<String, TaskToolDefinition> taskTools;
     private final Map<String, TaskToolDefinition> planTools;
     private final Refusal refusal;
+    private final PlanGate planGate;
     private final Queuer queuer;
     private final PlanningPolicy planningPolicy;
     private final Supplier<PlannerMode> plannerMode;
@@ -161,6 +170,7 @@ final class ShiftPlanRequester {
             Map<String, TaskToolDefinition> taskTools,
             Map<String, TaskToolDefinition> planTools,
             Refusal refusal,
+            PlanGate planGate,
             Queuer queuer,
             PlanningPolicy planningPolicy,
             Supplier<PlannerMode> plannerMode,
@@ -178,6 +188,8 @@ final class ShiftPlanRequester {
         this.taskTools = taskTools;
         this.planTools = planTools;
         this.refusal = refusal;
+        this.planGate =
+                planGate == null ? (companion, shift, steps) -> FreeTimePlanGate.Outcome.allow(steps) : planGate;
         this.queuer = queuer;
         this.planningPolicy = planningPolicy;
         this.plannerMode = plannerMode;
@@ -273,13 +285,34 @@ final class ShiftPlanRequester {
                         logPlanner(owner, companion, subject, "fallback", "refused", durationMs, 0L);
                         return;
                     }
-                    Optional<Long> plan = error != null || proposal == null
+                    JsonArray steps = error != null || proposal == null ? null : proposal.stepsJson();
+                    if (error == null && proposal != null && steps != null && state.shift() != null) {
+                        FreeTimePlanGate.Outcome gate = planGate.review(companion, state.shift(), steps);
+                        if (!gate.allowed()) {
+                            long now = FreeTimeDriver.now();
+                            brains.plannerDebug(owner, "planner disposition=refused: " + gate.reason());
+                            logPlanner(owner, companion, subject, "failed", gate.code(), durationMs, 0L);
+                            end.finish(
+                                    owner,
+                                    companion,
+                                    state.shift(),
+                                    false,
+                                    "no plan: " + gate.reason(),
+                                    ShiftStopWhen.WORK_CONFLICTS,
+                                    now,
+                                    true);
+                            budgets.apply(owner).failed();
+                            return;
+                        }
+                        steps = gate.steps();
+                    }
+                    Optional<Long> plan = steps == null
                             ? Optional.empty()
                             : queuer.queueJson(
                                     owner,
                                     companion,
                                     state.shift().goal(),
-                                    proposal.stepsJson(),
+                                    steps,
                                     minutes,
                                     planTools,
                                     () -> recordShiftStart(owner, companion));
