@@ -355,6 +355,9 @@ public class CompanionRosterTests {
         h.assertTrue(stranger != null, "a stranger body can be built");
         stranger.setOwner(owner.player().getUUID());
         stranger.bindCompanionId(CompanionId.create());
+        // Place the body in the arena's loaded chunks so the entity-load callback indexes it before the assertions.
+        stranger.snapTo(
+                owner.player().getX(), owner.player().getY(), owner.player().getZ(), 0, 0);
         h.getLevel().addFreshEntity(stranger);
         CompanionId strangerId = stranger.companionId().orElseThrow();
         h.assertTrue(!strangerId.equals(namedId), "precondition: the stranger has its own identity");

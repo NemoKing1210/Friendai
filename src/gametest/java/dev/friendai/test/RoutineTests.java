@@ -406,8 +406,7 @@ public final class RoutineTests {
         h.assertFalse(set.error(), set.content());
         Routine routine = driver.state(owner.id()).orElseThrow();
         long now = routine.nextDueTick() + 5 * Routine.TICKS_PER_MINUTE + 1;
-        setClock(server, now);
-        driver.tick(owner.id());
+        withClockAt(server, now, () -> driver.tick(owner.id()));
 
         Routine skipped = driver.state(owner.id()).orElseThrow();
         h.assertValueEqual(skipped.lastOutcome(), Outcome.SKIPPED, "a missed interval is skipped");
@@ -448,27 +447,29 @@ public final class RoutineTests {
         long dueDay = created.nextDueDay();
         h.assertTrue(dueDay > 0, "a phase routine carries the day it is next due: " + created);
 
-        // Sleep: the day clock jumps to the morning while the game clock stays where it was.
-        setGameTime(server, created.nextDueTick());
-        setDayTime(server, dueDay * Routine.DAY_TICKS);
-        driver.tick(owner.id());
-        Routine after = driver.state(owner.id()).orElseThrow();
-        h.assertValueEqual(after.nextDueDay(), dueDay + 1, "the next occurrence is the following day: " + after);
-        h.assertTrue(after.lastOutcome() == Outcome.RUNNING, "the morning occurrence was not dispatched: " + after);
-        int plans = c.executionCoordinator().queue().planCount();
+        // Sleep: the day clock jumps to the morning while the game clock stays where it was. The shared world clocks
+        // are restored afterwards so a sibling test's routine is not skipped by this window.
+        adjustClock(server, created.nextDueTick(), dueDay * Routine.DAY_TICKS, () -> {
+            driver.tick(owner.id());
+            Routine after = driver.state(owner.id()).orElseThrow();
+            h.assertValueEqual(after.nextDueDay(), dueDay + 1, "the next occurrence is the following day: " + after);
+            h.assertTrue(after.lastOutcome() == Outcome.RUNNING, "the morning occurrence was not dispatched: " + after);
+            int plans = c.executionCoordinator().queue().planCount();
 
-        // The same morning is not dispatched twice.
-        driver.tick(owner.id());
-        h.assertValueEqual(
-                c.executionCoordinator().queue().planCount(), plans, "the same morning fired twice: " + plans);
+            // The same morning is not dispatched twice.
+            driver.tick(owner.id());
+            h.assertValueEqual(
+                    c.executionCoordinator().queue().planCount(), plans, "the same morning fired twice: " + plans);
 
-        // Settling the occurrence keeps the schedule it already moved to at dispatch: tomorrow, not the day after.
-        c.executionCoordinator().cancelPlan(after.lastPlanId(), "test settled the occurrence");
-        driver.tick(owner.id());
-        Routine settled = driver.state(owner.id()).orElseThrow();
-        h.assertTrue(settled.lastOutcome() != Outcome.RUNNING, "the cancelled plan settles the occurrence: " + settled);
-        h.assertValueEqual(
-                settled.nextDueDay(), dueDay + 1, "settling must not skip the following morning, got " + settled);
+            // Settling the occurrence keeps the schedule it already moved to at dispatch: tomorrow, not the day after.
+            c.executionCoordinator().cancelPlan(after.lastPlanId(), "test settled the occurrence");
+            driver.tick(owner.id());
+            Routine settled = driver.state(owner.id()).orElseThrow();
+            h.assertTrue(
+                    settled.lastOutcome() != Outcome.RUNNING, "the cancelled plan settles the occurrence: " + settled);
+            h.assertValueEqual(
+                    settled.nextDueDay(), dueDay + 1, "settling must not skip the following morning, got " + settled);
+        });
         h.succeed();
     }
 
@@ -606,11 +607,6 @@ public final class RoutineTests {
         }
         args.add("steps", rows);
         return args;
-    }
-
-    private static void setClock(MinecraftServer server, long ticks) {
-        setGameTime(server, ticks);
-        setDayTime(server, ticks);
     }
 
     /** The game clock only: sleep and `/time set` do not move it the way the day clock moves. */
