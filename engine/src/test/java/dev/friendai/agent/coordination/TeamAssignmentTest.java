@@ -242,6 +242,58 @@ final class TeamAssignmentTest {
     }
 
     @Test
+    void partialWorkRecoversOnceOnAnEligibleSiblingOrEndsHonestlyBlocked() {
+        TeamAssignment.AssignmentRef first = new TeamAssignment.AssignmentRef(UUID.randomUUID(), id(1), 7);
+        TeamAssignment.Report partial = TeamAssignment.summarize(List.of(
+                new Outcome(first, "minecraft:oak_log", 10, 6, false),
+                new Outcome(first, "minecraft:oak_log", 4, 0, true)));
+        List<WorkerFacts> siblings = List.of(idle(1, 4), idle(2, 5));
+
+        TeamAssignment.RecoveryChoice reassign = TeamAssignment.recovery(partial, 1, siblings, id(1), false, 0);
+        assertEquals(TeamAssignment.Recovery.REASSIGN, reassign.kind());
+        assertEquals(id(2), reassign.worker());
+        assertEquals(8, reassign.remaining(), "only the measured remainder is recovered");
+
+        assertEquals(
+                TeamAssignment.Recovery.BLOCKED,
+                TeamAssignment.recovery(partial, 1, siblings, id(1), false, 1).kind(),
+                "one bounded recovery wave");
+        assertEquals(
+                TeamAssignment.Recovery.BLOCKED,
+                TeamAssignment.recovery(partial, 1, siblings, id(1), true, 0).kind(),
+                "a stopped order never restarts");
+        var onlyFailed = List.of(idle(1, 4));
+        assertEquals(
+                id(1),
+                TeamAssignment.recovery(partial, 1, onlyFailed, id(1), false, 0).worker());
+        assertEquals(
+                TeamAssignment.Recovery.RETRY,
+                TeamAssignment.recovery(partial, 1, onlyFailed, id(1), false, 0).kind());
+        var busy = List.of(
+                new WorkerFacts(id(1), true, true, false, 4, 1, List.of()),
+                new WorkerFacts(id(2), true, false, true, 5, 2, List.of()));
+        assertEquals(
+                TeamAssignment.Recovery.BLOCKED,
+                TeamAssignment.recovery(partial, 1, busy, id(1), false, 0).kind(),
+                "no eligible worker keeps the blocker explicit");
+        TeamAssignment.Report complete =
+                TeamAssignment.summarize(List.of(new Outcome(first, "minecraft:oak_log", 10, 10, false)));
+        assertEquals(
+                TeamAssignment.Recovery.NONE,
+                TeamAssignment.recovery(complete, 0, siblings, id(1), false, 0).kind());
+
+        TeamAssignment.AssignmentRef retryRef = new TeamAssignment.AssignmentRef(UUID.randomUUID(), id(2), 9);
+        List<Outcome> merged = TeamAssignment.merged(
+                new Outcome(first, "minecraft:oak_log", 10, 6, true),
+                new Outcome(retryRef, "minecraft:oak_log", 4, 4, false, TaskWorkResult.Evidence.PICKED_UP, ""));
+        TeamAssignment.Report recovered = TeamAssignment.summarize(merged);
+        assertEquals(10, recovered.requested(), "the original target stays the denominator");
+        assertEquals(10, recovered.verified(), "verified work adds without double counting");
+        assertTrue(recovered.complete());
+        assertEquals(0, recovered.blocked());
+    }
+
+    @Test
     void aJobReceiptBecomesTheAssignmentOutcomeAndWorkersCountOnce() {
         TeamAssignment.AssignmentRef ref = new TeamAssignment.AssignmentRef(UUID.randomUUID(), id(1), 7);
         TaskWorkResult receipt = new TaskWorkResult(

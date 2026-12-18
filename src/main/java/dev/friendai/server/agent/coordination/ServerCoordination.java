@@ -391,6 +391,7 @@ public final class ServerCoordination {
                 teamToken(),
                 speaker == null ? null : speaker.companionId().orElse(null),
                 plan.workload());
+        run.types.putAll(plan.types());
         for (TeamAssignment.Assignment assignment : plan.decision().assignments()) {
             run.pending.add(new PendingAssignment(
                     assignment, plan.types().getOrDefault(assignment.target().key(), "")));
@@ -435,7 +436,7 @@ public final class ServerCoordination {
                                     : "friendai.team.no_workers"));
             return null;
         }
-        return new CrewPlan(decision, Map.copyOf(types), order.workload());
+        return new CrewPlan(decision, Map.copyOf(types), order.workload(), List.copyOf(targets));
     }
 
     private static void collectTreeTargets(
@@ -743,9 +744,10 @@ public final class ServerCoordination {
             return ToolResult.error(job.result());
         }
         worker.executionCoordinator().queue().tagTeam(job.id(), run.team);
-        run.refs.put(
-                new JobKey(target.id(), job.id()),
-                new TeamAssignment.AssignmentRef(UUID.randomUUID(), target.id(), job.id()));
+        JobKey assignedKey = new JobKey(target.id(), job.id());
+        run.refs.put(assignedKey, new TeamAssignment.AssignmentRef(UUID.randomUUID(), target.id(), job.id()));
+        run.delegatedCalls.put(assignedKey, new DelegatedCall(name, args.deepCopy()));
+        run.types.put("", "");
         String summary = spokenOrder.isEmpty()
                 ? "a queued task"
                 : dev.friendai.agent.coordination.TeammateAddress.address(
@@ -1087,7 +1089,10 @@ public final class ServerCoordination {
         }
         run.used.add(assignment.worker());
         worker.executionCoordinator().queue().tagTeam(jobId, run.team);
-        run.refs.put(new JobKey(assignment.worker(), jobId), assignment.withJob(jobId));
+        JobKey key = new JobKey(assignment.worker(), jobId);
+        run.refs.put(key, assignment.withJob(jobId));
+        run.targets.put(key, assignment.target());
+        run.types.putIfAbsent(assignment.target().key(), pending.type());
         announceAssignment(run, worker, assignment.worker());
         return true;
     }
@@ -1135,14 +1140,23 @@ public final class ServerCoordination {
             Optional<TaskWorkResult> workResult) {
         if (owner == null || worker == null) return false;
         TeamRun run = teamRuns.get(owner);
-        TeamAssignment.AssignmentRef ref = run == null ? null : run.refs.remove(new JobKey(worker, jobId));
+        JobKey key = new JobKey(worker, jobId);
+        TeamAssignment.AssignmentRef ref = run == null ? null : run.refs.remove(key);
         if (ref == null) {
             return disposition == TaskDisposition.SUCCESS && belongsToSavedTeam(owner, worker, jobId);
         }
         List<TeamAssignment.Outcome> settled =
                 TeamAssignment.settled(ref, disposition, workResult.orElse(null), !run.delegated);
+        List<TeamAssignment.Outcome> recoveredFrom = run.recovering.remove(key);
+        if (recoveredFrom != null) {
+            settled = combineRecovered(recoveredFrom, settled);
+        }
         run.outcomes.addAll(settled);
         creditTeamDeed(run, settled);
+        boolean unfinished = settled.stream().anyMatch(outcome -> outcome.blocked() || !outcome.complete());
+        if (unfinished && recover(run, key, settled)) {
+            return true;
+        }
         if (run.pending.isEmpty() && run.refs.isEmpty()) {
             teamRuns.remove(owner);
             finish(run);
@@ -1173,6 +1187,124 @@ public final class ServerCoordination {
                             2,
                             day);
         }
+    }
+
+    private static List<TeamAssignment.Outcome> combineRecovered(
+            List<TeamAssignment.Outcome> earlier, List<TeamAssignment.Outcome> retry) {
+        if (earlier == null || earlier.isEmpty()) return retry;
+        if (retry == null || retry.isEmpty()) return earlier;
+        List<TeamAssignment.Outcome> combined = new ArrayList<>();
+        int size = Math.max(earlier.size(), retry.size());
+        for (int i = 0; i < size; i++) {
+            TeamAssignment.Outcome before = i < earlier.size() ? earlier.get(i) : earlier.getLast();
+            TeamAssignment.Outcome after = i < retry.size() ? retry.get(i) : retry.getLast();
+            combined.addAll(TeamAssignment.merged(before, after));
+        }
+        return combined;
+    }
+
+    /** Bounded recovery after a terminal failure: reassign the unfinished remainder to an eligible sibling. */
+    private boolean recover(TeamRun run, JobKey failedKey, List<TeamAssignment.Outcome> failedOutcomes) {
+        if (run.recoveries >= TeamAssignment.MAX_RECOVERY_ATTEMPTS) return false;
+        TeamAssignment.Outcome failed = failedOutcomes.getFirst();
+        CompanionId failedWorker = failedKey.worker();
+        if (run.delegated) {
+            DelegatedCall call = run.delegatedCalls.remove(failedKey);
+            if (call == null) return false;
+            CompanionEntity alternative = recoveryWorker(run.owner, failedWorker, null);
+            if (alternative == null) return false;
+            run.recoveries++;
+            List<TeamAssignment.Outcome> original = new ArrayList<>(failedOutcomes);
+            ToolCall retryCall = new ToolCall(
+                    "team-retry-" + UUID.randomUUID(),
+                    call.tool(),
+                    call.arguments(),
+                    call.arguments().toString(),
+                    null);
+            ToolResult result = runtime.sessions()
+                    .runTool(alternative, retryCall, new Caller(run.owner, playerName(run.owner), AccessLevel.OWNER));
+            if (result.error()) return false;
+            Job retried = null;
+            for (Job job : alternative.executionCoordinator().queue().jobs()) {
+                if (!JobQueue.terminal(job) && job.tool().equals(call.tool())) {
+                    retried = job;
+                    break;
+                }
+            }
+            if (retried == null) return false;
+            alternative.executionCoordinator().queue().tagTeam(retried.id(), run.team);
+            JobKey retryKey = new JobKey(failedKey.worker(), retried.id());
+            // The assistant identity stays the retried worker's own id.
+            CompanionId altId = alternative.companionId().orElseThrow();
+            retryKey = new JobKey(altId, retried.id());
+            run.refs.put(retryKey, new TeamAssignment.AssignmentRef(UUID.randomUUID(), altId, retried.id()));
+            run.delegatedCalls.put(retryKey, call);
+            run.recovering.put(retryKey, original);
+            run.outcomes.removeAll(original);
+            return true;
+        }
+        TeamAssignment.WorkTarget target = run.targets.remove(failedKey);
+        if (target == null) return false;
+        List<TeamAssignment.WorkerFacts> facts = recoveryFacts(run.owner);
+        TeamAssignment.Report partial = TeamAssignment.summarize(failedOutcomes);
+        TeamAssignment.RecoveryChoice choice =
+                TeamAssignment.recovery(partial, 1, facts, failedWorker, false, run.recoveries);
+        if (choice.kind() != TeamAssignment.Recovery.REASSIGN && choice.kind() != TeamAssignment.Recovery.RETRY) {
+            return false;
+        }
+        CompanionId nextWorker = choice.worker();
+        if (nextWorker == null) return false;
+        run.recoveries++;
+        run.outcomes.removeAll(failedOutcomes);
+        TeamAssignment.WorkTarget retryTarget = target;
+        if (failedOutcomes.size() == 1 && failedOutcomes.getFirst().requested() > 0) {
+            // For an exact single-block mining target the remaining quantity is one block; tree targets keep their
+            // footprint so the task skips logs already cut.
+            retryTarget = target;
+        }
+        TeamAssignment.Assignment assignment =
+                new TeamAssignment.Assignment(UUID.randomUUID(), nextWorker, retryTarget);
+        run.pending.add(new PendingAssignment(assignment, run.types.getOrDefault(target.key(), "")));
+        return true;
+    }
+
+    private CompanionEntity recoveryWorker(UUID owner, CompanionId failedWorker, TeamAssignment.WorkTarget target) {
+        CompanionEntity fallback = null;
+        for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
+            if (!body.isAlive() || body.isRemoved()) continue;
+            CompanionId id = body.companionId().orElse(null);
+            if (id == null) continue;
+            ExecutionCoordinator runner = body.executionCoordinator();
+            if (runner.paused() || runner.suspended() || body.getTarget() != null) continue;
+            if (target != null) {
+                boolean holds = runner.queue().jobs().stream()
+                        .anyMatch(job -> !JobQueue.terminal(job) && target.equals(TeamAssignment.targetOf(job)));
+                if (holds) continue;
+            }
+            if (!id.equals(failedWorker) && !runner.hasWork()) {
+                return body;
+            }
+            if (fallback == null && !runner.hasWork()) fallback = body;
+        }
+        return fallback;
+    }
+
+    private List<TeamAssignment.WorkerFacts> recoveryFacts(UUID owner) {
+        List<TeamAssignment.WorkerFacts> facts = new ArrayList<>();
+        for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
+            CompanionId id = body.companionId().orElse(null);
+            if (id == null) continue;
+            ExecutionCoordinator runner = body.executionCoordinator();
+            facts.add(new TeamAssignment.WorkerFacts(
+                    id,
+                    body.isAlive() && !body.isRemoved(),
+                    runner.paused() || runner.suspended(),
+                    runner.hasWork(),
+                    body.getX(),
+                    0,
+                    List.of()));
+        }
+        return facts;
     }
 
     private boolean belongsToSavedTeam(UUID owner, CompanionId worker, long jobId) {
@@ -1416,10 +1548,15 @@ public final class ServerCoordination {
 
     private record PendingAssignment(TeamAssignment.Assignment assignment, String type) {}
 
+    private record DelegatedCall(String tool, JsonObject arguments) {}
+
     private record JobKey(CompanionId worker, long jobId) {}
 
     private record CrewPlan(
-            TeamAssignment.Decision decision, Map<String, String> types, TeamAssignment.Workload workload) {}
+            TeamAssignment.Decision decision,
+            Map<String, String> types,
+            TeamAssignment.Workload workload,
+            List<TeamAssignment.WorkTarget> targets) {}
 
     private record TeamResult(TeamAssignment.Report report, List<TeamAssignment.Outcome> outcomes) {}
 
@@ -1436,6 +1573,12 @@ public final class ServerCoordination {
         private final CompanionId speaker;
 
         private final TeamAssignment.Workload workload;
+
+        private final Map<String, String> types = new LinkedHashMap<>();
+        private final Map<JobKey, TeamAssignment.WorkTarget> targets = new LinkedHashMap<>();
+        private final Map<JobKey, DelegatedCall> delegatedCalls = new LinkedHashMap<>();
+        private final Map<JobKey, List<TeamAssignment.Outcome>> recovering = new LinkedHashMap<>();
+        private int recoveries;
 
         private final ArrayDeque<PendingAssignment> pending = new ArrayDeque<>();
         private final Map<JobKey, TeamAssignment.AssignmentRef> refs = new LinkedHashMap<>();

@@ -610,6 +610,89 @@ public final class TeamAssignment {
                 new Outcome(ref, "", 0, 0, blocked || requiresReceipt, null, work == null ? "" : work.blocker()));
     }
 
+    /** The bounded recovery choice after a worker's terminal failure on an unfinished team order. */
+    public enum Recovery {
+        /** Nothing remains to recover. */
+        NONE,
+        /** Re-run the failed work on another eligible worker. */
+        REASSIGN,
+        /** Re-run the remaining work on the same worker when it is still eligible and no sibling can take it. */
+        RETRY,
+        /** Keep the measured remainder as an explicit blocker instead of repeating work. */
+        BLOCKED
+    }
+
+    /** How many recovery waves one team run may start; bounded so an unavailable route never loops forever. */
+    public static final int MAX_RECOVERY_ATTEMPTS = 1;
+
+    /**
+     * Decides what a run may do with work a terminal failure left unfinished. Verified receipts keep their measured
+     * quantities; only an incomplete remainder is eligible. A stopped run never restarts, an exhausted recovery
+     * budget or an ineligible workforce ends honestly blocked, a different eligible sibling takes the work first, and
+     * the failed worker is only retried when it is the sole eligible body.
+     */
+    public record RecoveryChoice(Recovery kind, int remaining, String reason, CompanionId worker) {
+        public RecoveryChoice {
+            kind = kind == null ? Recovery.BLOCKED : kind;
+            remaining = Math.max(0, remaining);
+            reason = reason == null ? "" : reason;
+        }
+    }
+
+    public static RecoveryChoice recovery(
+            Report report,
+            int remainingTargets,
+            List<WorkerFacts> workers,
+            CompanionId failedWorker,
+            boolean stopped,
+            int attempts) {
+        int remaining = report == null ? 0 : report.remaining();
+        if (report != null && report.complete() && remainingTargets == 0) {
+            return new RecoveryChoice(Recovery.NONE, 0, "", null);
+        }
+        if (stopped) {
+            return new RecoveryChoice(Recovery.BLOCKED, remaining, "stopped", null);
+        }
+        if (attempts >= MAX_RECOVERY_ATTEMPTS) {
+            return new RecoveryChoice(Recovery.BLOCKED, remaining, "recovery-limit", null);
+        }
+        List<WorkerFacts> eligible = workers == null
+                ? List.of()
+                : workers.stream().filter(WorkerFacts::eligible).toList();
+        if (eligible.isEmpty()) {
+            return new RecoveryChoice(Recovery.BLOCKED, remaining, "no-eligible-worker", null);
+        }
+        for (WorkerFacts candidate : eligible) {
+            if (failedWorker == null || !candidate.id().equals(failedWorker)) {
+                return new RecoveryChoice(Recovery.REASSIGN, remaining, "", candidate.id());
+            }
+        }
+        if (failedWorker != null) {
+            return new RecoveryChoice(Recovery.RETRY, remaining, "", failedWorker);
+        }
+        return new RecoveryChoice(Recovery.BLOCKED, remaining, "no-eligible-worker", null);
+    }
+
+    /**
+     * Combines a failed partial receipt with its recovered attempt for the same order line: the original requested
+     * quantity is the denominator, verified work adds up without exceeding it, and only the recovery attempt's final
+     * blocker and evidence decide the settled state.
+     */
+    public static List<Outcome> merged(Outcome earlier, Outcome retry) {
+        if (earlier == null) return List.of(retry);
+        if (retry == null) return List.of(earlier);
+        int requested = Math.max(earlier.requested(), retry.requested());
+        int verified = Math.min(requested, Math.max(0, earlier.verified() + retry.verified()));
+        return List.of(new Outcome(
+                retry.ref(),
+                earlier.itemId().isBlank() ? retry.itemId() : earlier.itemId(),
+                requested,
+                verified,
+                retry.blocked(),
+                retry.evidence() != null ? retry.evidence() : earlier.evidence(),
+                retry.blocker().isBlank() ? earlier.blocker() : retry.blocker()));
+    }
+
     /** Sums the receipts, counting each worker and each blocked assignment only once. */
     public static Report summarize(List<Outcome> outcomes) {
         if (outcomes == null || outcomes.isEmpty()) return new Report(0, 0, 0, 0, 0);

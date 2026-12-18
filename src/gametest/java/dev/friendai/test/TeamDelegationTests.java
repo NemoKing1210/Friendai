@@ -684,6 +684,44 @@ public class TeamDelegationTests {
         });
     }
 
+    /** A failed delegated assignment is handed once to an eligible sibling and completes the original receipt. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void failedDelegationRecoversOnceOnAnEligibleSibling(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-recover", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity first = manager.create(owner, "RecoverOne").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "RecoverTwo").body().orElseThrow();
+        var firstSpot = h.absolutePos(new net.minecraft.core.BlockPos(3, 2, 3));
+        first.snapTo(firstSpot.getX() + 0.5, 2, firstSpot.getZ() + 0.5, 0, 0);
+        var secondSpot = h.absolutePos(new net.minecraft.core.BlockPos(12, 2, 12));
+        second.snapTo(secondSpot.getX() + 0.5, 2, secondSpot.getZ() + 0.5, 0, 0);
+        BlockPos block = new BlockPos(12, 2, 13);
+        h.setBlock(block, Blocks.DIAMOND_BLOCK);
+        JsonObject inner = new JsonObject();
+        inner.addProperty("block", "minecraft:diamond_block");
+        inner.addProperty("count", 1);
+        inner.addProperty("radius", 4);
+        ToolResult assigned =
+                run(runtime, leader, "assign_task", assignArgs("RecoverOne", "mine_blocks", inner), owner);
+        h.assertFalse(assigned.error(), assigned.content());
+        TaskTrace.of(h, first.executionCoordinator(), first).succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            first.executionCoordinator().tick();
+            second.executionCoordinator().tick();
+            var report = runtime.coordination().teamReport(owner.getUUID()).orElse(null);
+            if (report == null || !report.complete()) return;
+            h.assertTrue(h.getBlockState(block).isAir(), "the recovered assignment actually mined the block");
+            h.assertTrue(
+                    second.executionCoordinator().queue().jobs().stream()
+                            .anyMatch(job -> "mine_blocks".equals(job.tool())),
+                    "the sibling received the recovered work");
+        });
+    }
+
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void aWorkerWithoutAProviderGivesTheLocalizedAcknowledgement(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
