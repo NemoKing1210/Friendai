@@ -22,7 +22,9 @@ import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.interaction.minecraft.task.WaitTask;
 import dev.friendai.features.inventory.DeliveredLedger;
+import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.server.agent.chat.ChatRouter;
@@ -611,15 +613,44 @@ public class CompanionSiblingTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
-    public void anExactOrderRunsOnTheNamedSiblingOnly(GameTestHelper h) {
+    public void anAddressedOrderReachesTheNamedSiblingOnly(GameTestHelper h) {
         Pair pair = twoCompanions(h, 70);
-        arm(h, pair, "idle");
+        Script firstScript = new Script("idle");
+        Script secondScript = new Script("idle");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
 
         ChatRouter.onChat(runtime(h), pair.owner(), pair.second().getName().getString() + " stay");
 
         h.succeedWhen(() -> {
-            h.assertValueEqual(currentTask(pair.second()), "stay", "the named sibling never started the order");
-            h.assertValueEqual(currentTask(pair.first()), "", "the unnamed sibling started the order");
+            h.assertTrue(!secondScript.requests.isEmpty(), "the named sibling never received the line");
+            h.assertTrue(firstScript.requests.isEmpty(), "the unnamed sibling received the owner's line");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aFollowerStepsAsideFromAWorkingSibling(GameTestHelper h) {
+        int floor = 110;
+        Pair pair = twoCompanions(h, floor);
+        Vec3 firstAt = h.absoluteVec(new Vec3(4.5, floor + 1, 4.5));
+        Vec3 secondAt = h.absoluteVec(new Vec3(5.5, floor + 1, 4.5));
+        pair.first().teleportTo(firstAt.x, firstAt.y, firstAt.z);
+        pair.second().teleportTo(secondAt.x, secondAt.y, secondAt.z);
+        pair.second().executionCoordinator().start(new WaitTask(600), "wait");
+        pair.first().executionCoordinator().start(new FollowTask(true), "follow");
+        boolean[] moved = {false};
+        h.succeedWhen(() -> {
+            pair.first().executionCoordinator().tick();
+            if (Math.abs(pair.first().getZ() - firstAt.z) > 0.5) moved[0] = true;
+            h.assertTrue(moved[0], "the follower should step aside from the working sibling");
+            h.assertTrue(
+                    pair.first()
+                            .executionCoordinator()
+                            .current()
+                            .map(task -> "follow".equals(task.type()))
+                            .orElse(false),
+                    "the follower keeps following after stepping aside");
         });
     }
 

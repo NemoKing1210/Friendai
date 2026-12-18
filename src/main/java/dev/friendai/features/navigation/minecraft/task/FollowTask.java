@@ -1,6 +1,8 @@
 package dev.friendai.features.navigation.minecraft.task;
 
+import dev.friendai.agent.coordination.SiblingYield;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
 import dev.friendai.features.navigation.minecraft.nav.ResourceJourney;
 import dev.friendai.foundation.spatial.GoalPoint;
 import dev.friendai.foundation.spatial.Pos;
@@ -9,6 +11,7 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.world.movement.LevelCellView;
 import dev.friendai.world.movement.MoveHelper;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
@@ -45,6 +48,11 @@ public final class FollowTask implements Task {
     private double lastDistance = Double.NaN;
     /** Consecutive ticks spent stationary: a following companion inside its radius is waiting, not stalled. */
     private int idleTicks;
+    /** A short step aside while a working sibling occupies the same passage. */
+    private MoveHelper yieldMover;
+
+    private Vec3 yieldTarget;
+    private int yieldCooldown;
 
     /** @param quiet true when started as the default activity, so the brain hears nothing about it */
     public FollowTask(boolean quiet) {
@@ -75,7 +83,34 @@ public final class FollowTask implements Task {
             mover.stop(c);
             moving = false;
             releaseJourney(c);
+            clearYield(c);
             return waiting();
+        }
+        if (yieldCooldown > 0) yieldCooldown--;
+        if (yieldTarget != null) {
+            if (yieldMover == null) yieldMover = new MoveHelper(1.0, 0.6);
+            switch (yieldMover.tick(c, yieldTarget)) {
+                case ARRIVED -> {
+                    yieldMover.stopAtDestination(c);
+                    clearYield(c);
+                    yieldCooldown = 40;
+                    return waiting();
+                }
+                case STUCK -> {
+                    clearYield(c);
+                    yieldCooldown = 40;
+                    return waiting();
+                }
+                default -> {
+                    return walking();
+                }
+            }
+        }
+        if (yieldCooldown == 0) {
+            var blocker = workingSiblingNearby(c);
+            if (blocker != null && stepAside(c, blocker)) {
+                return walking();
+            }
         }
         if (retryCooldown > 0) {
             retryCooldown--;
@@ -153,6 +188,60 @@ public final class FollowTask implements Task {
                 return walking();
             }
         }
+    }
+
+    private @org.jetbrains.annotations.Nullable SiblingYield.Sibling workingSiblingNearby(TaskContext c) {
+        CompanionEntity self = c.companion();
+        if (self.ownerUuid() == null) return null;
+        CompanionManager manager = CompanionManager.get(c.level().getServer());
+        BlockPos here = self.blockPosition();
+        Pos selfCell = new Pos(here.getX(), here.getY(), here.getZ());
+        for (CompanionEntity sibling : manager.loadedForOwner(self.ownerUuid())) {
+            if (sibling == self || !sibling.isAlive()) continue;
+            var active = sibling.executionCoordinator().current().orElse(null);
+            if (active == null) continue;
+            String type = active.type();
+            if ("follow".equals(type) || "stay".equals(type)) continue;
+            BlockPos at = sibling.blockPosition();
+            Pos otherCell = new Pos(at.getX(), at.getY(), at.getZ());
+            if (!SiblingYield.obstructs(selfCell, otherCell)) continue;
+            var other = new SiblingYield.Sibling(sibling.getUUID(), otherCell, true);
+            if (SiblingYield.yields(self.getUUID(), false, other)) return other;
+        }
+        return null;
+    }
+
+    private boolean stepAside(TaskContext c, SiblingYield.Sibling blocker) {
+        CompanionEntity self = c.companion();
+        BlockPos here = self.blockPosition();
+        Pos selfCell = new Pos(here.getX(), here.getY(), here.getZ());
+        var step = SiblingYield.freeSideStep(selfCell, blocker.position(), cell -> {
+            BlockPos pos = new BlockPos(cell.x(), cell.y(), cell.z());
+            if (!c.level().getBlockState(pos).isAir()) return false;
+            if (!c.level().getBlockState(pos.below()).isSolidRender()) return false;
+            if (self.ownerUuid() != null) {
+                for (CompanionEntity sibling :
+                        CompanionManager.get(c.level().getServer()).loadedForOwner(self.ownerUuid())) {
+                    if (sibling != self
+                            && sibling.isAlive()
+                            && sibling.blockPosition().equals(pos)) return false;
+                }
+            }
+            return true;
+        });
+        if (step.isEmpty()) return false;
+        var cell = step.get();
+        yieldTarget = new Vec3(cell.x() + 0.5, cell.y(), cell.z() + 0.5);
+        yieldMover = new MoveHelper(1.0, 0.6);
+        return true;
+    }
+
+    private void clearYield(TaskContext c) {
+        if (yieldMover != null) {
+            yieldMover.stop(c);
+            yieldMover = null;
+        }
+        yieldTarget = null;
     }
 
     /**
