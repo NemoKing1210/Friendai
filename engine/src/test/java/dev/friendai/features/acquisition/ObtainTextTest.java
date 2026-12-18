@@ -108,7 +108,7 @@ class ObtainTextTest {
                 true);
         assertEquals(
                 "to get 2 minecraft:iron_ingot: conditional prefix visit remembered site 41 for minecraft:iron_ore"
-                        + "; verify the remembered source, then replan; unresolved: missing: 2 × minecraft:raw_iron",
+                        + "; verify the remembered source, then decide again; unresolved: missing: 2 × minecraft:raw_iron",
                 ObtainText.planText(plan, "minecraft:iron_ingot", 2));
     }
 
