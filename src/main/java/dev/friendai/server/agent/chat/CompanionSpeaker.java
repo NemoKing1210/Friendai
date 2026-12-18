@@ -8,10 +8,13 @@ import dev.friendai.features.conversation.AudiencePolicy;
 import dev.friendai.features.conversation.ReplySplitter;
 import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.text.UserMessage;
+import dev.friendai.protocol.ProtocolCapabilities;
 import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.speech.CompanionSpeechProtocolViewCodec;
 import dev.friendai.protocol.speech.CompanionSpeechStreamView;
 import dev.friendai.protocol.speech.CompanionSpeechView;
+import dev.friendai.protocol.speech.CompanionTextSpeechProtocolViewCodec;
+import dev.friendai.protocol.speech.CompanionTextSpeechView;
 import dev.friendai.server.companion.CompanionNames;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import java.nio.charset.StandardCharsets;
@@ -94,31 +97,59 @@ public final class CompanionSpeaker implements Speaker {
                 && withinEarshot(speaker, listener, hearingRadius);
     }
 
-    /** The crew hears its line through its own event. Only the nearby owner gets a chat and positional audio copy. */
+    /**
+     * The crew hears its line through its own event. Every player nearby in the speaker's dimension gets the chat
+     * line and, when their client negotiated speech, the positional audio copy.
+     */
     public static void teammateLine(CompanionEntity speaker, CompanionEntity listener, String text, int hearingRadius) {
         if (!canHearTeammate(speaker, listener, hearingRadius)) return;
         speaker.noteSpokenTo(listener.getUUID(), text.length());
-        speaker.owner()
-                .filter(owner -> withinEarshot(speaker, owner, hearingRadius))
-                .ifPresent(owner -> {
-                    String name = speaker.getName().getString();
-                    owner.sendSystemMessage(chatLine(name, text), false);
-                    var view = speechView(name, text, owner.getUUID(), speaker.getUUID(), hearingRadius);
-                    ServerRuntimeRegistry.getOrCreate(owner.level().getServer())
-                            .protocolConnections()
-                            .sendView(owner, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encode(view));
-                });
+        String name = speaker.getName().getString();
+        UUID addressee = speaker.ownerUuid();
+        MinecraftServer server = speaker.level().getServer();
+        if (server == null) return;
+        var connections = ServerRuntimeRegistry.getOrCreate(server).protocolConnections();
+        for (ServerPlayer player : nearbyPlayers(speaker, hearingRadius)) {
+            player.sendSystemMessage(chatLine(name, text), false);
+            if (addressee == null) continue;
+            var view = speechView(name, text, addressee, speaker.getUUID(), hearingRadius);
+            connections.sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encode(view));
+        }
     }
 
-    /** A localizable fallback when the call carried no dialogue from the model. */
+    /**
+     * A localizable line the mod composed itself. The chat copy stays translatable, and a client that understands
+     * {@link ProtocolCapabilities#SPEECH_LOCALIZED} resolves the same key for speech in its own language.
+     */
     public static void teammateLine(
             CompanionEntity speaker, CompanionEntity listener, UserMessage line, int hearingRadius) {
         if (!canHearTeammate(speaker, listener, hearingRadius)) return;
         speaker.noteSpokenTo(listener.getUUID(), 0);
-        speaker.owner()
-                .filter(owner -> withinEarshot(speaker, owner, hearingRadius))
-                .ifPresent(owner -> owner.sendSystemMessage(
-                        chatLine(speaker.getName().getString(), "").copy().append(Components.of(line)), false));
+        String name = speaker.getName().getString();
+        UUID addressee = speaker.ownerUuid();
+        MinecraftServer server = speaker.level().getServer();
+        if (server == null) return;
+        var connections = ServerRuntimeRegistry.getOrCreate(server).protocolConnections();
+        for (ServerPlayer player : nearbyPlayers(speaker, hearingRadius)) {
+            player.sendSystemMessage(chatLine(name, "").copy().append(Components.of(line)), false);
+            if (addressee == null || !connections.supports(player, ProtocolCapabilities.SPEECH_LOCALIZED)) continue;
+            var view = new CompanionTextSpeechView(name, line, addressee, speaker.getUUID(), hearingRadius);
+            connections.sendView(player, ProtocolFamily.SPEECH, CompanionTextSpeechProtocolViewCodec.encode(view));
+        }
+    }
+
+    /** Every player in the speaker's dimension within its hearing radius, in the server's player order. */
+    private static List<ServerPlayer> nearbyPlayers(CompanionEntity speaker, int hearingRadius) {
+        List<ServerPlayer> nearby = new ArrayList<>();
+        var level = speaker.level();
+        MinecraftServer server = speaker.level().getServer();
+        if (server == null) return nearby;
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (player.level() == level && speaker.distanceToSqr(player) <= (double) hearingRadius * hearingRadius) {
+                nearby.add(player);
+            }
+        }
+        return nearby;
     }
 
     private static boolean withinEarshot(Entity speaker, Entity listener, int hearingRadius) {

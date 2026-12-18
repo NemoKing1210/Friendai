@@ -15,6 +15,7 @@ import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
 import java.util.List;
@@ -141,11 +142,53 @@ public class TeamDelegationTests {
             h.assertTrue(h.getBlockState(firstTarget).isAir(), "the first sibling mined its block");
             h.assertTrue(h.getBlockState(secondTarget).isAir(), "the second sibling mined its block");
             ownerOnline.channel().flushOutbound();
-            boolean reported = ownerOnline.drainSystemMessages().stream()
+            List<net.minecraft.network.chat.Component> messages = ownerOnline.drainSystemMessages();
+            h.assertTrue(
+                    messages.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_request")),
+                    "the leader asks the teammate in chat: " + messages);
+            h.assertTrue(
+                    messages.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")),
+                    "the teammate answers in chat: " + messages);
+            boolean reported = messages.stream()
                     .anyMatch(message -> message.getContents() instanceof TranslatableContents text
                             && text.getKey().startsWith("friendai.team.delegation_"));
             h.assertFalse(reported, "routine delegated successes need not interrupt the owner");
         });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void teammateLineReachesNearbyPlayersAndNotFarOnes(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "team-hear-owner", 2, 2, 2, true);
+        var nearOnline = GameTestSupport.onlinePlayer(h, "team-hear-near", 3, 2, 2, true);
+        var farOnline = GameTestSupport.onlinePlayer(h, "team-hear-far", 14, 2, 14, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity sibling = manager.create(owner, "Second").body().orElseThrow();
+        var config = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        config.chat.hearingRadius = 10;
+        runtime.applyConfig(config);
+
+        CompanionSpeaker.teammateLine(
+                leader,
+                sibling,
+                dev.friendai.foundation.text.UserMessage.of("friendai.team.assignment_request", "Second"),
+                config.chat.hearingRadius);
+        ownerOnline.channel().flushOutbound();
+        nearOnline.channel().flushOutbound();
+        farOnline.channel().flushOutbound();
+        h.assertTrue(
+                ownerOnline.drainSystemMessages().stream().anyMatch(m -> hasKey(m, "friendai.team.assignment_request")),
+                "the owner hears the teammate line");
+        h.assertTrue(
+                nearOnline.drainSystemMessages().stream().anyMatch(m -> hasKey(m, "friendai.team.assignment_request")),
+                "another nearby player hears the teammate line");
+        h.assertFalse(
+                farOnline.drainSystemMessages().stream().anyMatch(m -> hasKey(m, "friendai.team.assignment_request")),
+                "a player outside the hearing radius does not receive the line");
+        h.succeed();
     }
 
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
@@ -352,5 +395,16 @@ public class TeamDelegationTests {
         ToolCall call = new ToolCall("test-" + java.util.UUID.randomUUID(), tool, args, args.toString(), null);
         return runtime.sessions()
                 .runTool(body, call, new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
+    }
+
+    private static boolean hasKey(net.minecraft.network.chat.Component component, String key) {
+        if (component.getContents() instanceof TranslatableContents translatable
+                && translatable.getKey().equals(key)) {
+            return true;
+        }
+        for (net.minecraft.network.chat.Component sibling : component.getSiblings()) {
+            if (hasKey(sibling, key)) return true;
+        }
+        return false;
     }
 }

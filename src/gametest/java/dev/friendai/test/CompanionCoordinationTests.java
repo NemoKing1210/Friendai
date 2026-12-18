@@ -1104,14 +1104,32 @@ public class CompanionCoordinationTests {
                     4,
                     "the tree outside the crew area was never touched");
             ownerOnline.channel().flushOutbound();
-            List<String> keys = ownerOnline.drainSystemMessages().stream()
+            List<Component> messages = ownerOnline.drainSystemMessages();
+            List<String> keys = messages.stream()
                     .map(message -> message.getContents() instanceof TranslatableContents text ? text.getKey() : "?")
                     .toList();
             h.assertTrue(keys.contains("friendai.team.started"), "one acknowledgement: " + keys);
+            h.assertTrue(
+                    messages.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_request")),
+                    "the leader asks a worker in chat: " + keys);
+            h.assertTrue(
+                    messages.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")),
+                    "a worker answers in chat: " + keys);
             h.assertFalse(
                     keys.contains("friendai.team.report"),
                     "the aggregate report is logged, not posted to chat: " + keys);
         });
+    }
+
+    private static boolean hasKey(Component component, String key) {
+        if (component.getContents() instanceof TranslatableContents translatable
+                && translatable.getKey().equals(key)) {
+            return true;
+        }
+        for (Component sibling : component.getSiblings()) {
+            if (hasKey(sibling, key)) return true;
+        }
+        return false;
     }
 
     /** A crew stop closes the order's own jobs and leaves an unrelated body's work alone. */

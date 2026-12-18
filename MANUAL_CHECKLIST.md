@@ -1074,7 +1074,8 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] With two companions, ask the leader to tell the other one to mine a nearby log: the named companion walks over
       and mines it, and asking for a team status names both companions and the running job.
 - [ ] Ask the leader to hand one queued task to a named teammate: the job appears on that companion's queue, not the
-      leader's, and the final receipts appear in the debug log and team status.
+      leader's, the leader's request and the teammate's answer appear in chat and are read aloud in your language,
+      another nearby player sees the lines too, and the final receipts appear in the debug log and team status.
 - [ ] Send more than six teammate messages within a minute: the seventh is refused without a loop.
 - [ ] Stop the leader while a team plan is running: only the plan's jobs stop, and an unrelated job on the same
       companion keeps running.
@@ -1084,7 +1085,8 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 ## Crew orders
 
 - [ ] With two idle companions beside a small stand of trees, say "everyone gather wood": exactly one companion
-      acknowledges, two different trees are felled by the two companions, and one report names how many logs the crew
+      acknowledges, the leader asks each worker in chat and aloud and each answers, two different trees are felled by
+      the two companions, and one report names how many logs the crew
       collected. A tree outside the immediate area is left standing.
 - [ ] Queue an unrelated `fell_tree` on one companion, then say "everyone stop" while the crew is working: only the
       crew's two trees stop, and the unrelated order keeps running.

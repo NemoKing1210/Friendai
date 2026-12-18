@@ -26,6 +26,7 @@ import dev.friendai.protocol.instructions.SkillProtocolViewCodec;
 import dev.friendai.protocol.memory.MemoryProtocolViewCodec;
 import dev.friendai.protocol.places.PlaceProtocolViewCodec;
 import dev.friendai.protocol.speech.CompanionSpeechProtocolViewCodec;
+import dev.friendai.protocol.speech.CompanionTextSpeechProtocolViewCodec;
 import dev.friendai.protocol.speech.SpeechAcknowledgementProtocolViewCodec;
 import dev.friendai.protocol.trading.TradeProtocolViewCodec;
 import dev.friendai.transport.payload.ProtocolAcceptC2SPayload;
@@ -170,6 +171,11 @@ public final class ClientProtocolNetworking {
                     var view = decodedView(decoded);
                     if (view != null) SpeechRuntime.onCompanionStreamSentence(sessionId, view.value());
                     else warnView("speech stream", decoded);
+                } else if (frame.operationId() == CompanionTextSpeechProtocolViewCodec.OPERATION) {
+                    var decoded = CompanionTextSpeechProtocolViewCodec.decode(bytes);
+                    var view = decodedView(decoded);
+                    if (view != null) SpeechRuntime.onCompanionTextSpeech(sessionId, view.value());
+                    else warnView("localized speech", decoded);
                 } else {
                     var decoded = CompanionSpeechProtocolViewCodec.decode(bytes);
                     var view = decodedView(decoded);

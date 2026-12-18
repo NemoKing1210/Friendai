@@ -18,6 +18,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Companions now say their crew assignments in chat and aloud: when the leader hands work to a teammate, or a crew order splits work across several companions, the request and the answer are visible and spoken in your language, and nearby players see the line too.
 - Companions no longer abort a stone or iron tool order on a cobblestone count: they mine stone for it and keep going.
 - A search that finds nothing stops after a bounded number of tries instead of repeating the same cave or shaft for minutes.
 - A stuck companion now names the real problem and tries the local fix before asking you; common mining and search failures no longer show as “unclear cause”.

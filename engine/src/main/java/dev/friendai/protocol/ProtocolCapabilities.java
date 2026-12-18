@@ -15,6 +15,9 @@ public final class ProtocolCapabilities {
     /** Whether the peer understands the roster {@code Promote} operation. */
     public static final String LEADER = "friendai:control.leader";
 
+    /** Whether the peer understands a speech view whose text is a translation key resolved on the client. */
+    public static final String SPEECH_LOCALIZED = "friendai:speech.localized";
+
     public static final int MAX_COUNT = 32;
     public static final int MAX_ID_BYTES = 64;
     private static final Pattern NAMESPACED_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
@@ -31,6 +34,7 @@ public final class ProtocolCapabilities {
             "friendai:trading",
             "friendai:debug",
             "friendai:speech",
+            SPEECH_LOCALIZED,
             "friendai:appearance");
 
     private final List<String> ids;
@@ -69,6 +73,7 @@ public final class ProtocolCapabilities {
                 "friendai:trading",
                 "friendai:debug",
                 "friendai:speech",
+                SPEECH_LOCALIZED,
                 "friendai:appearance");
     }
 

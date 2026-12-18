@@ -32,6 +32,7 @@ import dev.friendai.infrastructure.speech.TtsClient;
 import dev.friendai.infrastructure.speech.VoiceHttp;
 import dev.friendai.protocol.speech.CompanionSpeechStreamView;
 import dev.friendai.protocol.speech.CompanionSpeechView;
+import dev.friendai.protocol.speech.CompanionTextSpeechView;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -307,6 +308,29 @@ public final class SpeechRuntime {
         speak(
                 payload.companion(),
                 payload.text(),
+                payload.addressee(),
+                payload.companionId(),
+                payload.audibleRange(),
+                expectedSession);
+    }
+
+    /**
+     * A speech packet whose text is a translation key plus arguments, resolved in the client's language before it is
+     * spoken. A missing translation is skipped instead of reading the key aloud.
+     */
+    public static void onCompanionTextSpeech(ClientSessionId expectedSession, CompanionTextSpeechView payload) {
+        String text;
+        try {
+            text = Components.of(payload.message()).getString();
+        } catch (RuntimeException missing) {
+            return;
+        }
+        if (text == null || text.isBlank() || text.equals(payload.message().key())) {
+            return;
+        }
+        speak(
+                payload.companion(),
+                text,
                 payload.addressee(),
                 payload.companionId(),
                 payload.audibleRange(),

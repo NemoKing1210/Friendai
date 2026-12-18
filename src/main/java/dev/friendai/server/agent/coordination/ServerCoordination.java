@@ -244,7 +244,12 @@ public final class ServerCoordination {
             return false;
         }
         CompanionEntity speaker = speakerOf(owner, crew);
-        TeamRun run = new TeamRun(owner, clock(), false, teamToken());
+        TeamRun run = new TeamRun(
+                owner,
+                clock(),
+                false,
+                teamToken(),
+                speaker == null ? null : speaker.companionId().orElse(null));
         for (TeamAssignment.Assignment assignment : plan.decision().assignments()) {
             run.pending.add(new PendingAssignment(
                     assignment, plan.types().getOrDefault(assignment.target().key(), "")));
@@ -482,7 +487,7 @@ public final class ServerCoordination {
         }
         boolean created = false;
         if (run == null) {
-            run = new TeamRun(owner, clock(), true, teamToken());
+            run = new TeamRun(owner, clock(), true, teamToken(), leader);
             teamRuns.put(owner, run);
             created = true;
         }
@@ -804,7 +809,23 @@ public final class ServerCoordination {
         run.used.add(assignment.worker());
         worker.executionCoordinator().queue().tagTeam(jobId, run.team);
         run.refs.put(new JobKey(assignment.worker(), jobId), assignment.withJob(jobId));
+        announceAssignment(run, worker, assignment.worker());
         return true;
+    }
+
+    /**
+     * One spoken handover per worker of a crew order: the leader asks the named teammate to take the share and that
+     * teammate answers. Bounded by the run's worker set, so a worker given several trees is asked only once.
+     */
+    private void announceAssignment(TeamRun run, CompanionEntity worker, CompanionId workerId) {
+        if (run.delegated || run.speaker == null || run.speaker.equals(workerId)) return;
+        CompanionEntity speaker = runtime.companions().findById(run.speaker).orElse(null);
+        if (speaker == null || speaker.isRemoved() || !speaker.isAlive()) return;
+        if (!run.announced.add(workerId)) return;
+        int hearing = runtime.config().chat.hearingRadius;
+        CompanionSpeaker.teammateLine(
+                speaker, worker, UserMessage.of("friendai.team.assignment_request", nameOf(workerId)), hearing);
+        CompanionSpeaker.teammateLine(worker, speaker, UserMessage.of("friendai.team.assignment_accepted"), hearing);
     }
 
     /** A job this run created, never a settled row with the same footprint from an earlier order. */
@@ -985,17 +1006,22 @@ public final class ServerCoordination {
         /** The bounded token carried by every job of this plan, so a reload still groups them. */
         private final String team;
 
+        /** The body that hands out a crew order; null when the order began as a direct delegation. */
+        private final CompanionId speaker;
+
         private final ArrayDeque<PendingAssignment> pending = new ArrayDeque<>();
         private final Map<JobKey, TeamAssignment.AssignmentRef> refs = new LinkedHashMap<>();
         private final List<TeamAssignment.Outcome> outcomes = new ArrayList<>();
         private final Set<CompanionId> used = new HashSet<>();
+        private final Set<CompanionId> announced = new HashSet<>();
         private int blockedWithoutJob;
 
-        private TeamRun(UUID owner, long startedTick, boolean delegated, String team) {
+        private TeamRun(UUID owner, long startedTick, boolean delegated, String team, CompanionId speaker) {
             this.owner = owner;
             this.startedTick = startedTick;
             this.delegated = delegated;
             this.team = team;
+            this.speaker = speaker;
         }
     }
 
