@@ -40,7 +40,8 @@ public sealed interface Guard
                 Guard.StationWithin,
                 Guard.ToolAtLeast,
                 Guard.PlanDone,
-                Guard.GoalMet {
+                Guard.GoalMet,
+                Guard.Committed {
     int MAX_CHILDREN = 8;
     int MAX_DEPTH = 8;
 
@@ -228,6 +229,16 @@ public sealed interface Guard
                 case "goal_met" ->
                     onlyKeys(json, "type", "goal")
                             ? Optional.of(new GoalMet(strictLong(json, "goal")))
+                            : Optional.empty();
+                case "committed" ->
+                    onlyKeys(json, "type", "kind", "dimension", "x", "y", "z")
+                            ? Optional.of(new Committed(
+                                    CommittedEvent.Kind.valueOf(
+                                            strictString(json, "kind").toUpperCase(java.util.Locale.ROOT)),
+                                    strictString(json, "dimension"),
+                                    strictInteger(json, "x", 0),
+                                    strictInteger(json, "y", 0),
+                                    strictInteger(json, "z", 0)))
                             : Optional.empty();
                 default -> Optional.empty();
             };
@@ -1264,6 +1275,39 @@ public sealed interface Guard
         public JsonObject toJson() {
             JsonObject j = json("goal_met");
             j.addProperty("goal", goalId);
+            return j;
+        }
+    }
+
+    record Committed(CommittedEvent.Kind kind, String dimension, int x, int y, int z) implements Guard {
+        public Committed {
+            if (kind == null) throw new IllegalArgumentException("event kind");
+            dimension = dimension == null ? "" : dimension.strip().toLowerCase(java.util.Locale.ROOT);
+            if (dimension.isBlank() || dimension.length() > CommittedEvent.MAX_DIMENSION) {
+                throw new IllegalArgumentException("event dimension");
+            }
+            coordinates(x, y, z);
+        }
+
+        @Override
+        public boolean holds(GuardFacts facts) {
+            return facts.committedEvent(kind.name(), dimension, x, y, z);
+        }
+
+        @Override
+        public String describe() {
+            return "committed " + kind.name().toLowerCase(java.util.Locale.ROOT) + " in " + dimension + " at " + x + " "
+                    + y + " " + z;
+        }
+
+        @Override
+        public JsonObject toJson() {
+            JsonObject j = json("committed");
+            j.addProperty("kind", kind.name());
+            j.addProperty("dimension", dimension);
+            j.addProperty("x", x);
+            j.addProperty("y", y);
+            j.addProperty("z", z);
             return j;
         }
     }

@@ -176,6 +176,17 @@ final class SessionEvents {
                     VerifiedEvidence.fromWorkResult(workResult.orElse(null), owningGoal, planId, now)) {
                 session.noteVerified(receipt);
             }
+            if (workResult.isPresent() && !workResult.get().committedEvents().isEmpty()) {
+                long committedGoal = owningGoal > 0
+                        ? owningGoal
+                        : board.primary().map(dev.friendai.agent.goal.Goal::id).orElse(0L);
+                if (committedGoal > 0) {
+                    for (dev.friendai.execution.queue.CommittedEvent event :
+                            workResult.get().committedEvents()) {
+                        board.recordCommitted(committedGoal, event);
+                    }
+                }
+            }
             if (owning != null) {
                 // Only the goal that owns this plan inherited this task, so only it may cite these facts.
                 goalOutcomes.noteFacts(owner, owning.id(), outcome.facts());

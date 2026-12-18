@@ -21,6 +21,8 @@ public final class GoalBoard {
     public static final int MAX_LESSON_TEXT = 160;
     /** How many finished goals stay readable as evidence for dependents. */
     public static final int MAX_FINISHED = 8;
+    /** Bound on durable irreversible-event records kept beside the active goals. */
+    public static final int MAX_COMMITTED = 32;
 
     public record Finished(Goal goal, String reason) {}
 
@@ -30,6 +32,9 @@ public final class GoalBoard {
     private final List<Goal> finished = new ArrayList<>();
     /** Finished goals a live queue guard names right now; see {@link #remember}. */
     private final java.util.Set<Long> retainedGoalIds = new java.util.HashSet<>();
+    /** Typed irreversible outcomes recorded for active goals, each carrying its own dimension and place. */
+    private final java.util.Map<Long, List<dev.friendai.execution.queue.CommittedEvent>> committed =
+            new java.util.LinkedHashMap<>();
 
     private long nextId = 1;
 
@@ -40,14 +45,93 @@ public final class GoalBoard {
 
     /** Rebuilds a board from saved parts; used by {@link GoalSave}. */
     static GoalBoard restore(int maxBackground, int maxReplans, long nextId, List<Goal> saved) {
+        return restore(maxBackground, maxReplans, nextId, saved, java.util.Map.of());
+    }
+
+    static GoalBoard restore(
+            int maxBackground,
+            int maxReplans,
+            long nextId,
+            List<Goal> saved,
+            java.util.Map<Long, List<dev.friendai.execution.queue.CommittedEvent>> committed) {
         GoalBoard board = new GoalBoard(maxBackground, maxReplans);
         for (Goal goal : saved) {
             if (goal.status().terminal()) board.remember(goal);
             else board.goals.add(goal);
             board.nextId = Math.max(board.nextId, goal.id() + 1);
         }
+        if (committed != null) {
+            for (var entry : committed.entrySet()) {
+                if (entry.getKey() != null
+                        && entry.getValue() != null
+                        && !entry.getValue().isEmpty()) {
+                    board.committed.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+                }
+            }
+        }
+        board.pruneCommitted();
         board.nextId = Math.max(board.nextId, nextId);
         return board;
+    }
+
+    /** The durable irreversible events currently attached to active goals, for persistence. */
+    public java.util.Map<Long, List<dev.friendai.execution.queue.CommittedEvent>> committedEvents() {
+        pruneCommitted();
+        java.util.Map<Long, List<dev.friendai.execution.queue.CommittedEvent>> copy = new java.util.LinkedHashMap<>();
+        committed.forEach((goal, events) -> copy.put(goal, List.copyOf(events)));
+        return java.util.Map.copyOf(copy);
+    }
+
+    /** Records one irreversible event for an active goal; the record expires when that goal or stage settles. */
+    public boolean recordCommitted(long goalId, dev.friendai.execution.queue.CommittedEvent event) {
+        if (event == null) return false;
+        Optional<Goal> goal = find(goalId);
+        if (goal.isEmpty() || goal.get().status() != GoalStatus.ACTIVE) return false;
+        pruneCommitted();
+        List<dev.friendai.execution.queue.CommittedEvent> events =
+                committed.computeIfAbsent(goalId, ignored -> new ArrayList<>());
+        if (events.stream()
+                .noneMatch(known -> known.matches(event.kind(), event.dimension(), event.x(), event.y(), event.z()))) {
+            events.add(event);
+        }
+        while (events.size() > 8) events.remove(0);
+        while (totalCommitted() > MAX_COMMITTED) {
+            long oldest = committed.keySet().iterator().next();
+            List<dev.friendai.execution.queue.CommittedEvent> list = committed.get(oldest);
+            if (list != null && list.size() > 1) {
+                list.remove(0);
+            } else {
+                committed.remove(oldest);
+            }
+        }
+        return true;
+    }
+
+    /** Whether an active goal carries this exact committed event, in this exact dimension and position. */
+    public boolean hasCommitted(
+            dev.friendai.execution.queue.CommittedEvent.Kind kind, String dimension, int x, int y, int z) {
+        if (kind == null || dimension == null) return false;
+        pruneCommitted();
+        String normalized = dimension.strip().toLowerCase(java.util.Locale.ROOT);
+        for (List<dev.friendai.execution.queue.CommittedEvent> events : committed.values()) {
+            for (dev.friendai.execution.queue.CommittedEvent event : events) {
+                if (event.matches(kind, normalized, x, y, z)) return true;
+            }
+        }
+        return false;
+    }
+
+    private int totalCommitted() {
+        int total = 0;
+        for (List<dev.friendai.execution.queue.CommittedEvent> events : committed.values()) total += events.size();
+        return total;
+    }
+
+    private void pruneCommitted() {
+        committed.entrySet().removeIf(entry -> {
+            Optional<Goal> goal = find(entry.getKey());
+            return goal.isEmpty() || goal.get().status() != GoalStatus.ACTIVE;
+        });
     }
 
     public GoalResult<Goal> set(String text, List<Criterion> criteria, boolean background, long tick) {
@@ -178,6 +262,7 @@ public final class GoalBoard {
         }
         Goal ended = found.get().withStatus(done ? GoalStatus.DONE : GoalStatus.ABANDONED);
         goals.removeIf(g -> g.id() == id);
+        committed.remove(id);
         remember(ended);
         return GoalResult.ok(new Finished(ended, reason));
     }
@@ -298,6 +383,7 @@ public final class GoalBoard {
     public boolean setStage(long goalId, GoalStage stage) {
         Optional<Goal> found = find(goalId);
         if (found.isEmpty()) return false;
+        committed.remove(goalId);
         replace(found.get().withStage(stage));
         return true;
     }
@@ -312,6 +398,7 @@ public final class GoalBoard {
         if (found.get().stage().doneWhen().evaluate(facts) != dev.friendai.execution.queue.Guard.Truth.TRUE) {
             return false;
         }
+        committed.remove(goalId);
         replace(found.get().withStage(null));
         return true;
     }

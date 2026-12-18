@@ -59,6 +59,43 @@ public final class CompanionGuardFacts implements GuardFacts {
     public CompanionGuardFacts(CompanionEntity companion) {
         this.companion = companion;
     }
+
+    @Override
+    public boolean committedEvent(String kind, String dimension, int x, int y, int z) {
+        java.util.UUID owner = companion.ownerUuid();
+        if (owner == null || !(companion.level() instanceof net.minecraft.server.level.ServerLevel level)) {
+            return false;
+        }
+        try {
+            dev.friendai.execution.queue.CommittedEvent.Kind parsed =
+                    dev.friendai.execution.queue.CommittedEvent.Kind.valueOf(kind);
+            var runtime = ServerRuntimeRegistry.find(level.getServer()).orElse(null);
+            if (runtime == null) return false;
+            var board = runtime.goals().board(owner);
+            if (board.hasCommitted(parsed, dimension, x, y, z)) return true;
+            if (parsed == dev.friendai.execution.queue.CommittedEvent.Kind.DRAGON_DEFEATED
+                    && "minecraft:the_end".equals(dimension)
+                    && x == 0
+                    && y == 0
+                    && z == 0) {
+                var end = level.getServer().getLevel(net.minecraft.world.level.Level.END);
+                if (end != null
+                        && end.getDragonFight() != null
+                        && end.getDragonFight().hasPreviouslyKilledDragon()) {
+                    board.primary()
+                            .ifPresent(goal -> board.recordCommitted(
+                                    goal.id(),
+                                    new dev.friendai.execution.queue.CommittedEvent(
+                                            parsed, dimension, 0, 0, 0, level.getGameTime())));
+                    runtime.goals().save(owner);
+                    return true;
+                }
+            }
+            return false;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
     /** Starts a new pass: cheap facts are re-read, the expensive block scans are reused for a short while. */
     public void refresh() {
         refresh(0, 0);

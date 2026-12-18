@@ -137,4 +137,9 @@ public interface GuardFacts {
     default Boolean goalMet(long goalId) {
         return null;
     }
+
+    /** Whether this exact irreversible event was recorded for an active objective. */
+    default boolean committedEvent(String kind, String dimension, int x, int y, int z) {
+        return false;
+    }
 }

@@ -1,6 +1,8 @@
 package dev.friendai.features.interaction.minecraft.task;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.execution.TaskWorkResult;
+import dev.friendai.execution.queue.CommittedEvent;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -25,6 +27,7 @@ public final class ActivateEndPortalTask implements Task {
     private BlockPos working;
     private String summary = "";
     private boolean failed;
+    private CommittedEvent committed;
 
     public ActivateEndPortalTask(BlockPos center) {
         this.center = center.immutable();
@@ -57,6 +60,7 @@ public final class ActivateEndPortalTask implements Task {
         if (failed) return TaskStatus.FAILED;
         if (portalOpen(c)) {
             summary = "the End portal at " + coords(center) + " is already active";
+            committed = event(c);
             return TaskStatus.SUCCESS;
         }
         BlockPos next = null;
@@ -122,9 +126,26 @@ public final class ActivateEndPortalTask implements Task {
         working = null;
         if (portalOpen(c)) {
             summary = "activated the End portal at " + coords(center);
+            committed = event(c);
             return TaskStatus.SUCCESS;
         }
         return TaskStatus.RUNNING;
+    }
+
+    private CommittedEvent event(TaskContext c) {
+        return new CommittedEvent(
+                CommittedEvent.Kind.PORTAL_ACTIVATED,
+                c.level().dimension().identifier().toString(),
+                center.getX(),
+                center.getY(),
+                center.getZ(),
+                c.level().getGameTime());
+    }
+
+    @Override
+    public java.util.Optional<TaskWorkResult> workResult() {
+        if (committed == null) return java.util.Optional.empty();
+        return java.util.Optional.of(new TaskWorkResult(List.of(), "completed", "", "continue", List.of(committed)));
     }
 
     private boolean portalOpen(TaskContext c) {

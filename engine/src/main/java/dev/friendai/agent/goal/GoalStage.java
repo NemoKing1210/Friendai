@@ -60,6 +60,7 @@ public record GoalStage(String objective, Guard doneWhen) {
             case Guard.OwnerHasAtLeast ignored -> true;
             case Guard.BlockAt ignored -> true;
             case Guard.BlockWithin ignored -> true;
+            case Guard.Committed ignored -> true;
             case Guard.InDimension ignored -> true;
             case Guard.AllOf all -> all.conditions().stream().allMatch(GoalStage::liveCheckable);
             case Guard.AnyOf any -> any.conditions().stream().allMatch(GoalStage::liveCheckable);

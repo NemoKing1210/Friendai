@@ -242,6 +242,17 @@ public class InteractTests {
                             "portal block missing at " + dx + " " + dz);
                 }
             }
+            var result = task.workResult().orElseThrow();
+            h.assertValueEqual(result.committedEvents().size(), 1, "one typed activation event");
+            var event = result.committedEvents().getFirst();
+            h.assertTrue(
+                    event.kind() == dev.friendai.execution.queue.CommittedEvent.Kind.PORTAL_ACTIVATED,
+                    "portal activation event kind");
+            h.assertTrue(event.dimension().equals("minecraft:overworld"), "event dimension " + event.dimension());
+            BlockPos center = h.absolutePos(new BlockPos(cx, cy, cz));
+            h.assertValueEqual(event.x(), center.getX(), "event x");
+            h.assertValueEqual(event.y(), center.getY(), "event y");
+            h.assertValueEqual(event.z(), center.getZ(), "event z");
         });
     }
 

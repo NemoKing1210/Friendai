@@ -1,13 +1,22 @@
 package dev.friendai.execution;
 
+import dev.friendai.execution.queue.CommittedEvent;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 /** A bounded, immutable account of requested work and the evidence the task actually verified. */
-public record TaskWorkResult(List<Line> lines, String reasonCode, String blocker, String nextAction) {
+public record TaskWorkResult(
+        List<Line> lines, String reasonCode, String blocker, String nextAction, List<CommittedEvent> committedEvents) {
     public static final int MAX_LINES = 16;
+    public static final int MAX_COMMITTED_EVENTS = 16;
+
+    /** A result without irreversible event evidence, the shape every existing task reports. */
+    public TaskWorkResult(List<Line> lines, String reasonCode, String blocker, String nextAction) {
+        this(lines, reasonCode, blocker, nextAction, List.of());
+    }
+
     public static final int MAX_ITEM_ID_CHARS = 128;
     public static final int MAX_BLOCKER_CHARS = 160;
     public static final int MAX_ACTION_CHARS = 160;
@@ -36,6 +45,10 @@ public record TaskWorkResult(List<Line> lines, String reasonCode, String blocker
         if (nextAction.isBlank()) {
             throw new IllegalArgumentException("work result needs a next action");
         }
+        if (committedEvents == null || committedEvents.size() > MAX_COMMITTED_EVENTS) {
+            throw new IllegalArgumentException("work result carries too many committed events");
+        }
+        committedEvents = List.copyOf(committedEvents);
     }
 
     /** One line for the model and task log; counts from different evidence categories stay distinct. */

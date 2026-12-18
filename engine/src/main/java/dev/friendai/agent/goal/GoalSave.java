@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.execution.queue.CommittedEvent;
 import dev.friendai.execution.queue.Guard;
 import dev.friendai.foundation.companion.CompanionId;
 import java.util.ArrayList;
@@ -68,6 +69,15 @@ public final class GoalSave {
             array.add(g);
         }
         root.add("goals", array);
+        JsonArray events = new JsonArray();
+        for (var entry : board.committedEvents().entrySet()) {
+            for (CommittedEvent event : entry.getValue()) {
+                JsonObject row = event.toJson();
+                row.addProperty("goal", entry.getKey());
+                events.add(row);
+            }
+        }
+        if (!events.isEmpty()) root.add("committed", events);
         return root.toString();
     }
 
@@ -142,8 +152,30 @@ public final class GoalSave {
                                 ? GoalStage.fromJson(g.getAsJsonObject("stage")).orElse(null)
                                 : null));
             }
+            java.util.Map<Long, List<CommittedEvent>> events = new java.util.LinkedHashMap<>();
+            if (root.has("committed") && root.get("committed").isJsonArray()) {
+                for (JsonElement element : root.getAsJsonArray("committed")) {
+                    if (!element.isJsonObject()) continue;
+                    JsonObject row = element.getAsJsonObject();
+                    if (!row.has("goal") || !row.get("goal").isJsonPrimitive()) continue;
+                    long goal = row.get("goal").getAsLong();
+                    try {
+                        CommittedEvent event = new CommittedEvent(
+                                CommittedEvent.Kind.valueOf(row.get("kind").getAsString()),
+                                row.get("dimension").getAsString(),
+                                row.get("x").getAsInt(),
+                                row.get("y").getAsInt(),
+                                row.get("z").getAsInt(),
+                                row.get("tick").getAsLong());
+                        events.computeIfAbsent(goal, ignored -> new ArrayList<>())
+                                .add(event);
+                    } catch (RuntimeException invalid) {
+                        // One malformed record must not discard the whole goal board.
+                    }
+                }
+            }
             long nextId = root.has("nextId") ? root.get("nextId").getAsLong() : 1;
-            return Optional.of(GoalBoard.restore(maxBackground, maxReplans, nextId, goals));
+            return Optional.of(GoalBoard.restore(maxBackground, maxReplans, nextId, goals, events));
         } catch (RuntimeException e) {
             return Optional.empty();
         }
