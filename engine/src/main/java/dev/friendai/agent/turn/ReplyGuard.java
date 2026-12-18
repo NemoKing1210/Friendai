@@ -157,13 +157,6 @@ public final class ReplyGuard {
                 }
             }
 
-            if (!coordinatesAllowed) {
-                text = PAREN_TRIPLE.matcher(text).replaceAll(" ");
-                text = CONTEXT_TRIPLE.matcher(text).replaceAll(" ");
-                text = LABEL_TRIPLE.matcher(text).replaceAll(" ");
-                text = XYZ_TRIPLE.matcher(text).replaceAll(" ");
-            }
-
             text = EMPTY_BRACKETS.matcher(text).replaceAll(" ");
             text = MULTI_SPACE.matcher(text).replaceAll(" ");
             text = SPACE_BEFORE_PUNCT.matcher(text).replaceAll("$1");

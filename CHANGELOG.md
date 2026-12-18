@@ -17,6 +17,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
+- Coordinates in companion replies are no longer filtered by English or Russian question phrases: the model decides when a reply needs them, so translated and paraphrased location questions work the same way.
 - The companion can now recover dropped items across dimensions: it travels through a real portal back to the death site, resumes the recovery after the body replacement, and reports a specific blocker and stops retrying when no usable portal route exists.
 - Instruction guidance is now selected only from declared turn context or an explicit skill choice, never from trigger words in a message; a free-form wish with no planner answer now ends with an honest refusal instead of guessing a template from its wording.
 - When the owner revises a partly delivered request or switches the material, the companion now credits only what was actually handed over for that exact item and keeps the outstanding count rather than repeating accepted deliveries.
@@ -27,6 +28,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- The companion's log now records one world pause under each task it interrupted instead of repeating it for idle companions, labels task-less records as world events, no longer shows the silent marker as assistant speech, and names a delivered line's translation key explicitly.
 - Temporary scaffolding and route-building blocks no longer appear in **find_placed** or the placed-block prompt, and removing a scaffold clears any older ledger entry for its cells, so only permanent placements stay listed.
 - Planner failures now keep their redacted error detail and a bounded excerpt of the model reply in the world's session log, so a long failed plan can be diagnosed after the world closes.
 - A companion now answers a task assignment even after the crew's owner-wide message window is full, while unsolicited teammate chatter stays limited to six messages per window.
