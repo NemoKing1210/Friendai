@@ -55,6 +55,68 @@ public final class ExploreTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
+    public void surfaceExploreSkipsAnAlreadyCoveredSector(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 12, 2, 12);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        var state = GameTestSupport.runtime(h.getLevel().getServer());
+        BlockPos origin = companion.blockPosition();
+        state.knowledge()
+                .book(owner.getUUID())
+                .recordCoverage(
+                        h.getLevel().dimension().identifier().toString(),
+                        new Pos(origin.getX() + 16, origin.getY(), origin.getZ()),
+                        "earlier-search",
+                        dev.friendai.features.knowledge.search.ResourceSearchProfile.Strategy.SURFACE,
+                        dev.friendai.features.knowledge.search.SearchCoverage.Outcome.INSPECTED,
+                        h.getLevel().getGameTime());
+        ExploreTask task = new ExploreTask(BlockMatcher.parse("#minecraft:logs").orElseThrow(), false, 0, 32, 128, 600);
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 200, () -> false);
+        runner.setEventSink(result);
+        runner.start(task, "explore");
+        for (int i = 0; i < 5; i++) runner.tick();
+        var next = task.debugWorkSets().getFirst().cells().stream()
+                .filter(cell -> cell.status() == dev.friendai.debug.WorkStatus.NEXT)
+                .findFirst()
+                .orElseThrow(
+                        () -> new AssertionError("no next waypoint; status=" + result.status + " " + result.summary));
+        h.assertValueEqual(next.x(), origin.getX() + 16, "skipped first leg keeps the same x");
+        h.assertValueEqual(next.z(), origin.getZ() - 16, "the first covered sector was skipped");
+        runner.stop("test over");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
+    public void repeatedSurfaceExploreReportsExhaustedRememberedSectors(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 12, 2, 12);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        BlockPos origin = companion.blockPosition();
+        GameTestSupport.runtime(h.getLevel().getServer())
+                .knowledge()
+                .book(owner.getUUID())
+                .recordCoverage(
+                        h.getLevel().dimension().identifier().toString(),
+                        new Pos(origin.getX() + 16, origin.getY(), origin.getZ()),
+                        "earlier-search",
+                        dev.friendai.features.knowledge.search.ResourceSearchProfile.Strategy.SURFACE,
+                        dev.friendai.features.knowledge.search.SearchCoverage.Outcome.INSPECTED,
+                        h.getLevel().getGameTime());
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 200, () -> false);
+        runner.setEventSink(result);
+        runner.start(
+                new ExploreTask(BlockMatcher.parse("#minecraft:logs").orElseThrow(), false, 0, 16, 128, 60), "explore");
+        for (int i = 0; i < 20 && result.status == null; i++) runner.tick();
+        h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status);
+        h.assertTrue(result.summary.contains("already inspected"), "summary " + result.summary);
+        h.succeed();
+    }
+
     private static final class Result implements TaskEventSink {
         TaskStatus status;
         String summary;

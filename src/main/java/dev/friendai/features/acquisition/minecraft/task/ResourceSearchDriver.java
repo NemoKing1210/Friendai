@@ -958,11 +958,17 @@ public final class ResourceSearchDriver implements Task {
 
     @Override
     public String resultSummary() {
-        if (historicalEvidence.isBlank()) return summary;
+        String base = summary;
+        if (selectedStrategy != null
+                && selectedStrategy != ResourceSearchProfile.Strategy.AUTO
+                && !base.contains("strategy ")) {
+            base = base + " (strategy " + selectedStrategy.name().toLowerCase(Locale.ROOT) + ")";
+        }
+        if (historicalEvidence.isBlank()) return base;
         String suffix = "; " + historicalEvidence;
-        if (summary.length() + suffix.length() <= 600) return summary + suffix;
+        if (base.length() + suffix.length() <= 600) return base + suffix;
         int keep = Math.max(0, 600 - suffix.length());
-        return summary.substring(0, Math.min(summary.length(), keep)) + suffix;
+        return base.substring(0, Math.min(base.length(), keep)) + suffix;
     }
 
     private String historicalEvidence(TaskContext context) {
