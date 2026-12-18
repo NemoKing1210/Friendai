@@ -872,6 +872,22 @@ public class InteractTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void villageDefenseRefusesWithoutAnActiveRaid(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task =
+                new dev.friendai.features.combat.minecraft.task.DefendVillageTask(h.absolutePos(new BlockPos(8, 2, 8)));
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            if (status == TaskStatus.RUNNING) return;
+            h.assertTrue(status == TaskStatus.FAILED, "status " + status);
+            h.assertTrue(task.resultSummary().contains("no active raid"), task.resultSummary());
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

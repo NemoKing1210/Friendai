@@ -18,6 +18,7 @@ import dev.friendai.features.combat.RetreatPreference;
 import dev.friendai.features.combat.minecraft.task.AttackPlayerTask;
 import dev.friendai.features.combat.minecraft.task.CompleteTrialChamberTask;
 import dev.friendai.features.combat.minecraft.task.DefeatWitherTask;
+import dev.friendai.features.combat.minecraft.task.DefendVillageTask;
 import dev.friendai.features.combat.minecraft.task.HuntTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
@@ -70,6 +71,24 @@ public final class CombatTools implements FeatureToolContributor {
                         true,
                         metadata("attack"))
                 // A hunt is counted by kills the task observes; a repeat continues from the live count, not a guess.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(new TaskToolDefinition(
+                        "defend_village",
+                        "Bind to the live raid at a village center, fight its raiders through the combat controller and report only a real raid victory.",
+                        SchemaBuilder.object()
+                                .integer("x", "Village center X coordinate")
+                                .integer("y", "Village center Y coordinate")
+                                .integer("z", "Village center Z coordinate")
+                                .required("x", "y", "z")
+                                .build(),
+                        (c, a) -> defendVillage(a),
+                        (c, caller, a) -> defendVillage(a),
+                        true,
+                        AccessLevel.OWNER,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("defend_village"))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(new TaskToolDefinition(
                         "complete_trial_chamber",
@@ -190,6 +209,13 @@ public final class CombatTools implements FeatureToolContributor {
 
     private static ToolMeta metadata(String name) {
         return new ToolMeta(name, ToolGroup.COMBAT, false, "", List.of(), Cost.MEDIUM);
+    }
+
+    private static Task defendVillage(JsonObject args) {
+        return new DefendVillageTask(new BlockPos(
+                args.get("x").getAsInt(),
+                args.get("y").getAsInt(),
+                args.get("z").getAsInt()));
     }
 
     private static Task completeTrialChamber(JsonObject args) {

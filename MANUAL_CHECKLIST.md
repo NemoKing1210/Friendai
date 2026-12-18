@@ -1155,3 +1155,4 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Search for `end_city` in the End: two corroborating purpur/end-stone-brick markers are required before the city is accepted; full travel, gateway route and loot retrieval still require the remaining expedition stages.
 - [ ] Search for `end_ship` separately from `end_city`: dragon head/purpur stairs/slab markers verify the ship while the city markers verify the city.
 - [ ] Search for `end_gateway` in the End: a real End gateway/bedrock marker is recognized only in the End as the route hint toward the outer islands.
+- [ ] Ask for `defend_village` at a live village raid: the companion binds to that raid, fights its raiders through the combat controller and reports victory only when the raid settles as a victory; without an active raid it refuses with a clear reason.

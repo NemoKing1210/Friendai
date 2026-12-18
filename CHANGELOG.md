@@ -77,6 +77,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - End cities are now in the structure catalog with corroborating purple/end-stone-brick markers and End-dimension search policy.
 - End ships are now searchable as a distinct End structure with dragon-head and purpur markers.
 - End gateways are now catalogued as an End-only route marker for outer-island travel.
+- Companions can now bind to a live village raid with `defend_village`, fight its raiders and report only a real raid victory.
 
 ## [0.254.0] - 2026-12-18
 
