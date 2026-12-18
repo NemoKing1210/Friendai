@@ -229,6 +229,38 @@ public class ToolTests {
     }
 
     @GameTest(maxTicks = 100)
+    public void pointingAtASelectedChestRefusesAReplacement(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        h.setBlock(5, 2, 2, Blocks.CHEST);
+        h.setBlock(6, 2, 2, Blocks.CHEST);
+        ToolExecutor tool = tools(c);
+        BlockPos selected = h.absolutePos(new BlockPos(5, 2, 2));
+        JsonObject args = new JsonObject();
+        args.addProperty("x", selected.getX() + 0.5);
+        args.addProperty("y", selected.getY() + 0.5);
+        args.addProperty("z", selected.getZ() + 0.5);
+        args.addProperty("expect", "minecraft:chest");
+        ToolResult ok = runArgs(tool, "point_at", args);
+        h.assertFalse(ok.error(), "a chest still there is pointed at: " + ok.content());
+
+        h.setBlock(5, 2, 2, Blocks.STONE);
+        ToolResult replaced = runArgs(tool, "point_at", args);
+        h.assertTrue(replaced.error(), "a replaced target is refused");
+        h.assertTrue(
+                replaced.content().contains("stone"), "the refusal names the current block: " + replaced.content());
+
+        BlockPos other = h.absolutePos(new BlockPos(6, 2, 2));
+        JsonObject second = new JsonObject();
+        second.addProperty("x", other.getX() + 0.5);
+        second.addProperty("y", other.getY() + 0.5);
+        second.addProperty("z", other.getZ() + 0.5);
+        second.addProperty("expect", "minecraft:chest");
+        h.assertFalse(runArgs(tool, "point_at", second).error(), "the other chest is still pointed at");
+        h.succeed();
+    }
+
+    @GameTest(maxTicks = 100)
     public void setNameRenamesCompanionAndUpdatesPrompt(GameTestHelper h) {
         ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         var server = h.getLevel().getServer();
@@ -724,13 +756,14 @@ public class ToolTests {
     }
 
     @GameTest
-    public void queueAddRejectsArgsObjectInsteadOfString(GameTestHelper h) {
+    public void queueAddAcceptsArgsObject(GameTestHelper h) {
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         ToolResult r = run(
                 tools(c),
                 "queue_add",
                 "{\"steps\":[{\"tool\":\"drop_items\",\"args\":{\"item\":\"minecraft:dirt\",\"count\":1}}]}");
-        h.assertTrue(r.error(), "result was " + r.content());
+        h.assertFalse(r.error(), "an object args step is accepted: " + r.content());
+        h.assertTrue(r.content().startsWith("plan #"), "result was " + r.content());
         h.succeed();
     }
 
