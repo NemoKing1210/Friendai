@@ -10,7 +10,6 @@ import dev.friendai.world.movement.Approach;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.VaultBlock;
 import net.minecraft.world.level.block.entity.vault.VaultBlockEntity;
@@ -61,9 +60,16 @@ public final class OpenVaultTask implements Task {
             return fail("the vault at " + coords() + " has no block entity");
         }
         boolean ominous = state.getValue(VaultBlock.OMINOUS);
-        ItemMatcher key = ItemMatcher.parse(ominous ? "minecraft:ominous_trial_key" : "minecraft:trial_key")
-                .orElseThrow();
-        if (InventoryOps.count(companion.inventory(), key) < 1) {
+        ItemStack configuredKey = entity.getConfig().keyItem();
+        if (configuredKey.isEmpty()) {
+            return fail("the vault at " + coords() + " has no configured key item");
+        }
+        String keyId = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getKey(configuredKey.getItem())
+                .toString();
+        ItemMatcher key = ItemMatcher.parse(keyId).orElseThrow();
+        int needed = Math.max(1, configuredKey.getCount());
+        if (InventoryOps.count(companion.inventory(), key) < needed) {
             return fail("I need a " + (ominous ? "ominous trial key" : "trial key") + " for the vault at " + coords());
         }
         if (approach == null) approach = new Approach(vault);
@@ -84,7 +90,7 @@ public final class OpenVaultTask implements Task {
         if (!live.getValue(VaultBlock.STATE).equals(phase) || live.getValue(VaultBlock.OMINOUS) != ominous) {
             return fail("the vault at " + coords() + " changed while approaching");
         }
-        List<ItemStack> taken = InventoryOps.remove(companion.inventory(), key, 1);
+        List<ItemStack> taken = InventoryOps.remove(companion.inventory(), key, needed);
         if (taken.isEmpty() || taken.get(0).isEmpty()) {
             return fail("I could not take the trial key for the vault at " + coords());
         }
@@ -92,7 +98,8 @@ public final class OpenVaultTask implements Task {
         BlockState after = c.level().getBlockState(vault);
         VaultState next = after.is(Blocks.VAULT) ? after.getValue(VaultBlock.STATE) : VaultState.INACTIVE;
         if (next == VaultState.UNLOCKING || next == VaultState.EJECTING) {
-            summary = "opened the vault at " + coords() + (ominous ? " with an ominous trial key" : " with a trial key");
+            summary =
+                    "opened the vault at " + coords() + (ominous ? " with an ominous trial key" : " with a trial key");
             done = true;
             return TaskStatus.SUCCESS;
         }
