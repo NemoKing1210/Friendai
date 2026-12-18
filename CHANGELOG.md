@@ -23,6 +23,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Planner failures now keep their redacted error detail and a bounded excerpt of the model reply in the world's session log, so a long failed plan can be diagnosed after the world closes.
 - A companion now answers a task assignment even after the crew's owner-wide message window is full, while unsolicited teammate chatter stays limited to six messages per window.
 - A deep-mining refusal now says how much pickaxe durability is carried against what the trip needs and how many more stone pickaxes to bring, so the companion asks for the right count instead of repeating a one-pickaxe order it already has.
 - Mining that stops at its time or block limit now records the target or exploration depth, the budget cause, the remaining candidates, the broken/max block count and the elapsed ticks in both its decision record and log warning instead of only “none”.

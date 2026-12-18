@@ -1,28 +1,40 @@
 package dev.friendai.server.agent;
 
 import dev.friendai.agent.plan.LlmPlanner;
+import dev.friendai.agent.plan.PlanFailure;
 import dev.friendai.agent.plan.PlanProposal;
 import dev.friendai.agent.plan.Planner;
 import dev.friendai.agent.plan.PlannerInput;
+import dev.friendai.agent.turn.BrainScheduler;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.debug.DebugService;
+import dev.friendai.entity.CompanionEntity;
+import dev.friendai.foundation.diagnostics.LogCategory;
+import dev.friendai.foundation.diagnostics.LogContext;
+import dev.friendai.foundation.diagnostics.LogEventData;
+import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.diagnostics.LogKind;
+import dev.friendai.foundation.diagnostics.LogLevel;
+import dev.friendai.foundation.diagnostics.LogRecord;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.configuration.ServerSettings;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /** Adapts the selected planner profile and keeps planner diagnostics on the server thread. */
 public final class PlannerAdapter {
-    private final ServerBrainScheduler scheduler;
+    private final BrainScheduler scheduler;
     private final DebugService debug;
     private final AgentGatewayFactory gateways;
     private final Supplier<ServerConfig> config;
     private final Supplier<ServerSettings> settings;
 
     public PlannerAdapter(
-            ServerBrainScheduler scheduler,
+            BrainScheduler scheduler,
             DebugService debug,
             AgentGatewayFactory gateways,
             Supplier<ServerConfig> config,
@@ -65,22 +77,57 @@ public final class PlannerAdapter {
                 8192,
                 49152,
                 attempts,
-                event -> scheduler.execute(() -> {
-                    String failure = event.failure() == null
-                            ? ""
-                            : " failure=" + event.failure().code() + ": "
-                                    + gateways.redactor().apply(event.failure().detail());
-                    String reply = gateways.redactor().apply(event.reply() == null ? "" : event.reply());
-                    if (reply.length() > 1200) {
-                        reply = reply.substring(0, 1200) + "…";
-                    }
-                    debug.logOf(session.owner())
-                            .add(
-                                    LogKind.PLANNER,
-                                    "planner profile=" + gateways.redactor().apply(selectedProfile) + " model="
-                                            + gateways.redactor().apply(selectedModel)
-                                            + " attempt=" + event.attempt() + " disposition=" + event.disposition()
-                                            + failure + " reply=" + reply);
-                }));
+                event -> scheduler.execute(() -> emitAttempt(session, selectedProfile, selectedModel, event)));
+    }
+
+    /**
+     * Persists one model-backed planner attempt through the same bounded redacted pipeline as every other durable
+     * record, so a failure detail and reply survive the world closing and the menu ring still receives the row.
+     */
+    private void emitAttempt(
+            CompanionSession session, String selectedProfile, String selectedModel, LlmPlanner.Event event) {
+        PlanFailure failure = event.failure();
+        String reply = event.reply() == null ? "" : event.reply();
+        String disposition = event.disposition() == null ? "" : event.disposition();
+        String trace = session.logSession() == null ? "" : session.logSession();
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put("profile", selectedProfile);
+        facts.put("model", selectedModel);
+        facts.put("attempt", Integer.toString(event.attempt()));
+        facts.put("disposition", disposition);
+        if (failure != null) {
+            facts.put("failure", failure.code().name());
+            if (!failure.detail().isBlank()) facts.put("detail", failure.detail());
+            failure.facts().forEach(facts::putIfAbsent);
+        }
+        if (!reply.isBlank()) facts.put("reply", reply);
+        Map<String, String> data = LogEventData.build(new LogContext(trace, 0L, 0L, 0L, 0L, 0L, 0L, 0L, "", 0L), facts);
+        String message = "planner profile=" + selectedProfile + " model=" + selectedModel + " attempt="
+                + event.attempt() + " disposition=" + disposition
+                + (failure == null ? "" : " failure=" + failure.code())
+                + (reply.isBlank() ? "" : " reply=" + reply);
+        CompanionEntity companion = session.companion();
+        UUID companionId = companion == null ? null : companion.getUUID();
+        debug.pipeline()
+                .emit(new LogRecord(
+                        0L,
+                        0L,
+                        LogLevel.INFO,
+                        LogCategory.BRAIN,
+                        LogKind.PLANNER,
+                        LogEvents.PLANNER_ATTEMPT,
+                        session.owner(),
+                        companionId,
+                        trace,
+                        0L,
+                        0L,
+                        0L,
+                        0L,
+                        "",
+                        0L,
+                        -1L,
+                        message,
+                        data,
+                        null));
     }
 }

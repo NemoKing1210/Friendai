@@ -1545,7 +1545,7 @@ public final class CompanionBrain {
                 Throwable cause = error == null ? null : PlanFailure.unwrap(error);
                 PlanFailure planFailure = cause instanceof PlannerException planner ? planner.failure() : null;
                 PlanFailure.Code code = planFailure == null ? PlanFailure.Code.REQUEST_FAILED : planFailure.code();
-                Map<String, String> facts = planFailure == null ? Map.of() : planFailure.facts();
+                Map<String, String> facts = failureFacts(planFailure);
                 LOGGER.info("Planner gave no plan: {}", code);
                 observe(o -> o.onPlannerAttempt(
                         new PlannerAttempt(subject, 1, "failed", code.name(), durationMs, 0L, facts)));
@@ -2354,6 +2354,16 @@ public final class CompanionBrain {
             case BLOCKED -> "blocked";
             default -> "parse";
         };
+    }
+
+    /** A planner failure's facts plus its diagnostic detail so the durable record keeps why it failed. */
+    private static Map<String, String> failureFacts(PlanFailure failure) {
+        if (failure == null) return Map.of();
+        Map<String, String> facts = new LinkedHashMap<>(failure.facts());
+        if (!failure.detail().isBlank() && !facts.containsKey("detail")) {
+            facts.put("detail", failure.detail());
+        }
+        return facts;
     }
 
     /** The plan an event reports as failed or blocked, or -1 for anything else (a stop or cancel is not trouble). */

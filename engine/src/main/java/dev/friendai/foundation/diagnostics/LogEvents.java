@@ -30,6 +30,7 @@ public final class LogEvents {
     public static final String PLAN_DELIVERED = "plan.delivered";
     public static final String PLAN_FAILED = "plan.failed";
     public static final String PLAN_FALLBACK = "plan.fallback";
+    public static final String PLANNER_ATTEMPT = "planner.attempt";
     public static final String TASK_START = "task.start";
     public static final String TASK_PROGRESS = "task.progress";
     public static final String TASK_PHASE = "task.phase";
@@ -99,6 +100,7 @@ public final class LogEvents {
             PLAN_DELIVERED,
             PLAN_FAILED,
             PLAN_FALLBACK,
+            PLANNER_ATTEMPT,
             TASK_START,
             TASK_PROGRESS,
             TASK_PHASE,

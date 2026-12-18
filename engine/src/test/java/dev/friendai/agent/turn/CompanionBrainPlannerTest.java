@@ -462,6 +462,30 @@ class CompanionBrainPlannerTest {
     }
 
     @Test
+    void aPlannerFailureRecordsItsDetailBesideTheFailureCode() {
+        plannerMode(PlannerMode.ALWAYS);
+        port.answer = CompletableFuture.failedFuture(
+                new PlannerException(new PlanFailure(PlanFailure.Code.STEPS_INVALID, "step 1: unknown tool 'fly'", 1)));
+        List<PlannerAttempt> attempts = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onPlannerAttempt(PlannerAttempt attempt) {
+                attempts.add(attempt);
+            }
+        });
+        gateway.enqueue(text("I will do it myself."));
+
+        brain.post(said(BUILD_AND_BRING));
+
+        PlannerAttempt failed = attempts.stream()
+                .filter(attempt -> "failed".equals(attempt.disposition()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("STEPS_INVALID", failed.failureCode());
+        assertEquals("step 1: unknown tool 'fly'", failed.facts().get("detail"));
+    }
+
+    @Test
     void rejectedPlanIsReportedToTheModelAndItsReasonIsRecorded() {
         plannerMode(PlannerMode.ALWAYS);
         port.applyResult = ToolResult.error("Invalid plan: step 1: unknown tool 'teleport'");
