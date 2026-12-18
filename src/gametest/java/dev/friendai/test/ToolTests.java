@@ -401,6 +401,7 @@ public class ToolTests {
                 "attack_player",
                 "defend_village",
                 "defeat_wither",
+                "fight_dragon",
                 "activate_end_portal",
                 "complete_trial_chamber",
                 "configure_beacon",

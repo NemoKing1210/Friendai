@@ -4,6 +4,7 @@ import com.mojang.authlib.GameProfile;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.placements.minecraft.PlacedService;
 import dev.friendai.task.inventory.InventoryOps;
+import dev.friendai.task.inventory.ItemMatcher;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -11,6 +12,7 @@ import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Prediction;
@@ -19,12 +21,19 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MerchantMenu;
+import net.minecraft.world.item.ArrowItem;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.trading.Merchant;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.ChestBlock;
@@ -46,6 +55,9 @@ import org.jetbrains.annotations.Nullable;
 public final class CompanionHands {
     /** How long the companion keeps facing the place it clicked; long enough for a half turn at the capped rate. */
     private static final int FACE_HOLD_TICKS = 6;
+
+    private static final ItemMatcher ARROW_MATCHER =
+            ItemMatcher.parse("minecraft:arrow").orElseThrow();
 
     private final CompanionEntity companion;
     private final PlacedService placed;
@@ -196,16 +208,86 @@ public final class CompanionHands {
     /**
      * One real player-style attack from the companion's position and reach. The fake player, not the mob, is the
      * attacking Player entity, so vanilla damage rules such as the dragon's Player-only hurt filter apply exactly
-     * as they do for an owner standing in the same place.
+     * as they do for an owner standing in the same place. The companion's main-hand weapon is used and wears as
+     * usual.
      */
     public boolean attack(Entity target) {
-        if (target == null || target.level() != companion.level() || !target.isAlive()) return false;
+        return attack(target, companion.getMainHandItem());
+    }
+
+    /** One player-style attack with an explicit weapon stack; the stack wears through the fake player's attack. */
+    public boolean attack(Entity target, ItemStack weapon) {
+        if (target == null || target.level() != companion.level() || !target.isAlive() || target.isRemoved()) {
+            return false;
+        }
         Vec3 center = target.getBoundingBox().getCenter();
-        if (companion.getEyePosition().distanceTo(center) > 4.5) return false;
+        if (Math.sqrt(target.getBoundingBox().distanceToSqr(companion.getEyePosition())) > 4.5) return false;
         FakePlayer hands = handsPlayer();
         sync(hands, center);
-        hands.attack(target);
+        boolean holdsWeapon = weapon != null && !weapon.isEmpty();
+        if (holdsWeapon) hands.setItemInHand(InteractionHand.MAIN_HAND, weapon);
+        // The companion is a mob, not a ticked ServerPlayer: its weapon damage and a full attack-strength swing
+        // must be carried over explicitly so the hit matches an owner swinging the same weapon.
+        var attackDamage = hands.getAttribute(Attributes.ATTACK_DAMAGE);
+        if (attackDamage != null) attackDamage.setBaseValue(companion.getAttributeValue(Attributes.ATTACK_DAMAGE));
+        var attackSpeed = hands.getAttribute(Attributes.ATTACK_SPEED);
+        if (attackSpeed != null) attackSpeed.setBaseValue(10000.0);
+        try {
+            hands.attack(target);
+        } finally {
+            hands.getInventory().clearContent();
+            hands.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        }
         return true;
+    }
+
+    /**
+     * Fires a real Player-owned arrow from the companion's eye toward {@code target}, using the companion's bow and
+     * consuming one arrow unless the bow has Infinity. The fake player owns the arrow, so vanilla Player-only
+     * projectile rules (the dragon's hurt filter) apply as for an owner pulling the bow.
+     */
+    public @Nullable AbstractArrow shootAt(Entity target, ItemStack bow, float speed, float inaccuracy) {
+        if (target == null || target.level() != companion.level() || !target.isAlive() || target.isRemoved()) {
+            return null;
+        }
+        return shootAt(target.getBoundingBox().getCenter(), bow, speed, inaccuracy);
+    }
+
+    /** Fires a Player-owned arrow at an explicit aim point, for lead shots at a moving target. */
+    public @Nullable AbstractArrow shootAt(Vec3 aim, ItemStack bow, float speed, float inaccuracy) {
+        if (bow == null || !bow.is(Items.BOW)) return null;
+        ServerLevel level = level();
+        boolean infinity = hasInfinity(level, bow);
+        if (!infinity && InventoryOps.count(companion.inventory(), ARROW_MATCHER) < 1) return null;
+        FakePlayer hands = handsPlayer();
+        sync(hands, aim);
+        hands.setItemInHand(InteractionHand.MAIN_HAND, bow);
+        AbstractArrow arrow;
+        try {
+            ItemStack projectile = new ItemStack(Items.ARROW);
+            ArrowItem arrowItem = projectile.getItem() instanceof ArrowItem item ? item : (ArrowItem) Items.ARROW;
+            arrow = arrowItem.createArrow(level, projectile, hands, bow);
+            arrow.setCritArrow(true);
+            Vec3 direction = aim.subtract(hands.getEyePosition());
+            if (direction.lengthSqr() < 1.0E-6) return null;
+            arrow.shoot(direction.x, direction.y, direction.z, speed, inaccuracy);
+            level.addFreshEntity(arrow);
+        } finally {
+            hands.getInventory().clearContent();
+            hands.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        }
+        if (!infinity) InventoryOps.remove(companion.inventory(), ARROW_MATCHER, 1);
+        bow.hurtAndBreak(1, companion, EquipmentSlot.MAINHAND);
+        return arrow;
+    }
+
+    private static boolean hasInfinity(ServerLevel level, ItemStack bow) {
+        return EnchantmentHelper.getItemEnchantmentLevel(
+                        level.registryAccess()
+                                .lookupOrThrow(Registries.ENCHANTMENT)
+                                .getOrThrow(Enchantments.INFINITY),
+                        bow)
+                > 0;
     }
 
     /**

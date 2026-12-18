@@ -19,6 +19,7 @@ import dev.friendai.features.combat.minecraft.task.AttackPlayerTask;
 import dev.friendai.features.combat.minecraft.task.CompleteTrialChamberTask;
 import dev.friendai.features.combat.minecraft.task.DefeatWitherTask;
 import dev.friendai.features.combat.minecraft.task.DefendVillageTask;
+import dev.friendai.features.combat.minecraft.task.FightDragonTask;
 import dev.friendai.features.combat.minecraft.task.HuntTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
@@ -45,7 +46,7 @@ public final class CombatTools implements FeatureToolContributor {
                     + " players. Villagers, wandering traders and golems are off limits on your own initiative;"
                     + " endermen, piglins and zombified piglins are left alone until provoked, and the warden and the"
                     + " dragon are never targets. When the owner explicitly orders one hit or killed, that order is the"
-                    + " permission, so call attack with its type and do it.";
+                    + " permission, so call attack with its type and do it. Use fight_dragon for the Ender Dragon.";
     private static final String ATTACK_PLAYER_DESCRIPTION =
             "Attack a player by name until they are defeated. Only the owner may order it. When the owner asks you to hit or kill them, do it: their order is consent. Otherwise only where PvP is allowed.";
 
@@ -120,6 +121,19 @@ public final class CombatTools implements FeatureToolContributor {
                         true,
                         true,
                         metadata("defeat_wither"))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(new TaskToolDefinition(
+                        "fight_dragon",
+                        "Fight the live Ender Dragon in the End, destroying its healing crystals first and using real bow and melee attacks. Owner-approved expedition only; reports victory only after the real fight opens the exit portal.",
+                        SchemaBuilder.object().build(),
+                        (c, a) -> new FightDragonTask(),
+                        (c, caller, a) -> new FightDragonTask(),
+                        true,
+                        AccessLevel.OWNER,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("fight_dragon"))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(new TaskToolDefinition(
                         "attack_player",

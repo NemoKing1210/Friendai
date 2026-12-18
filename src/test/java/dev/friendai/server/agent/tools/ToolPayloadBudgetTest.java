@@ -45,7 +45,7 @@ class ToolPayloadBudgetTest {
      * Tools a player message may send. Every player message starts from the same bounded catalogue: the reading,
      * movement, inventory and crew floor plus the queue controls and the two routing tools.
      */
-    static final int ACTION_TOOLS = 52;
+    static final int ACTION_TOOLS = 53;
     /** Model-facing bytes (name + description + schema) a player message may send. */
     static final int ACTION_BYTES = 47_000;
     /** News that needs no work: the event floor, nothing more. */
@@ -55,7 +55,7 @@ class ToolPayloadBudgetTest {
     /** A repair keeps its whole kit, because the cause is unknown until the diagnosis is read. */
     static final int RECOVERY_TOOLS = 80;
 
-    static final int RECOVERY_BYTES = 64_000;
+    static final int RECOVERY_BYTES = 66_000;
     /** Prompt bytes the per-tool guidance adds to the system prompt on an ordinary action turn. */
     static final int ACTION_NOTES = 6_000;
 

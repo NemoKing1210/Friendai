@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- The companion can now fight the live Ender Dragon in the End: it destroys the healing crystals first, breaks cage bars in its way, uses a real bow and melee attacks, and reports victory only after the fight settles and the exit portal opens.
 - The leader of your companion crew now has a star before its name above its head, so you can tell at a glance which companion leads.
 - A plan shown for approval now carries a short preview generated from the validated proposal: the chosen build site, parts included or excluded, the source chest and item counts, so the owner can review or correct one detail before work starts.
 - The companion can explore a found ocean monument: it reaches the remembered place, dives with water breathing, brings back a requested item from its containers and returns to a safe exit, retreating when air, health or the way back runs out.

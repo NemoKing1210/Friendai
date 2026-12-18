@@ -83,6 +83,7 @@
 			"name": "combat",
 			"classes": [
 				"CombatTests",
+				"EndFightTests",
 				"CombatMechanicsTests",
 				"CombatTacticsTests",
 				"CombatDefenseTests",

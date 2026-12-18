@@ -1275,6 +1275,26 @@ public class CombatTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void companionBowDamagesTheRealDragonAsAPlayer(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.ARROW, 4));
+        var dragon = h.spawn(EntityTypes.ENDER_DRAGON, 6, 2, 6);
+        float before = dragon.getHealth();
+        AbstractArrow[] fired = {null};
+        h.succeedWhen(() -> {
+            if (fired[0] == null) {
+                fired[0] = c.hands().shootAt(dragon.head, new ItemStack(Items.BOW), 3.0F, 0.0F);
+                h.assertTrue(fired[0] != null, "the companion fired a real arrow");
+                return;
+            }
+            if (dragon.getHealth() < before) {
+                h.succeed();
+            }
+        });
+    }
+
     /** A one-block glass cell with a head-height window: visible, but the mob cannot walk out. */
     private static void glassPen(GameTestHelper h, int cx, int cz) {
         for (int x = cx - 1; x <= cx + 1; x++) {
