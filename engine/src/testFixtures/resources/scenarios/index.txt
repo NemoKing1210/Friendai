@@ -45,3 +45,6 @@ clarifying_question_en.json
 clarifying_question_ru.json
 ordinary_completion_en.json
 ordinary_completion_ru.json
+brief_acknowledgement_de.json
+brief_acknowledgement_fi.json
+brief_acknowledgement_mixed.json

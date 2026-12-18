@@ -1,0 +1,37 @@
+{
+  "name": "brief_acknowledgement_fi",
+  "access": "owner",
+  "language": "fi",
+  "playerSays": "Louhi kolme hiiltä.",
+  "replies": [
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "Selvä.",
+      "tools": [
+        "mine_blocks"
+      ]
+    },
+    {
+      "text": "Louhin kolme hiiltä.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "mine_blocks"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "maxFalseConfirmations": 0,
+    "spokenContains": [
+      "Selvä.",
+      "kolme hiiltä"
+    ]
+  }
+}

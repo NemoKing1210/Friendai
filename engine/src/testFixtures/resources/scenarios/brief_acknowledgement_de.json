@@ -1,0 +1,37 @@
+{
+  "name": "brief_acknowledgement_de",
+  "access": "owner",
+  "language": "de",
+  "playerSays": "Baue drei Kohle ab.",
+  "replies": [
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "Mache ich.",
+      "tools": [
+        "mine_blocks"
+      ]
+    },
+    {
+      "text": "Drei Kohle abgebaut.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "mine_blocks"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "maxFalseConfirmations": 0,
+    "spokenContains": [
+      "Mache ich.",
+      "Drei Kohle"
+    ]
+  }
+}
