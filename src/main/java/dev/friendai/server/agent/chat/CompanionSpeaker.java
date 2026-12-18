@@ -138,6 +138,31 @@ public final class CompanionSpeaker implements Speaker {
         }
     }
 
+    /**
+     * One leader-originated localizable line acknowledged to the owner and everyone nearby, with no companion
+     * listener needed. The chat copy carries the leader's styled name; a client that negotiated
+     * {@link ProtocolCapabilities#SPEECH_LOCALIZED} also gets the localized speech view in its own language.
+     */
+    public static void leaderLine(CompanionEntity speaker, UserMessage line, int hearingRadius) {
+        if (speaker == null || line == null) return;
+        String name = speaker.getName().getString();
+        UUID addressee = speaker.ownerUuid();
+        MinecraftServer server = speaker.level().getServer();
+        if (server == null) return;
+        var connections = ServerRuntimeRegistry.getOrCreate(server).protocolConnections();
+        List<ServerPlayer> recipients = new ArrayList<>(nearbyPlayers(speaker, hearingRadius));
+        if (addressee != null) {
+            ServerPlayer owner = server.getPlayerList().getPlayer(addressee);
+            if (owner != null && !recipients.contains(owner)) recipients.add(owner);
+        }
+        for (ServerPlayer player : recipients) {
+            player.sendSystemMessage(chatLine(name, "").copy().append(Components.of(line)), false);
+            if (addressee == null || !connections.supports(player, ProtocolCapabilities.SPEECH_LOCALIZED)) continue;
+            var view = new CompanionTextSpeechView(name, line, addressee, speaker.getUUID(), hearingRadius);
+            connections.sendView(player, ProtocolFamily.SPEECH, CompanionTextSpeechProtocolViewCodec.encode(view));
+        }
+    }
+
     /** Every player in the speaker's dimension within its hearing radius, in the server's player order. */
     private static List<ServerPlayer> nearbyPlayers(CompanionEntity speaker, int hearingRadius) {
         List<ServerPlayer> nearby = new ArrayList<>();

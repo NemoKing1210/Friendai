@@ -1251,7 +1251,7 @@
   "friendai.config.voice.field.voice_id.tooltip": "ID de voz do painel do provedor. Obrigatório para ElevenLabs; texto livre. Vozes na nuvem cobram por caractere. Aplica ao salvar.",
   "friendai.config.voice.tts.speed.cloud.tooltip": "Velocidade da voz na nuvem. Os limites do controle seguem o provedor: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Padrão 1.0.",
   "friendai.team.unsupported": "%s companheiros podem ouvir você, mas este pedido ainda não pode ser dividido; nada foi iniciado.",
-  "friendai.team.started": "%s assume o pedido da equipe.",
+  "friendai.team.started": "assume o pedido da equipe.",
   "friendai.team.report": "A equipe terminou: %s de %s coletados, %s faltando, %s bloqueados.",
   "friendai.team.delegation_done": "A equipe terminou o trabalho atribuído.",
   "friendai.team.assignment_request": "%s, você pode cuidar disso?",

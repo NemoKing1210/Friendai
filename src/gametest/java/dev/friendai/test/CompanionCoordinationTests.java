@@ -1109,7 +1109,12 @@ public class CompanionCoordinationTests {
             List<String> keys = messages.stream()
                     .map(message -> message.getContents() instanceof TranslatableContents text ? text.getKey() : "?")
                     .toList();
-            h.assertTrue(keys.contains("friendai.team.started"), "one acknowledgement: " + keys);
+            h.assertTrue(
+                    messages.stream()
+                            .anyMatch(message -> hasKey(message, "friendai.team.started")
+                                    && message.getString().startsWith("<")
+                                    && message.getString().contains("takes the crew order")),
+                    "one styled leader acknowledgement: " + messages);
             h.assertTrue(
                     messages.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_request")),
                     "the leader asks a worker in chat: " + keys);

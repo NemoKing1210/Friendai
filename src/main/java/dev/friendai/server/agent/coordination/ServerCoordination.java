@@ -340,12 +340,10 @@ public final class ServerCoordination {
                     assignment, plan.types().getOrDefault(assignment.target().key(), "")));
         }
         teamRuns.put(owner, run);
-        send(
-                owner,
-                Component.translatable(
-                        "friendai.team.started",
-                        Component.literal(
-                                speaker == null ? "" : speaker.getName().getString())));
+        if (speaker != null) {
+            CompanionSpeaker.leaderLine(
+                    speaker, UserMessage.of("friendai.team.started"), runtime.config().chat.hearingRadius);
+        }
         return true;
     }
 

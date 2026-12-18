@@ -1251,7 +1251,7 @@
   "friendai.config.voice.field.voice_id.tooltip": "Identifiant de voix du tableau de bord du fournisseur. Requis pour ElevenLabs ; texte libre. Les voix cloud facturent au caractère. Appliqué à l'enregistrement.",
   "friendai.config.voice.tts.speed.cloud.tooltip": "Vitesse de la voix cloud. Les limites du curseur suivent le fournisseur : 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Par défaut 1.0.",
   "friendai.team.unsupported": "%s compagnons peuvent vous entendre, mais cette commande ne peut pas encore être divisée ; rien n'a été lancé.",
-  "friendai.team.started": "%s prend la commande de l'équipe.",
+  "friendai.team.started": "prend la commande de l'équipe.",
   "friendai.team.report": "L'équipe a terminé : %s sur %s récoltés, %s manquants, %s bloqués.",
   "friendai.team.delegation_done": "L'équipe a terminé le travail assigné.",
   "friendai.team.assignment_request": "%s, tu peux t’en charger ?",

@@ -1251,7 +1251,7 @@
   "friendai.config.voice.field.voice_id.tooltip": "Stimm-ID aus dem Anbieter-Dashboard. Für ElevenLabs erforderlich; Freitext. Cloud-Stimmen kosten pro Zeichen. Wird beim Speichern übernommen.",
   "friendai.config.voice.tts.speed.cloud.tooltip": "Wie schnell die Cloud-Stimme spricht. Die Reglergrenzen folgen dem Anbieter: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Standard 1.0.",
   "friendai.team.unsupported": "%s Begleiter können dich hören, aber dieser Auftrag lässt sich noch nicht aufteilen; es wurde nichts gestartet.",
-  "friendai.team.started": "%s übernimmt den Trupp-Auftrag.",
+  "friendai.team.started": "übernimmt den Trupp-Auftrag.",
   "friendai.team.report": "Der Trupp ist fertig: %s von %s gesammelt, %s fehlen, %s blockiert.",
   "friendai.team.delegation_done": "Der Trupp hat die zugewiesene Arbeit erledigt.",
   "friendai.team.assignment_request": "%s, kannst du das übernehmen?",

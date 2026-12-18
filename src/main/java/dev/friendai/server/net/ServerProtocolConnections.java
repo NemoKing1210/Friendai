@@ -38,6 +38,9 @@ public final class ServerProtocolConnections implements AutoCloseable {
     private final MinecraftServer server;
     private final boolean tolerateUnnegotiatedPeers = Boolean.getBoolean(TOLERATE_UNNEGOTIATED_PROPERTY);
     private final Map<UUID, Connection> connections = new HashMap<>();
+    /** Test seam: captures views that would be sent over a mock player's missing client channel. */
+    private java.util.function.BiConsumer<ServerPlayer, byte[]> viewSenderForTest;
+
     private final Map<UUID, Long> skillLastTick = new HashMap<>();
     private final Map<UUID, Long> tradeLastAction = new HashMap<>();
     private final Map<UUID, UUID> activeTradeQueries = new HashMap<>();
@@ -166,6 +169,21 @@ public final class ServerProtocolConnections implements AutoCloseable {
                 .orElse(false);
     }
 
+    /**
+     * Test seam: an online mock player has no client channel to negotiate a hello over, so a test that exercises a
+     * capability-gated view accepts the connection here with the given peer capabilities.
+     */
+    public void negotiateForTest(ServerPlayer player, dev.friendai.protocol.ProtocolCapabilities capabilities) {
+        Connection connection = current(player).orElse(null);
+        if (connection == null) return;
+        long tick = server.getTickCount();
+        ProtocolServerRequestGate gate = new ProtocolServerRequestGate(tick, SUPPORTED, true, true);
+        gate.accept(
+                new dev.friendai.protocol.ProtocolAccept(dev.friendai.protocol.ProtocolVersion.CURRENT, capabilities),
+                tick);
+        connections.put(player.getUUID(), new Connection(connection.player(), connection.sessionId(), gate));
+    }
+
     /** Whether this accepted connection negotiated one capability, such as {@code friendai:control.roster}. */
     public boolean supports(ServerPlayer player, String capability) {
         return current(player)
@@ -179,9 +197,19 @@ public final class ServerProtocolConnections implements AutoCloseable {
 
     /** Sends a framed view only to the matching accepted connection with the requested family negotiated. */
     public boolean sendView(ServerPlayer player, ProtocolFamily family, byte[] encodedFrame) {
-        if (!allows(player, family) || !ServerPlayNetworking.canSend(player, ProtocolViewS2CPayload.TYPE)) return false;
+        if (!allows(player, family)) return false;
+        if (viewSenderForTest != null) {
+            viewSenderForTest.accept(player, encodedFrame);
+            return true;
+        }
+        if (!ServerPlayNetworking.canSend(player, ProtocolViewS2CPayload.TYPE)) return false;
         ServerPlayNetworking.send(player, new ProtocolViewS2CPayload(encodedFrame));
         return true;
+    }
+
+    /** Test seam: capture protocol views instead of writing them to a mock player's channel. */
+    public void setViewSenderForTest(java.util.function.BiConsumer<ServerPlayer, byte[]> sender) {
+        this.viewSenderForTest = sender;
     }
 
     public RateLimiter controlLimiter() {

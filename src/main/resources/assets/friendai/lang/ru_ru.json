@@ -1248,7 +1248,7 @@
   "friendai.config.voice.field.voice_id.tooltip": "Идентификатор голоса из панели провайдера. Обязателен для ElevenLabs; свободный текст. Облачные голоса оплачиваются за символы. Применяется при сохранении.",
   "friendai.config.voice.tts.speed.cloud.tooltip": "Как быстро говорит облачный голос. Пределы ползунка зависят от провайдера: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. По умолчанию 1.0.",
   "friendai.team.unsupported": "Вас слышат %s компаньонов, но этот приказ пока нельзя разделить, поэтому ничего не начато.",
-  "friendai.team.started": "%s берёт командный приказ.",
+  "friendai.team.started": "берёт командный приказ.",
   "friendai.team.report": "Экипаж закончил: собрано %s из %s, осталось %s, заблокировано %s.",
   "friendai.team.delegation_done": "Экипаж выполнил порученную работу.",
   "friendai.team.assignment_request": "%s, возьмёшься за это?",

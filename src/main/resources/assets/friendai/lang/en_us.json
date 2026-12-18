@@ -1251,7 +1251,7 @@
   "friendai.config.voice.field.voice_id.tooltip": "Voice id from the provider's dashboard. Required for ElevenLabs; free text. Cloud voices bill per character. Applies on Save.",
   "friendai.config.voice.tts.speed.cloud.tooltip": "How fast the cloud voice speaks. Slider limits follow the provider: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Default 1.0.",
   "friendai.team.unsupported": "%s companions can hear you, but this order cannot be divided yet, so nothing was started.",
-  "friendai.team.started": "%s takes the crew order.",
+  "friendai.team.started": "takes the crew order.",
   "friendai.team.report": "The crew finished: %s of %s collected, %s missing, %s blocked.",
   "friendai.team.delegation_done": "The team finished the assigned work.",
   "friendai.team.assignment_request": "%s, could you take this one?",

@@ -1248,7 +1248,7 @@
   "friendai.config.voice.field.voice_id.tooltip": "Ідентифікатор голосу з панелі провайдера. Обов'язковий для ElevenLabs; вільний текст. Хмарні голоси оплачуються за символи. Застосовується при збереженні.",
   "friendai.config.voice.tts.speed.cloud.tooltip": "Як швидко говорить хмарний голос. Межі повзунка залежать від провайдера: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Типово 1.0.",
   "friendai.team.unsupported": "Вас чують %s компаньйонів, але цей наказ поки не можна поділити, тому нічого не розпочато.",
-  "friendai.team.started": "%s бере командний наказ.",
+  "friendai.team.started": "бере командний наказ.",
   "friendai.team.report": "Екіпаж завершив: зібрано %s з %s, залишилося %s, заблоковано %s.",
   "friendai.team.delegation_done": "Екіпаж виконав доручену роботу.",
   "friendai.team.assignment_request": "%s, візьмешся за це?",
