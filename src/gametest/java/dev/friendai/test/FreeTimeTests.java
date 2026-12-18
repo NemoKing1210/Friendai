@@ -1073,6 +1073,50 @@ public class FreeTimeTests {
         });
     }
 
+    /** A scouting plan whose bounded search precedes an acquisition that the pre-scout facts cannot confirm. */
+    private static dev.friendai.agent.plan.PlanProposal scoutThenObtainProposal() {
+        com.google.gson.JsonObject find = new com.google.gson.JsonObject();
+        find.addProperty("kind", "entity");
+        find.addProperty("target", "minecraft:cow");
+        com.google.gson.JsonObject leather = new com.google.gson.JsonObject();
+        leather.addProperty("item", "minecraft:leather");
+        leather.addProperty("count", 1);
+        var scoutStep = new dev.friendai.execution.queue.QueuedStep(
+                "find_target",
+                find.deepCopy(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                List.of());
+        var obtainStep = new dev.friendai.execution.queue.QueuedStep(
+                "obtain_item",
+                leather.deepCopy(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                List.of());
+        com.google.gson.JsonArray steps = new com.google.gson.JsonArray();
+        com.google.gson.JsonObject scoutNode = new com.google.gson.JsonObject();
+        scoutNode.addProperty("tool", "find_target");
+        scoutNode.add("args", find.deepCopy());
+        steps.add(scoutNode);
+        com.google.gson.JsonObject obtainNode = new com.google.gson.JsonObject();
+        obtainNode.addProperty("tool", "obtain_item");
+        obtainNode.add("args", leather.deepCopy());
+        steps.add(obtainNode);
+        return new dev.friendai.agent.plan.PlanProposal(
+                new dev.friendai.execution.queue.PlanDefinition(List.of(
+                        new dev.friendai.execution.queue.PlanNode.Action(scoutStep),
+                        new dev.friendai.execution.queue.PlanNode.Action(obtainStep))),
+                steps,
+                "",
+                "");
+    }
+
     /** A planner proposal with one get_food step, the budget path that used to fail on its first tick. */
     private static dev.friendai.agent.plan.PlanProposal getFoodProposal(int count) {
         com.google.gson.JsonObject args = new com.google.gson.JsonObject();
@@ -1097,6 +1141,43 @@ public class FreeTimeTests {
                 steps,
                 "",
                 "");
+    }
+
+    /** A scouting stage is admitted despite no nearby leather; the impossible acquisition is not judged early. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void scoutingPlanIsAdmittedBeforeItsDependentAcquisition(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setPlannerOverride(owner, input -> CompletableFuture.completedFuture(scoutThenObtainProposal()));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] chosen = {false};
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            if (!chosen[0]) {
+                h.assertTrue(state.awaitingChoice(), "the director is asked to choose");
+                var result =
+                        driver(h).choose(c, "scout for animals and a spot for a base", List.of(), "", 5, "EXPLORE");
+                h.assertTrue(!result.error(), result.content());
+                chosen[0] = true;
+                h.assertTrue(false, "wait for the scouting plan");
+            }
+            boolean scoutQueued =
+                    c.executionCoordinator().queue().jobs().stream().anyMatch(job -> "find_target".equals(job.tool()));
+            boolean refused =
+                    state.history().stream().anyMatch(record -> record.summary().startsWith("no plan:"));
+            h.assertFalse(refused, "the scouting stage is not refused for missing leather: " + state.history());
+            if (!scoutQueued) return;
+            boolean scoutDone = c.executionCoordinator().queue().jobs().stream()
+                    .anyMatch(job -> "find_target".equals(job.tool()) && JobQueue.terminal(job));
+            boolean acquireStarted = c.executionCoordinator().queue().jobs().stream()
+                    .anyMatch(job -> "obtain_item".equals(job.tool())
+                            && !JobQueue.terminal(job)
+                            && job.state() == dev.friendai.execution.queue.JobState.RUNNING);
+            if (!scoutDone) h.assertFalse(acquireStarted, "the dependent acquisition waits for the scout");
+            driver(h).stop(owner, "test over");
+        });
     }
 
     /** A planner proposal with one obtain_item step, the shape a free-time director receives. */

@@ -44,6 +44,18 @@ final class FreeTimePlanGate {
 
     private static final java.util.Set<String> OBTAIN_TOOLS = java.util.Set.of("obtain_item", "obtain_items");
 
+    /** Actions that can change world evidence before a later acquisition is evaluated at run time. */
+    private static final java.util.Set<String> SCOUT_TOOLS = java.util.Set.of(
+            "search_resource",
+            "find_target",
+            "find_structure",
+            "search_structure",
+            "survey_area",
+            "look_around",
+            "find_blocks",
+            "find_trees",
+            "explore");
+
     /** Cooked or ready foods tried when the chosen food cannot be obtained here. */
     private static final List<String> FOOD_FALLBACKS = List.of(
             "minecraft:bread",
@@ -118,6 +130,12 @@ final class FreeTimePlanGate {
         return List.copyOf(out);
     }
 
+    private static String toolOf(JsonObject node) {
+        return node != null && node.has("tool") && node.get("tool").isJsonPrimitive()
+                ? node.get("tool").getAsString()
+                : null;
+    }
+
     private static Outcome review(ServerConfig config, CompanionEntity companion, NeedKind need, JsonArray steps) {
         if (steps == null || steps.isEmpty()) return Outcome.allow(steps);
         JsonArray normalized = steps.deepCopy();
@@ -125,10 +143,25 @@ final class FreeTimePlanGate {
         if (!(companion.level() instanceof ServerLevel level)) return Outcome.allow(normalized);
         List<JsonObject> actions = new ArrayList<>();
         collectActions(normalized, actions);
-        List<JsonObject> foodActions = actions.stream()
-                .filter(node -> node.has("tool") && node.get("tool").isJsonPrimitive())
-                .filter(node -> "get_food".equals(node.get("tool").getAsString()))
-                .toList();
+        boolean scouted = false;
+        List<JsonObject> foodActions = new ArrayList<>();
+        JsonObject action = null;
+        for (JsonObject node : actions) {
+            String tool = toolOf(node);
+            if (tool == null) continue;
+            if (SCOUT_TOOLS.contains(tool)) {
+                scouted = true;
+                continue;
+            }
+            // An acquisition that follows a bounded scout runs after the world evidence it depends on may have
+            // changed, so admission must not judge it against the pre-scouting facts. It is checked again at use.
+            if (scouted) continue;
+            if ("get_food".equals(tool)) {
+                foodActions.add(node);
+            } else if (action == null && OBTAIN_TOOLS.contains(tool)) {
+                action = node;
+            }
+        }
         if (!foodActions.isEmpty()) {
             TaskContext context = new TaskContext(companion, level);
             if (!GetFoodTask.localSourceAvailable(context)) {
@@ -142,11 +175,6 @@ final class FreeTimePlanGate {
                 }
             }
         }
-        JsonObject action = actions.stream()
-                .filter(node -> node.has("tool") && node.get("tool").isJsonPrimitive())
-                .filter(node -> OBTAIN_TOOLS.contains(node.get("tool").getAsString()))
-                .findFirst()
-                .orElse(null);
         if (action == null) return Outcome.allow(normalized);
         JsonObject args = args(action);
         if (args == null) return Outcome.allow(normalized);

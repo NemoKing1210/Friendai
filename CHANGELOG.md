@@ -38,6 +38,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A free-time scouting plan is no longer refused because an item it might want later is not nearby: the bounded search runs first, and dependent gathering is judged against the world it actually found.
 - Free time no longer starts a food activity with nothing to eat nearby only to fail a tick later: it turns the order into a bounded search for a safe food or refuses it up front with a cooldown, while a real nearby source still runs normally.
 - Task log cause chains now stay with the companion that ran each task, so several companions working at once no longer link their records to another companion's task.
 - Tree felling now records real progress as logs are cut and confirmed in the bag instead of counting the whole task as stalled, and its pickup diagnostics report delayed, left-behind and collected items separately.
