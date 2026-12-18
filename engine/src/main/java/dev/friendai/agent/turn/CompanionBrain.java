@@ -175,6 +175,8 @@ public final class CompanionBrain {
     private String lastRecoveryKey = "";
     /** True when this turn applied an automatic repair; the owner hears its result through the work, not chatter. */
     private boolean automaticRepairSilent;
+    /** One localized planner failure line when the model cannot speak after a planning fallback. */
+    private UserMessage plannerFailureLine;
 
     private BooleanSupplier allowRoutineSpeech = () -> true;
 
@@ -1120,6 +1122,7 @@ public final class CompanionBrain {
         crewCorrections = 0;
         crewTurnLineSent = false;
         automaticRepairSilent = false;
+        plannerFailureLine = null;
         turnEvent = batch.get(0);
         // A spent incident pauses only the turn that reports its own block or failure; unrelated news keeps its
         // tools and its own work.
@@ -1546,6 +1549,7 @@ public final class CompanionBrain {
                 String reason = fallbackReason(cause);
                 observe(o ->
                         o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", reason, durationMs, 0L, facts)));
+                plannerFailureLine = code == PlanFailure.Code.CANCELLED ? null : PlanFailure.ownerMessage(cause);
                 noPlannerProgress(troubledPlan);
                 if (code == PlanFailure.Code.BLOCKED) {
                     try {
@@ -1568,6 +1572,7 @@ public final class CompanionBrain {
                     applied = ToolResult.error("could not start the prepared steps");
                 }
                 long planId = applied.error() ? 0L : planIdIn(applied.content());
+                if (!applied.error()) plannerFailureLine = null;
                 if (applied.error()) {
                     noPlannerProgress(troubledPlan);
                     Map<String, String> rejectedFacts = rejectionFacts(applied.content());
@@ -2620,6 +2625,18 @@ public final class CompanionBrain {
     }
 
     private void endTurn() {
+        if (plannerFailureLine != null
+                && !turnReplyDelivered
+                && crewTurn == null
+                && turnCaller != null
+                && canSpeakThisTurn()) {
+            UserMessage line = plannerFailureLine;
+            plannerFailureLine = null;
+            speakSafely("planner failure", () -> speaker.say(line, turnAudience, turnCaller.uuid()));
+            observe(o -> o.onDirectLine(line.key()));
+            turnReplyDelivered = true;
+        }
+        plannerFailureLine = null;
         reportTurnEnd(turnReplyDelivered ? "delivered" : "silent");
         teachingContext = null;
         thinking = false;

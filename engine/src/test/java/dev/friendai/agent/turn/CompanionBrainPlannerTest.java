@@ -672,6 +672,21 @@ class CompanionBrainPlannerTest {
     }
 
     @Test
+    void aFailedPlannerSpeaksOneLocalizedReasonWhenTheModelHasNoAnswer() {
+        plannerMode(PlannerMode.ALWAYS);
+        port.answer = CompletableFuture.failedFuture(
+                new PlannerException(new PlanFailure(PlanFailure.Code.TIMEOUT, "TIMEOUT", 1)));
+        gateway.enqueue(text("[silent]"));
+        brain.post(said("build a house and bring iron"));
+        assertEquals(1, gateway.requests.size());
+        assertEquals(1, speaker.messages.size(), "one localized planner-failure line");
+        assertTrue(
+                speaker.messages.getFirst().key().startsWith("friendai.freetime.no_plan."),
+                speaker.messages.getFirst().key());
+        assertTrue(speaker.said.isEmpty(), "the model's silent reply is not spoken");
+    }
+
+    @Test
     void toolSetShrinkAtApplyFallsBackToTheModel() {
         plannerMode(PlannerMode.ALWAYS);
         port.applyResult = ToolResult.error("access was revoked after the proposal");
