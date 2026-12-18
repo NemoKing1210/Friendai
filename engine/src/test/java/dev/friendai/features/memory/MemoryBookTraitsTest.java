@@ -37,6 +37,22 @@ class MemoryBookTraitsTest {
     }
 
     @Test
+    void companionTraitsArePersistedPerPermanentIdentity() {
+        MemoryBook book = new MemoryBook();
+        var first = dev.friendai.foundation.companion.CompanionId.create();
+        var second = dev.friendai.foundation.companion.CompanionId.create();
+        book.setCompanionTraits(first, new Traits(1, 1, 0, 0, 0));
+        book.setCompanionTraits(second, new Traits(0, 0, 1, 0, 1));
+
+        MemoryBook reloaded = MemoryBook.fromRecord(MemoryRecord.capture(book));
+
+        assertEquals(new Traits(1, 1, 0, 0, 0), reloaded.companionTraits(first).orElseThrow());
+        assertEquals(new Traits(0, 0, 1, 0, 1), reloaded.companionTraits(second).orElseThrow());
+        assertTrue(reloaded.companionTraits(dev.friendai.foundation.companion.CompanionId.create())
+                .isEmpty());
+    }
+
+    @Test
     void anOlderFormatReadsWithNeutralTraits() {
         MemoryRecord old = new MemoryRecord(
                 3, 5, 1, List.of(), List.of(), java.util.Map.of(), java.util.Map.of(), java.util.Map.of());

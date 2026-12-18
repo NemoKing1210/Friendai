@@ -10,6 +10,22 @@ public record Traits(int humour, int warmth, int curiosity, int energy, int teas
     public static final int MAX = 3;
     public static final Traits NEUTRAL = new Traits(0, 0, 0, 0, 0);
 
+    /** Subtle, distinct starting temperaments for generated companions; every non-neutral combination stays modest. */
+    private static final Traits[] STARTING = {
+        new Traits(1, 0, 0, 0, 0),
+        new Traits(0, 1, 0, 0, 0),
+        new Traits(0, 0, 1, 0, 0),
+        new Traits(0, 0, 0, 1, 0),
+        new Traits(0, 0, 0, 0, 1),
+        new Traits(1, 1, 0, 0, 0),
+        new Traits(1, 0, 1, 0, 0),
+        new Traits(0, 1, 1, 0, 0),
+        new Traits(0, 1, 0, 1, 0),
+        new Traits(0, 0, 1, 0, 1),
+        new Traits(1, 0, 0, 0, 1),
+        new Traits(0, 0, 0, 1, 1)
+    };
+
     public enum Kind {
         HUMOUR,
         WARMTH,
@@ -24,6 +40,25 @@ public record Traits(int humour, int warmth, int curiosity, int energy, int teas
         curiosity = clamp(curiosity);
         energy = clamp(energy);
         teasing = clamp(teasing);
+    }
+
+    /**
+     * The stable automatic starting manner for a companion: its roster creation order when known, otherwise a
+     * deterministic fold of its permanent identity. Distinct siblings differ, rename and respawn keep the same look,
+     * and an old world with no saved manner still gives its companions a stable character.
+     */
+    public static Traits initialFor(dev.friendai.foundation.companion.CompanionId id, long creationOrder) {
+        int index;
+        if (creationOrder >= 0L) {
+            index = (int) Math.floorMod(creationOrder, STARTING.length);
+        } else if (id != null) {
+            long folded = id.value().getMostSignificantBits()
+                    ^ Long.rotateLeft(id.value().getLeastSignificantBits(), 13);
+            index = (int) Math.floorMod(folded, STARTING.length);
+        } else {
+            index = 0;
+        }
+        return STARTING[index];
     }
 
     public int of(Kind kind) {

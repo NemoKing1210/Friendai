@@ -69,6 +69,25 @@ class TraitsTest {
     }
 
     @Test
+    void generatedCompanionsGetDistinctStableModestStartingTemperaments() {
+        var a = dev.friendai.foundation.companion.CompanionId.create();
+        var b = dev.friendai.foundation.companion.CompanionId.create();
+        var c = dev.friendai.foundation.companion.CompanionId.create();
+        Traits ta = Traits.initialFor(a, 0);
+        Traits tb = Traits.initialFor(b, 1);
+        Traits tc = Traits.initialFor(c, 2);
+        assertFalse(ta.neutral());
+        assertFalse(ta.equals(tb) || tb.equals(tc) || ta.equals(tc), "siblings differ: " + ta + tb + tc);
+        assertEquals(ta, Traits.initialFor(a, 0), "stable across reload and rename");
+        for (Traits t : new Traits[] {ta, tb, tc}) {
+            int sum = 0;
+            for (Traits.Kind kind : Traits.Kind.values()) sum += t.of(kind);
+            assertTrue(sum <= 2, "modest: " + t);
+        }
+        assertEquals(Traits.initialFor(a, 0), Traits.initialFor(a, 12), "order wraps stably");
+    }
+
+    @Test
     void nothingMayGrowWhenEveryTraitIsRejected() {
         assertTrue(Traits.NEUTRAL
                 .nextAllowed(java.util.EnumSet.allOf(Traits.Kind.class))

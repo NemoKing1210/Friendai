@@ -844,6 +844,13 @@ public final class CompanionBrain {
     private java.util.function.Function<dev.friendai.foundation.companion.CompanionId, String> teammateBondSource =
             id -> "";
 
+    /** Supplies this individual companion's own manner line for crew conversation. */
+    private java.util.function.Supplier<String> mannerSource = () -> "";
+
+    public void setMannerSource(java.util.function.Supplier<String> source) {
+        this.mannerSource = source == null ? () -> "" : source;
+    }
+
     /** Supplies the bounded pair-familiarity note for the teammate a crew turn addresses. */
     public void setTeammateBondSource(
             java.util.function.Function<dev.friendai.foundation.companion.CompanionId, String> source) {
@@ -876,10 +883,12 @@ public final class CompanionBrain {
                         ? said.senderId()
                         : crewTurn instanceof BrainEvent.TeammateOpening opening ? opening.targetId() : null;
         String bond = partner == null ? "" : teammateBondSource.apply(partner);
+        String manner = mannerSource.get();
         return SystemPrompt.of("You are " + current.name() + ", a companion in Minecraft. "
                 + "Speak casually and briefly as yourself. This is crew conversation only. "
                 + directions
                 + boundary
+                + (manner == null || manner.isBlank() ? "" : " " + manner)
                 + (bond == null || bond.isBlank() ? "" : " " + bond)
                 + " Send no separate reply to the owner. If you have nothing to add, use [silent]."
                 + (language == null || language.isBlank() ? "" : " Usual language: " + language + "."));

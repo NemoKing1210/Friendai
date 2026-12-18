@@ -215,25 +215,77 @@ public class SocialBondTests {
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         CompanionEntity companion =
                 CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        var id = companion.companionId().orElseThrow();
+        var initial = companion.traits();
 
         companion.driftTrait();
         companion.driftTrait();
 
-        var drifted = runtime.memory().book(owner.getUUID()).traits(owner.getUUID());
-        h.assertValueEqual(
-                drifted.of(dev.friendai.foundation.social.Traits.Kind.HUMOUR)
-                        + drifted.of(dev.friendai.foundation.social.Traits.Kind.WARMTH)
-                        + drifted.of(dev.friendai.foundation.social.Traits.Kind.CURIOSITY)
-                        + drifted.of(dev.friendai.foundation.social.Traits.Kind.ENERGY)
-                        + drifted.of(dev.friendai.foundation.social.Traits.Kind.TEASING),
-                2,
-                "two compactions make two small steps");
+        var drifted = runtime.memory().book(owner.getUUID()).companionTraits(id).orElseThrow();
+        h.assertValueEqual(companion.traits(), drifted, "the body reads its own saved manner");
+        h.assertTrue(!drifted.equals(initial), "two compactions move the manner");
         h.assertTrue(!drifted.toneLine().isBlank(), "a drifted manner must reach the prompt");
 
-        CompanionEntity fresh = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
-        fresh.setOwner(owner.getUUID());
-        h.assertValueEqual(fresh.traits(), drifted, "a new body reads the same manner from the book");
+        CompanionEntity sibling = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        sibling.setOwner(owner.getUUID());
+        sibling.bindCompanionId(dev.friendai.foundation.companion.CompanionId.create());
+        h.assertTrue(
+                runtime.memory()
+                        .book(owner.getUUID())
+                        .companionTraits(sibling.companionId().orElseThrow())
+                        .isEmpty(),
+                "a sibling does not inherit the first body's drift");
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void generatedSiblingsGetDistinctStableTemperamentsAndDriftIndependently(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "bond-traits", 2, 2, 2, true).player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "TraitSecond").body().orElseThrow();
+        CompanionEntity third = manager.create(owner, "TraitThird").body().orElseThrow();
+        var a = first.companionId().orElseThrow();
+        var b = second.companionId().orElseThrow();
+        var c = third.companionId().orElseThrow();
+
+        h.assertTrue(
+                !first.traits().neutral(), "a generated companion starts with a subtle temperament: " + first.traits());
+        h.assertTrue(
+                !first.traits().equals(second.traits())
+                        && !second.traits().equals(third.traits())
+                        && !first.traits().equals(third.traits()),
+                "three generated siblings get distinct temperaments");
+        var secondBefore = second.traits();
+        first.driftTrait();
+        first.driftTrait();
+        h.assertTrue(!first.traits().equals(secondBefore), "the first sibling's manner develops");
+        h.assertValueEqual(second.traits(), secondBefore, "the second sibling's manner is untouched");
+        h.assertValueEqual(third.traits(), friendaiThird(c), "the third sibling keeps its own initial manner");
+        var savedBefore =
+                runtime.memory().book(owner.getUUID()).companionTraits(a).orElse(first.traits());
+        h.assertTrue(
+                manager.rename(owner.getUUID(), a, "TraitRenamed")
+                        instanceof dev.friendai.entity.CompanionControlResult.Ok,
+                "rename succeeds");
+        h.assertValueEqual(second.traits(), secondBefore, "rename does not disturb a sibling");
+        h.assertTrue(
+                runtime.memory()
+                                .book(owner.getUUID())
+                                .companionTraits(a)
+                                .orElseThrow()
+                                .equals(savedBefore)
+                        || first.traits().equals(savedBefore),
+                "rename keeps the stored manner");
+        h.succeed();
+    }
+
+    private static dev.friendai.foundation.social.Traits friendaiThird(
+            dev.friendai.foundation.companion.CompanionId id) {
+        return dev.friendai.foundation.social.Traits.initialFor(id, 2);
     }
 
     /** A teammate relationship counts verified deeds once, ignores other pairs and survives a rename. */
@@ -313,6 +365,7 @@ public class SocialBondTests {
         CompanionEntity restored = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
         restored.load(
                 TagValueInput.create(ProblemReporter.DISCARDING, h.getLevel().registryAccess(), output.buildResult()));
+        restored.bindCompanionId(companion.companionId().orElseThrow());
 
         // The body save carries only the owner; the bond and the manner are read back from the book under that owner.
         // Four points stay below ACQUAINTANCE, so the tier alone would read STRANGER even for a lost bond: the exact

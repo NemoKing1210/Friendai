@@ -32,8 +32,9 @@ public record MemoryRecord(
         Map<String, BondState> bonds,
         Map<String, List<Happening>> happenings,
         Map<String, Traits> traits,
-        Map<String, RetrievalIndex> retrieval) {
-    public static final int FORMAT_VERSION = 5;
+        Map<String, RetrievalIndex> retrieval,
+        Map<String, Traits> companionTraits) {
+    public static final int FORMAT_VERSION = 6;
 
     /** The oldest format this build can read; everything between it and the current version is migrated on read. */
     private static final int OLDEST_FORMAT = 1;
@@ -47,7 +48,7 @@ public record MemoryRecord(
             List<FactEntry> facts,
             Map<String, Boolean> foodRules,
             Map<String, BondState> bonds) {
-        this(formatVersion, revision, nextId, players, facts, foodRules, bonds, Map.of(), Map.of(), Map.of());
+        this(formatVersion, revision, nextId, players, facts, foodRules, bonds, Map.of(), Map.of(), Map.of(), Map.of());
     }
 
     /** The shape before the traits map, so a reader that only knows the journal keeps compiling. */
@@ -60,7 +61,18 @@ public record MemoryRecord(
             Map<String, Boolean> foodRules,
             Map<String, BondState> bonds,
             Map<String, List<Happening>> happenings) {
-        this(formatVersion, revision, nextId, players, facts, foodRules, bonds, happenings, Map.of(), Map.of());
+        this(
+                formatVersion,
+                revision,
+                nextId,
+                players,
+                facts,
+                foodRules,
+                bonds,
+                happenings,
+                Map.of(),
+                Map.of(),
+                Map.of());
     }
 
     /** The shape before the derived retrieval index, so a reader that only knows traits keeps compiling. */
@@ -74,7 +86,7 @@ public record MemoryRecord(
             Map<String, BondState> bonds,
             Map<String, List<Happening>> happenings,
             Map<String, Traits> traits) {
-        this(formatVersion, revision, nextId, players, facts, foodRules, bonds, happenings, traits, Map.of());
+        this(formatVersion, revision, nextId, players, facts, foodRules, bonds, happenings, traits, Map.of(), Map.of());
     }
 
     public MemoryRecord {
@@ -86,6 +98,7 @@ public record MemoryRecord(
         happenings = copyHappenings(happenings);
         traits = copyTraits(traits);
         retrieval = copyRetrieval(retrieval);
+        companionTraits = copyTraits(companionTraits);
     }
 
     public static MemoryRecord capture(MemoryBook book) {
@@ -108,6 +121,8 @@ public record MemoryRecord(
         book.traits().forEach((owner, value) -> traits.put(owner.toString(), value));
         Map<String, RetrievalIndex> retrieval = new LinkedHashMap<>();
         book.retrievalIndexes().forEach((owner, index) -> retrieval.put(owner.toString(), index));
+        Map<String, Traits> companionTraits = new LinkedHashMap<>();
+        book.companionTraits().forEach((companion, value) -> companionTraits.put(companion.toString(), value));
         return new MemoryRecord(
                 FORMAT_VERSION,
                 book.revision(),
@@ -118,7 +133,8 @@ public record MemoryRecord(
                 bonds,
                 happenings,
                 traits,
-                retrieval);
+                retrieval,
+                companionTraits);
     }
 
     public MemoryFile toFile() {

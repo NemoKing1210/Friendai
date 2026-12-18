@@ -28,6 +28,9 @@ public final class MemoryBook {
 
     private final Map<UUID, dev.friendai.foundation.social.HappeningJournal> journals = new LinkedHashMap<>();
     private final Map<UUID, dev.friendai.foundation.social.Traits> traits = new LinkedHashMap<>();
+    /** Per-companion manner, so siblings under one owner develop independently; keyed by permanent identity. */
+    private final Map<dev.friendai.foundation.companion.CompanionId, dev.friendai.foundation.social.Traits>
+            companionTraits = new LinkedHashMap<>();
     /** Item id to allowed: true when the owner allowed a food the companion refuses by default, false to ban one. */
     private final TreeMap<String, Boolean> foodRules = new TreeMap<>();
     /**
@@ -260,6 +263,32 @@ public final class MemoryBook {
     /** Every owner's manner, in insertion order. Package-private: the record codec is the only writer. */
     Map<UUID, dev.friendai.foundation.social.Traits> traits() {
         return Collections.unmodifiableMap(new LinkedHashMap<>(traits));
+    }
+
+    /** The saved independent manner of one companion, empty when it has never been stored. */
+    public java.util.Optional<dev.friendai.foundation.social.Traits> companionTraits(
+            dev.friendai.foundation.companion.CompanionId companion) {
+        return companion == null
+                ? java.util.Optional.empty()
+                : java.util.Optional.ofNullable(companionTraits.get(companion));
+    }
+
+    /** Stores one companion's independent manner; only a real change marks the book dirty. */
+    public void setCompanionTraits(
+            dev.friendai.foundation.companion.CompanionId companion, dev.friendai.foundation.social.Traits next) {
+        if (companion == null || next == null) {
+            return;
+        }
+        var previous = companionTraits.put(companion, next);
+        if (!next.equals(previous)) {
+            dirty = true;
+            revision++;
+        }
+    }
+
+    /** Every companion's manner, in insertion order. Package-private: the record codec is the only writer. */
+    Map<dev.friendai.foundation.companion.CompanionId, dev.friendai.foundation.social.Traits> companionTraits() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(companionTraits));
     }
 
     /** Every journal, in insertion order. Package-private: the record codec is the only writer. */
@@ -666,6 +695,15 @@ public final class MemoryBook {
             UUID owner = parseUuid(entry.getKey());
             if (owner != null && entry.getValue() != null) {
                 book.traits.put(owner, entry.getValue());
+            }
+        }
+        for (Map.Entry<String, dev.friendai.foundation.social.Traits> entry :
+                record.companionTraits().entrySet()) {
+            dev.friendai.foundation.companion.CompanionId id = dev.friendai.foundation.companion.CompanionId.parse(
+                            entry.getKey())
+                    .orElse(null);
+            if (id != null && entry.getValue() != null) {
+                book.companionTraits.put(id, entry.getValue());
             }
         }
         for (Map.Entry<String, BondState> entry : record.bonds().entrySet()) {

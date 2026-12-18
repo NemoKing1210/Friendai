@@ -1537,6 +1537,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     }
                 },
                 toolCatalog);
+        brain.setMannerSource(() -> companion.traits().toneLine());
         brain.setTeammateBondSource(partner -> {
             var self = companion.companionId().orElse(null);
             if (self == null || partner == null) return "";

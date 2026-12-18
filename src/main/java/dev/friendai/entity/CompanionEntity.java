@@ -1448,16 +1448,38 @@ public class CompanionEntity extends PathfinderMob {
             return;
         }
         traitsLoaded = true;
-        ServerRuntimeRegistry.find(serverLevel.getServer())
-                .ifPresent(runtime -> traits = runtime.memory().book(ownerUuid).traits(ownerUuid));
+        CompanionId id = companionId().orElseGet(() -> CompanionId.legacy(ownerUuid));
+        ServerRuntimeRegistry.find(serverLevel.getServer()).ifPresent(runtime -> {
+            var book = runtime.memory().book(ownerUuid);
+            traits = book.companionTraits(id)
+                    .orElseGet(() -> dev.friendai.foundation.social.Traits.initialFor(id, creationOrder(id)));
+        });
+    }
+
+    private long creationOrder(CompanionId id) {
+        var server = level() == null ? null : level().getServer();
+        if (server == null || id == null) {
+            return -1L;
+        }
+        try {
+            return CompanionManager.get(server)
+                    .roster()
+                    .roster()
+                    .entry(id)
+                    .map(entry -> entry.creationOrder())
+                    .orElse(-1L);
+        } catch (RuntimeException ignored) {
+            return -1L;
+        }
     }
 
     private void saveTraits() {
         if (ownerUuid == null || !(level() instanceof ServerLevel serverLevel)) {
             return;
         }
+        CompanionId id = companionId().orElseGet(() -> CompanionId.legacy(ownerUuid));
         ServerRuntimeRegistry.find(serverLevel.getServer())
-                .ifPresent(runtime -> runtime.memory().book(ownerUuid).setTraits(ownerUuid, traits));
+                .ifPresent(runtime -> runtime.memory().book(ownerUuid).setCompanionTraits(id, traits));
     }
 
     private int gameDay() {
