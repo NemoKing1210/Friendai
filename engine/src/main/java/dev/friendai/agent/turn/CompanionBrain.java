@@ -171,6 +171,11 @@ public final class CompanionBrain {
 
     private boolean turnSpeechAllowed = true;
     private boolean turnSpeechAllowedWhileQuiet;
+    /** The last paused-incident line the owner already heard, so the same line is never repeated. */
+    private String lastRecoveryKey = "";
+    /** True when this turn applied an automatic repair; the owner hears its result through the work, not chatter. */
+    private boolean automaticRepairSilent;
+
     private BooleanSupplier allowRoutineSpeech = () -> true;
 
     private Supplier<AgentSettings> agentSettings = () -> AgentSettings.DEFAULTS;
@@ -447,20 +452,34 @@ public final class CompanionBrain {
             case BrainEvent.PlanBlocked blocked ->
                 incidents.blocked(
                         blocked.planId(), blocked.jobId(), blocked.toolName(), blocked.reason(), blocked.extra());
-            case BrainEvent.Replan replan -> incidents.repaired(replan.planId());
+            case BrainEvent.Replan replan -> {
+                incidents.repaired(replan.planId());
+                lastRecoveryKey = "";
+            }
             case BrainEvent.TaskFinished task -> {
                 if (task.success()) {
                     incidents.succeeded(task.planId());
+                    lastRecoveryKey = "";
                 } else if (!task.disposition().failure() || FailureHandler.isCancellation(task.summary())) {
                     incidents.cancelled();
+                    lastRecoveryKey = "";
                 } else {
                     incidents.failed(task.planId(), task.toolName(), task.summary(), task.extra());
                 }
             }
-            case BrainEvent.PlanFinished plan -> incidents.settled(plan.planId());
-            case BrainEvent.TaskCancelled ignored -> incidents.cancelled();
+            case BrainEvent.PlanFinished plan -> {
+                incidents.settled(plan.planId());
+                lastRecoveryKey = "";
+            }
+            case BrainEvent.TaskCancelled ignored -> {
+                incidents.cancelled();
+                lastRecoveryKey = "";
+            }
             case BrainEvent.PlayerSaid said -> {
-                if (said.playerUuid().equals(access.owner())) incidents.ownerSpoke();
+                if (said.playerUuid().equals(access.owner())) {
+                    incidents.ownerSpoke();
+                    lastRecoveryKey = "";
+                }
             }
             default -> {}
         }
@@ -1084,6 +1103,7 @@ public final class CompanionBrain {
         turnReplyDelivered = false;
         repeatedCalls.clear();
         crewCorrections = 0;
+        automaticRepairSilent = false;
         turnEvent = batch.get(0);
         // A spent incident pauses only the turn that reports its own block or failure; unrelated news keeps its
         // tools and its own work.
@@ -1295,13 +1315,13 @@ public final class CompanionBrain {
         }
         if (applied.error()) {
             observe(o -> o.onPlannerAttempt(new PlannerAttempt(pending.order(), 1, "fallback", "rejected", 0L, 0L)));
-            return "The owner approved the plan you proposed, but it could not be queued (" + applied.content()
-                    + "); read the queue, then tell them what is blocking it.";
+            return "The owner approved what you proposed, but it could not start (" + applied.content()
+                    + "). Check the current work, then tell them what is blocking it.";
         }
         long planId = planIdIn(applied.content());
         observe(o -> o.onPlannerAttempt(new PlannerAttempt(pending.order(), 1, "delivered", "", 0L, planId)));
-        return "The owner approved the plan you proposed (" + applied.content()
-                + "); it is queued and will run. Tell them it has started, and do not queue another plan.";
+        return "The owner approved what you proposed (" + applied.content()
+                + "). It is starting and will run. Tell them it has started, and do not add anything else.";
     }
 
     /**
@@ -1495,8 +1515,7 @@ public final class CompanionBrain {
             if (hasPendingFailure()) {
                 observe(o -> o.onPlannerAttempt(
                         new PlannerAttempt(subject, 1, "fallback", "new-execution-outcome", durationMs, 0L)));
-                plannerNote =
-                        "The previous proposal predates the new task failure. Check the current work before acting.";
+                plannerNote = "What was being prepared predates the new failure. Check the current work before acting.";
                 refreshAfterFailure(gen);
                 return;
             }
@@ -1518,11 +1537,10 @@ public final class CompanionBrain {
                     } catch (RuntimeException e) {
                         LOGGER.warn("Could not record the planner blocker", e);
                     }
-                    plannerNote = "the planner named a blocker instead of a plan ("
-                            + planFailure.detail()
-                            + "); no plan was queued: tell the owner what is missing or resolve it first";
+                    plannerNote = "What is missing: " + planFailure.detail()
+                            + ". Nothing was started. Tell the owner what you need or get it first, then carry on.";
                 } else {
-                    plannerNote = "no plan was drafted (" + code + "); plan the next step yourself";
+                    plannerNote = "No steps were prepared (" + code + "). Work out the next step yourself.";
                 }
             } else if (proposeOnly && subject instanceof PlanSubject.OwnerOrder order) {
                 deliverProposal(subject, order, proposal, durationMs);
@@ -1531,7 +1549,7 @@ public final class CompanionBrain {
                 try {
                     applied = plannerPort.apply(turnCaller, subject, proposal);
                 } catch (RuntimeException e) {
-                    applied = ToolResult.error("could not queue the plan");
+                    applied = ToolResult.error("could not start the prepared steps");
                 }
                 long planId = applied.error() ? 0L : planIdIn(applied.content());
                 if (applied.error()) {
@@ -1542,17 +1560,22 @@ public final class CompanionBrain {
                 } else {
                     // A repair or a replacement plan is progress on the incident it serves, so its budget starts
                     // again even though the queue still has work to do.
-                    if (troubledPlan > 0) incidents.repaired(troubledPlan);
+                    if (troubledPlan > 0) {
+                        incidents.repaired(troubledPlan);
+                        lastRecoveryKey = "";
+                        if (turnPlayerTexts.isEmpty()) automaticRepairSilent = true;
+                    }
                     observe(o ->
                             o.onPlannerAttempt(new PlannerAttempt(subject, 1, "delivered", "", durationMs, planId)));
                 }
                 plannerNote = applied.error()
-                        ? "the planner's plan could not be queued (" + applied.content() + "); plan it yourself"
-                        : "a plan was queued (" + applied.content() + "): " + proposal.rationale()
+                        ? "The prepared steps could not be started (" + applied.content()
+                                + "). Work out the next step yourself."
+                        : "Steps are ready to run (" + applied.content() + "): " + proposal.rationale()
                                 + (proposal.expectedOutcome().isBlank()
                                         ? ""
                                         : "; expected: " + proposal.expectedOutcome())
-                                + "; run it, do not queue another";
+                                + ". Follow them and do not add duplicates.";
             }
             requestStep(gen);
         }));
@@ -1576,18 +1599,18 @@ public final class CompanionBrain {
             Map<String, String> rejectedFacts = rejectionFacts(valid.content());
             observe(o -> o.onPlannerAttempt(
                     new PlannerAttempt(subject, 1, "fallback", "rejected", durationMs, 0L, rejectedFacts)));
-            plannerNote = "the plan you drafted did not pass validation (" + valid.content()
-                    + "); tell the owner what is wrong with it and what you would change";
+            plannerNote = "What you proposed did not pass validation (" + valid.content()
+                    + "). Tell the owner what is wrong with it and what you would change.";
             return;
         }
         pendingPlans.put(turnCaller.uuid(), new PendingPlan(order, proposal));
         observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "delivered", "", durationMs, 0L)));
-        plannerNote = "A plan was drafted but NOT queued, because the owner asked to see it first: "
+        plannerNote = "The owner asked to see the work before it starts; nothing has started. Proposed steps: "
                 + proposal.stepsJson()
                 + (proposal.rationale().isBlank() ? "" : "; rationale: " + proposal.rationale())
                 + (proposal.expectedOutcome().isBlank() ? "" : "; expected: " + proposal.expectedOutcome())
-                + ". Present it to the owner as a short numbered list of steps and say that nothing has been started."
-                + " Do not queue, run or start anything, and do not change the goal; they will approve it or change it.";
+                + ". Describe them to the owner as a short numbered list and say that nothing has started yet."
+                + " Do not start or add anything; they will approve it or change it.";
     }
 
     /** A consultation that produced no plan is a spent remedy on the plan it was meant to repair. */
@@ -2204,6 +2227,7 @@ public final class CompanionBrain {
 
     private boolean canSpeakThisTurn() {
         return crewTurn == null
+                && !automaticRepairSilent
                 && (turnSpeechAllowedWhileQuiet || turnSpeechAllowed && allowRoutineSpeech.getAsBoolean());
     }
 
@@ -2384,11 +2408,11 @@ public final class CompanionBrain {
             return ToolResult.error("Only the owner can ask for a plan.");
         }
         if (agentSettings.get().plannerMode() == dev.friendai.agent.route.PlannerMode.OFF) {
-            return ToolResult.error("The planner is switched off (agent.plannerMode is off); plan the work "
-                    + "yourself with queue_add, or tell the owner.");
+            return ToolResult.error("Automatic drafting is switched off (agent.plannerMode is off); work out "
+                    + "the steps yourself with queue_add, or tell the owner.");
         }
         if (requestedPlan != null) {
-            return ToolResult.error("A plan was already requested in this turn; wait for its result.");
+            return ToolResult.error("Steps were already requested in this turn; wait for the result.");
         }
         com.google.gson.JsonObject args = call.arguments();
         if (args != null
@@ -2426,8 +2450,8 @@ public final class CompanionBrain {
         requestedPlanShowOnly = showOnly;
         return ToolResult.ok(
                 showOnly
-                        ? "The planner is drafting this plan to show the owner; nothing has started. Do not start any work."
-                        : "The planner is drafting a plan for this request; wait for its result before claiming or queuing "
+                        ? "Steps are being drafted for the owner to review; nothing has started. Do not start any work."
+                        : "Steps are being prepared for this request; wait for the result before claiming or starting "
                                 + "anything.");
     }
 
@@ -2517,6 +2541,14 @@ public final class CompanionBrain {
         if (detail.isBlank()) {
             return;
         }
+        String key = incidents
+                .active()
+                .map(view -> view.planId() + ":" + view.jobId() + ":" + view.detail())
+                .orElse(detail);
+        if (key.equals(lastRecoveryKey)) {
+            return; // the same incident line was already heard once
+        }
+        lastRecoveryKey = key;
         // The recovered detail belongs to the owner's work; never hand it to another player's screen.
         speakSafely(
                 "paused recovery", () -> speaker.say(UserMessage.of("friendai.companion.recovery_blocked", detail)));

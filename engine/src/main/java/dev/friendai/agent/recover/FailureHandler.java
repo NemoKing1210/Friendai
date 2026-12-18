@@ -19,7 +19,7 @@ import java.util.Set;
 public final class FailureHandler {
     static final String TRIED = "tried: ";
     public static final String BUDGET_SPENT =
-            "replan budget spent: tell the player what is blocking you and ask for help";
+            "no further retries: tell the player what is blocking you and ask for help";
 
     private final RecoveryAdvisor advisor;
     private final LoopMetrics metrics;

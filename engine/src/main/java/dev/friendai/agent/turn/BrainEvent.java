@@ -56,8 +56,8 @@ public sealed interface BrainEvent {
 
         @Override
         public String toPromptLine() {
-            return "[event] replan stalled plan #" + planId + (reason.isBlank() ? "" : ": " + reason)
-                    + ". Keep the plan's completed work and repair only what remains.";
+            return "[event] the unfinished work stalled" + (reason.isBlank() ? "" : ": " + reason)
+                    + ". Keep what is already done and change only what remains.";
         }
     }
 
@@ -165,8 +165,7 @@ public sealed interface BrainEvent {
         @Override
         public String toPromptLine() {
             // The correlation is what lets the next turn connect this result to the goal it was meant to prove.
-            String about =
-                    (planId > 0 ? " (plan #" + planId + ")" : "") + (goalId > 0 ? " (goal #" + goalId + ")" : "");
+            String about = goalId > 0 ? " (goal #" + goalId + ")" : "";
             return "[event] task #" + taskId + " " + toolName + " " + disposition.promptVerb() + ": " + summary
                     + about + withExtra(extra)
                     + workResult.map(result -> " " + result.compact()).orElse("");
@@ -216,7 +215,7 @@ public sealed interface BrainEvent {
 
         @Override
         public String toPromptLine() {
-            return "[event] plan #" + planId + " " + goal + " " + disposition.promptVerb() + ": " + summary
+            return "[event] work on \"" + goal + "\" " + disposition.promptVerb() + ": " + summary
                     + withExtra(extra)
                     + workResult.map(result -> " " + result.compact()).orElse("");
         }
@@ -275,10 +274,10 @@ public sealed interface BrainEvent {
 
         @Override
         public String toPromptLine() {
-            return "[event] plan #" + planId + " needs a decision at job #" + jobId + " (" + toolName
-                    + "): " + reason + "; "
+            return "[event] work on \"" + goal + "\" stopped at " + toolName + ": " + reason + "; "
                     + dev.friendai.execution.queue.QueueText.remainingSteps(remaining, remainingExact)
-                    + ". Use queue_edit to repair the plan."
+                    + ". Internal next step: read the current queue, fix the cause, then use queue_edit action=retry"
+                    + " or action=update on the stopped step."
                     + withExtra(extra)
                     + workResult.map(work -> " " + work.compact()).orElse("");
         }

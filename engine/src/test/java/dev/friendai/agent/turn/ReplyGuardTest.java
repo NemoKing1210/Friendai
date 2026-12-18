@@ -188,6 +188,29 @@ class ReplyGuardTest {
     }
 
     @Test
+    void internalMachinerySentencesAreDroppedAndPlainOnesKept() {
+        assertEquals(
+                "I am gathering charcoal myself.",
+                filter("The planner failed to repair plan #2. I am gathering charcoal myself.", false, null));
+        assertEquals(
+                "Собираю уголь сам.",
+                filter("Планировщик не смог перепланировать план #7. Собираю уголь сам.", false, null));
+        assertNull(filter("The planner repaired plan #9.", false, null));
+        assertNull(filter("Работа с queue_edit не удалась.", false, null));
+        assertEquals(
+                ReplyGuard.Silence.INTERNAL,
+                detailed("Планировщик ошибся.", false, null).silence());
+    }
+
+    @Test
+    void ordinaryTalkAboutAPlanOrRepairIsKept() {
+        assertEquals("I made a plan for the house.", filter("I made a plan for the house.", false, null));
+        assertEquals(
+                "I will repair the fence and plan the roof.",
+                filter("I will repair the fence and plan the roof.", false, null));
+    }
+
+    @Test
     void chatTemplateTokensAreDropped() {
         assertEquals("Done.", filter("Done. <|im_end|>", false, null));
     }

@@ -135,8 +135,8 @@ class CompanionBrainProposalTest {
         assertTrue(port.applied.isEmpty(), "a plan the owner has not approved must not be queued");
         assertEquals(2, gateway.requests.size(), "the model is asked once more after the planner answered");
         String system = gateway.requests.get(1).system();
-        assertTrue(system.contains("NOT queued"), system);
-        assertTrue(system.contains("Do not queue, run or start anything"), system);
+        assertTrue(system.contains("nothing has started"), system);
+        assertTrue(system.contains("Do not start or add anything"), system);
         assertEquals(List.of("Here is the plan: 1) mine stone."), speaker.said);
     }
 
@@ -185,8 +185,8 @@ class CompanionBrainProposalTest {
         assertTrue(port.applied.get(0) instanceof PlanSubject.OwnerOrder);
         assertEquals(3, gateway.requests.size(), "the approval is answered, not planned a second time");
         String system = gateway.requests.get(2).system();
-        assertTrue(system.contains("The owner approved the plan"), system);
-        assertTrue(system.contains("do not queue another plan"), system);
+        assertTrue(system.contains("The owner approved what you proposed"), system);
+        assertTrue(system.contains("do not add anything else"), system);
     }
 
     @Test
@@ -199,7 +199,7 @@ class CompanionBrainProposalTest {
         assertTrue(port.applied.isEmpty(), "the changed request drops the shown proposal unapplied");
         assertEquals(1, port.validated.size(), "the dropped proposal is not validated again");
         assertFalse(
-                gateway.requests.get(2).system().contains("The owner approved the plan"),
+                gateway.requests.get(2).system().contains("The owner approved what you proposed"),
                 "the dropped proposal is never queued");
         assertEquals(1, port.proposed.size(), "the model chose not to ask for a second plan");
     }
@@ -224,7 +224,7 @@ class CompanionBrainProposalTest {
         brain.post(said(APPROVE));
 
         String system = gateway.requests.get(2).system();
-        assertTrue(system.contains("could not be queued"), system);
+        assertTrue(system.contains("could not start"), system);
         assertTrue(system.contains("every condition skips"), system);
         assertEquals(3, gateway.requests.size());
     }
@@ -238,7 +238,7 @@ class CompanionBrainProposalTest {
         brain.post(said("go ahead"));
 
         assertTrue(port.applied.isEmpty(), "a cancelled turn leaves no plan to approve");
-        assertFalse(gateway.requests.get(2).system().contains("The owner approved the plan"));
+        assertFalse(gateway.requests.get(2).system().contains("The owner approved what you proposed"));
     }
 
     @Test

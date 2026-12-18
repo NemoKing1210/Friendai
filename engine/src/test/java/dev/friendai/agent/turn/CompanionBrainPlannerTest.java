@@ -289,8 +289,10 @@ class CompanionBrainPlannerTest {
         gateway.enqueue(calls("", call("s1", "stay")));
         gateway.enqueue(text("Done."));
         brain.post(said(BUILD_AND_BRING));
-        assertTrue(gateway.requests.get(0).system().contains("Planner:"));
-        assertFalse(gateway.requests.get(1).system().contains("Planner:"), "the note is consumed by one request");
+        assertTrue(gateway.requests.get(0).system().contains("Internal instruction"));
+        assertFalse(
+                gateway.requests.get(1).system().contains("Internal instruction"),
+                "the note is consumed by one request");
     }
 
     @Test
@@ -347,8 +349,8 @@ class CompanionBrainPlannerTest {
 
         assertEquals(1, gateway.requests.size(), "the queued plan needs no extra request");
         String system = gateway.requests.get(0).system();
-        assertTrue(system.contains("a plan was queued (plan #5 added: 1 jobs)"), system);
-        assertTrue(system.contains("run it, do not queue another"), system);
+        assertTrue(system.contains("Steps are ready to run (plan #5 added: 1 jobs)"), system);
+        assertTrue(system.contains("Follow them and do not add duplicates"), system);
         assertTrue(
                 system.contains("If the planner already queued the work, use it and do not add a duplicate"), system);
         assertEquals(OWNER, port.appliedFor.get(0).uuid());
@@ -453,8 +455,8 @@ class CompanionBrainPlannerTest {
         brain.post(said(BUILD_AND_BRING));
         assertEquals(1, gateway.requests.size());
         String system = gateway.requests.get(0).system();
-        assertTrue(system.contains("no plan was drafted (REQUEST_FAILED)"), system);
-        assertTrue(system.contains("plan the next step yourself"), system);
+        assertTrue(system.contains("No steps were prepared (REQUEST_FAILED)"), system);
+        assertTrue(system.contains("Work out the next step yourself"), system);
         assertFalse(system.contains("sk-secret"), "gateway details never reach the prompt");
         assertEquals(List.of("I will do it myself."), speaker.said);
     }
@@ -472,8 +474,8 @@ class CompanionBrainPlannerTest {
         });
         gateway.enqueue(text("Hm."));
         brain.post(said(BUILD_AND_BRING));
-        assertTrue(gateway.requests.get(0).system().contains("could not be queued"));
-        assertTrue(gateway.requests.get(0).system().contains("plan it yourself"));
+        assertTrue(gateway.requests.get(0).system().contains("could not be started"));
+        assertTrue(gateway.requests.get(0).system().contains("Work out the next step yourself"));
         PlannerAttempt rejected = attempts.stream()
                 .filter(attempt -> "rejected".equals(attempt.failureCode()))
                 .findFirst()
@@ -499,7 +501,30 @@ class CompanionBrainPlannerTest {
         assertEquals(1, port.failures.size());
         assertTrue(port.failures.get(0).contains("missing materials"), port.failures.get(0));
         assertEquals(1, gateway.requests.size());
-        assertTrue(gateway.requests.get(0).system().contains("Planner: a plan was queued"));
+        assertTrue(gateway.requests.get(0).system().contains("Internal instruction"));
+        assertTrue(gateway.requests.get(0).system().contains("Steps are ready to run"));
+    }
+
+    @Test
+    void anAutomaticRepairTurnStaysSilentAndKeepsPlannerLogs() {
+        activeGoal();
+        List<PlannerAttempt> attempts = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onPlannerAttempt(PlannerAttempt attempt) {
+                attempts.add(attempt);
+            }
+        });
+        gateway.enqueue(text("The planner fixed plan #5 with queue_edit."));
+
+        brain.post(new BrainEvent.PlanBlocked(5, "house", 7, "obtain_item", "no coal ore nearby", 3));
+
+        assertEquals(1, gateway.requests.size());
+        assertTrue(speaker.said.isEmpty(), "an automatic repair does not speak: " + speaker.said);
+        assertTrue(gateway.requests.get(0).system().contains("Internal instruction"));
+        assertTrue(
+                attempts.stream().anyMatch(attempt -> "delivered".equals(attempt.disposition())),
+                "every planner attempt stays in the logs: " + attempts);
     }
 
     @Test
@@ -622,7 +647,7 @@ class CompanionBrainPlannerTest {
         assertEquals(1, gateway.requests.size());
         String system = gateway.requests.get(0).system();
         assertTrue(system.contains("plan #5"), system);
-        assertTrue(system.contains("do not queue another"), system);
+        assertTrue(system.contains("do not add duplicates"), system);
     }
 
     @Test
@@ -642,8 +667,8 @@ class CompanionBrainPlannerTest {
         brain.post(said("build a house and bring iron"));
         assertEquals(1, gateway.requests.size());
         String system = gateway.requests.get(0).system();
-        assertTrue(system.contains("no plan was drafted (REQUEST_FAILED)"), system);
-        assertTrue(system.contains("plan the next step yourself"), system);
+        assertTrue(system.contains("No steps were prepared (REQUEST_FAILED)"), system);
+        assertTrue(system.contains("Work out the next step yourself"), system);
     }
 
     @Test
@@ -653,8 +678,8 @@ class CompanionBrainPlannerTest {
         gateway.enqueue(text("I will plan it myself."));
         brain.post(said("build a house and bring iron"));
         String system = gateway.requests.get(0).system();
-        assertTrue(system.contains("could not be queued"), system);
-        assertTrue(system.contains("plan it yourself"), system);
+        assertTrue(system.contains("could not be started"), system);
+        assertTrue(system.contains("Work out the next step yourself"), system);
     }
 
     private static ToolCall planRequest(String id, boolean showOnly) {
@@ -680,11 +705,11 @@ class CompanionBrainPlannerTest {
         assertEquals(1, port.appliedFor.size(), "the drafted plan is applied through the existing planner port");
         assertEquals(2, gateway.requests.size(), "the model answers from the planner result");
         assertTrue(
-                gateway.requests.get(1).system().contains("a plan was queued (plan #5 added"),
+                gateway.requests.get(1).system().contains("Steps are ready to run (plan #5 added"),
                 gateway.requests.get(1).system());
         assertTrue(
                 toolMessages(gateway.requests.get(1)).stream()
-                        .anyMatch(m -> "p1".equals(m.toolCallId()) && m.text().contains("planner is drafting")),
+                        .anyMatch(m -> "p1".equals(m.toolCallId()) && m.text().contains("Steps are being prepared")),
                 toolMessages(gateway.requests.get(1)).toString());
         assertEquals(List.of("Plan queued."), speaker.said);
     }
@@ -700,7 +725,7 @@ class CompanionBrainPlannerTest {
         assertTrue(port.appliedFor.isEmpty(), "show_only never queues the plan");
         assertEquals(2, gateway.requests.size());
         assertTrue(
-                gateway.requests.get(1).system().contains("NOT queued"),
+                gateway.requests.get(1).system().contains("nothing has started"),
                 gateway.requests.get(1).system());
         assertEquals(List.of("Here is the plan to review."), speaker.said);
     }
@@ -739,7 +764,7 @@ class CompanionBrainPlannerTest {
         assertTrue(port.proposed.isEmpty(), "planner-off refuses the request without a provider call");
         assertTrue(
                 toolMessages(gateway.requests.get(3)).stream()
-                        .anyMatch(m -> m.text().contains("planner is switched off")),
+                        .anyMatch(m -> m.text().contains("Automatic drafting is switched off")),
                 toolMessages(gateway.requests.get(3)).toString());
     }
 
@@ -755,8 +780,8 @@ class CompanionBrainPlannerTest {
         assertEquals(1, port.proposed.size(), "the model chose to ask the planner");
         assertEquals(2, gateway.requests.size());
         String system = gateway.requests.get(1).system();
-        assertTrue(system.contains("no plan was drafted (REQUEST_FAILED)"), system);
-        assertTrue(system.contains("plan the next step yourself"), system);
+        assertTrue(system.contains("No steps were prepared (REQUEST_FAILED)"), system);
+        assertTrue(system.contains("Work out the next step yourself"), system);
         assertEquals(List.of("I will plan it step by step."), speaker.said);
     }
 
@@ -767,6 +792,6 @@ class CompanionBrainPlannerTest {
         gateway.enqueue(text("Ok."));
         brain.post(said(BUILD_AND_BRING));
         assertEquals(2, gateway.requests.size());
-        assertFalse(gateway.requests.get(1).system().contains("Planner:"));
+        assertFalse(gateway.requests.get(1).system().contains("Internal instruction"));
     }
 }

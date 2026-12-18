@@ -16,26 +16,28 @@ class BrainEventExtraTest {
                 "[event] task #7 mine_blocks failed: no pickaxe",
                 new BrainEvent.TaskFinished(7, "mine_blocks", false, "no pickaxe").toPromptLine());
         assertEquals(
-                "[event] plan #2 house finished: done",
+                "[event] work on \"house\" finished: done",
                 new BrainEvent.PlanFinished(2, "house", true, "done").toPromptLine());
         assertEquals(
-                "[event] plan #2 needs a decision at job #5 (go_to): can't reach 1 2 3; 3 step(s) remain. "
-                        + "Use queue_edit to repair the plan.",
+                "[event] work on \"house\" stopped at go_to: can't reach 1 2 3; 3 step(s) remain. "
+                        + "Internal next step: read the current queue, fix the cause, then use queue_edit "
+                        + "action=retry or action=update on the stopped step.",
                 new BrainEvent.PlanBlocked(2, "house", 5, "go_to", "can't reach 1 2 3", 3).toPromptLine());
     }
 
     @Test
     void aLowerBoundSaysAtLeast() {
         assertEquals(
-                "[event] plan #2 needs a decision at job #5 (go_to): can't reach 1 2 3; "
-                        + "at least 2 step(s) remain. Use queue_edit to repair the plan.",
+                "[event] work on \"house\" stopped at go_to: can't reach 1 2 3; "
+                        + "at least 2 step(s) remain. Internal next step: read the current queue, fix the cause, "
+                        + "then use queue_edit action=retry or action=update on the stopped step.",
                 new BrainEvent.PlanBlocked(2, "house", 5, "go_to", "can't reach 1 2 3", 2, false, "").toPromptLine());
     }
 
     @Test
     void aReplanNamesThePlanAndItsReason() {
         assertEquals(
-                "[event] replan stalled plan #2: missing pickaxe. Keep the plan's completed work and repair only what remains.",
+                "[event] the unfinished work stalled: missing pickaxe. Keep what is already done and change only what remains.",
                 new BrainEvent.Replan(2, "missing pickaxe").toPromptLine());
         org.junit.jupiter.api.Assertions.assertThrows(
                 IllegalArgumentException.class, () -> new BrainEvent.Replan(0, "x"));
@@ -48,7 +50,7 @@ class BrainEventExtraTest {
                 new BrainEvent.TaskFinished(7, "mine_blocks", false, "no pickaxe", "facts: -3 minecraft:cobblestone")
                         .toPromptLine());
         assertEquals(
-                "[event] plan #2 house failed: boom diagnosis: UNKNOWN x",
+                "[event] work on \"house\" failed: boom diagnosis: UNKNOWN x",
                 new BrainEvent.PlanFinished(2, "house", false, "boom", "diagnosis: UNKNOWN x").toPromptLine());
     }
 
@@ -80,7 +82,8 @@ class BrainEventExtraTest {
                 .toPromptLine();
         assertTrue(blocked.endsWith(receipt.compact()), blocked);
         assertTrue(blocked.contains("minecraft:wheat handed_over=3/8 remaining=5"), blocked);
-        assertTrue(blocked.contains("job #5"), "the receipt keeps the failed step next to it: " + blocked);
+        assertTrue(
+                blocked.contains("stopped at give_items"), "the receipt keeps the failed step next to it: " + blocked);
 
         String finished = new BrainEvent.PlanFinished(
                         2, "store the wheat", TaskDisposition.FAILED, "blocked", "", Optional.of(receipt))
@@ -93,11 +96,12 @@ class BrainEventExtraTest {
         String line =
                 new BrainEvent.PlanBlocked(2, "house", 5, "go_to", "can't reach 1 2 3", 3, true, "").toPromptLine();
         assertEquals(
-                "[event] plan #2 needs a decision at job #5 (go_to): can't reach 1 2 3; 3 step(s) remain. "
-                        + "Use queue_edit to repair the plan.",
+                "[event] work on \"house\" stopped at go_to: can't reach 1 2 3; 3 step(s) remain. "
+                        + "Internal next step: read the current queue, fix the cause, then use queue_edit "
+                        + "action=retry or action=update on the stopped step.",
                 line);
         assertEquals(
-                "[event] plan #2 house finished: done",
+                "[event] work on \"house\" finished: done",
                 new BrainEvent.PlanFinished(2, "house", true, "done", "").toPromptLine());
     }
 }

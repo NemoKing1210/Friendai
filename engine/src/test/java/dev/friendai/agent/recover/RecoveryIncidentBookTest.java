@@ -69,7 +69,8 @@ class RecoveryIncidentBookTest {
 
         String line = book.modelLine();
 
-        assertTrue(line.startsWith("[recovery] paused at plan #7 job #12: target not reachable"), line);
+        assertTrue(line.startsWith("[recovery] stuck: target not reachable"), line);
+        assertFalse(line.contains("plan #") || line.contains("job #"), line);
         assertTrue(line.contains("3 attempts made no progress"), line);
         assertTrue(line.contains("go_to, excavate, mine_blocks"), line);
         assertTrue(line.contains("decision you need from the owner"), line);

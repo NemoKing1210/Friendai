@@ -62,7 +62,7 @@ class BrainEventTest {
     @Test
     void timeoutAndCancelledPlanHaveDistinctLines() {
         assertEquals(
-                "[event] task #8 go_to timed out: no progress (plan #3)",
+                "[event] task #8 go_to timed out: no progress",
                 new BrainEvent.TaskFinished(
                                 8,
                                 3,
@@ -75,7 +75,7 @@ class BrainEventTest {
                         .toPromptLine());
         BrainEvent.PlanFinished cancelled =
                 new BrainEvent.PlanFinished(3, "build a shelter", TaskDisposition.CANCELLED, "cleared by owner");
-        assertEquals("[event] plan #3 build a shelter cancelled: cleared by owner", cancelled.toPromptLine());
+        assertEquals("[event] work on \"build a shelter\" cancelled: cleared by owner", cancelled.toPromptLine());
         org.junit.jupiter.api.Assertions.assertFalse(CompanionSpeechPolicy.needsModelTurn(cancelled));
     }
 

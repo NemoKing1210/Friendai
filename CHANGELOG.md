@@ -32,6 +32,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Free-time activities that would fail on their first tick are now caught before they start: autonomous gathering keeps exploring on, a food activity falls back to ready food that is already available, and a refused activity names what was missing — a furnace, a hunt, exploration switched off, or no source nearby.
 - An oversized answer to a teammate's question gets one chance to be shortened instead of ending the exchange silently; a reply that stays invalid ends quietly within the bounded retry.
 - Companions can read the instruction-skill authoring checklist and list their skills again; a refused skill change now names the field or limit that failed instead of one generic error.
+- Companions no longer mention planners, plans, queues, jobs, replans or repairs in what they tell you: routine automatic repairs stay quiet, internal notes are never quoted, and a reply that slips into that wording keeps only its plain sentences.
 
 ## [0.254.0] - 2026-12-18
 

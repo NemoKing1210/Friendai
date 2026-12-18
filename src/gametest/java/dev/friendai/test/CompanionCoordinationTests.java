@@ -310,7 +310,8 @@ public class CompanionCoordinationTests {
                         new dev.friendai.agent.llm.model.ToolCall("test", "replan_plan", args, args.toString(), null),
                         new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
         h.assertFalse(result.error(), result.content());
-        h.assertTrue(result.content().contains("plan #" + planId), result.content());
+        h.assertFalse(result.content().contains("plan #"), result.content());
+        h.assertTrue(result.content().contains("different approach"), result.content());
         h.succeed();
     }
 

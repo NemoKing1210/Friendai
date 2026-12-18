@@ -314,7 +314,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                 ? args.get("reason").getAsString()
                 : "";
         access.requestReplan(context.owner, planId, reason);
-        return ToolResult.ok("asked the planner to repair plan #" + planId);
+        return ToolResult.ok("A different approach was requested for the unfinished work.");
     }
 
     private ToolResult offerHandoff(CompanionEntity companion, JsonObject args) {

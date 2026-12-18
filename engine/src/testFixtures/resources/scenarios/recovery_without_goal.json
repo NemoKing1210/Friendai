@@ -10,5 +10,5 @@
      "steps": [{"tool": "obtain_item", "args": {"item": "minecraft:cobblestone", "count": 6}}]}
   ],
   "replies": [{"text": "I will gather the stone and carry on with the wall.", "tools": []}],
-  "expect": {"maxRequests": 1, "plannerConsulted": 1, "plansApplied": 1, "toolsNotCalled": ["queue_add"], "spokenContains": ["stone"]}
+  "expect": {"maxRequests": 1, "plannerConsulted": 1, "plansApplied": 1, "toolsNotCalled": ["queue_add"], "nothingSpoken": true}
 }

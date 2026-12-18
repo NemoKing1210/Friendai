@@ -52,6 +52,20 @@ public final class ReplyGuard {
     private static final Pattern TOOL_MARKUP_TAG = Pattern.compile("(?is)</?" + TOOL_TAG + "\\b[^>]*>");
     /** Chat-template control tokens such as {@code <|im_end|>} that leak in the same way. */
     private static final Pattern CONTROL_TOKEN = Pattern.compile("<\\|[^|<>]{1,40}\\|>");
+    /**
+     * Explicit internal machinery words that must never reach a player: a planner/replan reference, internal queue
+     * tool names, or a plan/job number. Ordinary talk about a plan or repairing something is not matched.
+     */
+    private static final Pattern INTERNAL_JARGON = Pattern.compile("(?iu)(?<!\\p{L})("
+            + "planner|planificateur|planificador|planejador|planer"
+            + "|replan(?:ned|ning|s)?|replanif\\p{L}*|перепланир\\p{L}*|переплан\\p{L}*"
+            + "|планировщик\\p{L}*|планувальник\\p{L}*"
+            + "|queue_(?:edit|add|show|pause|resume|optimize)|plan_patch|replan_plan"
+            + "|plan\\s*#\\s*\\d+|job\\s*#\\s*\\d+"
+            + "|(?:план|задани[ея]|задач[аи])\\s*#\\s*\\d+"
+            + ")(?!\\p{L})");
+
+    private static final Pattern SENTENCE_BREAK = Pattern.compile("(?<=[.!?])\\s+");
 
     private ReplyGuard() {}
 
@@ -81,6 +95,7 @@ public final class ReplyGuard {
     public enum Silence {
         SENTINEL,
         TOOL_MARKUP,
+        INTERNAL,
         EMPTY,
         REPEAT;
 
@@ -135,6 +150,12 @@ public final class ReplyGuard {
                     text = namePattern.matcher(text).replaceAll(" ");
                 }
             }
+            if (INTERNAL_JARGON.matcher(text).find()) {
+                text = stripInternalJargon(text);
+                if (text.isEmpty()) {
+                    return Filtered.silent(Silence.INTERNAL);
+                }
+            }
 
             if (!coordinatesAllowed) {
                 text = PAREN_TRIPLE.matcher(text).replaceAll(" ");
@@ -159,6 +180,28 @@ public final class ReplyGuard {
         } catch (RuntimeException e) {
             return Filtered.silent(Silence.EMPTY);
         }
+    }
+
+    /**
+     * Drops the sentences that talk about internal machinery and keeps the plain ones, so the player never hears a
+     * planner, replan or plan/job reference; ordinary talk about plans or repairing stays intact.
+     */
+    private static String stripInternalJargon(String text) {
+        String[] lines = text.split("\\r?\\n", -1);
+        java.util.List<String> kept = new java.util.ArrayList<>();
+        for (String line : lines) {
+            StringBuilder lineKept = new StringBuilder();
+            for (String sentence : SENTENCE_BREAK.split(line)) {
+                if (INTERNAL_JARGON.matcher(sentence).find()) {
+                    continue;
+                }
+                if (sentence.isBlank()) continue;
+                if (lineKept.length() > 0) lineKept.append(' ');
+                lineKept.append(sentence.strip());
+            }
+            if (lineKept.length() > 0) kept.add(lineKept.toString());
+        }
+        return String.join(" ", kept).strip();
     }
 
     /**

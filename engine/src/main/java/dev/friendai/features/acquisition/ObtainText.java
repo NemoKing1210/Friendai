@@ -51,7 +51,8 @@ public final class ObtainText {
                     .map(step -> labeledStep(step, markSearches))
                     .collect(Collectors.joining(", "));
             return "to get " + count + " " + target + ": conditional prefix " + prefix
-                    + "; verify the remembered source, then replan; unresolved: " + missingText(plan.missing(), false);
+                    + "; verify the remembered source, then decide again; unresolved: "
+                    + missingText(plan.missing(), false);
         }
         if (!plan.ok()) {
             return failureText(plan, target, count, false);

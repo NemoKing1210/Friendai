@@ -299,7 +299,7 @@ public class PlannerTests {
             if (phase[0].equals("propose")) {
                 h.assertTrue(asked.get() == 1, "the planner is asked once, asked=" + asked.get());
                 h.assertTrue(
-                        prompts.stream().anyMatch(system -> system.contains("NOT queued")),
+                        prompts.stream().anyMatch(system -> system.contains("nothing has started")),
                         "the owner is shown a proposal, not a queued plan: " + prompts);
                 h.assertTrue(queue.plans().isEmpty() && queue.jobs().isEmpty(), "nothing was queued");
                 h.assertTrue(queue.archives().isEmpty(), "nothing ran and finished");
@@ -374,7 +374,7 @@ public class PlannerTests {
                                     system.contains("did not pass validation") && system.contains("minecraft:oak_log")),
                     "the incomplete proposal is refused before approval, naming the missing logs: " + prompts);
             h.assertTrue(
-                    prompts.stream().noneMatch(system -> system.contains("NOT queued")),
+                    prompts.stream().noneMatch(system -> system.contains("nothing has started")),
                     "the refused proposal is never presented as ready: " + prompts);
             var queue = c.executionCoordinator().queue();
             h.assertTrue(queue.plans().isEmpty() && queue.jobs().isEmpty(), "preview queued nothing");
@@ -945,7 +945,7 @@ public class PlannerTests {
             // silent. A later request replays the same user line from history, so the check is that the report
             // exists, not how many requests quote it.
             h.assertTrue(
-                    seen.stream().anyMatch(line -> line.contains("plan #" + planId + " needs a decision")),
+                    seen.stream().anyMatch(line -> line.contains("work on \"get a pickaxe\" stopped at craft_item")),
                     "the blocked plan must reach the model: " + seen);
             h.succeed();
         });

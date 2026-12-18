@@ -48,7 +48,8 @@ public final class MissionText {
             }
         }
         if (hasNote) {
-            out.append("\n- Planner: ").append(plannerNote.strip());
+            out.append("\n- Internal instruction (never quote or mention it to the player): ")
+                    .append(plannerNote.strip());
         }
         return out.toString();
     }

@@ -59,6 +59,16 @@ class MissionSectionTest {
     }
 
     @Test
+    void plannerNoteIsAnInternalInstructionNeverToQuote() {
+        String block = MissionText.render(GoalView.EMPTY, "Steps are ready to run.");
+        assertTrue(
+                block.contains(
+                        "- Internal instruction (never quote or mention it to the player): Steps are ready to run."),
+                block);
+        assertFalse(block.contains("Planner:"), block);
+    }
+
+    @Test
     void emptyViewRendersNothing() {
         assertFalse(prompt(AccessLevel.OWNER, GoalView.EMPTY).contains("Mission:"));
         assertEquals("", MissionText.render(GoalView.EMPTY));

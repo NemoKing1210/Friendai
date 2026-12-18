@@ -27,7 +27,7 @@ public final class CompanionSpeechPolicy {
     private static boolean needsAttention(BrainEvent event) {
         return switch (event) {
             case BrainEvent.PlanBlocked ignored -> true;
-            case BrainEvent.TaskFinished task -> task.disposition().failure();
+            case BrainEvent.TaskFinished task -> task.disposition().failure() && task.planId() == 0;
             case BrainEvent.PlanFinished plan -> plan.disposition().failure();
             case BrainEvent.SocialOpening opening -> opening.urgency() == BrainEvent.SocialOpening.Urgency.HIGH;
             default -> false;
@@ -43,7 +43,16 @@ public final class CompanionSpeechPolicy {
         if (event instanceof BrainEvent.SkillOutcome) {
             return false;
         }
-        return !(event instanceof BrainEvent.TaskFinished task && task.success() && task.planId() > 0);
+        // A blocked plan opens an automatic repair turn; it stays silent unless the repair pauses for a decision
+        // (the paused recovery line is delivered separately).
+        if (event instanceof BrainEvent.PlanBlocked) {
+            return false;
+        }
+        // A step inside ongoing work is routine progress or a routine failed step, not a final outcome.
+        if (event instanceof BrainEvent.TaskFinished task && task.planId() > 0) {
+            return false;
+        }
+        return true;
     }
 
     /** Cancellation is already kept in task history and does not need a model turn by itself. */

@@ -34,7 +34,15 @@ class CompanionSpeechPolicyTest {
 
         assertFalse(CompanionSpeechPolicy.maySpeak(List.of(step), false), "a plan step is not the outcome");
         assertTrue(CompanionSpeechPolicy.maySpeak(List.of(direct), false), "a direct task speaks once");
-        assertTrue(CompanionSpeechPolicy.maySpeak(List.of(failedStep), false), "a blocked step needs its owner");
+        assertFalse(CompanionSpeechPolicy.maySpeak(List.of(failedStep), false), "a routine failed step stays quiet");
+        assertTrue(
+                CompanionSpeechPolicy.maySpeak(
+                        List.of(new BrainEvent.TaskFinished(7, 0, 0, "mine_blocks", false, "blocked", "")), false),
+                "a direct failed outcome speaks once");
+        assertFalse(
+                CompanionSpeechPolicy.maySpeak(
+                        List.of(new BrainEvent.PlanBlocked(9, "shelter", 7, "build", "missing", 1)), false),
+                "an automatic repair turn stays quiet");
         assertTrue(CompanionSpeechPolicy.maySpeak(List.of(plan), false), "the plan's terminal result speaks");
         assertTrue(CompanionSpeechPolicy.maySpeak(List.of(step), true), "a player line always earns a reply");
     }
@@ -50,6 +58,10 @@ class CompanionSpeechPolicyTest {
 
         assertFalse(CompanionSpeechPolicy.maySpeak(List.of(complete, smallTalk), false, false));
         assertTrue(CompanionSpeechPolicy.maySpeak(List.of(blocked), false, false));
+        assertTrue(
+                CompanionSpeechPolicy.maySpeak(
+                        List.of(new BrainEvent.PlanFinished(9, "shelter", false, "blocked")), false, false),
+                "a final failed outcome speaks");
         assertTrue(CompanionSpeechPolicy.maySpeak(List.of(urgent), false, false));
         assertTrue(CompanionSpeechPolicy.maySpeak(List.of(complete), true, false));
     }

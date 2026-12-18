@@ -1006,7 +1006,7 @@ class CompanionBrainTest {
         gateway.enqueue(text("I will get the iron."));
 
         brain.post(new BrainEvent.WorldNotice(
-                "plan #3 armor failed: missing materials; try: obtain_item minecraft:iron_ingot"));
+                "work on \"armor\" failed: missing materials; try: obtain_item minecraft:iron_ingot"));
 
         assertTrue(
                 toolNames(gateway.requests.getFirst()).contains("obtain_item"),
@@ -1141,7 +1141,7 @@ class CompanionBrainTest {
                 .filter(java.util.Objects::nonNull)
                 .reduce("", (a, b) -> a + "\n" + b);
         assertTrue(prompt.contains("Should I buy a map"), prompt);
-        assertTrue(prompt.contains("needs a decision at job #4"), prompt);
+        assertTrue(prompt.contains("stopped at obtain_item"), prompt);
         assertEquals(
                 List.of(false, false),
                 initiated,

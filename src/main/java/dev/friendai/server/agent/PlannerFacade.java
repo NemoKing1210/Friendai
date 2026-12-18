@@ -252,7 +252,7 @@ final class PlannerFacade {
                         "unresolved-referent",
                         "This order points at something the conversation does not establish (for example \"the "
                                 + "second one\" or \"there\"), and that cannot be guessed. Ask the player one short "
-                                + "question naming what is missing — which design, which place, which one — and queue "
+                                + "question naming what is missing — which design, which place, which one — and start "
                                 + "nothing until they answer."));
             }
             if (subject instanceof dev.friendai.agent.plan.PlanSubject.TroubledPlan trouble) {
@@ -266,18 +266,18 @@ final class PlannerFacade {
                     return Optional.of(new PlannerPort.Refusal(
                             "plan-not-patchable",
                             "Automatic replacement was skipped: " + refusal.get()
-                                    + ". Keep the existing plan and its completed work. Read queue_show; fix the cause "
-                                    + "with ordinary tools, then use queue_edit action=retry or action=update on its blocked job. "
-                                    + "Do not queue another copy of the plan or create another primary goal."));
+                                    + ". Keep the completed work. Read queue_show; fix the cause with ordinary tools, "
+                                    + "then use queue_edit action=retry or action=update on the stopped step. Do not add "
+                                    + "another copy or create another primary goal."));
                 }
                 // A plan that follows a goal spends the goal's own replan budget; a planless one spends a
                 // runtime-only counter, so a plan cannot replan forever without a goal record to stop it.
                 if (!hasLinkedGoal(trouble.planId())) {
                     if (session.planReplans().exhausted(trouble.planId(), config.get().agent.maxReplans)) {
-                        return Optional.of(
-                                new PlannerPort.Refusal(
-                                        "replan-budget-spent",
-                                        "The plan's replan budget is spent. Report the blocker; do not restart the same work."));
+                        return Optional.of(new PlannerPort.Refusal(
+                                "replan-budget-spent",
+                                "No further retries are available for this work. Report the blocker; do not "
+                                        + "restart the same work."));
                     }
                 }
             }

@@ -253,23 +253,13 @@ public final class RecoveryIncidentBook {
         if (view == null) {
             return "";
         }
-        StringBuilder line = new StringBuilder("[recovery] paused");
-        if (view.planId() > 0) {
-            line.append(" at plan #").append(view.planId());
-        }
-        if (view.jobId() > 0) {
-            line.append(view.planId() > 0 ? " job #" : " at job #").append(view.jobId());
-        }
-        line.append(": ")
-                .append(view.detail())
-                .append("; ")
-                .append(view.failures())
-                .append(" attempts made no progress");
+        StringBuilder line = new StringBuilder("[recovery] stuck: ");
+        line.append(view.detail()).append("; ").append(view.failures()).append(" attempts made no progress");
         if (!view.remedies().isEmpty()) {
             line.append(" (").append(String.join(", ", view.remedies())).append(')');
         }
         line.append(
-                ". Do not start, queue or edit more work for it; say in one short line what blocks you and which decision you need from the owner.");
+                ". Do not start or change more work for it; say in one plain sentence what blocks you and which decision you need from the owner.");
         return line.toString();
     }
 

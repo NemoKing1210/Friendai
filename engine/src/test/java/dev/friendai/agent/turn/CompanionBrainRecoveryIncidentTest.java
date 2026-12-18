@@ -82,9 +82,10 @@ class CompanionBrainRecoveryIncidentTest {
         assertFalse(gateway.requests.get(1).tools().isEmpty(), "one failed remedy keeps the tools");
         assertTrue(gateway.requests.get(2).tools().isEmpty(), "the third failure pauses the incident");
         String failureLine = lastUserText(gateway.requests.get(2));
-        assertTrue(failureLine.contains("[recovery] paused at plan #7 job #12: target not reachable"), failureLine);
+        assertTrue(failureLine.contains("[recovery] stuck: target not reachable"), failureLine);
+        assertFalse(failureLine.contains("plan #") || failureLine.contains("job #"), failureLine);
         assertTrue(failureLine.contains("3 attempts made no progress"), failureLine);
-        assertEquals(List.of("I will reach it another way.", "That did not work either."), speaker.said);
+        assertEquals(List.of("I will reach it another way."), speaker.said);
         assertEquals(1, speaker.messages.size(), "a silent model answer still gives the owner the blocker");
         assertEquals(
                 "friendai.companion.recovery_blocked", speaker.messages.get(0).key());
@@ -105,7 +106,7 @@ class CompanionBrainRecoveryIncidentTest {
 
         assertEquals(3, gateway.requests.size());
         assertFalse(gateway.requests.get(2).tools().isEmpty(), "obtain_item is suggested and still untried");
-        assertFalse(lastUserText(gateway.requests.get(2)).contains("[recovery] paused"));
+        assertFalse(lastUserText(gateway.requests.get(2)).contains("[recovery] stuck"));
     }
 
     @Test
@@ -131,7 +132,7 @@ class CompanionBrainRecoveryIncidentTest {
 
         assertEquals(4, gateway.requests.size());
         assertFalse(gateway.requests.get(3).tools().isEmpty(), "a new fact is a changed world, not the same blocker");
-        assertFalse(lastUserText(gateway.requests.get(3)).contains("[recovery] paused"));
+        assertFalse(lastUserText(gateway.requests.get(3)).contains("[recovery] stuck"));
     }
 
     @Test
@@ -167,7 +168,23 @@ class CompanionBrainRecoveryIncidentTest {
 
         assertEquals(5, gateway.requests.size());
         assertFalse(gateway.requests.get(4).tools().isEmpty(), "a fresh incident starts with its own budget");
-        assertFalse(lastUserText(gateway.requests.get(4)).contains("[recovery] paused"));
+        assertFalse(lastUserText(gateway.requests.get(4)).contains("[recovery] stuck"));
+    }
+
+    @Test
+    void thePausedRecoveryLineIsNotRepeatedForTheSameIncident() {
+        gateway.enqueue(text("Trying another way."));
+        gateway.enqueue(text("Nothing yet."));
+        gateway.enqueue(text("One more try."));
+        postBlockedPlan();
+        postFailedRemedy(1, "facts: +1 cobblestone");
+        postFailedRemedy(2, "facts: +1 cobblestone");
+        assertEquals(1, speaker.messages.size(), "the paused blocker is told once");
+
+        gateway.enqueue(text("[silent]"));
+        postFailedRemedy(3, "facts: +1 cobblestone");
+
+        assertEquals(1, speaker.messages.size(), "the same paused incident is not repeated");
     }
 
     @Test
@@ -182,7 +199,7 @@ class CompanionBrainRecoveryIncidentTest {
         assertEquals(5, gateway.requests.size());
         assertFalse(gateway.requests.get(3).tools().isEmpty(), "an explicit repair request reopens the work");
         assertFalse(
-                lastUserText(gateway.requests.get(4)).contains("[recovery] paused"),
+                lastUserText(gateway.requests.get(4)).contains("[recovery] stuck"),
                 "the repair started the budget again, so one more failure is inside it");
         assertFalse(gateway.requests.get(4).tools().isEmpty());
     }

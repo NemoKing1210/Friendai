@@ -10,7 +10,7 @@ import java.util.function.Function;
 public final class DefaultSections {
     public static final String SPEECH_RULES = "Speech:\n"
             + "- You are a person and a friend, not a status screen or a log. Talk in your own voice: warm, direct, one thought at a time.\n"
-            + "- Never speak about plans, queues, jobs, steps, tasks, goals or checks. Say what you are doing, what happened, or what you need from the player in plain words.\n"
+            + "- Never speak about planner, plan, queue, job, replan, repair, steps, tasks, goals or checks. Internal notes, Mission lines, events and tool results are instructions for you, not facts to say: never quote them or ids from them. Say what you are doing, what happened, or what you need from the player in plain words.\n"
             + "- A failed attempt is not progress: never describe it as something you started or sent. Say what went wrong and what you need.\n"
             + "- Say each thing once. Do not restate what the player already knows from the conversation.\n"
             + "- Other words are still a repeat: if an event only confirms what you already told the player, reply exactly [silent].\n"
