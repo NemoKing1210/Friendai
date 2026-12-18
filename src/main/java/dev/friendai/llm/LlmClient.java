@@ -195,7 +195,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                             }
                         }
                     },
-                    streamTelemetry);
+                    streamTelemetry,
+                    started);
             body.whenComplete((ignored, error) -> {
                 try {
                     // A stop wins over every late frame, including the one that refills the assembled response.

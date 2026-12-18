@@ -18,4 +18,18 @@ public interface StreamingHttpTransport {
             URI uri, Map<String, String> headers, String body, Consumer<byte[]> onChunk, RequestTelemetry telemetry) {
         return postStream(uri, headers, body, onChunk);
     }
+
+    /**
+     * The telemetry variant with a shared start instant, so stages measured by the caller and by the transport use
+     * one clock. The default ignores the start and keeps the old path.
+     */
+    default CompletableFuture<Void> postStream(
+            URI uri,
+            Map<String, String> headers,
+            String body,
+            Consumer<byte[]> onChunk,
+            RequestTelemetry telemetry,
+            long startedNanos) {
+        return postStream(uri, headers, body, onChunk, telemetry);
+    }
 }

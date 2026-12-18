@@ -57,6 +57,17 @@ public final class HttpStreamingTransport implements StreamingHttpTransport {
     @Override
     public CompletableFuture<Void> postStream(
             URI uri, Map<String, String> headers, String body, Consumer<byte[]> onChunk, RequestTelemetry telemetry) {
+        return postStream(uri, headers, body, onChunk, telemetry, System.nanoTime());
+    }
+
+    @Override
+    public CompletableFuture<Void> postStream(
+            URI uri,
+            Map<String, String> headers,
+            String body,
+            Consumer<byte[]> onChunk,
+            RequestTelemetry telemetry,
+            long startedNanos) {
         if (uri == null || body == null || onChunk == null) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("uri, body and consumer are required"));
         }
@@ -74,7 +85,7 @@ public final class HttpStreamingTransport implements StreamingHttpTransport {
         }
         RequestTelemetry observation = telemetry == null ? RequestTelemetry.NONE : telemetry;
         HttpRequest request = builder.build();
-        long started = System.nanoTime();
+        long started = startedNanos;
         observation.accept(new RequestAttempt(1, RequestAttempt.START, 0, "", 0L, 0L, payload.length));
 
         // ofPublisher completes the exchange at headers. Keep the deadline armed until the body itself settles.
