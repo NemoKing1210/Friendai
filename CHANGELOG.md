@@ -50,6 +50,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Storage actions now support mobile chest boats and chest minecarts by entity UUID, and store/take/move/check can explicitly use the companion owner's ender chest while keeping exact item accounting.
 - Natural blackstone and magma no longer count as a bastion, stronghold search now requires the real End portal frame, and an eye of ender is kept when no heading can be derived.
 - Exploration effort is now shared between resource searches: a new resource order does not re-walk a sector already thoroughly checked under the same dimension, strategy and depth.
+- Ordinary chat and voice phrases no longer start or stop tasks before the model interprets them; explicit stop remains available from the companion menu and `/friendai stop` without a provider.
 
 ## [0.254.0] - 2026-12-18
 

@@ -1,6 +1,5 @@
 package dev.friendai.server.agent.chat;
 
-import dev.friendai.agent.chat.LocalOrders;
 import dev.friendai.agent.chat.TeamOrders;
 import dev.friendai.agent.chat.TeamWorkload;
 import dev.friendai.agent.coordination.TeamAssignment;
@@ -67,14 +66,6 @@ public final class TeamOrdersHandler {
                     order,
                     source,
                     AudienceOrigin.of(source == BrainEvent.Source.VOICE));
-            return true;
-        }
-        // A crew stop is the same exact grammar an ordinary body uses; it closes this order's admission and cancels
-        // only the jobs that order created.
-        if (LocalOrders.parse(order).map(call -> "stop".equals(call.name())).orElse(false)) {
-            if (!runtime.coordination().stopCrewOrder(sender.getUUID())) {
-                sender.sendSystemMessage(Component.translatable("friendai.team.no_order"));
-            }
             return true;
         }
         TeamWorkload.Parsed parsed = TeamWorkload.parse(order);

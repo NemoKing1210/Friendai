@@ -486,7 +486,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** Equivalent requests in supported and unseen languages have access to the same tool families and planning path, including requests without familiar words. A conversational reply requires no preliminary classifier call. Scripted gateway tests cover tool discovery, plan requests, provider failure, budget exhaustion and correction ordering.
 
-- [ ] **284. Route conversational orders through the model and make immediate controls explicit.**
+- [x] **284. Route conversational orders through the model and make immediate controls explicit.**
 
   **Problem and files.** `engine/src/main/java/dev/friendai/agent/chat/LocalOrders.java` maps exact phrases to immediate tool calls. `src/main/java/dev/friendai/server/agent/chat/ChatRouter.java` and `src/main/java/dev/friendai/server/net/VoiceTranscriptHandler.java` run that shortcut. `CompanionBrain.revisesTheCurrentOrder` uses phrase markers to discard an in-flight answer.
 

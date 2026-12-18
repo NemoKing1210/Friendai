@@ -9,7 +9,6 @@ import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.speech.SpeechAcknowledgement;
 import dev.friendai.protocol.speech.SpeechAcknowledgementProtocolViewCodec;
 import dev.friendai.server.agent.chat.CompanionRouting;
-import dev.friendai.server.agent.chat.LocalOrderExecutor;
 import dev.friendai.server.agent.chat.TeamOrdersHandler;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.Optional;
@@ -93,13 +92,9 @@ public final class VoiceTranscriptHandler {
         String heard = CompanionRouting.stripLeadingName(addressed, clean);
         // Push-to-talk is private: the transcript line and the reply stay with the player who spoke.
         player.sendSystemMessage(Component.translatable("friendai.voice.chat_line", name, heard), false);
-        // A spoken line gets the same exact-order shortcut as an addressed chat line, so a stop or follow phrase works
-        // at once, without a model and with the provider offline. Anything the grammar does not claim still reaches
-        // the brain exactly as before.
+        // A spoken line reaches the brain for model interpretation exactly like an addressed chat line; explicit
+        // controls (the companion menu and commands) remain available without a provider.
         Optional<CompanionId> target = picked.id();
-        if (LocalOrderExecutor.tryRun(runtime, player, owner.get(), heard, target.orElse(null))) {
-            return;
-        }
         CompanionRouting.deliver(
                 runtime,
                 player,

@@ -109,6 +109,38 @@ public class BrainServiceTests {
         h.succeedWhen(() -> h.assertTrue(said.said.contains("Hi"), "said " + said.said));
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void chatStopIsSentToTheModelInsteadOfStoppingDirectly(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        var server = h.getLevel().getServer();
+        CompanionSessions brains = GameTestSupport.runtime(server).sessions();
+        Script script = new Script();
+        script.hang = true;
+        brains.setGatewayOverride(player.getUUID(), script);
+        CompanionEntity companion = CompanionManager.get(server).summon(player);
+        brains.runTool(player.getUUID(), "stay", "{}");
+        h.assertTrue(
+                companion
+                        .executionCoordinator()
+                        .current()
+                        .map(task -> task.type().equals("stay"))
+                        .orElse(false),
+                "precondition: the companion is staying");
+        ChatRouter.onChat(ServerRuntimeRegistry.getOrCreate(server), player, "Friendai, stop");
+        h.runAfterDelay(20, () -> {
+            h.assertTrue(
+                    companion
+                            .executionCoordinator()
+                            .current()
+                            .map(task -> task.type().equals("stay"))
+                            .orElse(false),
+                    "the chat line must not cancel the task before the model interprets it");
+            h.assertTrue(!script.requests.isEmpty(), "the chat stop line reached the model");
+            h.succeed();
+        });
+    }
+
     @GameTest(maxTicks = 100)
     public void renamedCompanionAnswersToItsNewName(GameTestHelper h) {
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
