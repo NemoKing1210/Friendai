@@ -925,6 +925,33 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aProtectedBeaconIsRefusedWithoutSpendingPayment(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos beacon = new BlockPos(8, 2, 8);
+        h.setBlock(beacon, Blocks.BEACON);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.IRON_INGOT, 1));
+        BlockPos target = h.absolutePos(beacon);
+        c.hands().overrideProtection(target::equals);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.ConfigureBeaconTask(target, "speed");
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            if (status == TaskStatus.RUNNING) return;
+            h.assertTrue(status == TaskStatus.FAILED, "status " + status);
+            h.assertTrue(task.resultSummary().contains("protected"), task.resultSummary());
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(
+                            c.inventory(),
+                            dev.friendai.task.inventory.ItemMatcher.parse("minecraft:iron_ingot")
+                                    .orElseThrow()),
+                    1,
+                    "a protected beacon spends no payment");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
