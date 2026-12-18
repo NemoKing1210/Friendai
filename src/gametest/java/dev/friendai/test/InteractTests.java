@@ -505,6 +505,33 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void anOpenedVaultEjectsItsRealReward(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos vault = new BlockPos(8, 2, 8);
+        h.setBlock(vault, Blocks.VAULT);
+        GameTestSupport.onlinePlayer(h, "vault-reward-owner", 6, 2, 8, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 8, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.TRIAL_KEY, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.OpenVaultTask(h.absolutePos(vault));
+        task.start(context);
+        boolean[] opened = {false};
+        h.succeedWhen(() -> {
+            if (!opened[0]) {
+                if (task.tick(context) == TaskStatus.RUNNING) return;
+                h.assertTrue(task.resultSummary().contains("opened the vault"), task.resultSummary());
+                opened[0] = true;
+            }
+            BlockPos at = h.absolutePos(vault);
+            var reward = h.getLevel()
+                    .getEntitiesOfClass(
+                            net.minecraft.world.entity.item.ItemEntity.class,
+                            new net.minecraft.world.phys.AABB(at).inflate(4.0));
+            h.assertTrue(!reward.isEmpty(), "the opened vault should eject real reward items");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aVaultAlreadyInUseRefusesASecondKey(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
