@@ -110,6 +110,23 @@ public final class DeliveryEvidenceTests {
         h.succeed();
     }
 
+    /** Stock the owner acquired elsewhere is not a receipt of the companion's own hand-over. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anItemTheOwnerAcquiredElsewhereIsNotAHandover(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player =
+                GameTestSupport.onlinePlayer(h, "evidence-owner", 4, 2, 4, true).player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(player);
+        player.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG, 4));
+        long now = h.getLevel().getGameTime();
+        var facts = new CompanionGuardFacts(companion);
+        facts.refresh();
+        h.assertValueEqual(facts.handedOverItems("minecraft:oak_log", now), 0, "owner stock is not a handover");
+        h.assertValueEqual(companion.delivered().entries().size(), 0, "the companion delivered nothing");
+        h.succeed();
+    }
+
     /** After the goal that named a hand-over ends, the next write drops the evidence instead of keeping it. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void evidenceLeavesAfterItsLastReferenceEnds(GameTestHelper h) {

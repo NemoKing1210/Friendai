@@ -598,7 +598,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** A verified nearby danger can surface promptly, the same unchanged blocker does not keep interrupting, and a changed blocker that requires a decision is raised once. Direct questions still get an answer. Exercise the event sequence before and after reconnect and assert delivery and recipient without pinning the wording.
 
-- [ ] **298. Credit the owner's contribution to shared work.**
+- [x] **298. Credit the owner's contribution to shared work.**
 
   **Problem and files.** `engine/src/main/java/dev/friendai/agent/goal/GoalCoverage.java` checks requirements, and `src/main/java/dev/friendai/task/queue/CompanionGuardFacts.java` provides live world evidence. `src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java` already checks planned cells. A plan can outlast the world observations it was drafted from when the owner helps in parallel.
 

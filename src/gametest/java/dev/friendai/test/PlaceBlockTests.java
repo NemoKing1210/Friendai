@@ -6,6 +6,7 @@ import dev.friendai.features.construction.minecraft.task.PlaceBlockTask;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.TaskStatus;
+import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -45,6 +46,37 @@ public class PlaceBlockTests {
 
     private static String coords(BlockPos p) {
         return p.getX() + " " + p.getY() + " " + p.getZ();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void ownerPlacedCellIsCreditedWithoutDuplicateSpend(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.OAK_PLANKS, 4));
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        var blueprint = new dev.friendai.features.construction.blueprint.Blueprint(
+                "pair",
+                2,
+                1,
+                1,
+                List.of(
+                        new dev.friendai.features.construction.blueprint.BlockSpec(0, 0, 0, "minecraft:oak_planks"),
+                        new dev.friendai.features.construction.blueprint.BlockSpec(1, 0, 0, "minecraft:oak_planks")));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new dev.friendai.features.construction.minecraft.task.BuildTask(
+                        blueprint, origin, net.minecraft.world.level.block.Rotation.NONE, true, false),
+                "build_structure");
+        // The owner helps in parallel: the first planned cell is now correct before the companion reaches it.
+        h.getLevel().setBlock(origin, Blocks.OAK_PLANKS.defaultBlockState(), 3);
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertTrue(h.getBlockState(new BlockPos(5, 2, 5)).is(Blocks.OAK_PLANKS), "owner cell stays");
+            h.assertTrue(h.getBlockState(new BlockPos(6, 2, 5)).is(Blocks.OAK_PLANKS), "remaining cell built");
+            h.assertTrue(c.inventory().countItem(Items.OAK_PLANKS) >= 3, "the owner cell was not paid for again");
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
