@@ -2674,6 +2674,7 @@ public final class CompanionBrain {
                 history.memory.clear();
             }
             memory.clear();
+            pendingClarifications.clearAll();
         }
         streamInFlight = false;
         requestFuture = null;
