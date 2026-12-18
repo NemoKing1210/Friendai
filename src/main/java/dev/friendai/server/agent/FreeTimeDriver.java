@@ -791,7 +791,7 @@ public final class FreeTimeDriver {
         if (!state.on()) {
             // An idle start means the owner left the companion without work: they must have been here this run.
             // An owner's stop also means "stay idle": free time waits for a new order instead of starting itself.
-            if (wasOnlineThisRun(owner, online)
+            boolean startedIdle = wasOnlineThisRun(owner, online)
                     && !runner.stoppedByOrder()
                     && IdleStartPolicy.shouldStart(
                             state,
@@ -803,15 +803,27 @@ public final class FreeTimeDriver {
                             online,
                             nowMillis,
                             lastOwner,
-                            service.lastEndMillis(owner))) {
+                            service.lastEndMillis(owner));
+            if (startedIdle) {
                 service.start(owner, FreeTime.Origin.IDLE, "", nowMillis);
                 if (ServerRuntimeRegistry.find(server)
                         .map(runtime -> runtime.socialDirector().allowsRoutineSpeech(owner))
                         .orElse(true)) {
                     tell(owner, companion, UserMessage.of("friendai.freetime.idle_start"));
                 }
+                releaseWait(owner, bodyId, companion, state, "free time started", nowMillis);
+            } else {
+                String reason = !online
+                        ? "owner unavailable"
+                        : combat
+                                ? "in combat or paused"
+                                : runner.manualPause()
+                                        ? "held: the owner paused the work"
+                                        : runner.stoppedByOrder()
+                                                ? "stopped by owner"
+                                                : ownerGoalActive || runner.hasWork() ? "owner work active" : "idle";
+                noteWait(owner, bodyId, companion, state, reason, nowMillis);
             }
-            releaseWait(owner, bodyId, companion, state, "free time off", nowMillis);
             return;
         }
         if (runner.manualPause()) {
