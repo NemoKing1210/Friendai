@@ -466,7 +466,7 @@ The expedition systems follow-up starts at item 275. Items 275–277 set the can
 
   **Done when.** “The second version over there” without a matching target asks a clarifying question with zero model requests. Unrelated chatter, a home in another dimension and a NONE referent do not resolve it. Verified aim and a clear matching alternative still work.
 
-- [ ] **282. Show the owner what is stopping the approved job.**
+- [x] **282. Show the owner what is stopping the approved job.**
 
   **Problem and files.** `src/main/java/dev/friendai/server/net/SnapshotBuilder.java:123` exposes goal criteria and hold reason through the menu snapshot. `src/client/java/dev/friendai/client/ui/TasksTab.java:21` already displays task blockers. `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:1275` retains a typed planner failure for logs but reduces the fallback note to a code. At `:1732` a fallback with no actionable result or speakable answer can close without explaining the failure.
 
