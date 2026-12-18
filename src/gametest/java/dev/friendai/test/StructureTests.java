@@ -8,6 +8,7 @@ import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.construction.minecraft.task.SpecialStructureTask;
 import dev.friendai.features.construction.special.Offset;
 import dev.friendai.features.construction.special.SpecialStructure;
@@ -22,6 +23,7 @@ import dev.friendai.foundation.places.PlaceLimits;
 import dev.friendai.foundation.places.PlaceValues;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
+import dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.structure.StructureIndex;
 import dev.friendai.task.structure.StructureSite;
@@ -566,6 +568,105 @@ public class StructureTests {
             h.assertTrue(
                     reloaded.find("return portal", "minecraft:overworld").isPresent(),
                     "the return anchor should survive a save and reload");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_32, maxTicks = 12000)
+    public void obtainsFlintAndSteelFromScratchAndLightsADiscoveredPortal(GameTestHelper h) {
+        GameTestSupport.platform(h, 32);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 16, 2, 16);
+        UUID ownerId = owner(h, c);
+        for (int i = 0; i < 4; i++) {
+            BlockPos log = new BlockPos(4 + i * 2, 2, 10);
+            h.setBlock(log, Blocks.OAK_LOG);
+            h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(log)), "log visible at " + log);
+        }
+        for (int i = 0; i < 14; i++) {
+            BlockPos stone = new BlockPos(4 + i, 2, 6);
+            h.setBlock(stone, Blocks.STONE);
+            h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(stone)), "stone visible at " + stone);
+        }
+        for (int i = 0; i < 2; i++) {
+            BlockPos iron = new BlockPos(20 + i * 2, 2, 10);
+            BlockPos coal = new BlockPos(24 + i * 2, 2, 10);
+            h.setBlock(iron, Blocks.IRON_ORE);
+            h.setBlock(coal, Blocks.COAL_ORE);
+            h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(iron)), "iron ore visible");
+            h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(coal)), "coal ore visible");
+        }
+        h.setBlock(new BlockPos(16, 2, 12), Blocks.CHEST);
+        net.minecraft.world.Container chest = h.getLevel().getBlockEntity(h.absolutePos(new BlockPos(16, 2, 12)))
+                        instanceof net.minecraft.world.Container container
+                ? container
+                : null;
+        h.assertTrue(chest != null, "chest block entity");
+        chest.setItem(0, new ItemStack(Items.FLINT, 1));
+        chest.setChanged();
+        StructureSite site = new StructureSite(h.absolutePos(new BlockPos(24, 2, 22)), Rotation.NONE);
+        SpecialStructure portalStructure = structure("nether_portal");
+        for (var block : portalStructure.body().blocks()) {
+            h.getLevel()
+                    .setBlock(
+                            site.pos(portalStructure, new Offset(block.x(), block.y(), block.z())),
+                            Blocks.OBSIDIAN.defaultBlockState(),
+                            3);
+        }
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result, 1800);
+        runner.start(
+                new ObtainTask("minecraft:flint_and_steel", 1, true, false, new MinecraftObtainSubtaskFactory()),
+                "obtain_item");
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null || result.status == TaskStatus.RUNNING) return;
+            if (phase[0] == 0) {
+                h.assertTrue(result.status == TaskStatus.SUCCESS, "obtain " + result.status + " " + result.summary);
+                h.assertValueEqual(c.inventory().countItem(Items.FLINT_AND_STEEL), 1, "flint and steel crafted");
+                h.assertValueEqual(c.inventory().countItem(Items.OBSIDIAN), 0, "no obsidian was supplied");
+                h.assertValueEqual(chest.countItem(Items.FLINT), 0, "the flint left the chest");
+                int gathered = 0;
+                for (int i = 0; i < 4; i++) {
+                    if (!h.getBlockState(new BlockPos(4 + i * 2, 2, 10)).is(Blocks.OAK_LOG)) gathered++;
+                }
+                for (int i = 0; i < 14; i++) {
+                    if (!h.getBlockState(new BlockPos(4 + i, 2, 6)).is(Blocks.STONE)) gathered++;
+                }
+                for (int i = 0; i < 2; i++) {
+                    if (!h.getBlockState(new BlockPos(20 + i * 2, 2, 10)).is(Blocks.IRON_ORE)) gathered++;
+                    if (!h.getBlockState(new BlockPos(24 + i * 2, 2, 10)).is(Blocks.COAL_ORE)) gathered++;
+                }
+                h.assertTrue(gathered >= 8, "the supplies had to be gathered from the world, changed=" + gathered);
+                boolean worn = false;
+                for (int slot = 0; slot < c.inventory().getContainerSize(); slot++) {
+                    ItemStack stack = c.inventory().getItem(slot);
+                    if (stack.isDamageableItem() && stack.getDamageValue() > 0) worn = true;
+                }
+                h.assertTrue(worn, "a gathered tool should show its actual wear");
+                result.status = null;
+                result.summary = "";
+                phase[0] = 1;
+                runner.start(task(h, "nether_portal", 24, 2, 22), "build_special");
+                return;
+            }
+            if (phase[0] == 1) {
+                h.assertTrue(result.status == TaskStatus.SUCCESS, "light " + result.status + " " + result.summary);
+                h.assertTrue(h.getBlockState(new BlockPos(25, 3, 22)).is(Blocks.NETHER_PORTAL), "portal should be lit");
+                result.status = null;
+                result.summary = "";
+                phase[0] = 2;
+                runner.start(new TravelThroughPortalTask("the_nether"), "travel_through_portal");
+                return;
+            }
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "travel " + result.status + " " + result.summary);
+            CompanionEntity arrived =
+                    CompanionManager.get(h.getLevel().getServer()).find(ownerId).orElse(null);
+            h.assertTrue(arrived != null, "the arriving body should be indexed for its owner");
+            h.assertTrue(
+                    arrived.level().dimension().identifier().toString().equals("minecraft:the_nether"),
+                    "arrived in " + arrived.level().dimension().identifier());
+            h.assertValueEqual(
+                    arrived.inventory().countItem(Items.OBSIDIAN), 0, "the portal was lit from the ruined frame");
         });
     }
 
