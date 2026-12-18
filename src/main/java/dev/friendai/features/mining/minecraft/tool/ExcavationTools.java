@@ -1,5 +1,6 @@
 package dev.friendai.features.mining.minecraft.tool;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
@@ -75,7 +76,79 @@ public final class ExcavationTools implements FeatureToolContributor {
                         metadata())
                 // Cells may already be broken and drops taken before the save, so a reload asks the owner.
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS)
-                .withCheckpoint("excavate", ExcavationCheckpoints::excavate));
+                .withCheckpoint("excavate", ExcavationCheckpoints::excavate)
+                .withNormalizer(ExcavationTools::normalize));
+    }
+
+    /**
+     * Rejects shape-dependent arguments a plain JSON schema cannot express, so plan admission and direct calls report
+     * the missing field or orientation rule before a task is created.
+     */
+    static JsonObject normalize(JsonObject args) {
+        if (args == null) return null;
+        JsonElement shapeElement = args.get("shape");
+        if (shapeElement == null
+                || shapeElement.isJsonNull()
+                || !shapeElement.isJsonPrimitive()
+                || !shapeElement.getAsJsonPrimitive().isString()) {
+            return args;
+        }
+        ExcavationShape shape =
+                ExcavationShape.parse(shapeElement.getAsString()).orElse(null);
+        if (shape == null) return args;
+        String name = shape.name().toLowerCase(java.util.Locale.ROOT);
+        boolean hasBox = present(args, "box");
+        boolean hasRun = present(args, "run");
+        boolean hasStart = present(args, "start");
+        if (shape == ExcavationShape.BOX) {
+            if (hasRun || hasStart) {
+                throw new IllegalArgumentException("run and start do not apply to a box; give its two corners");
+            }
+            if (!hasBox) {
+                throw new IllegalArgumentException("a box needs the box object with x1,y1,z1 and x2,y2,z2");
+            }
+            return args;
+        }
+        if (hasBox) {
+            throw new IllegalArgumentException(
+                    "a box object does not apply to " + name + "; give run and start instead");
+        }
+        if (!hasRun) {
+            throw new IllegalArgumentException("give run with direction and length for a " + name);
+        }
+        JsonElement runElement = args.get("run");
+        if (!runElement.isJsonObject()) return args;
+        JsonObject run = runElement.getAsJsonObject();
+        JsonElement directionElement = run.get("direction");
+        if (directionElement == null || directionElement.isJsonNull()) {
+            if (shape != ExcavationShape.SHAFT) {
+                throw new IllegalArgumentException(
+                        "give run.direction for a " + name + " (north, south, east, or west)");
+            }
+        } else if (directionElement.isJsonPrimitive()
+                && directionElement.getAsJsonPrimitive().isString()) {
+            ExcavationDirection direction =
+                    ExcavationDirection.parse(directionElement.getAsString()).orElse(null);
+            if (direction != null) {
+                if (shape == ExcavationShape.SHAFT && direction.horizontal()) {
+                    throw new IllegalArgumentException(
+                            "a shaft needs a vertical direction (down or up), not " + directionElement.getAsString());
+                }
+                if (shape != ExcavationShape.SHAFT && !direction.horizontal()) {
+                    throw new IllegalArgumentException("a " + name
+                            + " needs a horizontal direction (north, south, east, or west), not "
+                            + directionElement.getAsString());
+                }
+            }
+        }
+        if (!present(run, "length")) {
+            throw new IllegalArgumentException("give run.length for a " + name);
+        }
+        return args;
+    }
+
+    private static boolean present(JsonObject args, String field) {
+        return args.has(field) && !args.get(field).isJsonNull();
     }
 
     private static JsonObject schema() {
@@ -219,11 +292,23 @@ public final class ExcavationTools implements FeatureToolContributor {
                         ? ExcavationDirection.parse(run.get("direction").getAsString())
                                 .orElseThrow(() -> new IllegalArgumentException("unknown direction"))
                         : shape == ExcavationShape.SHAFT ? ExcavationDirection.DOWN : null;
+        String name = shape.name().toLowerCase(java.util.Locale.ROOT);
         if (direction == null) {
-            throw new IllegalArgumentException(
-                    "give direction for a " + shape.name().toLowerCase());
+            throw new IllegalArgumentException("give run.direction for a " + name + " (north, south, east, or west)");
         }
-        int length = requiredInt(run, "length");
+        if (shape == ExcavationShape.SHAFT && direction.horizontal()) {
+            throw new IllegalArgumentException("a shaft needs a vertical direction (down or up), not "
+                    + run.get("direction").getAsString());
+        }
+        if (shape != ExcavationShape.SHAFT && !direction.horizontal()) {
+            throw new IllegalArgumentException("a " + name
+                    + " needs a horizontal direction (north, south, east, or west), not "
+                    + run.get("direction").getAsString());
+        }
+        if (!present(run, "length")) {
+            throw new IllegalArgumentException("give run.length for a " + name);
+        }
+        int length = run.get("length").getAsInt();
         int width = intArg(run, "width", 1);
         int height = intArg(run, "height", 2);
         BlockPos origin = NearResolver.resolve(places, c, caller, start).pos();

@@ -20,6 +20,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Excavation plans are checked when queued: a missing run or a straight-down stair is refused at once with an error naming the missing field or the direction a stair or shaft needs.
 - Searching for a craftable block now accepts the source block it actually finds: an exploration step planned for cobblestone is credited when its search reveals stone.
 - Portal trips now remember the portal on the far side, find it again after walking away or reloading and refuse an encased exit instead of arriving trapped.
 - A hunt order no longer gives up after two unlucky kills that dropped nothing: the companion keeps hunting within its normal limits and still takes the real drops.
