@@ -24,6 +24,8 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
 import dev.friendai.features.inventory.DeliveredLedger;
+import dev.friendai.features.mining.minecraft.task.MineBlockAtTask;
+import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.foundation.companion.CompanionId;
@@ -35,6 +37,7 @@ import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.testutil.RecordingSpeaker;
+import dev.friendai.world.block.BlockMatcher;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -673,6 +676,45 @@ public class CompanionSiblingTests {
                 cleared[0] = true;
             }
             h.assertTrue(cleared[0], "one follower should step aside so the pair can clear the passage");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void twoCompanionsPickSeparateNearbyMineTargets(GameTestHelper h) {
+        int floor = 110;
+        Pair pair = twoCompanions(h, floor);
+        BlockPos firstBlock = h.absolutePos(new BlockPos(8, floor + 1, 4));
+        BlockPos secondBlock = h.absolutePos(new BlockPos(8, floor + 1, 7));
+        h.setBlock(new BlockPos(8, floor + 1, 4), Blocks.DIRT);
+        h.setBlock(new BlockPos(8, floor + 1, 7), Blocks.DIRT);
+        h.assertTrue(GameTestSupport.observeVisible(h, pair.first(), firstBlock), "first dirt block visible");
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, pair.second(), firstBlock), "first dirt block visible to sibling");
+        h.assertTrue(GameTestSupport.observeVisible(h, pair.first(), secondBlock), "second dirt block visible");
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, pair.second(), secondBlock), "second dirt block visible to sibling");
+        pair.first().executionCoordinator().start(new MineBlockAtTask(firstBlock, false, 1, false), "mine_block_at");
+        pair.first().executionCoordinator().tick();
+        pair.second()
+                .executionCoordinator()
+                .start(new MineBlocksTask(BlockMatcher.parse("minecraft:dirt").orElseThrow(), 1, 16), "mine_blocks");
+        h.succeedWhen(() -> {
+            pair.second().executionCoordinator().tick();
+            var targets =
+                    pair.second().executionCoordinator().current().orElseThrow().debugTargets();
+            if (targets.isEmpty()) return;
+            h.assertTrue(
+                    targets.stream()
+                            .noneMatch(t -> t.x() == firstBlock.getX()
+                                    && t.y() == firstBlock.getY()
+                                    && t.z() == firstBlock.getZ()),
+                    "the second companion chose the sibling's block: " + targets);
+            h.assertTrue(
+                    targets.stream()
+                            .anyMatch(t -> t.x() == secondBlock.getX()
+                                    && t.y() == secondBlock.getY()
+                                    && t.z() == secondBlock.getZ()),
+                    "the second companion should choose the other nearby dirt block: " + targets);
         });
     }
 
