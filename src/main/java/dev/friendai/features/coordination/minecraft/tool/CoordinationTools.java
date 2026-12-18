@@ -309,13 +309,12 @@ public final class CoordinationTools implements FeatureToolContributor {
         Context context = context(companion);
         if (context.error != null) return ToolResult.error(context.error);
         long planId = args.get("plan").getAsLong();
-        if (access.companion(context.owner).isEmpty()) {
-            return ToolResult.error("I don't have a companion to plan for");
-        }
         String reason = args.has("reason") && !args.get("reason").isJsonNull()
                 ? args.get("reason").getAsString()
                 : "";
-        access.requestReplan(context.owner, planId, reason);
+        if (!access.requestReplan(companion, planId, reason)) {
+            return ToolResult.error("plan #" + planId + " is not queued on this companion; no replan was requested");
+        }
         return ToolResult.ok("A different approach was requested for the unfinished work.");
     }
 

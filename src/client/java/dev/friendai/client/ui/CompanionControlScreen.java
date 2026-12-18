@@ -143,18 +143,10 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
                 CompanionRequests.skills("close", "{}");
             }
             case PLACES -> CompanionRequests.send(new PlaceRequest.Close());
-            case TRADERS ->
-                CompanionRequests.trade(
-                        TradeAction.CLOSE,
-                        viewState
-                                .tradeView()
-                                .map(view -> view.queryId().toString())
-                                .orElse("00000000-0000-0000-0000-000000000000"),
-                        "",
-                        "{}",
-                        0,
-                        0,
-                        "");
+            case TRADERS -> {
+                StatefulMenuTab tab = pages.tabs.get(Page.TRADERS);
+                if (tab instanceof TradersTab traders) traders.close();
+            }
             case SKILLS -> CompanionRequests.skills("close", "{}");
             default -> {}
         }

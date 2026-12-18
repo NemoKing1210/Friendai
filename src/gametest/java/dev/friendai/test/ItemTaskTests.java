@@ -10,6 +10,7 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.inventory.minecraft.task.DropItemsTask;
 import dev.friendai.features.inventory.minecraft.task.GiveItemsTask;
 import dev.friendai.features.inventory.minecraft.task.PickupItemsTask;
+import dev.friendai.features.inventory.minecraft.task.ThrowItemTask;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.TaskStatus;
@@ -834,5 +835,82 @@ public class ItemTaskTests {
                             .sum();
             h.assertTrue(onGround == 5, "on the ground " + onGround);
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void refusedDropInsertionRestoresExactStacksAndReportsPartialOrFailure(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.WOOL.white(), 2));
+        c.inventory().addItem(new ItemStack(Items.WOOL.lime(), 3));
+        Result partial = new Result();
+        ExecutionCoordinator partialRunner = runner(c, partial);
+        ItemMatcher wool = ItemMatcher.parse("#minecraft:wool").orElseThrow();
+        int[] attempts = {0};
+        partialRunner.start(
+                new DropItemsTask(wool, 4, (level, entity) -> {
+                    attempts[0]++;
+                    return attempts[0] == 1 ? false : level.addFreshEntity(entity);
+                }),
+                "drop_items");
+        partialRunner.tick();
+        h.assertTrue(partial.status == TaskStatus.SUCCESS, "partial drop still reports measured success");
+        h.assertTrue(partial.summary.contains("could not drop 2"), "summary was " + partial.summary);
+        h.assertValueEqual(c.inventory().countItem(Items.WOOL.white()), 2, "rejected white wool returned");
+        h.assertValueEqual(c.inventory().countItem(Items.WOOL.lime()), 1, "accepted lime wool left inventory");
+        int onGround =
+                h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(c.blockPosition()).inflate(2)).stream()
+                        .filter(e -> e.getItem().is(Items.WOOL.lime()))
+                        .mapToInt(e -> e.getItem().getCount())
+                        .sum();
+        h.assertValueEqual(onGround, 2, "only accepted insertion exists in the world");
+
+        Result rejected = new Result();
+        ExecutionCoordinator rejectedRunner = runner(c, rejected);
+        rejectedRunner.start(new DropItemsTask(wool, 4, (level, entity) -> false), "drop_items");
+        rejectedRunner.tick();
+        h.assertTrue(rejected.status == TaskStatus.FAILED, "all refused drops fail");
+        h.assertValueEqual(c.inventory().countItem(Items.WOOL.white()), 2, "white stock preserved");
+        h.assertValueEqual(c.inventory().countItem(Items.WOOL.lime()), 1, "lime stock preserved");
+        h.assertTrue(rejected.receipt.isPresent(), "refusal still carries a measured receipt");
+        h.assertValueEqual(rejected.receipt.orElseThrow().reasonCode(), "insertion_refused", "typed refusal cause");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void refusedThrowInsertionKeepsTossDirectionAndRestoresOnlyRejectedStacks(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.APPLE, 1));
+        c.inventory().addItem(new ItemStack(Items.BREAD, 2));
+        Result partial = new Result();
+        ExecutionCoordinator partialRunner = runner(c, partial);
+        ItemMatcher food = ItemMatcher.parse("minecraft:apple").orElseThrow();
+        partialRunner.start(new ThrowItemTask(food, 1, null, ""), "throw_item");
+        partialRunner.tick();
+        h.assertTrue(partial.status == TaskStatus.SUCCESS, "ordinary throw works");
+
+        Result refused = new Result();
+        ExecutionCoordinator refusedRunner = runner(c, refused);
+        refusedRunner.start(
+                new ThrowItemTask(
+                        ItemMatcher.parse("minecraft:bread").orElseThrow(),
+                        1,
+                        null,
+                        "",
+                        null,
+                        (level, entity) -> false),
+                "throw_item");
+        refusedRunner.tick();
+        h.assertTrue(refused.status == TaskStatus.FAILED, "rejected throw fails honestly");
+        h.assertValueEqual(c.inventory().countItem(Items.BREAD), 2, "rejected throw returns exact stack");
+        h.assertTrue(refused.summary.contains("returned 1"), "summary was " + refused.summary);
+        int breadOnGround =
+                h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(c.blockPosition()).inflate(3)).stream()
+                        .filter(e -> e.getItem().is(Items.BREAD))
+                        .mapToInt(e -> e.getItem().getCount())
+                        .sum();
+        h.assertValueEqual(breadOnGround, 0, "no phantom bread entity was spawned");
+        h.succeed();
     }
 }

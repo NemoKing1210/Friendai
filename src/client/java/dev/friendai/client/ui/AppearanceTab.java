@@ -1,7 +1,9 @@
 package dev.friendai.client.ui;
 
 import dev.friendai.client.FriendaiClient;
+import dev.friendai.client.skin.SkinCache;
 import dev.friendai.client.skin.SkinSources;
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.presentation.companion.CompanionSnapshot;
@@ -29,9 +31,32 @@ final class AppearanceTab extends StatefulMenuTab {
     private static final int TIGHT_HEADING = 10;
     private static final String SKIN_SITE = "https://www.minecraftskins.com/";
 
+    /** How long an optimistic shape upload waits for the synced authoritative model before it is treated as lost. */
+    private static final long SHAPE_CONFIRM_NANOS = 2_000_000_000L;
+
+    /** One model-shape edit in flight; its displayed state comes from the synced entity, never from this flag. */
+    private static final class ShapeEdit {
+        final ClientSessionId session;
+        final CompanionId target;
+        final String hash;
+        final boolean desired;
+        boolean sent;
+        long deadlineNanos;
+
+        ShapeEdit(ClientSessionId session, CompanionId target, String hash, boolean desired) {
+            this.session = session;
+            this.target = target;
+            this.hash = hash;
+            this.desired = desired;
+            this.deadlineNanos = System.nanoTime() + SHAPE_CONFIRM_NANOS;
+        }
+    }
+
     // Kept across tab switches and screen rebuilds.
     private boolean slim;
     private byte[] lastPng;
+    private CompanionId lastPngTarget;
+    private ShapeEdit pendingShape;
     private Component status = Component.empty();
     private int statusColor = Ui.DIM;
     private String nameText = "";
@@ -217,6 +242,8 @@ final class AppearanceTab extends StatefulMenuTab {
             slim = outcome.picked().slim();
         }
         lastPng = outcome.picked().png();
+        lastPngTarget = target;
+        pendingShape = null;
         if (!CompanionRequests.uploadSkin(session, lastPng, slim)) {
             say(Component.translatable("friendai.menu.appearance.connection_changed"), Ui.BAD);
             return;
@@ -225,17 +252,165 @@ final class AppearanceTab extends StatefulMenuTab {
     }
 
     private void setSlim(boolean value) {
-        slim = value;
-        if (lastPng != null) {
-            CompanionRequests.uploadSkin(FriendaiClient.runtime().sessionId(), lastPng, slim);
+        CompanionId target = selectedCompanion();
+        ClientSessionId session = FriendaiClient.runtime().sessionId();
+        CompanionEntity body = selectedBody(target);
+        byte[] picked = lastPng != null && Objects.equals(lastPngTarget, target) ? lastPng : null;
+        if (picked != null) {
+            sendShape(session, target, picked, value, null, body);
+            return;
         }
+        String hash = body == null || body.getSkinHash() == null ? "" : body.getSkinHash();
+        if (hash.isEmpty()) {
+            // No custom image yet: this chooses the model shape used by the next picked image.
+            pendingShape = null;
+            slim = value;
+            return;
+        }
+        if (body.isSlimSkin() == value) {
+            pendingShape = null;
+            slim = value;
+            return;
+        }
+        byte[] canonical = SkinCache.canonicalPng(hash);
+        if (canonical != null) {
+            if (sendShape(session, target, canonical, value, hash, body)) return;
+            return;
+        }
+        if (session == null) {
+            say(Component.translatable("friendai.menu.appearance.connection_changed"), Ui.BAD);
+            return;
+        }
+        // The canonical PNG is not in the bounded working set yet: request it and upload as soon as it arrives.
+        pendingShape = new ShapeEdit(session, target, hash, value);
+        say(Component.translatable("friendai.menu.appearance.working"), Ui.DIM);
+        SkinCache.textureFor(hash);
+    }
+
+    /**
+     * Uploads a model-shape change with the exact canonical image bytes and revalidates the session, selected body
+     * and expected skin hash immediately before sending. The entity's synced slim flag confirms the result; a stale
+     * or rejected request is never folded into the displayed shape.
+     */
+    private boolean sendShape(
+            ClientSessionId session,
+            CompanionId target,
+            byte[] png,
+            boolean value,
+            String expectedHash,
+            CompanionEntity expectedBody) {
+        if (session == null
+                || !Objects.equals(session, FriendaiClient.runtime().sessionId())
+                || !Objects.equals(target, selectedCompanion())
+                || state.companionSelectionPending()) {
+            pendingShape = null;
+            say(Component.translatable("friendai.menu.appearance.connection_changed"), Ui.BAD);
+            return false;
+        }
+        CompanionEntity body = selectedBody(target);
+        if (expectedHash != null
+                && (body == null
+                        || body != expectedBody
+                        || !expectedHash.equals(body.getSkinHash())
+                        || body.isSlimSkin() == value)) {
+            pendingShape = null;
+            say(Component.translatable("friendai.menu.appearance.connection_changed"), Ui.BAD);
+            return false;
+        }
+        if (!CompanionRequests.uploadSkin(session, png, value)) {
+            pendingShape = null;
+            say(Component.translatable("friendai.menu.appearance.connection_changed"), Ui.BAD);
+            return false;
+        }
+        pendingShape = new ShapeEdit(session, target, expectedHash, value);
+        pendingShape.sent = true;
+        say(Component.translatable("friendai.menu.appearance.applied"), Ui.GOOD);
+        return true;
     }
 
     private void resetSkin() {
         lastPng = null;
+        lastPngTarget = null;
+        pendingShape = null;
         slim = false;
         CompanionRequests.uploadSkin(new byte[0], false);
         say(Component.translatable("friendai.menu.appearance.reset_done"), Ui.GOOD);
+    }
+
+    /** The client-side synced body for the selected companion, when it is loaded and owned by this player. */
+    private CompanionEntity selectedBody(CompanionId target) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null || minecraft.player == null) return null;
+        String owner = minecraft.player.getUUID().toString();
+        CompanionEntity only = null;
+        for (var entity : minecraft.level.entitiesForRendering()) {
+            if (!(entity instanceof CompanionEntity companion) || !owner.equals(companion.syncedOwner())) continue;
+            if (target != null) {
+                if (companion.companionId().filter(target::equals).isPresent()) return companion;
+            } else {
+                if (only != null) return null;
+                only = companion;
+            }
+        }
+        return target == null ? only : null;
+    }
+
+    private void syncShape(CompanionId target, CompanionEntity body) {
+        long now = System.nanoTime();
+        if (pendingShape != null) {
+            ShapeEdit edit = pendingShape;
+            if (!Objects.equals(edit.session, FriendaiClient.runtime().sessionId())
+                    || !Objects.equals(edit.target, target)
+                    || state.companionSelectionPending()) {
+                pendingShape = null;
+            } else if (!edit.sent) {
+                if (body == null || !edit.hash.equals(body.getSkinHash()) || body.isSlimSkin() == edit.desired) {
+                    pendingShape = null;
+                } else if (now >= edit.deadlineNanos) {
+                    pendingShape = null;
+                } else {
+                    byte[] canonical = SkinCache.canonicalPng(edit.hash);
+                    if (canonical == null) {
+                        SkinCache.textureFor(edit.hash);
+                    } else if (Objects.equals(edit.target, selectedCompanion())
+                            && Objects.equals(
+                                    edit.session, FriendaiClient.runtime().sessionId())
+                            && !state.companionSelectionPending()
+                            && selectedBody(edit.target) == body
+                            && edit.hash.equals(body.getSkinHash())
+                            && body.isSlimSkin() != edit.desired) {
+                        if (CompanionRequests.uploadSkin(edit.session, canonical, edit.desired)) {
+                            edit.sent = true;
+                            edit.deadlineNanos = now + SHAPE_CONFIRM_NANOS;
+                            say(Component.translatable("friendai.menu.appearance.applied"), Ui.GOOD);
+                        } else {
+                            pendingShape = null;
+                            say(Component.translatable("friendai.menu.appearance.connection_changed"), Ui.BAD);
+                        }
+                    } else {
+                        pendingShape = null;
+                    }
+                }
+            } else if (body == null
+                    || (edit.hash != null
+                            && !edit.hash.equals(body.getSkinHash())
+                            && body.isSlimSkin() != edit.desired)) {
+                pendingShape = null;
+            } else if (body.isSlimSkin() == edit.desired) {
+                pendingShape = null;
+            } else if (now >= edit.deadlineNanos) {
+                // No synced confirmation arrived: the server rejected or missed the edit; show what it still has.
+                pendingShape = null;
+            }
+        }
+        if (pendingShape == null && body != null) {
+            String hash = body.getSkinHash();
+            if (hash != null && !hash.isEmpty()) {
+                slim = body.isSlimSkin();
+            } else if (lastPng == null) {
+                slim = false;
+            }
+        }
     }
 
     private void say(Component message, int color) {
@@ -245,6 +420,12 @@ final class AppearanceTab extends StatefulMenuTab {
 
     @Override
     public void tick() {
+        CompanionId selected = selectedCompanion();
+        if (lastPng != null && !Objects.equals(lastPngTarget, selected)) {
+            lastPng = null;
+            lastPngTarget = null;
+        }
+        syncShape(selected, selectedBody(selected));
         boolean present = state.snapshot().map(CompanionSnapshot::present).orElse(false);
         boolean connected = CompanionRequests.serverSupported() && !state.isStale() && present;
         boolean skins = connected && CompanionRequests.skinsSupported();

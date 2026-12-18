@@ -4,7 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.friendai.FriendaiMod;
 import dev.friendai.agent.autonomy.ShiftPolicy;
-import dev.friendai.agent.autonomy.ShiftStopWhen;
 import dev.friendai.agent.routine.Routine;
 import dev.friendai.agent.routine.Routine.IntervalTrigger;
 import dev.friendai.agent.routine.Routine.Outcome;
@@ -25,6 +24,7 @@ import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.QueueParser;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.execution.tools.QueueTools;
@@ -100,11 +100,12 @@ public final class RoutineDriver {
     public void tick() {
         long now = gameTime();
         long dayTime = dayTime();
+        java.util.LinkedHashSet<UUID> owners = new java.util.LinkedHashSet<>();
         for (CompanionEntity companion : CompanionManager.get(server).all()) {
             UUID owner = companion.ownerUuid();
-            if (owner == null) {
-                continue;
-            }
+            if (owner != null) owners.add(owner);
+        }
+        for (UUID owner : owners) {
             tick(owner, now, dayTime);
         }
     }
@@ -118,13 +119,57 @@ public final class RoutineDriver {
     }
 
     private void tick(UUID owner, long now, long dayTime) {
-        CompanionManager.get(server).find(owner).ifPresent(companion -> {
-            try {
-                evaluate(owner, companion, now, dayTime);
-            } catch (RuntimeException failure) {
-                FriendaiMod.LOGGER.warn("Routine failed for {}", owner, failure);
-            }
-        });
+        Routine routine = routines.state(owner).orElse(null);
+        if (routine == null) {
+            pausedSaid.remove(owner);
+            return;
+        }
+        CompanionEntity companion = evaluationBody(owner, routine);
+        if (companion == null) {
+            return;
+        }
+        try {
+            evaluate(owner, companion, now, dayTime);
+        } catch (RuntimeException failure) {
+            FriendaiMod.LOGGER.warn("Routine failed for {}", owner, failure);
+        }
+    }
+
+    /**
+     * The body this routine belongs to: its running worker when scoped, otherwise the primary for a new occurrence.
+     * A legacy RUNNING record without a worker adopts the unique body whose queue or archives hold its verified
+     * occurrence, never a sibling chosen by a bare local plan number.
+     */
+    private CompanionEntity evaluationBody(UUID owner, Routine routine) {
+        CompanionManager manager = CompanionManager.get(server);
+        if (routine.companion() != null) {
+            CompanionEntity scoped = manager.findById(routine.companion())
+                    .filter(body -> owner.equals(body.ownerUuid()))
+                    .orElse(null);
+            if (scoped != null) return scoped;
+            if (routine.lastOutcome() == Outcome.RUNNING) return null;
+            return manager.find(owner).orElse(null);
+        }
+        if (routine.lastOutcome() == Outcome.RUNNING) {
+            List<CompanionEntity> holders = manager.loadedForOwner(owner).stream()
+                    .filter(body -> holdsOccurrence(body, routine, true))
+                    .limit(2)
+                    .toList();
+            if (holders.size() == 1) return holders.getFirst();
+            return manager.find(owner).orElse(null);
+        }
+        return manager.find(owner).orElse(null);
+    }
+
+    private static boolean holdsOccurrence(CompanionEntity body, Routine routine, boolean alreadyRunning) {
+        var queue = body.executionCoordinator().queue();
+        for (PlanRecord plan : queue.plans()) {
+            if (matchesOccurrence(plan.goal(), routine, alreadyRunning)) return true;
+        }
+        for (PlanArchive archive : queue.archives()) {
+            if (matchesOccurrence(archive.goal(), routine, alreadyRunning)) return true;
+        }
+        return false;
     }
 
     private void evaluate(UUID owner, CompanionEntity companion, long now, long dayTime) {
@@ -175,13 +220,16 @@ public final class RoutineDriver {
         }
         var freeTime = brains.freeTime();
         if (freeTime.state(owner).on()) {
-            var shift = freeTime.state(owner).shift();
-            if (shift != null && !ShiftPolicy.cancelsRunningShift(shift.need())) {
-                // The routine outranks autonomous work, but never a safety reflex.
-                freeTime.stop(owner, "a routine is due", ShiftStopWhen.WORK_CONFLICTS);
-                return;
-            }
+            var shift = freeTime.state(owner).shiftFor(companion.companionId().orElse(null));
             if (shift != null) {
+                if (ShiftPolicy.cancelsRunningShift(shift.need())) {
+                    // A safety reflex on the same worker is never stopped by a routine.
+                    return;
+                }
+                // Only this worker's non-safety shift yields; sibling shifts and safety work continue.
+                if (freeTime.yieldForRoutine(companion, "a routine is due")) {
+                    return;
+                }
                 return;
             }
         }
@@ -203,12 +251,13 @@ public final class RoutineDriver {
                 continue;
             }
             PlanStatus status = companion.executionCoordinator().queue().planStatus(plan.id());
+            CompanionId worker = companion.companionId().orElse(null);
             if (status == PlanStatus.ACTIVE || status == PlanStatus.NEEDS_DECISION) {
                 routines.save(
                         owner,
                         alreadyRunning
                                 ? routine.withPlan(plan.id())
-                                : routine.started(now, next(routine, now, dayTime()), plan.id()));
+                                : routine.started(now, next(routine, now, dayTime()), plan.id(), worker));
                 return true;
             }
             // A settled occurrence found for a record that never dispatched it was not counted at dispatch: it
@@ -216,7 +265,7 @@ public final class RoutineDriver {
             finish(
                     owner,
                     companion,
-                    alreadyRunning ? routine : routine.started(now, next(routine, now, dayTime()), plan.id()),
+                    alreadyRunning ? routine : routine.started(now, next(routine, now, dayTime()), plan.id(), worker),
                     status == PlanStatus.DONE,
                     "plan #" + plan.id() + " " + status);
             return true;
@@ -225,11 +274,14 @@ public final class RoutineDriver {
             if (!matchesOccurrence(archive.goal(), routine, alreadyRunning)) {
                 continue;
             }
+            CompanionId worker = companion.companionId().orElse(null);
             // A recovered archived occurrence still consumes one run from the run cap, once.
             finish(
                     owner,
                     companion,
-                    alreadyRunning ? routine : routine.started(now, next(routine, now, dayTime()), archive.id()),
+                    alreadyRunning
+                            ? routine
+                            : routine.started(now, next(routine, now, dayTime()), archive.id(), worker),
                     archive.success(),
                     archive.summary());
             return true;
@@ -245,6 +297,9 @@ public final class RoutineDriver {
     private static boolean matchesOccurrence(String goal, Routine routine, boolean alreadyRunning) {
         if (goal == null) {
             return false;
+        }
+        if (alreadyRunning && !routine.occurrenceGoal().isEmpty()) {
+            return goal.equals(routine.occurrenceGoal());
         }
         if (routine.trigger() instanceof Routine.PhaseTrigger) {
             // A running occurrence queued its plan for the day before the record's own next due day.
@@ -281,8 +336,9 @@ public final class RoutineDriver {
         var queue = companion.executionCoordinator().queue();
         Optional<PlanRecord> plan = queue.plan(planId);
         if (plan.isEmpty()) {
-            Optional<PlanArchive> archive =
-                    queue.archives().stream().filter(a -> a.id() == planId).findFirst();
+            Optional<PlanArchive> archive = queue.archives().stream()
+                    .filter(a -> a.id() == planId && matchesOccurrence(a.goal(), routine, true))
+                    .findFirst();
             if (archive.isPresent()) {
                 finish(
                         owner,
@@ -290,9 +346,18 @@ public final class RoutineDriver {
                         routine,
                         archive.get().success(),
                         archive.get().summary());
+            } else if (queue.archives().stream().anyMatch(a -> a.id() == planId)) {
+                interrupt(owner, companion, routine, "the recorded plan is not this occurrence");
             } else {
                 interrupt(owner, companion, routine, "the plan is gone");
             }
+            return true;
+        }
+        if (!matchesOccurrence(plan.get().goal(), routine, true)) {
+            if (adoptOrFinishExisting(owner, companion, routine, gameTime(), true)) {
+                return true;
+            }
+            interrupt(owner, companion, routine, "the recorded plan is not this occurrence");
             return true;
         }
         PlanStatus status = queue.planStatus(planId);
@@ -394,7 +459,7 @@ public final class RoutineDriver {
 
     private void dispatch(UUID owner, CompanionEntity companion, Routine routine, long now) {
         RoutineSchedule.Next next = next(routine, now, dayTime());
-        Routine running = routine.started(now, next, 0);
+        Routine running = routine.started(now, next, 0, companion.companionId().orElse(null));
         // Save the intent first: a crash after this line becomes INTERRUPTED, never a replay.
         routines.save(owner, running);
         ToolResult result = QueueTools.addPlan(
@@ -439,6 +504,29 @@ public final class RoutineDriver {
         args.addProperty("on_failure", "stop_plan");
         args.addProperty("time_limit_min", 0);
         return args;
+    }
+
+    /** The body that admitted the running occurrence; legacy records use a unique verified holder, never a guess. */
+    private CompanionEntity cancelWorker(UUID owner, CompanionEntity addressed, Routine routine) {
+        CompanionManager manager = CompanionManager.get(server);
+        if (routine.companion() != null) {
+            return manager.findById(routine.companion())
+                    .filter(body -> owner.equals(body.ownerUuid()))
+                    .orElse(null);
+        }
+        if (routine.occurrenceGoal().isEmpty() && routine.lastPlanId() > 0) {
+            List<CompanionEntity> holders = manager.loadedForOwner(owner).stream()
+                    .filter(body -> {
+                        var queue = body.executionCoordinator().queue();
+                        long planId = routine.lastPlanId();
+                        return queue.plan(planId).isPresent()
+                                || queue.archives().stream().anyMatch(a -> a.id() == planId);
+                    })
+                    .limit(2)
+                    .toList();
+            return holders.size() == 1 ? holders.getFirst() : null;
+        }
+        return manager.loadedForOwner(owner).contains(addressed) ? addressed : null;
     }
 
     private void report(UUID owner, CompanionEntity companion, UserMessage message) {
@@ -553,7 +641,19 @@ public final class RoutineDriver {
             return ToolResult.error("the routine is named " + routine.name());
         }
         if (routine.lastPlanId() > 0) {
-            companion.executionCoordinator().cancelPlan(routine.lastPlanId(), "routine cancelled");
+            CompanionEntity worker = cancelWorker(owner, companion, routine);
+            if (worker != null) {
+                var queue = worker.executionCoordinator().queue();
+                long planId = routine.lastPlanId();
+                boolean matches = queue.plan(planId)
+                        .map(plan -> matchesOccurrence(plan.goal(), routine, true))
+                        .orElseGet(() -> queue.archives().stream()
+                                .anyMatch(archive ->
+                                        archive.id() == planId && matchesOccurrence(archive.goal(), routine, true)));
+                if (matches) {
+                    worker.executionCoordinator().cancelPlan(planId, "routine cancelled");
+                }
+            }
         }
         try {
             routines.clear(owner);

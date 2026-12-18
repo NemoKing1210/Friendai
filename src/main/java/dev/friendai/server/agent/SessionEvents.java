@@ -142,7 +142,7 @@ final class SessionEvents {
             var owning = planId == 0
                     ? null
                     : board.all().stream()
-                            .filter(goal -> goal.planId() == planId)
+                            .filter(goal -> CompanionSessions.goalMatchesPlan(owner, goal, planId, companion))
                             .findFirst()
                             .orElse(null);
             List<Criterion> criteria = owning == null ? List.of() : owning.criteria();

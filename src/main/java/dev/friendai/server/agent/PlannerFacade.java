@@ -371,7 +371,8 @@ final class PlannerFacade {
         }
 
         private boolean hasLinkedGoal(long planId) {
-            return goals.board(owner).all().stream().anyMatch(goal -> goal.planId() == planId);
+            return goals.board(owner).all().stream()
+                    .anyMatch(goal -> CompanionSessions.goalMatchesPlan(owner, goal, planId, companion));
         }
 
         @Override

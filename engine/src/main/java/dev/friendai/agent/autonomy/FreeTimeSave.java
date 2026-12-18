@@ -59,6 +59,13 @@ public final class FreeTimeSave {
         JsonObject cooldowns = new JsonObject();
         state.cooldownUntil().forEach((need, until) -> cooldowns.addProperty(need.name(), until));
         root.add("cooldowns", cooldowns);
+        JsonObject companionCooldowns = new JsonObject();
+        state.companionCooldowns().forEach((companion, needs) -> {
+            JsonObject body = new JsonObject();
+            needs.forEach((need, until) -> body.addProperty(need.name(), until));
+            companionCooldowns.add(companion.toString(), body);
+        });
+        root.add("companionCooldowns", companionCooldowns);
         root.add("away", strings(state.away()));
         return root.toString();
     }
@@ -87,6 +94,20 @@ public final class FreeTimeSave {
                     root.getAsJsonObject("cooldowns").entrySet()) {
                 cooldowns.put(NeedKind.valueOf(e.getKey()), e.getValue().getAsLong());
             }
+            Map<CompanionId, Map<NeedKind, Long>> companionCooldowns = new java.util.LinkedHashMap<>();
+            if (root.has("companionCooldowns") && root.get("companionCooldowns").isJsonObject()) {
+                for (Map.Entry<String, JsonElement> entry :
+                        root.getAsJsonObject("companionCooldowns").entrySet()) {
+                    CompanionId companion = CompanionId.parse(entry.getKey()).orElse(null);
+                    if (companion == null || !entry.getValue().isJsonObject()) continue;
+                    Map<NeedKind, Long> needs = new EnumMap<>(NeedKind.class);
+                    for (Map.Entry<String, JsonElement> e :
+                            entry.getValue().getAsJsonObject().entrySet()) {
+                        needs.put(NeedKind.valueOf(e.getKey()), e.getValue().getAsLong());
+                    }
+                    companionCooldowns.put(companion, needs);
+                }
+            }
             Map<CompanionId, Shift> shifts = new java.util.LinkedHashMap<>();
             if (root.has("shifts") && root.get("shifts").isJsonArray()) {
                 for (JsonElement element : root.getAsJsonArray("shifts")) {
@@ -99,7 +120,9 @@ public final class FreeTimeSave {
             java.util.Set<CompanionId> awaitingCompanions = new java.util.LinkedHashSet<>();
             if (root.has("awaitingCompanions") && root.get("awaitingCompanions").isJsonArray()) {
                 for (JsonElement element : root.getAsJsonArray("awaitingCompanions")) {
-                    if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+                    if (element != null
+                            && element.isJsonPrimitive()
+                            && element.getAsJsonPrimitive().isString()) {
                         CompanionId.parse(element.getAsString()).ifPresent(awaitingCompanions::add);
                     }
                 }
@@ -117,7 +140,8 @@ public final class FreeTimeSave {
                     cooldowns,
                     strings(root.getAsJsonArray("away")),
                     shifts,
-                    awaitingCompanions));
+                    awaitingCompanions,
+                    companionCooldowns));
         } catch (RuntimeException e) {
             return Optional.empty();
         }

@@ -72,8 +72,9 @@ failed_tests=0
 for class_id in $classes; do
     log="$log_dir/$class_id.log"
     echo "::group::$class_id"
+    status=0
     ./gradlew runGameTest -Dfabric-api.gametest.filter="friendai-gametest:${class_id}_*" \
-        --console=plain --stacktrace >"$log" 2>&1 </dev/null || true
+        --console=plain --stacktrace >"$log" 2>&1 </dev/null || status=$?
     complete=$(grep -aoE '[0-9]+ GAME TESTS COMPLETE' "$log" | head -1 | grep -oE '^[0-9]+' || true)
     count_failed=$(grep -aoE '[0-9]+ required tests failed' "$log" | head -1 | grep -oE '^[0-9]+' || true)
     complete=${complete:-0}
@@ -82,10 +83,10 @@ for class_id in $classes; do
     failed_tests=$((failed_tests + count_failed))
     if [ "$complete" -eq 0 ]; then
         empty="$empty $class_id"
-        echo "$class_id: no tests ran; see $log"
-    elif [ "$count_failed" -ne 0 ]; then
+        echo "$class_id: no tests ran (Gradle exit $status); see $log"
+    elif [ "$status" -ne 0 ] || [ "$count_failed" -ne 0 ]; then
         failed="$failed $class_id"
-        echo "$class_id: $count_failed of $complete failed"
+        echo "$class_id: $count_failed of $complete failed (Gradle exit $status)"
         grep -aE '\(Minecraft\) friendai-gametest:.* failed at' "$log" | sort -u |
             sed -E 's/^.*friendai-gametest:/  /; s/ failed at [-0-9, ]+! / | /' | cut -c1-200 || true
     else

@@ -68,6 +68,11 @@ public final class CompanionChunkLoader {
     private final List<CompanionTicketSet.Key> removeQueue = new ArrayList<>();
     /** The stable rotation that bounds how many owners each tick visits. */
     private final BoundedRotation<CompanionId> rotation = new BoundedRotation<>(ANCHORS_PER_TICK);
+    /** Cached sorted sweep input; rebuilt only when sweepKeys membership changes, never on a steady tick. */
+    private java.util.List<CompanionId> sweepOrder = java.util.List.of();
+
+    private long sweepRevision;
+    private boolean sweepOrderDirty = true;
     /**
      * The live union of saved anchors and armed pending entries, used as the rotation's input. It is rebuilt only when
      * that membership changes; a loaded companion is removed, so it never consumes a rotation slot.
@@ -186,6 +191,7 @@ public final class CompanionChunkLoader {
             }
         }
         sweepKeys.clear();
+        sweepChanged();
         knownRevision = -1;
         expeditionHorizon.closeAll();
         applyChanges();
@@ -323,10 +329,22 @@ public final class CompanionChunkLoader {
             knownRevision = anchors.revision();
             rebuildSweepKeys();
         }
-        for (CompanionId companion : rotation.next(sweepKeys)) {
+        if (sweepOrderDirty) {
+            java.util.List<CompanionId> sorted = new java.util.ArrayList<>(sweepKeys);
+            sorted.sort(java.util.Comparator.naturalOrder());
+            sweepOrder = java.util.List.copyOf(sorted);
+            sweepOrderDirty = false;
+        }
+        for (CompanionId companion : rotation.nextSorted(sweepOrder, sweepRevision)) {
             lastTickAdmitted++;
             visit(companion, manager, anchors);
         }
+    }
+
+    /** Records a membership change; the next sweep re-sorts its cached snapshot once and advances the revision. */
+    private void sweepChanged() {
+        sweepRevision++;
+        sweepOrderDirty = true;
     }
 
     /** Rebuilds the rotation input from the saved anchors and pending entries, skipping loaded companions. */
@@ -339,7 +357,7 @@ public final class CompanionChunkLoader {
         for (var companion : CompanionManager.get(server).all()) {
             companion.companionId().ifPresent(sweepKeys::remove);
         }
-        rotation.invalidateMembership();
+        sweepChanged();
     }
 
     /** One bounded unit of the pass: resolve, admit, re-check or drop exactly one companion's anchor. */
@@ -399,7 +417,7 @@ public final class CompanionChunkLoader {
         }
         pending.put(companion, new Pending(anchor.dimension(), anchor.chunk(), ticks + LOAD_TIMEOUT_TICKS));
         if (sweepKeys.add(companion)) {
-            rotation.invalidateMembership();
+            sweepChanged();
         }
         return true;
     }
@@ -414,7 +432,7 @@ public final class CompanionChunkLoader {
     private void resolve(CompanionId companion) {
         pending.remove(companion);
         if (sweepKeys.remove(companion)) {
-            rotation.invalidateMembership();
+            sweepChanged();
         }
         CompanionTicketSet.Key ticket = ticketByCompanion.remove(companion);
         if (ticket != null) {

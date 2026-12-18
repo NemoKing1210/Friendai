@@ -22,9 +22,12 @@ import org.jetbrains.annotations.Nullable;
 /** Fills buckets with milk from cows or goats. */
 public final class MilkTask implements Task {
     private static final int RADIUS = 16;
+    private static final int MAX_EXCLUDED = 64;
     private final int count;
     private final @Nullable EntityType<?> from;
     private final Set<UUID> unreachable = new HashSet<>();
+    private final Set<UUID> refused = new HashSet<>();
+    private boolean sawBaby;
     private Vec3 origin;
     private boolean preflightDone;
     private boolean failed;
@@ -67,7 +70,13 @@ public final class MilkTask implements Task {
         if (!hasBucket(c.companion())) {
             return finish();
         }
-        if (target != null && (!target.isAlive() || target.isRemoved())) {
+        if (target != null
+                && (!target.isAlive()
+                        || target.isRemoved()
+                        || target.isBaby()
+                        || !matches(target.getType())
+                        || refused.contains(target.getUUID()))) {
+            if (target.isBaby()) sawBaby = true;
             target = null;
             approach = null;
         }
@@ -95,10 +104,24 @@ public final class MilkTask implements Task {
         if (bucket.isEmpty()) {
             return finish();
         }
+        if (!target.isAlive() || target.isRemoved() || target.isBaby() || !matches(target.getType())) {
+            refused.add(target.getUUID());
+            target = null;
+            approach = null;
+            return TaskStatus.RUNNING;
+        }
         int before = c.companion().inventory().countItem(Items.MILK_BUCKET);
         InteractionResult result = c.companion().hands().interact(target, bucket);
         if (result.consumesAction() && c.companion().inventory().countItem(Items.MILK_BUCKET) > before) {
             filled++;
+        } else if (refused.size() < MAX_EXCLUDED) {
+            // A vanilla refusal (or a non-producing interaction) is remembered for this target so the same
+            // ineligible animal is not retried forever; a different eligible animal is tried next.
+            refused.add(target.getUUID());
+        } else {
+            summary = "too many nearby cows or goats refused milking";
+            failed = true;
+            return TaskStatus.FAILED;
         }
         target = null;
         approach = null;
@@ -123,7 +146,11 @@ public final class MilkTask implements Task {
     private Animal nearest(TaskContext c) {
         ServerLevel level = c.level();
         for (Animal animal : Animals.nearby(level, c.companion(), origin, RADIUS, this::matches)) {
-            if (!unreachable.contains(animal.getUUID())) {
+            if (animal.isBaby()) {
+                sawBaby = true;
+                continue;
+            }
+            if (!unreachable.contains(animal.getUUID()) && !refused.contains(animal.getUUID())) {
                 return animal;
             }
         }
@@ -136,7 +163,7 @@ public final class MilkTask implements Task {
 
     private TaskStatus finish() {
         if (filled == 0) {
-            summary = "no cows or goats nearby";
+            summary = sawBaby ? "no adult cows or goats nearby" : "no cows or goats nearby";
             return TaskStatus.FAILED;
         }
         summary = "filled " + filled + " minecraft:milk_bucket";

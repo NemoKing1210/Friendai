@@ -34,7 +34,8 @@ public record FreeTime(
         Map<NeedKind, Long> cooldownUntil,
         List<String> away,
         Map<CompanionId, Shift> companionShifts,
-        Set<CompanionId> awaitingCompanions) {
+        Set<CompanionId> awaitingCompanions,
+        Map<CompanionId, Map<NeedKind, Long>> companionCooldowns) {
 
     public static final int MAX_HISTORY = 5;
     public static final int MAX_LESSONS = 5;
@@ -71,7 +72,40 @@ public record FreeTime(
                 cooldownUntil,
                 away,
                 Map.of(),
-                Set.of());
+                Set.of(),
+                Map.of());
+    }
+
+    /** The roster shape without per-companion cooldowns. */
+    public FreeTime(
+            boolean on,
+            Origin origin,
+            String wish,
+            long sinceMillis,
+            Shift shift,
+            boolean awaitingChoice,
+            long nextShiftId,
+            List<ShiftRecord> history,
+            List<String> lessons,
+            Map<NeedKind, Long> cooldownUntil,
+            List<String> away,
+            Map<CompanionId, Shift> companionShifts,
+            Set<CompanionId> awaitingCompanions) {
+        this(
+                on,
+                origin,
+                wish,
+                sinceMillis,
+                shift,
+                awaitingChoice,
+                nextShiftId,
+                history,
+                lessons,
+                cooldownUntil,
+                away,
+                companionShifts,
+                awaitingCompanions,
+                Map.of());
     }
 
     /** Why free time began. */
@@ -113,6 +147,18 @@ public record FreeTime(
             }
         }
         awaitingCompanions = Collections.unmodifiableSet(choices);
+        // Keep a total order inside each need map so equality and saved JSON are stable.
+        Map<CompanionId, Map<NeedKind, Long>> byBody = new LinkedHashMap<>();
+        if (companionCooldowns != null) {
+            companionCooldowns.forEach((companion, cooldowns) -> {
+                if (companion != null && cooldowns != null && !cooldowns.isEmpty()) {
+                    Map<NeedKind, Long> sorted = new EnumMap<>(NeedKind.class);
+                    sorted.putAll(cooldowns);
+                    byBody.put(companion, Collections.unmodifiableMap(sorted));
+                }
+            });
+        }
+        companionCooldowns = Collections.unmodifiableMap(byBody);
     }
 
     /** The shift owned by one companion, falling back to the legacy single shift. */
@@ -135,7 +181,19 @@ public record FreeTime(
         return awaitingChoice && awaitingCompanions.isEmpty();
     }
 
-    /** A policy view of this state for one companion: its own shift and choice standing in the legacy slots. */
+    /**
+     * The cooldowns that apply to one companion: its own failures when body-scoped cooldowns exist, or the legacy
+     * owner-wide map for a pre-scope save or a single-body state.
+     */
+    public Map<NeedKind, Long> cooldownFor(CompanionId companion) {
+        if (companion != null && companionCooldowns.containsKey(companion)) {
+            return companionCooldowns.get(companion);
+        }
+        if (companionCooldowns.isEmpty()) return cooldownUntil;
+        return Map.of();
+    }
+
+    /** A policy view of this state for one companion: its own shift, choice and cooldowns standing in the slots. */
     public FreeTime forCompanion(CompanionId companion) {
         return new FreeTime(
                 on,
@@ -147,8 +205,11 @@ public record FreeTime(
                 nextShiftId,
                 history,
                 lessons,
-                cooldownUntil,
-                away);
+                cooldownFor(companion),
+                away,
+                companionShifts,
+                awaitingCompanions,
+                companionCooldowns);
     }
 
     /** Every active shift, in insertion order, for owner-wide stop and reporting. */

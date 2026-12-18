@@ -61,6 +61,9 @@ public final class VoiceRuntime {
     private static CloudStt currentCloud;
     private static String currentCloudKey;
     private static int captureGeneration;
+    /** Bumped when settings/provider change, a session ends or the client closes; stale recordings use it to drop. */
+    private static int invalidationEpoch;
+
     private static ClientSessionId sessionId;
 
     private VoiceRuntime() {}
@@ -185,6 +188,7 @@ public final class VoiceRuntime {
             if (!disconnectedSession.equals(sessionId)) return;
             sessionId = null;
             captureGeneration++;
+            invalidationEpoch++;
             MIC.stop();
             closeRecognizer();
             currentCloud = null;
@@ -206,6 +210,7 @@ public final class VoiceRuntime {
         synchronized (VoiceRuntime.class) {
             sessionId = null;
             captureGeneration++;
+            invalidationEpoch++;
             MIC.close();
             closeRecognizer();
             WAKE_BUNDLES.close();
@@ -229,9 +234,20 @@ public final class VoiceRuntime {
         return captureGeneration;
     }
 
+    /** The current settings/provider invalidation epoch, independent of per-press capture ordering. */
+    public static synchronized int invalidationEpoch() {
+        return invalidationEpoch;
+    }
+
+    /** Whether a release captured under {@code epoch} still belongs to this live session and current settings. */
+    public static synchronized boolean isCurrentInvalidation(ClientSessionId expectedSession, int epoch) {
+        return expectedSession != null && expectedSession.equals(sessionId) && epoch == invalidationEpoch;
+    }
+
     /** Drops the loaded recognizer so the next use picks up a changed provider, key or model. */
     public static synchronized void invalidate() {
         captureGeneration++;
+        invalidationEpoch++;
         MIC.stop();
         closeRecognizer();
         currentCloud = null;

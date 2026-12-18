@@ -20,6 +20,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * One-shot HTTP for speech services. Billable requests are never retried automatically,
@@ -38,6 +41,13 @@ public final class VoiceHttp {
     /** Body reads never block the HTTP client's own threads or a caller waiting for a reply. */
     private static final ExecutorService READERS = Executors.newCachedThreadPool(runnable -> {
         Thread thread = new Thread(runnable, "friendai-voice-body");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /** One deadline per request covers both the response headers and reading a streaming body to its end. */
+    private static final ScheduledExecutorService DEADLINES = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "friendai-voice-deadline");
         thread.setDaemon(true);
         return thread;
     });
@@ -86,6 +96,12 @@ public final class VoiceHttp {
         CompletableFuture<HttpResponse<InputStream>> exchange =
                 client.sendAsync(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
         CompletableFuture<byte[]> body = new CompletableFuture<>();
+        // HttpRequest.timeout covers only the headers. A server can send them and then stall the body forever,
+        // holding the single speech worker; complete the caller's future and close the exchange at the deadline.
+        ScheduledFuture<?> deadline = DEADLINES.schedule(
+                () -> body.completeExceptionally(VoiceErrors.network()),
+                Math.max(1L, timeout.toMillis()),
+                TimeUnit.MILLISECONDS);
         exchange.whenComplete((response, error) -> {
             if (error != null) {
                 Throwable cause =
@@ -95,13 +111,17 @@ public final class VoiceHttp {
                 return;
             }
             InputStream stream = response.body();
-            // A reply the caller abandoned must close its stream, or the provider keeps writing into a socket
-            // nobody reads until the whole answer has been paid for.
-            body.whenComplete((ignored, cancelled) -> {
-                if (body.isCancelled()) {
+            // A reply the caller abandoned, timed out or that already failed must close its stream, or the provider
+            // keeps writing into a socket nobody reads until the whole answer has been paid for.
+            body.whenComplete((ignored, failure) -> {
+                if (failure != null) {
                     closeQuietly(stream);
                 }
             });
+            if (body.isDone()) {
+                closeQuietly(stream);
+                return;
+            }
             READERS.execute(() -> {
                 try {
                     body.complete(read(response));
@@ -111,7 +131,8 @@ public final class VoiceHttp {
             });
         });
         body.whenComplete((value, error) -> {
-            if (body.isCancelled()) {
+            deadline.cancel(false);
+            if (error != null) {
                 exchange.cancel(true);
             }
         });

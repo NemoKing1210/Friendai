@@ -967,6 +967,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     /** The owner left the game: keep the task (a build can resume), but make no progress while they are away. */
     public void onOwnerLeft(UUID owner) {
+        freeTime.onOwnerLeft(owner);
         cancel(owner);
         // A turn already parked behind the gate belongs to nobody now; the owner rejoins with a fresh place in line.
         requestGate.forget(owner);
@@ -985,11 +986,12 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         }
     }
 
-    /** The owner came back to a still-loaded companion. */
+    /** The owner came back to still-loaded companions; every body's offline shift settles once. */
     public void onOwnerJoined(UUID owner) {
         CompanionManager.get(server)
                 .loadedForOwner(owner)
                 .forEach(c -> c.executionCoordinator().resume());
+        freeTime.onOwnerJoined(owner);
     }
 
     /**
@@ -1062,10 +1064,29 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         if (turn > 0) session.noteCreatedGoal(turn, goal.id());
     }
 
+    /**
+     * Whether a goal's plan link names this body's plan. A recorded plan owner always decides; a legacy link with no
+     * owner matches only when this body is the unique loaded holder of that plan number.
+     */
+    static boolean goalMatchesPlan(
+            UUID owner, dev.friendai.agent.goal.Goal goal, long planId, CompanionEntity companion) {
+        if (goal == null || goal.planId() != planId || companion == null) return false;
+        CompanionId bodyId = companion.companionId().orElse(null);
+        if (goal.planOwner() != null) return goal.planOwner().equals(bodyId);
+        if (bodyId == null || companion.level() == null || companion.level().getServer() == null) return false;
+        java.util.List<CompanionEntity> holders =
+                CompanionManager.get(companion.level().getServer()).loadedForOwner(owner).stream()
+                        .filter(body ->
+                                body.executionCoordinator().queue().plan(planId).isPresent())
+                        .toList();
+        return holders.size() == 1
+                && bodyId.equals(holders.getFirst().companionId().orElse(null));
+    }
+
     @Override
     public Optional<String> rejectExistingPlan(CompanionEntity companion, UUID owner, long planId, String objective) {
         var board = goals.board(owner);
-        if (board.all().stream().anyMatch(goal -> goal.planId() == planId)) {
+        if (board.all().stream().anyMatch(goal -> goalMatchesPlan(owner, goal, planId, companion))) {
             return Optional.of("the plan already serves a goal");
         }
         var queue = companion.executionCoordinator().queue();
@@ -1237,7 +1258,24 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         UUID owner = companion.ownerUuid();
         if (owner == null) return;
         var board = goals.board(owner);
-        var referenced = companion.executionCoordinator().queue().referencedGoalIds();
+        var manager = CompanionManager.get(server);
+        java.util.Set<Long> referenced = new java.util.HashSet<>();
+        java.util.Set<CompanionId> loaded = new java.util.HashSet<>();
+        for (CompanionEntity body : manager.loadedForOwner(owner)) {
+            body.companionId().ifPresent(loaded::add);
+            referenced.addAll(body.executionCoordinator().queue().referencedGoalIds());
+        }
+        // A published sibling that is not loaded may hold a saved queue whose guards name finished goals. Its
+        // current references cannot be read here, so keep the previously pinned evidence until it loads and the
+        // authoritative union replaces this conservative set.
+        boolean unavailableSavedBody = manager.roster().roster().all().stream()
+                .anyMatch(entry -> entry.owner().equals(owner)
+                        && entry.state() == dev.friendai.foundation.companion.CompanionRoster.State.PUBLISHED
+                        && !loaded.contains(entry.id()));
+        if (unavailableSavedBody) {
+            referenced.addAll(board.retainedGoalIds());
+            board.retainedFinished().forEach(goal -> referenced.add(goal.id()));
+        }
         if (board.finished().isEmpty() && referenced.isEmpty()) return;
         board.releaseFinished(referenced);
         goals.save(owner);
@@ -1833,7 +1871,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 long goalId = planId == 0
                         ? 0
                         : goals.board(owner).all().stream()
-                                .filter(goal -> goal.planId() == planId)
+                                .filter(goal -> goalMatchesPlan(owner, goal, planId, companion))
                                 .mapToLong(dev.friendai.agent.goal.Goal::id)
                                 .findFirst()
                                 .orElse(0);

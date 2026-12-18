@@ -1270,5 +1270,8 @@
   "friendai.menu.history.open_request": "Open request",
   "friendai.menu.transcript.unavailable": "Request %s is no longer available.",
   "friendai.plan.approved": "Plan #%s genehmigt und gestartet.",
-  "friendai.plan.not_pending": "Es wartet kein Planvorschlag #%s auf deine Genehmigung."
+  "friendai.plan.not_pending": "Es wartet kein Planvorschlag #%s auf deine Genehmigung.",
+  "friendai.config.client_protected": "Die Clienteinstellungen konnten nicht sicher gelesen werden. friendai-client.json bleibt schreibgeschützt und im Speicher gelten Standardwerte. Prüfe Datei und Ordnerrechte und starte das Spiel neu.",
+  "friendai.config.client_unsupported": "friendai-client.json hat ein unbekanntes oder neueres Format. Im Speicher gelten Standardwerte und die Datei bleibt unverändert. Nutze eine kompatible Mod-Version oder sichere die Datei und ersetze sie.",
+  "friendai.menu.skills.rate_limited": "Zu viele Skill-Aktionen auf einmal. Versuche es gleich noch einmal."
 }

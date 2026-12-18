@@ -50,6 +50,23 @@ class WavCodecTest {
     }
 
     @Test
+    void implausibleRateAndOversizedClipsAreRejectedBeforeDecoding() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> WavCodec.decodeClip(wav(1, 1, 16, 1, new byte[] {0, 0, 0, 0}, false)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> WavCodec.decodeClip(wav(1, 1, 16, PcmAudio.MAX_SAMPLE_RATE_HZ + 1, new byte[] {0, 0}, false)));
+        assertThrows(IllegalArgumentException.class, () -> new PcmAudio(new byte[] {1, 2, 3}, 24000));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> PcmAudio.requireSupportedSamples(PcmAudio.MAX_SAMPLES + 1, 48_000));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> PcmAudio.requireSupportedSamples(8000 * PcmAudio.MAX_DURATION_SECONDS + 1, 8000));
+    }
+
+    @Test
     void scaledVolumeClampsAndLeavesTheOriginalAlone() {
         PcmAudio original = new PcmAudio(new byte[] {0, 0x40}, 16000); // 16384
         PcmAudio quiet = original.scaled(0.5);

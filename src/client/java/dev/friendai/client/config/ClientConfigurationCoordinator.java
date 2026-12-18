@@ -34,13 +34,26 @@ public final class ClientConfigurationCoordinator {
         return configDirectory;
     }
 
-    /** Loads and caches the client-local configuration. No audio engine or model is initialized here. */
+    /**
+     * Loads and caches the client-local configuration. No audio engine or model is initialized here. An unsupported
+     * or unreadable file falls back to in-memory defaults while the original file stays untouched and writes blocked.
+     */
     public synchronized ClientConfig load() {
         if (clientConfig == null) {
-            clientConfig = clientStore.load();
+            clientConfig = clientStore.loadWithDefaultsOnUnsupportedVersion();
             clientConfig.validate();
         }
         return clientConfig;
+    }
+
+    /** True when client settings remain read-only after an unsupported version or failed recovery/upgrade. */
+    public boolean clientConfigReadOnly() {
+        return clientStore.hasUnsupportedVersion() || clientStore.hasProtectedRecovery();
+    }
+
+    /** True after a read, recovery or upgrade failure; the screen must not blame an unsupported version. */
+    public boolean clientConfigProtected() {
+        return clientStore.hasProtectedRecovery();
     }
 
     /** Loads a fresh server-settings draft for a screen; cancelled widget edits are not cached. */

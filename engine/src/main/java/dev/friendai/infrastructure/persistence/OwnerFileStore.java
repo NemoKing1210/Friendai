@@ -30,6 +30,8 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     private static final int MAX_CAPTURES_PER_FLUSH = 64;
     /** The same bound in payload bytes, so one oversized population cannot fill a server tick. */
     private static final long MAX_CAPTURE_BYTES_PER_FLUSH = 2L * 1024 * 1024;
+    /** Bound on owners inspected (including clean, skipped and failed encodes) by one flush. */
+    private static final int MAX_INSPECTED_PER_FLUSH = 64;
 
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/store");
 
@@ -73,6 +75,10 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     private final Duration closeTimeout;
     private final boolean waitOnClose;
     private final Map<UUID, T> values = new HashMap<>();
+    /** Load order of owners; only appended, so a bounded fair cursor can rotate without sorting or copying. */
+    private final java.util.List<UUID> ownerOrder = new java.util.ArrayList<>();
+
+    private int scanCursor;
     private final Map<UUID, Long> savedRevision = new HashMap<>();
     private final Map<UUID, Long> failedRevision = new HashMap<>();
     private final Map<UUID, StoreFailureKind> failures = new HashMap<>();
@@ -82,6 +88,8 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     private long lastFlush;
     private int lastCaptureCount;
     private long lastCaptureBytes;
+    private int lastCaptureAttempts;
+    private int lastInspected;
     private boolean closing;
     private boolean closed;
 
@@ -387,6 +395,7 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     }
 
     private T adopt(UUID owner, T value) {
+        if (!values.containsKey(owner)) ownerOrder.add(owner);
         values.put(owner, value);
         savedRevision.put(owner, codec.revision(value));
         return value;
@@ -394,48 +403,76 @@ public final class OwnerFileStore<T> implements AutoCloseable {
 
     private void queueDirty() {
         int captured = 0;
+        int attempts = 0;
+        int inspected = 0;
         long capturedBytes = 0;
-        for (Map.Entry<UUID, T> entry : values.entrySet()) {
-            UUID owner = entry.getKey();
-            long revision = codec.revision(entry.getValue());
-            if (revision == savedRevision.getOrDefault(owner, 0L)
-                    || pending.contains(owner)
-                    || readOnly.containsKey(owner)
-                    || (failedRevision.getOrDefault(owner, Long.MIN_VALUE) == revision
-                            && !retryable(failures.get(owner)))) continue;
-            // The budget is checked before the next record is encoded, and never skips the first one, so a flush
-            // always makes progress while a large dirty population cannot serialize itself in one server tick.
-            if (captured > 0 && (captured >= MAX_CAPTURES_PER_FLUSH || capturedBytes >= MAX_CAPTURE_BYTES_PER_FLUSH))
-                break;
-            final byte[] snapshot;
-            final Path target;
-            final long snapshotRevision;
-            try {
-                snapshot = policy.encode(entry.getValue(), codec);
-                if (snapshot.length > codec.maxBytes())
-                    throw new IllegalArgumentException("Store snapshot exceeds limit.");
-                target = file(owner);
-                snapshotRevision = codec.revision(entry.getValue());
-            } catch (RuntimeException | StackOverflowError failure) {
-                fail(owner, revision, StoreFailureKind.WRITE_FAILED);
-                continue;
+        int total = ownerOrder.size();
+        if (total > 0) {
+            int start = Math.floorMod(scanCursor, total);
+            int index = start;
+            int visited = 0;
+            while (visited < total
+                    && inspected < MAX_INSPECTED_PER_FLUSH
+                    && attempts < MAX_CAPTURES_PER_FLUSH
+                    && (captured == 0 || capturedBytes < MAX_CAPTURE_BYTES_PER_FLUSH)) {
+                UUID owner = ownerOrder.get(index);
+                index = (index + 1) % total;
+                visited++;
+                T value = values.get(owner);
+                if (value == null) continue;
+                inspected++;
+                long revision = codec.revision(value);
+                if (revision == savedRevision.getOrDefault(owner, 0L)
+                        || pending.contains(owner)
+                        || readOnly.containsKey(owner)
+                        || (failedRevision.getOrDefault(owner, Long.MIN_VALUE) == revision
+                                && !retryable(failures.get(owner)))) continue;
+                if (attempts >= MAX_CAPTURES_PER_FLUSH
+                        || (captured > 0 && capturedBytes >= MAX_CAPTURE_BYTES_PER_FLUSH)) break;
+                attempts++;
+                final byte[] snapshot;
+                final Path target;
+                final long snapshotRevision;
+                try {
+                    snapshot = policy.encode(value, codec);
+                    if (snapshot.length > codec.maxBytes())
+                        throw new IllegalArgumentException("Store snapshot exceeds limit.");
+                    target = file(owner);
+                    snapshotRevision = codec.revision(value);
+                } catch (RuntimeException | StackOverflowError failure) {
+                    fail(owner, revision, StoreFailureKind.WRITE_FAILED);
+                    continue;
+                }
+                captured++;
+                capturedBytes += snapshot.length;
+                pending.add(owner);
+                boolean accepted;
+                try {
+                    accepted = writer.trySubmit(() -> save(owner, target, snapshotRevision, snapshot));
+                } catch (RuntimeException failure) {
+                    accepted = false;
+                }
+                if (!accepted) {
+                    pending.remove(owner);
+                    fail(owner, snapshotRevision, StoreFailureKind.QUEUE_FULL);
+                }
             }
-            captured++;
-            capturedBytes += snapshot.length;
-            pending.add(owner);
-            boolean accepted;
-            try {
-                accepted = writer.trySubmit(() -> save(owner, target, snapshotRevision, snapshot));
-            } catch (RuntimeException failure) {
-                accepted = false;
-            }
-            if (!accepted) {
-                pending.remove(owner);
-                fail(owner, snapshotRevision, StoreFailureKind.QUEUE_FULL);
-            }
+            scanCursor = index;
         }
         lastCaptureCount = captured;
         lastCaptureBytes = capturedBytes;
+        lastCaptureAttempts = attempts;
+        lastInspected = inspected;
+    }
+
+    /** Owners inspected last flush, including clean and failed ones; bounded by the flush scan limit. */
+    synchronized int lastInspectedCount() {
+        return lastInspected;
+    }
+
+    /** Encode attempts last flush, including failed serialization; bounded together with successful bytes. */
+    synchronized int lastCaptureAttempts() {
+        return lastCaptureAttempts;
     }
 
     /** How many records the last flush serialized, for the benchmark and tests; the real bound is the constants. */

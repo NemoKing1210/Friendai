@@ -39,19 +39,13 @@ public class FriendaiClient implements ClientModInitializer {
     }
 
     private static volatile dev.friendai.debug.LogWriterService fileLog;
+    private static final dev.friendai.client.config.ClientLogSecrets LOG_SECRETS =
+            new dev.friendai.client.config.ClientLogSecrets(System::getenv, System::currentTimeMillis);
 
     private static void startFileLog() {
         try {
             dev.friendai.infrastructure.config.ClientConfig config = clientConfig();
-            java.util.List<String> secrets = new java.util.ArrayList<>();
-            for (dev.friendai.infrastructure.config.ClientConfig.CloudSettings cloud :
-                    config.voice.stt.cloud.values()) {
-                if (cloud.apiKey != null && !cloud.apiKey.isBlank()) secrets.add(cloud.apiKey);
-            }
-            for (dev.friendai.infrastructure.config.ClientConfig.CloudSettings cloud :
-                    config.voice.tts.cloud.values()) {
-                if (cloud.apiKey != null && !cloud.apiKey.isBlank()) secrets.add(cloud.apiKey);
-            }
+            LOG_SECRETS.refresh(config);
             fileLog = new dev.friendai.debug.LogWriterService(
                     dev.friendai.debug.LogPaths.gameRoot(
                             net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir()),
@@ -62,7 +56,7 @@ public class FriendaiClient implements ClientModInitializer {
                     modVersion("minecraft"),
                     uuid -> "",
                     config.logging.toSettings(),
-                    dev.friendai.foundation.diagnostics.SecretRedactor.of(() -> secrets),
+                    dev.friendai.foundation.diagnostics.SecretRedactor.of(LOG_SECRETS::secrets),
                     System::currentTimeMillis);
             dev.friendai.debug.LogSinkHub.add(fileLog);
         } catch (RuntimeException ignored) {
@@ -73,6 +67,18 @@ public class FriendaiClient implements ClientModInitializer {
     private static void applyPendingDisconnect() {
         var endingSession = PENDING_DISCONNECT.getAndSet(null);
         if (endingSession != null) RUNTIME.onDisconnect(endingSession);
+    }
+
+    /**
+     * Applies changed client logging settings and refreshes the redactor after a validated save. The log writer is
+     * the same one from startup; unrelated speech and network services are not reconnected.
+     */
+    public static void applyClientLogConfig(dev.friendai.infrastructure.config.ClientConfig config) {
+        dev.friendai.debug.LogWriterService writer = fileLog;
+        if (writer == null || config == null) return;
+        LOG_SECRETS.refresh(config);
+        writer.update(config.logging.toSettings());
+        writer.updateRedactor(dev.friendai.foundation.diagnostics.SecretRedactor.of(LOG_SECRETS::secrets));
     }
 
     private static void stopFileLog() {

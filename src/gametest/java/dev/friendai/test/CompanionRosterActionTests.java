@@ -11,6 +11,11 @@ import java.util.Optional;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.AABB;
 
 /**
  * The named roster actions and the paged roster the menu drives, exercised at the server adapter boundary: a menu
@@ -324,6 +329,90 @@ public class CompanionRosterActionTests {
 
         h.assertTrue(manager.findById(mine.companionId().orElseThrow()).isPresent(), "the owner's body is untouched");
         h.assertFalse(mine.isRemoved(), "an unknown identity never removes a real body");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void dismissingDropsToolShieldArmorAndBagExactlyOnce(GameTestHelper h) {
+        int floor = 100;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-dismiss-equipment", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity body = manager.create(owner, "Equipped").body().orElseThrow();
+        body.setNoAi(true);
+        CompanionId id = body.companionId().orElseThrow();
+        body.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STONE_AXE));
+        body.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        body.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+        body.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        body.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
+        body.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
+        for (int slot = 0; slot < 4; slot++) {
+            body.inventory().setItem(slot, new ItemStack(Items.TORCH, slot + 1));
+        }
+        int expectedItems = 6 + 10;
+
+        h.assertTrue(manager.dismiss(owner, id), "the equipped companion is dismissed");
+        h.assertTrue(manager.findById(id).isEmpty(), "the dismissed body is gone");
+        int onGround =
+                h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(body.blockPosition()).inflate(3)).stream()
+                        .mapToInt(e -> e.getItem().getCount())
+                        .sum();
+        h.assertValueEqual(onGround, expectedItems, "every worn, held and carried stack is recoverable once");
+        h.assertTrue(
+                h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(body.blockPosition()).inflate(3)).stream()
+                        .map(e -> e.getItem().getItem())
+                        .collect(java.util.stream.Collectors.toSet())
+                        .containsAll(java.util.List.of(
+                                Items.STONE_AXE,
+                                Items.SHIELD,
+                                Items.IRON_HELMET,
+                                Items.IRON_CHESTPLATE,
+                                Items.IRON_LEGGINGS,
+                                Items.IRON_BOOTS,
+                                Items.TORCH)),
+                "the exact equipment and bag items reached the world");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void refusedDismissalKeepsIdentityAndTheRejectedStack(GameTestHelper h) {
+        int floor = 110;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-dismiss-refused", 2, floor + 1, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity body = manager.create(owner, "Kept").body().orElseThrow();
+        body.setNoAi(true);
+        CompanionId id = body.companionId().orElseThrow();
+        body.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.DIAMOND_CHESTPLATE));
+        body.inventory().setItem(0, new ItemStack(Items.COAL, 4));
+        body.refuseDropForTest(stack -> stack.is(Items.DIAMOND_CHESTPLATE));
+
+        var result = manager.dismissTarget(owner.getUUID(), id);
+
+        h.assertTrue(!result.succeeded(), "a refused drop must not report a completed dismissal");
+        h.assertTrue(manager.findById(id).isPresent(), "the body and identity remain present");
+        h.assertTrue(manager.roster().roster().live(id), "the roster slot is not retired");
+        h.assertValueEqual(
+                body.getItemBySlot(EquipmentSlot.CHEST).getCount(), 1, "the rejected armor stays on the body");
+        h.assertValueEqual(body.inventory().countItem(Items.COAL), 0, "the accepted bag stack left the body");
+        int coal = h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(body.blockPosition()).inflate(3)).stream()
+                .filter(e -> e.getItem().is(Items.COAL))
+                .mapToInt(e -> e.getItem().getCount())
+                .sum();
+        h.assertValueEqual(coal, 4, "the accepted drop exists once");
+
+        body.refuseDropForTest(null);
+        h.assertTrue(manager.dismiss(owner, id), "a later unblocked dismissal succeeds");
+        int diamonds =
+                h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(body.blockPosition()).inflate(3)).stream()
+                        .filter(e -> e.getItem().is(Items.DIAMOND_CHESTPLATE))
+                        .mapToInt(e -> e.getItem().getCount())
+                        .sum();
+        h.assertValueEqual(diamonds, 1, "the armor is dropped once after the retry");
+        h.assertTrue(manager.findById(id).isEmpty(), "the retried dismissal removes the body");
         h.succeed();
     }
 }

@@ -45,6 +45,21 @@ class OpenAiTtsProtocolTest {
     }
 
     @Test
+    void openAiRejectsAClipWithAnImplausibleRate() {
+        ResolvedTts settings = tts("openai", "sk", "http://localhost:8080/v1", "m", "alloy", 1.0, "");
+        byte[] wav = WavCodec.encode(new byte[] {0, 0, 0, 0}, 1);
+
+        UserFacingException e =
+                assertThrows(UserFacingException.class, () -> new OpenAiTtsProtocol().parse(wav, settings));
+        assertEquals("friendai.voice.tts.error.failed", e.userMessage().key());
+        assertEquals(
+                8000,
+                new OpenAiTtsProtocol()
+                        .parse(WavCodec.encode(new byte[] {0, 0}, 8000), settings)
+                        .sampleRateHz());
+    }
+
+    @Test
     void keylessCustomEndpointSendsNoAuthorizationHeader() {
         PreparedRequest r = new OpenAiTtsProtocol()
                 .prepare(tts("openai", "", "http://localhost:8080/v1", "m", "alloy", 1.0, ""), "Hi");

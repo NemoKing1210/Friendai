@@ -30,6 +30,11 @@ public final class TerrainSamplerService {
     private final Map<UUID, TerrainSampler.Cursor> cursors = new HashMap<>();
     private final Map<UUID, dev.friendai.features.cartography.WalkRoadAccumulator> walkers = new HashMap<>();
     private final BoundedRotation<java.util.UUID> rotation = new BoundedRotation<>(OWNERS_PER_WINDOW);
+    /** Loaded-owner membership and cached sorted order; only a real membership change re-sorts the snapshot. */
+    private final java.util.Set<UUID> ownerKeys = new java.util.HashSet<>();
+
+    private List<UUID> ownerOrder = List.of();
+    private long ownerOrderRevision;
     private long lastTick = Long.MIN_VALUE;
     private SamplerMetrics lastMetrics = new SamplerMetrics(0, 0, 0, 0, 0, 0, 0, Map.of());
 
@@ -130,8 +135,16 @@ public final class TerrainSamplerService {
                 byOwner.putIfAbsent(owner, companion);
             }
         }
-        List<UUID> owners = byOwner.keySet().stream().sorted().toList();
-        List<UUID> batch = rotation.next(owners);
+        java.util.Set<UUID> keys = byOwner.keySet();
+        if (!ownerKeys.equals(keys)) {
+            ownerKeys.clear();
+            ownerKeys.addAll(keys);
+            java.util.List<UUID> sorted = new java.util.ArrayList<>(keys);
+            sorted.sort(java.util.Comparator.naturalOrder());
+            ownerOrder = List.copyOf(sorted);
+            ownerOrderRevision++;
+        }
+        List<UUID> batch = rotation.nextSorted(ownerOrder, ownerOrderRevision);
         if (batch.isEmpty()) {
             return List.of();
         }
@@ -166,6 +179,5 @@ public final class TerrainSamplerService {
         grids.remove(owner);
         cursors.remove(owner);
         walkers.remove(owner);
-        rotation.invalidateMembership();
     }
 }

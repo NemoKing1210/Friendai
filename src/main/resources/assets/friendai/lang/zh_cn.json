@@ -1270,5 +1270,8 @@
   "friendai.menu.history.open_request": "Open request",
   "friendai.menu.transcript.unavailable": "Request %s is no longer available.",
   "friendai.plan.approved": "计划 #%s 已批准并开始。",
-  "friendai.plan.not_pending": "没有等待您批准的计划提案 #%s。"
+  "friendai.plan.not_pending": "没有等待您批准的计划提案 #%s。",
+  "friendai.config.client_protected": "无法安全读取客户端设置。friendai-client.json 将保持只读，并在内存中使用默认值。请检查文件和文件夹权限，然后重新启动游戏。",
+  "friendai.config.client_unsupported": "friendai-client.json 的格式未知或较新。内存中会使用默认值，文件保持不变。请使用兼容的模组版本，或备份并替换该文件以编辑设置。",
+  "friendai.menu.skills.rate_limited": "同时进行的技能操作过多，请稍后再试。"
 }

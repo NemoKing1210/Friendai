@@ -7,8 +7,6 @@ package dev.friendai.features.speech;
 public final class PcmResampler {
     /** Sinc zero crossings kept on each side of the centre tap. */
     private static final int LOBES = 8;
-    /** Rates outside this range are not audio any engine produces, and would only inflate the kernel table. */
-    private static final int MAX_RATE_HZ = 384_000;
 
     private PcmResampler() {}
 
@@ -28,18 +26,19 @@ public final class PcmResampler {
      * @throws IllegalArgumentException when a rate is not positive, is implausibly high, or the result cannot fit
      */
     public static short[] resample(short[] input, int fromHz, int toHz) {
-        if (fromHz <= 0 || toHz <= 0 || fromHz > MAX_RATE_HZ || toHz > MAX_RATE_HZ) {
-            throw new IllegalArgumentException("unsupported sample rate: " + fromHz + " -> " + toHz);
-        }
+        PcmAudio.requireSupportedSamples(0, fromHz);
+        PcmAudio.requireSupportedSamples(0, toHz);
         if (input.length == 0) {
             return new short[0];
         }
+        PcmAudio.requireSupportedSamples(input.length, fromHz);
+        long outLength = ((long) input.length * toHz + fromHz - 1) / fromHz;
+        if (outLength > PcmAudio.MAX_SAMPLES || outLength > Integer.MAX_VALUE - 8) {
+            throw new IllegalArgumentException("clip is too long to resample");
+        }
+        PcmAudio.requireSupportedSamples((int) outLength, toHz);
         if (fromHz == toHz) {
             return input.clone();
-        }
-        long outLength = ((long) input.length * toHz + fromHz - 1) / fromHz;
-        if (outLength > Integer.MAX_VALUE - 8) {
-            throw new IllegalArgumentException("clip is too long to resample");
         }
         int divisor = gcd(fromHz, toHz);
         // Output sample n sits at input position n * step / phases, so only `phases` distinct offsets exist.

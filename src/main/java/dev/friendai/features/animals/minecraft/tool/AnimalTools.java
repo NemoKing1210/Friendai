@@ -8,6 +8,7 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.ArgValidator;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.features.animals.minecraft.task.BreedTask;
+import dev.friendai.features.animals.minecraft.task.FishCheckpoints;
 import dev.friendai.features.animals.minecraft.task.FishTask;
 import dev.friendai.features.animals.minecraft.task.HoneyTask;
 import dev.friendai.features.animals.minecraft.task.LeadTask;
@@ -112,13 +113,15 @@ public final class AnimalTools implements FeatureToolContributor {
                         (c, a) -> new HoneyTask(a.get("using").getAsString().equals("bottle"), optionalPos(a)))
                 .withNormalizer(args -> ArgValidator.requireTogether(args, "x", "y", "z")));
         registry.registerTask(task(
-                "fish",
-                "Fish with a fishing rod at nearby open water.",
-                SchemaBuilder.object()
-                        .integer("count", "How many catches", 1, 16)
-                        .required("count")
-                        .build(),
-                (c, a) -> new FishTask(a.get("count").getAsInt())));
+                        "fish",
+                        "Fish with a fishing rod at nearby open water.",
+                        SchemaBuilder.object()
+                                .integer("count", "How many catches", 1, 16)
+                                .required("count")
+                                .build(),
+                        (c, a) -> new FishTask(a.get("count").getAsInt()))
+                .withCheckpoint(FishTask.TYPE, FishCheckpoints::fish)
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
     }
 
     private static TaskToolDefinition task(

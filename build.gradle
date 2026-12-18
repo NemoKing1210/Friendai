@@ -520,10 +520,9 @@ def deployTestTarget = { ->
 
 tasks.register('deployTestJar') {
 	group = 'build'
-	description = 'Removes older Friendai jars from TEST_BUILD_PATH (environment or .env) and copies the built jar there.'
+	description = 'Stages the built jar into TEST_BUILD_PATH (environment or .env), verifies it, replaces the installed jar and retires older Friendai jars.'
 	dependsOn tasks.named('jar')
 	def modJar = tasks.named('jar').flatMap { it.archiveFile }
-	def fs = project.services.get(org.gradle.api.file.FileSystemOperations)
 	inputs.file(modJar)
 	inputs.files(dotenvFile).optional()
 	onlyIf { deployTestTarget() != null }
@@ -532,18 +531,60 @@ tasks.register('deployTestJar') {
 		if (!target.isDirectory() && !target.mkdirs() && !target.isDirectory()) {
 			throw new GradleException("TEST_BUILD_PATH ${target} does not exist and cannot be created")
 		}
-		def builtName = modJar.get().asFile.name
+		def source = modJar.get().asFile
+		def builtName = source.name
+		def destination = new File(target, builtName)
+		def staging = new File(target, ".${builtName}.staging")
+		def digest = { File file ->
+			java.security.MessageDigest.getInstance("SHA-256").digest(file.bytes)
+		}
+		// Stage and verify beside the installed jar, then replace it in one move, so a failed copy never removes the
+		// last working build. A directory (or undeletable path) at the staging name is an honest failure, not a
+		// reason to delete installed files first.
+		if (staging.exists()) {
+			if (!staging.isFile() || !staging.delete()) {
+				throw new GradleException("Cannot prepare staging file ${staging}; installed jars were left untouched")
+			}
+		}
+		try {
+			java.nio.file.Files.copy(
+					source.toPath(),
+					staging.toPath(),
+					java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+			if (source.length() != staging.length() || !java.util.Arrays.equals(digest(source), digest(staging))) {
+				throw new GradleException(
+						"Staged ${builtName} did not match the built artifact; installed jars were left untouched")
+			}
+			try {
+				java.nio.file.Files.move(
+						staging.toPath(),
+						destination.toPath(),
+						java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+						java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+			} catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+				java.nio.file.Files.move(
+						staging.toPath(),
+						destination.toPath(),
+						java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+			}
+		} catch (GradleException failure) {
+			throw failure
+		} catch (Exception failure) {
+			throw new GradleException(
+					"Could not deploy ${builtName} to ${target}; the previous installation was left intact: ${failure.message}",
+					failure)
+		} finally {
+			if (staging.exists() && staging.isFile()) {
+				staging.delete()
+			}
+		}
 		def stale = (target.listFiles() ?: new File[0]).findAll {
 			it.isFile() && it.name != builtName && it.name ==~ /friendai-.*\.jar(\.sha256)?/
 		}
-		stale.each { old ->
-			if (!old.delete()) {
-				throw new GradleException("Cannot delete ${old}; close Minecraft if it has the mod loaded and run again")
-			}
-		}
-		fs.copy {
-			from(modJar)
-			into(target)
+		def stuck = stale.findAll { !it.delete() }.collect { it.name }
+		if (!stuck.isEmpty()) {
+			throw new GradleException(
+					"Deployed ${builtName} to ${target}, but could not remove older jar(s) ${stuck.join(', ')}; close Minecraft and remove them to avoid loading duplicates")
 		}
 		logger.lifecycle("Deployed ${builtName} to ${target} (removed ${stale.size()} older file(s))")
 	}

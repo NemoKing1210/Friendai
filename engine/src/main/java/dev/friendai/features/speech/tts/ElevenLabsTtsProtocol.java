@@ -42,6 +42,10 @@ public final class ElevenLabsTtsProtocol implements TtsProtocol {
         if (body == null || body.length == 0) {
             throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
         }
-        return new PcmAudio(body, SAMPLE_RATE);
+        try {
+            return new PcmAudio(body, SAMPLE_RATE);
+        } catch (IllegalArgumentException invalid) {
+            throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
+        }
     }
 }

@@ -71,8 +71,19 @@ public final class CombatTools implements FeatureToolContributor {
                         true,
                         true,
                         metadata("attack"))
-                // A hunt is counted by kills the task observes; a repeat continues from the live count, not a guess.
-                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+                .withCheckpoint(
+                        "attack",
+                        (state, context) -> dev.friendai.features.combat.minecraft.task.HuntCheckpoints.decode(
+                                        state.data())
+                                .map(saved -> new HuntTask(
+                                        matcher(saved.target(), saved.ownerOrdered()),
+                                        targetLabel(saved.target()),
+                                        saved.count(),
+                                        saved.radius(),
+                                        saved.ownerOrdered(),
+                                        saved.kills())))
+                // Confirmed kills are counted in the checkpoint; without a readable one a replay could over-hunt.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTask(new TaskToolDefinition(
                         "defend_village",
                         "Bind to the live raid at a village center, fight its raiders through the combat controller and report only a real raid victory.",

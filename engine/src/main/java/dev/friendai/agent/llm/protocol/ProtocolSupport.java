@@ -53,7 +53,38 @@ public final class ProtocolSupport {
 
     public static String str(JsonObject o, String key) {
         JsonElement e = o.get(key);
-        return e == null || e.isJsonNull() ? null : e.getAsString();
+        if (e == null || e.isJsonNull() || !e.isJsonPrimitive()) return null;
+        return e.getAsString();
+    }
+
+    /** Strict string member: a number, object, array, null or absent value is not a string. */
+    public static String stringField(JsonObject o, String key) {
+        JsonElement e = o == null ? null : o.get(key);
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : null;
+    }
+
+    /** A correlation placeholder for an envelope whose provider omitted or malformed a required call id. */
+    public static String unmatchedCallId(int index) {
+        return ToolCall.UNMATCHED_ID_PREFIX + (index + 1);
+    }
+
+    /**
+     * OpenAI's tool arguments arrive as a JSON string. An absent value is a valid empty call; a JSON string is parsed
+     * exactly as before; any other shape is malformed and kept only as bounded raw text with no parsed object, so the
+     * call becomes one ordered error result instead of decoding the whole reply as failed or executing defaults.
+     */
+    public static ToolArguments openAiArguments(JsonObject owner, String key) {
+        JsonElement value = owner == null ? null : owner.get(key);
+        if (value == null || value.isJsonNull()) {
+            return new ToolArguments(new JsonObject(), "{}");
+        }
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+            String raw = value.getAsString();
+            return new ToolArguments(parseArguments(raw), raw);
+        }
+        String raw = value.toString();
+        if (raw.length() > 4_096) raw = raw.substring(0, 4_096);
+        return new ToolArguments(null, raw);
     }
 
     public static JsonObject obj(JsonObject o, String key) {
@@ -69,7 +100,7 @@ public final class ProtocolSupport {
      * malformed envelope still produces a call with an identity the brain can refuse and echo back.
      */
     public static String toolName(JsonObject o, String key) {
-        String name = o == null ? null : str(o, key);
+        String name = stringField(o, key);
         return name == null || name.isBlank() ? ToolCall.UNNAMED : name;
     }
 

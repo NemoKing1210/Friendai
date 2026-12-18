@@ -54,7 +54,22 @@ public final class GoalBoard {
             long nextId,
             List<Goal> saved,
             java.util.Map<Long, List<dev.friendai.execution.queue.CommittedEvent>> committed) {
+        return restore(maxBackground, maxReplans, nextId, saved, committed, java.util.Set.of());
+    }
+
+    static GoalBoard restore(
+            int maxBackground,
+            int maxReplans,
+            long nextId,
+            List<Goal> saved,
+            java.util.Map<Long, List<dev.friendai.execution.queue.CommittedEvent>> committed,
+            java.util.Collection<Long> retainedIds) {
         GoalBoard board = new GoalBoard(maxBackground, maxReplans);
+        if (retainedIds != null) {
+            for (Long id : retainedIds) {
+                if (id != null) board.retainedGoalIds.add(id);
+            }
+        }
         for (Goal goal : saved) {
             if (goal.status().terminal()) board.remember(goal);
             else board.goals.add(goal);
@@ -295,6 +310,11 @@ public final class GoalBoard {
             }
         }
         trimFinished();
+    }
+
+    /** The finished goal ids currently pinned as evidence, for persistence across a reload with unloaded bodies. */
+    public java.util.Set<Long> retainedGoalIds() {
+        return java.util.Set.copyOf(retainedGoalIds);
     }
 
     /** The finished goals a live guard still names; only bounded by how much queued work exists. */

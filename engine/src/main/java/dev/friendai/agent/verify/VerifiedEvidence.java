@@ -37,7 +37,9 @@ public record VerifiedEvidence(
         /** The companion carried the items at that moment, which may since have been used. */
         CARRIED("carried"),
         /** The companion picked the items up at that moment, which may since have been used. */
-        PICKED_UP("picked_up");
+        PICKED_UP("picked_up"),
+        /** The companion put the items into the world at that moment; the receipt is history, not stock. */
+        DROPPED("dropped");
 
         private final String label;
 
@@ -54,6 +56,7 @@ public record VerifiedEvidence(
                 case HANDED_OVER -> DELIVERED;
                 case CARRIED -> CARRIED;
                 case PICKED_UP -> PICKED_UP;
+                case DROPPED -> DROPPED;
             };
         }
     }
@@ -69,7 +72,7 @@ public record VerifiedEvidence(
 
     /** True when this receipt stands for stock the companion held, which a live count must still back. */
     public boolean needsLiveStock() {
-        return kind != Kind.DELIVERED;
+        return kind != Kind.DELIVERED && kind != Kind.DROPPED;
     }
 
     /** True when this receipt proves something for that goal or that plan; an unowned receipt proves nothing. */

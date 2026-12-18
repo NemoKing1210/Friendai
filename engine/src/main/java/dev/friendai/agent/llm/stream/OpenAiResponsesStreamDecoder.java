@@ -1,7 +1,9 @@
 package dev.friendai.agent.llm.stream;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.protocol.ProtocolSupport;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,33 +33,31 @@ public final class OpenAiResponsesStreamDecoder implements StreamDecoder {
             List<StreamDelta> deltas = new ArrayList<>(1);
             switch (type) {
                 case "response.output_text.delta" -> {
-                    if (root.has("delta")) {
-                        String text = root.get("delta").getAsString();
-                        if (!text.isEmpty()) deltas.add(new StreamDelta.Text(text));
-                    }
+                    String text = ProtocolSupport.stringField(root, "delta");
+                    if (text != null && !text.isEmpty()) deltas.add(new StreamDelta.Text(text));
                 }
                 case "response.output_item.added" -> {
-                    JsonObject item = root.has("item") ? root.getAsJsonObject("item") : new JsonObject();
-                    if ("function_call"
-                            .equals(item.has("type") ? item.get("type").getAsString() : "")) {
+                    JsonObject item = ProtocolSupport.obj(root, "item");
+                    if (item == null) item = new JsonObject();
+                    if ("function_call".equals(ProtocolSupport.stringField(item, "type"))) {
                         deltas.add(new StreamDelta.ToolCall(
-                                root.has("output_index")
-                                        ? root.get("output_index").getAsInt()
-                                        : 0,
-                                item.has("call_id") ? item.get("call_id").getAsString() : "",
-                                item.has("name") ? item.get("name").getAsString() : "",
+                                outputIndex(root),
+                                ProtocolSupport.stringField(item, "call_id") == null
+                                        ? ""
+                                        : ProtocolSupport.stringField(item, "call_id"),
+                                ProtocolSupport.stringField(item, "name") == null
+                                        ? ""
+                                        : ProtocolSupport.stringField(item, "name"),
                                 ""));
                     }
                 }
                 case "response.function_call_arguments.delta" -> {
-                    if (root.has("delta")) {
-                        deltas.add(new StreamDelta.ToolCall(
-                                root.has("output_index")
-                                        ? root.get("output_index").getAsInt()
-                                        : 0,
-                                "",
-                                "",
-                                root.get("delta").getAsString()));
+                    JsonElement rawDelta = root.get("delta");
+                    if (rawDelta != null && !rawDelta.isJsonNull()) {
+                        boolean malformed = !(rawDelta.isJsonPrimitive()
+                                && rawDelta.getAsJsonPrimitive().isString());
+                        String arguments = rawDelta.isJsonPrimitive() ? rawDelta.getAsString() : rawDelta.toString();
+                        deltas.add(new StreamDelta.ToolCall(outputIndex(root), "", "", arguments, malformed));
                     }
                 }
                 case "response.completed" -> {
@@ -84,6 +84,16 @@ public final class OpenAiResponsesStreamDecoder implements StreamDecoder {
         } catch (RuntimeException invalid) {
             failed = true;
             return List.of();
+        }
+    }
+
+    private static int outputIndex(JsonObject root) {
+        JsonElement raw = root.get("output_index");
+        if (raw == null || !raw.isJsonPrimitive()) return 0;
+        try {
+            return raw.getAsInt();
+        } catch (RuntimeException invalid) {
+            return 0;
         }
     }
 

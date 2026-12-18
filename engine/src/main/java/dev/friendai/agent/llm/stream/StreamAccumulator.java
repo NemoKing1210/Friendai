@@ -66,12 +66,14 @@ public final class StreamAccumulator {
             }
             String raw = builder.arguments.toString();
             JsonObject arguments = null;
-            try {
-                if (!raw.isBlank()) {
-                    arguments = JsonParser.parseString(raw).getAsJsonObject();
+            if (!builder.malformed) {
+                try {
+                    if (!raw.isBlank()) {
+                        arguments = JsonParser.parseString(raw).getAsJsonObject();
+                    }
+                } catch (RuntimeException malformed) {
+                    arguments = null;
                 }
-            } catch (RuntimeException malformed) {
-                arguments = null;
             }
             assembled.add(new ToolCall(builder.id, builder.name, arguments, raw, ""));
         }
@@ -144,11 +146,13 @@ public final class StreamAccumulator {
     private static final class Builder {
         String id = "";
         String name = "";
+        boolean malformed;
         final StringBuilder arguments = new StringBuilder();
 
         void merge(StreamDelta.ToolCall value) {
             if (id.isEmpty()) id = value.id();
             if (name.isEmpty()) name = value.name();
+            if (value.malformedArguments()) malformed = true;
             arguments.append(value.arguments());
         }
     }

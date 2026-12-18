@@ -213,13 +213,13 @@ public final class OpenAiChatProtocol implements LlmProtocol, StreamingProtocol 
             for (JsonElement e : ProtocolSupport.arr(message, "tool_calls")) {
                 JsonObject call = e.getAsJsonObject();
                 JsonObject fn = ProtocolSupport.obj(call, "function");
-                String raw = fn == null ? null : ProtocolSupport.str(fn, "arguments");
-                String id = ProtocolSupport.str(call, "id");
+                ProtocolSupport.ToolArguments args = ProtocolSupport.openAiArguments(fn, "arguments");
+                String id = ProtocolSupport.stringField(call, "id");
                 calls.add(new ToolCall(
-                        id != null ? id : ProtocolSupport.callId(index),
+                        id == null || id.isBlank() ? ProtocolSupport.unmatchedCallId(index) : id,
                         ProtocolSupport.toolName(fn, "name"),
-                        ProtocolSupport.parseArguments(raw),
-                        raw,
+                        args.arguments(),
+                        args.raw(),
                         null));
                 index++;
             }

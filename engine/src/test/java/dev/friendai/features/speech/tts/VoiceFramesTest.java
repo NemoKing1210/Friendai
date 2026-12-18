@@ -81,6 +81,7 @@ class VoiceFramesTest {
     @Test
     void anUnusableSampleRateIsReportedInsteadOfProducingNoise() {
         assertThrows(IllegalArgumentException.class, () -> VoiceFrames.of(clip(ramp(100), 0), 1.0));
+        assertThrows(IllegalArgumentException.class, () -> VoiceFrames.of(new TtsClip(new byte[20_000], 1), 1.0));
     }
 
     private static short[] ramp(int samples) {

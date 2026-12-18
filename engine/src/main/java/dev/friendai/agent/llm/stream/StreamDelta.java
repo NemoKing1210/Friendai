@@ -13,7 +13,12 @@ public sealed interface StreamDelta
     }
 
     /** A tool-call fragment: id/name usually arrive once, arguments arrive as partial JSON. */
-    record ToolCall(int index, String id, String name, String arguments) implements StreamDelta {
+    record ToolCall(int index, String id, String name, String arguments, boolean malformedArguments)
+            implements StreamDelta {
+        public ToolCall(int index, String id, String name, String arguments) {
+            this(index, id, name, arguments, false);
+        }
+
         public ToolCall {
             id = id == null ? "" : id;
             name = name == null ? "" : name;

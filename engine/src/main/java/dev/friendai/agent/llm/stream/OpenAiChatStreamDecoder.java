@@ -3,6 +3,7 @@ package dev.friendai.agent.llm.stream;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.protocol.ProtocolSupport;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,16 +39,35 @@ public final class OpenAiChatStreamDecoder implements StreamDecoder {
                 }
                 if (delta.has("tool_calls") && delta.get("tool_calls").isJsonArray()) {
                     for (JsonElement callElement : delta.getAsJsonArray("tool_calls")) {
+                        if (!callElement.isJsonObject()) continue;
                         JsonObject call = callElement.getAsJsonObject();
-                        JsonObject function =
-                                call.has("function") ? call.getAsJsonObject("function") : new JsonObject();
+                        JsonObject function = ProtocolSupport.obj(call, "function");
+                        if (function == null) function = new JsonObject();
+                        int callIndex = 0;
+                        JsonElement rawIndex = call.get("index");
+                        if (rawIndex != null && rawIndex.isJsonPrimitive()) {
+                            try {
+                                callIndex = rawIndex.getAsInt();
+                            } catch (RuntimeException invalidIndex) {
+                                callIndex = 0;
+                            }
+                        }
+                        String id = ProtocolSupport.stringField(call, "id");
+                        String name = ProtocolSupport.stringField(function, "name");
+                        String arguments = "";
+                        boolean malformed = false;
+                        JsonElement rawArguments = function.get("arguments");
+                        if (rawArguments != null && !rawArguments.isJsonNull()) {
+                            if (rawArguments.isJsonPrimitive()
+                                    && rawArguments.getAsJsonPrimitive().isString()) {
+                                arguments = rawArguments.getAsString();
+                            } else {
+                                arguments = rawArguments.toString();
+                                malformed = true;
+                            }
+                        }
                         deltas.add(new StreamDelta.ToolCall(
-                                call.has("index") ? call.get("index").getAsInt() : 0,
-                                call.has("id") ? call.get("id").getAsString() : "",
-                                function.has("name") ? function.get("name").getAsString() : "",
-                                function.has("arguments")
-                                        ? function.get("arguments").getAsString()
-                                        : ""));
+                                callIndex, id == null ? "" : id, name == null ? "" : name, arguments, malformed));
                     }
                 }
                 if (choice.has("finish_reason") && !choice.get("finish_reason").isJsonNull()) {

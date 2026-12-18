@@ -2,15 +2,18 @@ package dev.friendai.server.net;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.trading.TradeQuery;
 import dev.friendai.features.trading.minecraft.task.InspectTraderTask;
 import dev.friendai.features.trading.minecraft.task.RefreshTradesTask;
 import dev.friendai.features.trading.minecraft.tool.TradingTools;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.protocol.trading.TradeRequest;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
+import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,20 +27,31 @@ public final class TradeRequestHandler {
         ServerRuntime runtime = context.runtime();
         long requestId = context.requestId();
         if (!runtime.config().tasks.trading.enabled) return;
+        UUID owner = player.getUUID();
         UUID queryId = queryId(request);
-        if (!runtime.protocolConnections()
-                .allowTradeRequest(
-                        player.getUUID(),
-                        queryId,
-                        request instanceof TradeRequest.Subscribe,
-                        request instanceof TradeRequest.Close)) return;
-
-        var book = runtime.trading().book(player.getUUID());
         if (request instanceof TradeRequest.Subscribe) {
+            CompanionId target =
+                    SnapshotBuilder.selectedCompanion(runtime, owner).orElse(null);
+            runtime.protocolConnections().openTradeQuery(owner, queryId, target);
             TradeViewStream.send(runtime, player, queryId, 0, null, requestId);
-        } else if (request instanceof TradeRequest.Close) {
-            // Closing removes the sender's active query in the connection-scoped gate above.
-        } else if (request instanceof TradeRequest.Query query) {
+            return;
+        }
+        if (request instanceof TradeRequest.Close) {
+            runtime.protocolConnections().closeTradeQuery(owner, queryId);
+            return;
+        }
+        var active = runtime.protocolConnections().activeTradeQuery(owner, queryId);
+        if (active.isEmpty()) return; // a stale or already closed query never spends or mutates
+        CompanionId bound = active.get().companion().orElse(null);
+        if (bound == null) return;
+        // Switching the selected companion invalidates the old tab's query immediately, even before its close arrives.
+        Optional<CompanionId> selected = SnapshotBuilder.selectedCompanion(runtime, owner);
+        if (selected.isEmpty() || !bound.equals(selected.get())) return;
+        if (!runtime.protocolConnections().allowTradeAction(owner)) return;
+        CompanionEntity companion = boundCompanion(runtime, owner, bound);
+        if (companion == null) return;
+        var book = runtime.trading().book(owner);
+        if (request instanceof TradeRequest.Query query) {
             if (query.itemId().isBlank()) {
                 TradeViewStream.send(runtime, player, queryId, query.page(), null, requestId);
             } else {
@@ -55,28 +69,24 @@ public final class TradeRequestHandler {
                 }
             }
         } else if (request instanceof TradeRequest.Inspect inspect) {
-            runtime.companions()
-                    .find(player.getUUID())
-                    .ifPresent(companion -> companion
-                            .executionCoordinator()
-                            .start(
-                                    new InspectTraderTask(inspect.traderId()),
-                                    "traders_menu",
-                                    null,
-                                    false,
-                                    ExecutionCoordinator.ORIGIN_MENU));
+            companion
+                    .executionCoordinator()
+                    .start(
+                            new InspectTraderTask(inspect.traderId()),
+                            "traders_menu",
+                            null,
+                            false,
+                            ExecutionCoordinator.ORIGIN_MENU);
         } else if (request instanceof TradeRequest.Refresh refresh) {
             if (!refresh.traderIds().isEmpty()) {
-                runtime.companions()
-                        .find(player.getUUID())
-                        .ifPresent(companion -> companion
-                                .executionCoordinator()
-                                .start(
-                                        new RefreshTradesTask(refresh.traderIds()),
-                                        "traders_menu",
-                                        null,
-                                        false,
-                                        ExecutionCoordinator.ORIGIN_MENU));
+                companion
+                        .executionCoordinator()
+                        .start(
+                                new RefreshTradesTask(refresh.traderIds()),
+                                "traders_menu",
+                                null,
+                                false,
+                                ExecutionCoordinator.ORIGIN_MENU);
             }
         } else if (request instanceof TradeRequest.Forget forget) {
             if (!book.forget(forget.traderId())) {
@@ -88,8 +98,29 @@ public final class TradeRequestHandler {
                 || request instanceof TradeRequest.Submit
                 || request instanceof TradeRequest.Wait
                 || request instanceof TradeRequest.Barter) {
-            orderAction(player, runtime, request);
+            // Revalidate once more at the spend/admission boundary; a retired or unloaded target never falls back.
+            CompanionEntity live = boundCompanion(runtime, owner, bound);
+            if (live == null || !sameSelected(runtime, owner, bound)) return;
+            orderAction(player, runtime, request, live);
         }
+    }
+
+    private static CompanionEntity boundCompanion(ServerRuntime runtime, UUID owner, CompanionId bound) {
+        Optional<CompanionEntity> loaded = runtime.companions().findById(bound);
+        if (loaded.isEmpty()
+                || !owner.equals(loaded.get().ownerUuid())
+                || loaded.get().isRemoved()) return null;
+        var entry = runtime.companions().roster().roster().entry(bound);
+        return entry.filter(row -> row.owner().equals(owner)
+                        && row.state() != dev.friendai.foundation.companion.CompanionRoster.State.RETIRED)
+                .map(row -> loaded.get())
+                .orElse(null);
+    }
+
+    private static boolean sameSelected(ServerRuntime runtime, UUID owner, CompanionId bound) {
+        return SnapshotBuilder.selectedCompanion(runtime, owner)
+                .filter(bound::equals)
+                .isPresent();
     }
 
     private static UUID queryId(TradeRequest request) {
@@ -106,8 +137,9 @@ public final class TradeRequestHandler {
         throw new IllegalArgumentException("unknown trade request");
     }
 
-    private static void orderAction(ServerPlayer player, ServerRuntime runtime, TradeRequest request) {
-        runtime.companions().find(player.getUUID()).ifPresent(companion -> {
+    private static void orderAction(
+            ServerPlayer player, ServerRuntime runtime, TradeRequest request, CompanionEntity companion) {
+        {
             String json = request instanceof TradeRequest.Preview value
                     ? value.argumentsJson()
                     : request instanceof TradeRequest.Submit value
@@ -166,6 +198,6 @@ public final class TradeRequestHandler {
             } catch (RuntimeException invalid) {
                 player.sendSystemMessage(Component.literal("Trading action failed: " + invalid.getMessage()));
             }
-        });
+        }
     }
 }

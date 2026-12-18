@@ -83,14 +83,22 @@ final class ReflexQueue {
             steps = localShelter(companion, steps.get().getFirst());
         }
         if (steps.isEmpty()) {
-            service.cooldown(owner, need.kind(), nowMillis + s.failCooldownMin() * 60_000L);
+            service.cooldown(
+                    owner,
+                    companion.companionId().orElse(null),
+                    need.kind(),
+                    nowMillis + s.failCooldownMin() * 60_000L);
             return false;
         }
         if (stepGate != null) {
             FreeTimePlanGate.Outcome gate = stepGate.review(companion, need.kind(), steps.get());
             if (!gate.allowed()) {
                 FriendaiMod.LOGGER.debug("Free-time template refused for {}: {}", owner, gate.reason());
-                service.cooldown(owner, need.kind(), nowMillis + s.failCooldownMin() * 60_000L);
+                service.cooldown(
+                        owner,
+                        companion.companionId().orElse(null),
+                        need.kind(),
+                        nowMillis + s.failCooldownMin() * 60_000L);
                 return false;
             }
             steps = Optional.of(FreeTimePlanGate.stepsOf(gate.steps()));
@@ -123,7 +131,11 @@ final class ReflexQueue {
                 host.queue(owner, companion, "free time: " + need.text(), steps.get(), minutes, taskTools, () -> {});
         if (plan.isEmpty()) {
             service.stop(owner, "the queue refused the free-time plan", nowMillis, ShiftStopWhen.WORK_CONFLICTS);
-            service.cooldown(owner, need.kind(), nowMillis + s.failCooldownMin() * 60_000L);
+            service.cooldown(
+                    owner,
+                    companion.companionId().orElse(null),
+                    need.kind(),
+                    nowMillis + s.failCooldownMin() * 60_000L);
             brains.logFreeTime(FreeTimeLogEvents.end(
                     owner,
                     companion.getUUID(),
@@ -192,7 +204,8 @@ final class ReflexQueue {
             AutonomySettings s,
             long nowMillis,
             boolean ownerGoalActive) {
-        FreeTime state = service.state(owner);
+        FreeTime state =
+                service.state(owner).forCompanion(companion.companionId().orElse(null));
         List<Need> needs = NeedsAssessor.assess(f, state, s);
         for (Need need : needs) {
             if (need.executor() != Executor.REFLEX) {

@@ -126,6 +126,25 @@ class ClientConfigurationCoordinatorTest {
     }
 
     @Test
+    void unsupportedClientConfigFallsBackWithoutChangingTheFileOrAllowingWrites() throws IOException {
+        Path clientFile = configDirectory.resolve("friendai-client.json");
+        String original =
+                "{\"version\":" + (ClientConfig.CURRENT_VERSION + 1) + ",\"voice\":{\"stt\":{\"maxRecordSec\":5}}}";
+        Files.writeString(clientFile, original);
+        ClientConfigurationCoordinator coordinator =
+                new ClientConfigurationCoordinator(configDirectory, ignored -> {}, ignored -> {});
+
+        ClientConfig fallback = coordinator.load();
+
+        assertEquals(30, fallback.voice.stt.maxRecordSec);
+        assertTrue(coordinator.clientConfigReadOnly());
+        assertFalse(coordinator.clientConfigProtected());
+        assertEquals(original, Files.readString(clientFile));
+        assertThrows(UnsupportedStoreVersionException.class, () -> coordinator.save(fallback));
+        assertEquals(original, Files.readString(clientFile), "a refused save must leave the future file untouched");
+    }
+
+    @Test
     void unsupportedServerConfigFallsBackWithoutChangingTheFileOrAllowingWrites() throws IOException {
         Path serverFile = configDirectory.resolve("friendai-server.json");
         String original = "{\"version\":" + (ServerConfig.VERSION + 1) + ",\"activeProfile\":\"custom\"}";

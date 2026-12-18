@@ -69,7 +69,7 @@ public final class SkillRequestHandler {
                 return;
             }
             if (limited) {
-                SkillsViewStream.sendNow(runtime, p, SkillActionResult.error(), requestId);
+                SkillsViewStream.sendRefusal(runtime, p, "friendai.menu.skills.rate_limited", requestId);
                 return;
             }
             if (request instanceof InstructionRequest.DescriptionSet description) {

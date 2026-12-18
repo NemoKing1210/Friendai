@@ -195,7 +195,8 @@ public final class ClientRuntime implements AutoCloseable {
         lifecycle.close();
     }
 
-    private void onClientConfigChanged(dev.friendai.infrastructure.config.ClientConfig ignored) {
+    private void onClientConfigChanged(dev.friendai.infrastructure.config.ClientConfig config) {
+        dev.friendai.client.FriendaiClient.applyClientLogConfig(config);
         VoiceRuntime.invalidate();
         SpeechRuntime.invalidate();
     }

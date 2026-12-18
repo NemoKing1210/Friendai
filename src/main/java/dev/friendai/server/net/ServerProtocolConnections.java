@@ -43,7 +43,11 @@ public final class ServerProtocolConnections implements AutoCloseable {
 
     private final Map<UUID, Long> skillLastTick = new HashMap<>();
     private final Map<UUID, Long> tradeLastAction = new HashMap<>();
-    private final Map<UUID, UUID> activeTradeQueries = new HashMap<>();
+    /** The active trade query and the exact logical companion whose menu opened it. */
+    public record TradeQuery(
+            UUID queryId, java.util.Optional<dev.friendai.foundation.companion.CompanionId> companion) {}
+
+    private final Map<UUID, TradeQuery> activeTradeQueries = new HashMap<>();
     private RateLimiter controlLimiter = new RateLimiter(300, System::currentTimeMillis);
     private RateLimiter skinLimiter = new RateLimiter(300, System::currentTimeMillis);
     private RateLimiter voiceLimiter = new RateLimiter(1_000, System::currentTimeMillis);
@@ -247,16 +251,44 @@ public final class ServerProtocolConnections implements AutoCloseable {
         return true;
     }
 
-    /** Owns the active trade query and the per-owner menu action interval for this server connection. */
-    public boolean allowTradeRequest(UUID owner, UUID queryId, boolean subscribe, boolean close) {
+    /**
+     * Opens or replaces the owner's trade subscription with the selected logical companion bound to it. Opening is
+     * lifecycle bookkeeping, not expensive work: it is accepted immediately and starts a fresh action interval, so a
+     * quick close/reopen never leaves the newest query rejected by the previous tab's throttle.
+     */
+    public boolean openTradeQuery(UUID owner, UUID queryId, dev.friendai.foundation.companion.CompanionId companion) {
+        activeTradeQueries.put(owner, new TradeQuery(queryId, java.util.Optional.ofNullable(companion)));
+        tradeLastAction.remove(owner);
+        return true;
+    }
+
+    /** Closes the active query only when the closing id matches it; a stale close is ignored idempotently. */
+    public boolean closeTradeQuery(UUID owner, UUID queryId) {
+        TradeQuery active = activeTradeQueries.get(owner);
+        if (active != null && active.queryId().equals(queryId)) activeTradeQueries.remove(owner);
+        return true;
+    }
+
+    /** The active binding for a request, empty for a stale or closed query id. Validated before any throttle. */
+    public Optional<TradeQuery> activeTradeQuery(UUID owner, UUID queryId) {
+        TradeQuery active = activeTradeQueries.get(owner);
+        return active != null && active.queryId().equals(queryId) ? Optional.of(active) : Optional.empty();
+    }
+
+    /** The bounded interval for expensive trade reads and spends, checked only after query identity is valid. */
+    public boolean allowTradeAction(UUID owner) {
         long now = server.overworld().getGameTime();
         Long previous = tradeLastAction.get(owner);
         if (previous != null && now - previous < 20) return false;
         tradeLastAction.put(owner, now);
-        if (subscribe) activeTradeQueries.put(owner, queryId);
-        else if (close) activeTradeQueries.remove(owner);
-        else if (!queryId.equals(activeTradeQueries.get(owner))) return false;
         return true;
+    }
+
+    /** Compatibility wrapper for older callers; the handler uses the typed subscription lifecycle above. */
+    public boolean allowTradeRequest(UUID owner, UUID queryId, boolean subscribe, boolean close) {
+        if (subscribe) return openTradeQuery(owner, queryId, null);
+        if (close) return closeTradeQuery(owner, queryId);
+        return activeTradeQuery(owner, queryId).isPresent() && allowTradeAction(owner);
     }
 
     /** Test hook for a per-server control limiter; production state remains scoped to this runtime. */

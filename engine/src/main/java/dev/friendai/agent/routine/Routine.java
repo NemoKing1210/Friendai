@@ -1,6 +1,7 @@
 package dev.friendai.agent.routine;
 
 import com.google.gson.JsonObject;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.List;
 import java.util.Objects;
 
@@ -30,7 +31,9 @@ public record Routine(
         String lastSummary,
         long nextDueDay,
         boolean report,
-        String lastBlocker) {
+        String lastBlocker,
+        CompanionId companion,
+        String occurrenceGoal) {
 
     public static final int MAX_NAME = 40;
     public static final int MAX_STEPS = 8;
@@ -57,6 +60,7 @@ public record Routine(
         lastSummary = cut(lastSummary, MAX_SUMMARY);
         nextDueDay = Math.max(0, nextDueDay);
         lastBlocker = cut(lastBlocker, MAX_SUMMARY);
+        occurrenceGoal = cut(occurrenceGoal, 200);
     }
 
     /** The historical shape: a routine that stays quiet on success and has no reported blocker yet. */
@@ -90,6 +94,41 @@ public record Routine(
                 "");
     }
 
+    /** The shape before occurrence worker and goal identity were persisted. */
+    public Routine(
+            String name,
+            Trigger trigger,
+            List<Step> steps,
+            int maxRuns,
+            int runs,
+            boolean enabled,
+            long nextDueTick,
+            long lastStartedTick,
+            long lastPlanId,
+            Outcome lastOutcome,
+            String lastSummary,
+            long nextDueDay,
+            boolean report,
+            String lastBlocker) {
+        this(
+                name,
+                trigger,
+                steps,
+                maxRuns,
+                runs,
+                enabled,
+                nextDueTick,
+                lastStartedTick,
+                lastPlanId,
+                lastOutcome,
+                lastSummary,
+                nextDueDay,
+                report,
+                lastBlocker,
+                null,
+                "");
+    }
+
     /** A fresh routine whose first occurrence is the next future trigger boundary, silent on success. */
     public static Routine create(
             String name, Trigger trigger, List<Step> steps, int maxRuns, long nowGameTick, long dayTime) {
@@ -105,7 +144,8 @@ public record Routine(
             long nowGameTick,
             long dayTime,
             boolean report) {
-        Routine routine = new Routine(name, trigger, steps, maxRuns, 0, true, 0, 0, 0, Outcome.NONE, "", 0, report, "");
+        Routine routine =
+                new Routine(name, trigger, steps, maxRuns, 0, true, 0, 0, 0, Outcome.NONE, "", 0, report, "", null, "");
         validate(routine);
         return routine.withNextDue(RoutineSchedule.nextFor(trigger, nowGameTick, dayTime));
     }
@@ -172,7 +212,9 @@ public record Routine(
                 lastSummary,
                 day,
                 report,
-                lastBlocker);
+                lastBlocker,
+                companion,
+                occurrenceGoal);
     }
 
     public Routine withNextDue(RoutineSchedule.Next next) {
@@ -181,6 +223,12 @@ public record Routine(
 
     /** The occurrence was accepted: its next due moment advances before the plan is enqueued. */
     public Routine started(long nowGameTick, RoutineSchedule.Next next, long planId) {
+        return started(nowGameTick, next, planId, companion);
+    }
+
+    /** The occurrence was accepted by one worker body, with the goal identifying the occurrence it queued. */
+    public Routine started(long nowGameTick, RoutineSchedule.Next next, long planId, CompanionId worker) {
+        String goal = occurrenceKey();
         return new Routine(
                 name,
                 trigger,
@@ -195,7 +243,9 @@ public record Routine(
                 "",
                 next.day(),
                 report,
-                lastBlocker);
+                lastBlocker,
+                worker,
+                goal);
     }
 
     public Routine withPlan(long planId) {
@@ -213,7 +263,9 @@ public record Routine(
                 lastSummary,
                 nextDueDay,
                 report,
-                lastBlocker);
+                lastBlocker,
+                companion,
+                occurrenceGoal);
     }
 
     public Routine finished(Outcome outcome, String summary, RoutineSchedule.Next next) {
@@ -231,7 +283,9 @@ public record Routine(
                 summary,
                 next.day(),
                 report,
-                lastBlocker);
+                lastBlocker,
+                companion,
+                "");
     }
 
     public Routine skipped(RoutineSchedule.Next next, String summary) {
@@ -249,7 +303,9 @@ public record Routine(
                 summary,
                 next.day(),
                 report,
-                lastBlocker);
+                lastBlocker,
+                companion,
+                "");
     }
 
     public Routine withEnabled(boolean on) {
@@ -267,7 +323,9 @@ public record Routine(
                 lastSummary,
                 nextDueDay,
                 report,
-                lastBlocker);
+                lastBlocker,
+                companion,
+                occurrenceGoal);
     }
 
     public Routine withOutcome(Outcome outcome, String summary) {
@@ -285,7 +343,9 @@ public record Routine(
                 summary,
                 nextDueDay,
                 report,
-                lastBlocker);
+                lastBlocker,
+                companion,
+                occurrenceGoal);
     }
 
     /** The blocker of the last reported failure, or "" when the last occurrence succeeded. */

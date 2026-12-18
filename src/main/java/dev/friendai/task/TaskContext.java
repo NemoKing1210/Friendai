@@ -351,7 +351,10 @@ public record TaskContext(
     }
 
     public void postWorldNotice(UUID owner, String message) {
-        runtime().sessions().post(owner, new BrainEvent.WorldNotice(message));
+        dev.friendai.foundation.companion.CompanionId target = owner != null && owner.equals(companion.ownerUuid())
+                ? companion.companionId().orElse(null)
+                : null;
+        runtime().sessions().post(owner, target, new BrainEvent.WorldNotice(message));
     }
 
     /** Sets the owner's respawn point from a sleep task without exposing the companion-life store. */

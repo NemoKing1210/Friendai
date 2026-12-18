@@ -33,6 +33,8 @@ jobs:
         run: shellcheck scripts/*.sh
       - name: Test release notes extraction
         run: sh scripts/test-release-notes.sh
+      - name: Test GameTest shard verdict handling
+        run: sh scripts/test-run-gametest-shard.sh
 
   docs:
     name: Docs links
@@ -101,6 +103,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Run unit and architecture tests
         run: ./gradlew :engine:test test --continue --console=plain --stacktrace
+      - name: Test test-jar deployment safety
+        run: sh scripts/test-deploy-test-jar.sh
       - name: Summarize unit tests
         if: always()
         run: |

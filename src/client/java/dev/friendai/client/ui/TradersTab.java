@@ -40,6 +40,11 @@ final class TradersTab extends StatefulMenuTab {
         CompanionRequests.trade(TradeAction.SUBSCRIBE, queryId, "", "{}", direction, pager.page(), "");
     }
 
+    /** Closes this page's own current subscription id, not whichever reply last arrived. */
+    void close() {
+        CompanionRequests.trade(TradeAction.CLOSE, queryId, "", "{}", direction, pager.page(), "");
+    }
+
     @Override
     public void init(Host host, int left, int top, int width, int height) {
         int content = Math.max(1, width - 2 * PAD);

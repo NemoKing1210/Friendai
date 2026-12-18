@@ -139,7 +139,18 @@ public final class CoordinationToolAccess implements CoordinationAccess {
     }
 
     @Override
-    public void requestReplan(UUID owner, long planId, String reason) {
-        runtime().ifPresent(runtime -> runtime.sessions().post(owner, new BrainEvent.Replan(planId, reason)));
+    public boolean requestReplan(CompanionEntity companion, long planId, String reason) {
+        if (companion == null || companion.ownerUuid() == null) return false;
+        CompanionId target = companion.companionId().orElse(null);
+        if (target == null) return false;
+        CompanionManager manager = CompanionManager.get(server);
+        if (manager.findById(target).orElse(null) != companion) return false;
+        if (companion.executionCoordinator().queue().plan(planId).isEmpty()) return false;
+        boolean[] posted = {false};
+        runtime().ifPresent(runtime -> {
+            runtime.sessions().post(companion.ownerUuid(), target, new BrainEvent.Replan(planId, reason));
+            posted[0] = true;
+        });
+        return posted[0];
     }
 }

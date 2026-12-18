@@ -8,6 +8,7 @@ import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BiPredicate;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
@@ -20,7 +21,10 @@ public final class GlideToTask implements Task {
     private static final ItemMatcher ROCKETS =
             ItemMatcher.parse("minecraft:firework_rocket").orElseThrow();
     private static final int MAX_TICKS = 1_200;
+    private static final double HORIZONTAL_TOLERANCE = 4.0;
+    private static final double VERTICAL_TOLERANCE = 1.0;
     private final Vec3 destination;
+    private final BiPredicate<ServerLevel, FireworkRocketEntity> insert;
     private int ticks;
     private boolean launched;
     private boolean rocketSpent;
@@ -29,6 +33,11 @@ public final class GlideToTask implements Task {
     private String summary = "";
 
     public GlideToTask(Vec3 destination) {
+        this(destination, ServerLevel::addFreshEntity);
+    }
+
+    /** Test seam: the predicate performs the rocket insertion and reports whether the level accepted it. */
+    public GlideToTask(Vec3 destination, BiPredicate<ServerLevel, FireworkRocketEntity> insert) {
         if (destination == null
                 || !Double.isFinite(destination.x)
                 || !Double.isFinite(destination.y)
@@ -36,6 +45,7 @@ public final class GlideToTask implements Task {
             throw new IllegalArgumentException("destination must be finite");
         }
         this.destination = destination;
+        this.insert = insert;
     }
 
     @Override
@@ -78,7 +88,12 @@ public final class GlideToTask implements Task {
                 if (taken.isEmpty() || taken.get(0).isEmpty()) {
                     return fail("I have no firework rocket left to boost");
                 }
-                level.addFreshEntity(new FireworkRocketEntity(level, taken.get(0), companion));
+                FireworkRocketEntity rocket = new FireworkRocketEntity(level, taken.get(0), companion);
+                if (!insert.test(level, rocket)) {
+                    // The world refused the boost: return the exact stack and never count it or launch again.
+                    InventoryOps.insertOrDrop(companion, taken.get(0));
+                    return fail("I could not launch the firework rocket");
+                }
                 rocketSpent = true;
                 soaring = true;
             }
@@ -87,12 +102,15 @@ public final class GlideToTask implements Task {
             companion.stopFallFlying();
             double dx = companion.getX() - destination.x;
             double dz = companion.getZ() - destination.z;
-            if (Math.hypot(dx, dz) <= 4.0) {
+            double horizontal = Math.hypot(dx, dz);
+            double vertical = Math.abs(companion.getY() - destination.y);
+            if (horizontal <= HORIZONTAL_TOLERANCE && vertical <= VERTICAL_TOLERANCE) {
                 summary = "glided and landed at " + Math.round(companion.getX()) + " " + Math.round(companion.getY())
                         + " " + Math.round(companion.getZ());
                 return TaskStatus.SUCCESS;
             }
-            return fail("I landed " + Math.round(Math.hypot(dx, dz)) + " blocks away from the destination");
+            return fail("I landed " + Math.round(horizontal) + " blocks away and " + Math.round(vertical)
+                    + " blocks vertically from the destination");
         }
         aim(companion);
         return TaskStatus.RUNNING;
@@ -134,6 +152,16 @@ public final class GlideToTask implements Task {
         summary = reason;
         failed = true;
         return TaskStatus.FAILED;
+    }
+
+    @Override
+    public String saveData() {
+        return "v1|" + destination.x + "|" + destination.y + "|" + destination.z + "|" + rocketSpent;
+    }
+
+    /** Whether a paid boost was committed; a restored flight cannot safely resume it without spending again. */
+    public boolean rocketSpent() {
+        return rocketSpent;
     }
 
     @Override

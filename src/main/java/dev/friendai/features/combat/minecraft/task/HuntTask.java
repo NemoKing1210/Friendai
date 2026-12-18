@@ -29,6 +29,7 @@ public final class HuntTask implements Task {
 
     private final Set<UUID> skipped = new HashSet<>();
     private final Set<UUID> unreachable = new HashSet<>();
+    private final int alreadyKilled;
     private Vec3 origin;
     private LivingEntity target;
     private int kills;
@@ -39,11 +40,23 @@ public final class HuntTask implements Task {
     }
 
     public HuntTask(Predicate<EntityType<?>> matcher, String label, int count, int radius, boolean ownerOrdered) {
+        this(matcher, label, count, radius, ownerOrdered, 0);
+    }
+
+    /** A resumed hunt keeps its confirmed kills so the remaining quota is never re-counted or replayed. */
+    public HuntTask(
+            Predicate<EntityType<?>> matcher,
+            String label,
+            int count,
+            int radius,
+            boolean ownerOrdered,
+            int alreadyKilled) {
         this.matcher = matcher;
         this.label = label;
         this.count = count;
         this.radius = radius;
         this.ownerOrdered = ownerOrdered;
+        this.alreadyKilled = Math.max(0, Math.min(count, alreadyKilled));
     }
 
     @Override
@@ -54,7 +67,7 @@ public final class HuntTask implements Task {
     @Override
     public void start(TaskContext c) {
         origin = c.companion().position();
-        kills = 0;
+        kills = alreadyKilled;
         skipped.clear();
         unreachable.clear();
         target = null;
@@ -73,7 +86,10 @@ public final class HuntTask implements Task {
             return TaskStatus.RUNNING;
         }
         if (target != null) {
-            if (target.isRemoved() || target.isDeadOrDying()) {
+            // Only a death confirmed by the combat controller receipt counts. A target discarded alive, unloaded or
+            // removed by another actor is not a kill and must not satisfy the quota.
+            if (controller.lastFightKilled()
+                    && (target.isDeadOrDying() || target.getHealth() <= 0.0F || target.isRemoved())) {
                 kills++;
             } else {
                 unreachable.add(target.getUUID());
@@ -144,6 +160,12 @@ public final class HuntTask implements Task {
 
     private String skippedClause() {
         return skipped.isEmpty() ? "" : "; skipped " + skipped.size() + " that belong to someone";
+    }
+
+    @Override
+    public String saveData() {
+        return dev.friendai.features.combat.minecraft.task.HuntCheckpoints.encode(
+                label, count, kills, radius, ownerOrdered);
     }
 
     @Override

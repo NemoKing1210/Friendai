@@ -10,6 +10,7 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.features.navigation.minecraft.task.FlyToTask;
+import dev.friendai.features.navigation.minecraft.task.GlideCheckpoints;
 import dev.friendai.features.navigation.minecraft.task.GlideToTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
@@ -59,7 +60,9 @@ public final class FlightTools implements FeatureToolContributor {
                         true,
                         true,
                         metadata("glide_to"))
-                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+                .withCheckpoint("glide_to", GlideCheckpoints::glide)
+                // A committed rocket boost must never be paid again automatically after a reload.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
     }
 
     private static GlideToTask glideTask(CompanionEntity companion, Caller caller, JsonObject args) {

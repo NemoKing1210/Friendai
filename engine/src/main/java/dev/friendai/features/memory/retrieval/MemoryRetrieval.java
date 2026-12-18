@@ -8,7 +8,9 @@ import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.memory.MemoryLimits;
 import dev.friendai.features.memory.MemoryPromptRenderer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
@@ -38,8 +40,10 @@ public final class MemoryRetrieval {
         OFF,
         /** The backend, index or cache could not answer; the caller renders the ordinary book. */
         UNAVAILABLE,
-        /** The index answered and nothing reached the relevance floor. */
+        /** The complete visible fact set was ranked and nothing reached the relevance floor. */
         NO_MATCH,
+        /** Only a bounded slice of the visible facts could be ranked and none of that slice matched. */
+        PARTIAL_NO_MATCH,
         /** Facts were selected and rendered. */
         SELECTED
     }
@@ -49,6 +53,7 @@ public final class MemoryRetrieval {
         public static final Result OFF = new Result(Status.OFF, "");
         public static final Result UNAVAILABLE = new Result(Status.UNAVAILABLE, "");
         public static final Result NO_MATCH = new Result(Status.NO_MATCH, "");
+        public static final Result PARTIAL_NO_MATCH = new Result(Status.PARTIAL_NO_MATCH, "");
 
         public Result {
             status = status == null ? Status.UNAVAILABLE : status;
@@ -62,6 +67,12 @@ public final class MemoryRetrieval {
 
     public static final int MIN_TOP_K = 1;
     public static final int MAX_TOP_K = 8;
+    /**
+     * The most visible facts beyond the bounded vector index that one query may pre-filter lexically and embed.
+     * Any selectable fact must share a content token with the query, so this bounded shortlist reaches newer facts
+     * after the index fills without embedding the whole book on every turn.
+     */
+    static final int MAX_SUPPLEMENTAL = 32;
 
     /** The only shipped backend. It runs in-process and needs no model file, network call or dependency. */
     private static final Embedder LEXICAL = new LexicalEmbedder();
@@ -210,16 +221,36 @@ public final class MemoryRetrieval {
             if (queryVector == null || queryVector.length != index.dimensions()) {
                 return Result.UNAVAILABLE;
             }
+            Map<Integer, float[]> vectors = new java.util.LinkedHashMap<>(index.vectors());
+            java.util.Set<String> queryTokens = MemoryRetriever.contentTokens(content);
+            List<Fact> supplemental = supplementalFacts(visible, vectors, queryTokens);
+            boolean partial = false;
+            List<Fact> matchingSupplemental = new ArrayList<>();
+            for (Fact fact : supplemental) {
+                if (MemoryRetriever.sharedTokens(fact.text(), queryTokens) > 0) matchingSupplemental.add(fact);
+            }
+            if (matchingSupplemental.size() > MAX_SUPPLEMENTAL) {
+                matchingSupplemental.sort(
+                        Comparator.comparingInt((Fact fact) -> MemoryRetriever.sharedTokens(fact.text(), queryTokens))
+                                .reversed()
+                                .thenComparingInt(Fact::id));
+                matchingSupplemental = matchingSupplemental.subList(0, MAX_SUPPLEMENTAL);
+                partial = true;
+            }
+            for (Fact fact : matchingSupplemental) {
+                try {
+                    float[] vector = embedder.embed(clean.apply(fact.text()));
+                    if (vector != null && vector.length == index.dimensions()) {
+                        vectors.put(fact.id(), vector);
+                    }
+                } catch (RuntimeException failed) {
+                    // A failed supplemental embedding leaves that fact out, as a failed indexed candidate would.
+                }
+            }
             List<MemoryRetriever.Candidate> selected = MemoryRetriever.rank(
-                    candidates(visible),
-                    content,
-                    queryVector,
-                    index.vectors(),
-                    settings.topK(),
-                    settings.maxChars(),
-                    clean);
+                    candidates(visible), content, queryVector, vectors, settings.topK(), settings.maxChars(), clean);
             if (selected.isEmpty()) {
-                return Result.NO_MATCH;
+                return partial ? Result.PARTIAL_NO_MATCH : Result.NO_MATCH;
             }
             List<Fact> selectedFacts = factsById(visible, selected);
             if (selectedFacts.isEmpty()) {
@@ -285,6 +316,21 @@ public final class MemoryRetrieval {
      */
     private static String partition(Caller caller) {
         return caller.access().name() + ":" + (caller.uuid() == null ? "" : caller.uuid());
+    }
+
+    /**
+     * Visible facts the bounded index does not carry vectors for, in ascending id order. A cached old index can miss
+     * newer facts; callers pre-filter these lexically and embed only the bounded relevant shortlist.
+     */
+    private static List<Fact> supplementalFacts(
+            List<Fact> visible, Map<Integer, float[]> indexedVectors, java.util.Set<String> queryTokens) {
+        if (queryTokens.isEmpty()) return List.of();
+        List<Fact> supplemental = new ArrayList<>();
+        for (Fact fact : visible) {
+            if (indexedVectors.containsKey(fact.id()) || fact.text().isBlank()) continue;
+            if (MemoryRetriever.sharedTokens(fact.text(), queryTokens) > 0) supplemental.add(fact);
+        }
+        return supplemental;
     }
 
     private static List<RetrievalIndex.Source> sources(List<Fact> facts) {

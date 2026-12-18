@@ -563,8 +563,14 @@ public final class CompanionManager {
         return null;
     }
 
-    /** Spawns a companion next to the owner, or calls an existing companion over on foot. */
-    public CompanionEntity summon(ServerPlayer owner) {
+    /**
+     * Spawns a companion next to the owner, or calls an existing companion over on foot. A roster primary that is
+     * only unloaded (an anchor or a still-living row without a death carry) is never replaced by an empty body: the
+     * legacy command returns null and leaves the identity, anchor, inventory and queue for the original body's load.
+     * Only a verified death with its carry record admits a restored body; with no roster identity at all the legacy
+     * command keeps its historical first-create behaviour.
+     */
+    public @Nullable CompanionEntity summon(ServerPlayer owner) {
         ServerLevel level = (ServerLevel) owner.level();
         Optional<CompanionEntity> existing = primaryId(owner.getUUID()).flatMap(this::findById);
         if (existing.isPresent()) {
@@ -578,14 +584,20 @@ public final class CompanionManager {
             }
             return companion;
         }
-        // The roster knows a primary but no body is loaded: the body died or unloaded. The legacy command restores
-        // that identity in place, carry and name included, instead of minting a new companion under a new name.
+        // The roster knows a primary but no body is loaded. Only an admitted replacement after verified death may
+        // claim its identity; a living unloaded body stays with its anchor and loads later.
         Optional<CompanionId> primary = primaryId(owner.getUUID());
         if (primary.isPresent()) {
-            CompanionEntity restored = restoreBody(owner, primary.get(), level, spawnSpot(level, owner));
+            CompanionId id = primary.get();
+            if (CompanionCarryData.get(server).carry(id).isEmpty()) {
+                return null;
+            }
+            CompanionEntity restored = restoreBody(owner, id, level, spawnSpot(level, owner));
             if (restored != null) {
+                settlePendingDeath(owner.getUUID(), id);
                 return restored;
             }
+            return null;
         }
         // No roster identity at all: this is the owner's first companion, so an ordinary creation is the right
         // answer. Its spawn spot keeps the old fallback to the owner's own cell, because the command has always
@@ -621,6 +633,24 @@ public final class CompanionManager {
         runtime().sessions().onEntityReplaced(owner.getUUID(), id);
         restoreCarry(companion, owner.getUUID());
         return companion;
+    }
+
+    /** Drops a dead-body respawn wait once a replacement for that identity has actually been admitted. */
+    private void settlePendingDeath(UUID owner, CompanionId identity) {
+        java.util.List<UUID> pending = pendingDeaths.get(owner);
+        if (pending == null) return;
+        java.util.Iterator<UUID> iterator = pending.iterator();
+        while (iterator.hasNext()) {
+            UUID body = iterator.next();
+            CompanionId remembered = dyingIdentities.get(body);
+            if (identity.equals(remembered)) {
+                iterator.remove();
+                dyingIdentities.remove(body);
+            }
+        }
+        if (pending.isEmpty()) {
+            pendingDeaths.remove(owner);
+        }
     }
 
     /**
@@ -872,13 +902,17 @@ public final class CompanionManager {
             return new CompanionControlResult.Unavailable(id, "not-loaded");
         }
         CompanionEntity companion = existing.get();
-        companion.dropInventory();
+        CompanionEntity.DropOutcome dropped = companion.dropInventory();
+        if (!dropped.complete()) {
+            return new CompanionControlResult.Unavailable(id, "drop-refused");
+        }
         companion.discard();
         unregister(companion);
         roster().retire(id);
         syncLeaderFlags(owner);
         CompanionCarryData.get(server).clearCarry(id);
         transientCarry.remove(id);
+        runtime().memory().book(owner).clearCompanionData(id);
         return new CompanionControlResult.Ok(id);
     }
 

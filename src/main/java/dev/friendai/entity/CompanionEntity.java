@@ -1846,17 +1846,55 @@ public class CompanionEntity extends PathfinderMob {
                 entity == null ? null : entity.getUUID(), stack.getHoverName().getString() + " x" + stack.getCount()));
     }
 
-    public void dropInventory() {
+    /** The measured outcome of dropping everything the body carries when it is dismissed. */
+    public record DropOutcome(boolean complete, int dropped, int retained) {}
+
+    private transient java.util.function.Predicate<ItemStack> dropRefusalForTest;
+
+    /** Test hook: the matching stack's world insertion is refused, as when a level rejects an item entity. */
+    public void refuseDropForTest(java.util.function.Predicate<ItemStack> refuse) {
+        this.dropRefusalForTest = refuse;
+    }
+
+    /**
+     * Empties the bag and every equipment slot onto the ground, clearing a slot only after the world accepted its
+     * drop. A refused insertion leaves the exact stack in place so a failed dismissal can keep the body and identity.
+     */
+    public DropOutcome dropInventory() {
         if (!(level() instanceof ServerLevel serverLevel)) {
-            return;
+            return new DropOutcome(false, 0, 0);
         }
-        for (int i = 0; i < inventory.getContainerSize(); i++) {
-            ItemStack stack = inventory.getItem(i);
-            if (!stack.isEmpty()) {
-                spawnAtLocation(serverLevel, stack.copy());
+        int dropped = 0;
+        int retained = 0;
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            if (stack.isEmpty()) continue;
+            if (spawnCheckedDrop(serverLevel, stack)) {
+                dropped += stack.getCount();
+                inventory.setItem(slot, ItemStack.EMPTY);
+            } else {
+                retained += stack.getCount();
             }
         }
-        inventory.clearContent();
+        inventory.setChanged();
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            ItemStack stack = getItemBySlot(slot);
+            if (stack.isEmpty()) continue;
+            if (spawnCheckedDrop(serverLevel, stack)) {
+                dropped += stack.getCount();
+                setItemSlot(slot, ItemStack.EMPTY);
+            } else {
+                retained += stack.getCount();
+            }
+        }
+        return new DropOutcome(retained == 0, dropped, retained);
+    }
+
+    private boolean spawnCheckedDrop(ServerLevel level, ItemStack stack) {
+        if (dropRefusalForTest != null && dropRefusalForTest.test(stack)) return false;
+        ItemEntity entity = new ItemEntity(level, getX(), getY(), getZ(), stack.copy());
+        entity.setDefaultPickUpDelay();
+        return level.addFreshEntity(entity);
     }
 
     /**

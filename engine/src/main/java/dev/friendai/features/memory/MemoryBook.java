@@ -298,6 +298,21 @@ public final class MemoryBook {
         return companionExperience.getOrDefault(companion, dev.friendai.agent.coordination.WorkExperience.EMPTY);
     }
 
+    /**
+     * Drops the individual traits and work experience of a companion whose roster identity was retired. The
+     * tombstone stays in the roster so stale bodies can never revive the identity; only the personal growth maps
+     * are released, keeping repeated create/retire churn from growing the owner's bounded memory record forever.
+     */
+    public void clearCompanionData(dev.friendai.foundation.companion.CompanionId companion) {
+        if (companion == null) return;
+        boolean changed = companionTraits.remove(companion) != null;
+        changed |= companionExperience.remove(companion) != null;
+        if (changed) {
+            dirty = true;
+            revision++;
+        }
+    }
+
     /** Stores one companion's bounded work experience; only a real change marks the book dirty. */
     public void setCompanionExperience(
             dev.friendai.foundation.companion.CompanionId companion,

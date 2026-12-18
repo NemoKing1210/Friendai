@@ -56,9 +56,12 @@ import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 /** The Friendai settings screen, built with YACL. Only loaded when YACL is installed. */
 public final class FriendaiConfigScreen {
@@ -96,6 +99,10 @@ public final class FriendaiConfigScreen {
         Minecraft mc = Minecraft.getInstance();
         boolean serverEditable = mc.getSingleplayerServer() != null || mc.level == null;
         ClientConfigurationCoordinator configuration = FriendaiClient.runtime().configuration();
+        configuration.load();
+        if (configuration.clientConfigReadOnly()) {
+            return new ClientConfigProtectedScreen(parent, configuration.clientConfigProtected());
+        }
         ServerConfig server = null;
         boolean serverConfigReadOnly = false;
         if (serverEditable) {
@@ -889,5 +896,47 @@ public final class FriendaiConfigScreen {
             VoiceDraft next = VoiceDraft.from(client).withSttReveal(sttReveal).withTtsReveal(ttsReveal);
             show(create(parent, providerKeyRevealed, next));
         });
+    }
+
+    /** Explains why client settings are unavailable instead of offering controls whose Save could never work. */
+    private static final class ClientConfigProtectedScreen extends Screen {
+        private final Screen parent;
+        private final boolean protectedRecovery;
+
+        private ClientConfigProtectedScreen(Screen parent, boolean protectedRecovery) {
+            super(Component.translatable("friendai.config.title"));
+            this.parent = parent;
+            this.protectedRecovery = protectedRecovery;
+        }
+
+        @Override
+        protected void init() {
+            addRenderableWidget(Button.builder(Component.translatable("gui.done"), button -> onClose())
+                    .bounds(width / 2 - 75, height - 40, 150, 20)
+                    .build());
+        }
+
+        @Override
+        public void onClose() {
+            minecraft.setScreenAndShow(parent);
+        }
+
+        @Override
+        public boolean isPauseScreen() {
+            return false;
+        }
+
+        @Override
+        public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+            super.extractRenderState(g, mouseX, mouseY, partialTick);
+            int margin = Math.max(20, (width - 420) / 2);
+            int y = 36;
+            String key = protectedRecovery ? "friendai.config.client_protected" : "friendai.config.client_unsupported";
+            for (FormattedCharSequence line :
+                    font.split(Component.translatable(key), Math.max(120, width - margin * 2))) {
+                g.text(font, line, margin, y, 0xFFFFFF, false);
+                y += 11;
+            }
+        }
     }
 }

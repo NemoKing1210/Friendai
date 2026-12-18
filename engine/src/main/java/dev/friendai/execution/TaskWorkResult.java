@@ -101,7 +101,8 @@ public record TaskWorkResult(
     public enum Evidence {
         CARRIED("carried"),
         HANDED_OVER("handed_over"),
-        PICKED_UP("picked_up");
+        PICKED_UP("picked_up"),
+        DROPPED("dropped");
 
         private final String label;
 

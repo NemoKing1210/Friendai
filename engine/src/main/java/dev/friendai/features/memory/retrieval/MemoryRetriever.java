@@ -70,6 +70,16 @@ public final class MemoryRetriever {
         return java.util.Set.copyOf(tokens);
     }
 
+    /** How many content tokens a fact shares with an already-tokenized query; zero means it can never rank. */
+    static int sharedTokens(String text, Set<String> queryTokens) {
+        if (text == null || text.isBlank() || queryTokens == null || queryTokens.isEmpty()) return 0;
+        int shared = 0;
+        for (String token : contentTokens(text)) {
+            if (queryTokens.contains(token)) shared++;
+        }
+        return shared;
+    }
+
     /** One fact as the retriever may see it; {@code visible} is decided by the caller's existing access switch. */
     public record Candidate(int id, String text, boolean visible) {
         public Candidate {

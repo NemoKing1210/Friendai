@@ -87,6 +87,8 @@ class PcmResamplerTest {
         assertThrows(IllegalArgumentException.class, () -> PcmResampler.resample(input, -8_000, 48_000));
         assertThrows(IllegalArgumentException.class, () -> PcmResampler.resample(input, 48_000, 0));
         assertThrows(IllegalArgumentException.class, () -> PcmResampler.resample(input, 1_000_000, 48_000));
+        assertThrows(IllegalArgumentException.class, () -> PcmResampler.resample(input, 1, 48_000));
+        assertThrows(IllegalArgumentException.class, () -> PcmResampler.resample(input, 48_000, 3_999));
     }
 
     private static short[] tone(int hz, int rate, int samples) {

@@ -25,7 +25,10 @@ public record RetrievalIndex(
     /** Version of this derived shape; a change invalidates a stored index instead of reinterpreting it. */
     public static final int FORMAT_VERSION = 1;
 
-    /** The most facts one index covers; a larger book simply leaves the oldest beyond the cap unretrieved. */
+    /**
+     * The most facts one vector index covers. A larger book still reaches newer facts through the bounded lexical
+     * pre-filter over facts without an index vector; this cap bounds the stored/resident vector set itself.
+     */
     public static final int MAX_ENTRIES = 192;
 
     /** One fact as the index builder sees it: the id and the exact stored text its revision comes from. */

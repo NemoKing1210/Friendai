@@ -165,6 +165,9 @@ public final class CombatController implements EatingController {
     private boolean ammoNoticed;
     private int retargetTicks;
     private int lastHurtTick;
+    /** True only when the last task-driven fight ended because its target was confirmed dead, not merely removed. */
+    private boolean lastFightKilled;
+
     private CombatDecision decision = CombatDecision.none();
 
     public CombatController(CompanionEntity companion) {
@@ -199,6 +202,11 @@ public final class CombatController implements EatingController {
     /** True while the controller is walking to the drops of the last fight. */
     public boolean looting() {
         return loot != null;
+    }
+
+    /** Whether the most recent task fight ended in a confirmed target death. Reset when a new fight starts or stops. */
+    public boolean lastFightKilled() {
+        return lastFightKilled;
     }
 
     /** Drops the loot round, leaving whatever is on the ground where it lies. */
@@ -258,6 +266,7 @@ public final class CombatController implements EatingController {
         target = null;
         taskDriven = false;
         ownerConsent = false;
+        lastFightKilled = false;
         band = WeaponPolicy.Band.UNKNOWN;
         decision = CombatDecision.none();
     }
@@ -853,6 +862,7 @@ public final class CombatController implements EatingController {
         drawTicks = 0;
         usingBow = false;
         lastSeenTick = companion.tickCount;
+        lastFightKilled = false;
         kills.clear();
         anchor = companion
                 .owner()
@@ -1652,7 +1662,8 @@ public final class CombatController implements EatingController {
     }
 
     private void abandonFight() {
-        if (target != null && (target.isDeadOrDying() || target.isRemoved())) {
+        lastFightKilled = confirmedDead(target);
+        if (lastFightKilled) {
             kills.merge(nameOf(target), 1, Integer::sum);
         }
         companion.getNavigation().stop();
@@ -1679,8 +1690,13 @@ public final class CombatController implements EatingController {
                 Math.round(20.0 / Math.max(0.1, companion.getAttributeValue(Attributes.ATTACK_SPEED))));
     }
 
+    private static boolean confirmedDead(LivingEntity ended) {
+        return ended != null && (ended.isDeadOrDying() || ended.getHealth() <= 0.0F);
+    }
+
     private void endFight(ServerLevel level, LivingEntity ended) {
-        if (ended != null && (ended.isDeadOrDying() || ended.isRemoved())) {
+        lastFightKilled = confirmedDead(ended);
+        if (lastFightKilled) {
             kills.merge(nameOf(ended), 1, Integer::sum);
         }
         // The loot is on the ground where the fight ended: walk to it once the fight is over.

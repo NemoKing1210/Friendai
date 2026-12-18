@@ -129,16 +129,13 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
                     }
                 }
             } else if ("function_call".equals(type)) {
-                String raw = ProtocolSupport.str(item, "arguments");
-                String id = ProtocolSupport.str(item, "call_id");
-                if (id == null) {
-                    id = ProtocolSupport.str(item, "id");
-                }
+                ProtocolSupport.ToolArguments args = ProtocolSupport.openAiArguments(item, "arguments");
+                String id = ProtocolSupport.stringField(item, "call_id");
                 calls.add(new ToolCall(
-                        id != null ? id : ProtocolSupport.callId(index),
+                        id == null || id.isBlank() ? ProtocolSupport.unmatchedCallId(index) : id,
                         ProtocolSupport.toolName(item, "name"),
-                        ProtocolSupport.parseArguments(raw),
-                        raw,
+                        args.arguments(),
+                        args.raw(),
                         null));
                 index++;
             }

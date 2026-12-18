@@ -8,6 +8,35 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- The Appearance tab now keeps a custom skin when you switch it between wide and slim arms: change the shape even after reopening the menu, and the server confirms the model on your selected companion while the same image stays in place.
+
+### Changed
+
+- The companion's skill menu now answers a burst of rejected actions with a small notice instead of rebuilding the whole catalogue each time, so rapid clicks stay responsive.
+- A retired companion's personal traits and work experience are released with the roster slot, while its identity protection and all live sibling data remain intact.
+- Custom skin loading is now bounded for large groups: textures, pending requests and broken images rotate fairly and retry with growing delays instead of piling up requests.
+- Free-time choices, cooldowns, owner return and movement transitions are tracked per companion body, so one sibling no longer clears or blocks another's state.
+- Routines now stay bound to the body and plan that started them, replan requests and world notices go to the owning companion, and goal evidence remains while any sibling still references it.
+- Trade menu actions now stay bound to the selected companion and its open query, so switching tabs or selection cannot act on a different body.
+- Memory retrieval also searches relevant newer facts after the small vector index is full, without dropping older matches.
+- Pushing to talk now processes releases in order even when recognition finishes later, and ignores stale captures after a disconnect or settings change.
+- Closed piglin barter, dismissed companions, dropped or thrown items, fishing, hunting, gliding and milking now use checked physical outcomes and restore what the world refused.
+- Configuration files from a newer mod version are kept read-only in the settings screen, and client log masking updates when speech credentials change.
+
+### Fixed
+
+- A dismissed companion drops its tool, shield, armor and bag exactly once; if the world refuses a drop, dismissal stops and keeps the companion and the rejected stack intact.
+- Piglin barter now consumes exactly one ingot and never duplicates payment when the piglin refuses or an interaction fails.
+- Dropping or throwing items now counts only stacks the world accepted, returning refused stacks and reporting a partial result instead of claiming delivery.
+- Fishing now casts into live water, waits for a real bite, reels the vanilla catch and resumes the remaining count after a reload.
+- Free time now keeps each sibling's pending choice, need cooldown and owner-return transition independent, and a due routine only yields its own worker's conflicting shift.
+- Skill menu mutations that exceed the request limit no longer trigger a full catalogue rebuild, and retired companions no longer accumulate personal memory or active-slot scans.
+- The complete voice pipeline now enforces a bounded response-body deadline, releases stalled workers and validates decoded audio duration and rates before allocation.
+- Build site traversal and owner file-store flushes now use bounded per-tick work, and anchor/terrain rotations no longer re-sort all owners on unchanged ticks.
+- Windows, wide-arm buttons and other appearance changes now apply to an existing custom skin from synced server state instead of a temporary local image.
+
+### Added
+
 - A healthy companion now steps in when a hostile mob attacks a wounded same-owner teammate nearby, while the hurt companion retreats to safety instead of everyone rushing the same enemy; peaceful or self-only combat settings start no team fight.
 - A travelling crew now keeps distinct formation slots instead of piling onto the same spot: followers fan out with spacing on open ground, line up single-file in narrow passages and stairs, step around unsupported or occupied spots, and wait briefly for a lagging teammate before continuing and reporting separation.
 - Companions now build flexible specializations from real verified work: productive mining, felling, building, farming, crafting, hauling, combat or scouting gradually earns a bounded preference for that kind of assignment, failures and empty successes earn nothing, equipment and health always come first, and the experience persists per companion across rename and reload.

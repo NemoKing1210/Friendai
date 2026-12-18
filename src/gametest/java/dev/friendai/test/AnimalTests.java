@@ -3,6 +3,7 @@ package dev.friendai.test;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.animals.minecraft.task.BreedTask;
+import dev.friendai.features.animals.minecraft.task.FishCheckpoints;
 import dev.friendai.features.animals.minecraft.task.FishTask;
 import dev.friendai.features.animals.minecraft.task.HoneyTask;
 import dev.friendai.features.animals.minecraft.task.LeadTask;
@@ -718,7 +719,7 @@ public class AnimalTests {
         h.succeed();
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
     public void fishesTwice(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         for (int x = 4; x <= 6; x++) {
@@ -791,5 +792,112 @@ public class AnimalTests {
             h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
             h.assertTrue(result.summary.startsWith("fed 1 pairs of minecraft:cow"), "summary was " + result.summary);
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void fishDrainingTheWaterBeforeTheBiteYieldsNoLoot(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 4; x <= 6; x++) {
+            for (int z = 4; z <= 6; z++) {
+                h.setBlock(x, 1, z, Blocks.WATER);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.FISHING_ROD));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new FishTask(1, () -> 60), "fish");
+        boolean[] drained = {false};
+        boolean[] sawHook = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (c.hands().fishingHook() != null) {
+                sawHook[0] = true;
+                if (!drained[0]) {
+                    drained[0] = true;
+                    for (int x = 4; x <= 6; x++) {
+                        for (int z = 4; z <= 6; z++) {
+                            h.setBlock(x, 1, z, Blocks.AIR);
+                        }
+                    }
+                }
+            }
+            h.assertTrue(sawHook[0], "the real fishing hook should be cast into the water");
+            h.assertTrue(
+                    result.status == TaskStatus.FAILED, "not finished yet: " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("water"), "summary should name the lost water: " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.FISHING_ROD), 1, "the rod is preserved");
+            int damage = 0;
+            for (int slot = 0; slot < c.inventory().getContainerSize(); slot++) {
+                ItemStack stack = c.inventory().getItem(slot);
+                if (stack.is(Items.FISHING_ROD)) damage = stack.getDamageValue();
+            }
+            h.assertValueEqual(damage, 0, "a cancelled cast does not wear the rod");
+            h.assertValueEqual(c.inventory().getContainerSize() > 0 ? nonRodCount(c) : 0, 0, "no loot was given");
+            int onGround = h
+                    .getLevel()
+                    .getEntitiesOfClass(
+                            net.minecraft.world.entity.item.ItemEntity.class, new AABB(c.blockPosition()).inflate(12))
+                    .stream()
+                    .filter(e -> !e.getItem().is(Items.FISHING_ROD))
+                    .mapToInt(e -> e.getItem().getCount())
+                    .sum();
+            h.assertValueEqual(onGround, 0, "no loot dropped after the water drained");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void fishReloadAfterOneCatchKeepsTheRemainingCount(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 4; x <= 6; x++) {
+            for (int z = 4; z <= 6; z++) {
+                h.setBlock(x, 1, z, Blocks.WATER);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.FISHING_ROD));
+        Result first = new Result();
+        ExecutionCoordinator firstRunner = runner(c, first);
+        FishTask task = new FishTask(2, () -> 20);
+        firstRunner.start(task, "fish");
+        Result second = new Result();
+        ExecutionCoordinator secondRunner = runner(c, second);
+        String[] saved = {null};
+        FishTask[] restored = {null};
+        boolean[] reloaded = {false};
+        h.succeedWhen(() -> {
+            if (!reloaded[0]) {
+                firstRunner.tick();
+                if (first.status == null
+                        && nonRodCount(c) > 0
+                        && task.saveData().endsWith("|1")) {
+                    saved[0] = task.saveData();
+                    firstRunner.stop("simulated reload");
+                    restored[0] = (FishTask) FishCheckpoints.fish(
+                                    new dev.friendai.task.TaskState(FishTask.TYPE, saved[0]),
+                                    new dev.friendai.task.TaskContext(c, h.getLevel()))
+                            .orElseThrow();
+                    secondRunner.start(restored[0], "fish");
+                    reloaded[0] = true;
+                }
+                h.assertTrue(reloaded[0], "waiting for the first verified catch before reload");
+            }
+            h.assertTrue(reloaded[0], "waiting for reload");
+            secondRunner.tick();
+            h.assertTrue(
+                    second.status == TaskStatus.SUCCESS, "not finished yet: " + second.status + " " + second.summary);
+            h.assertTrue(second.summary.startsWith("caught 2"), "summary was " + second.summary);
+            h.assertValueEqual(nonRodCount(c), 2, "one catch before reload plus one after, never two more");
+            h.assertValueEqual(restored[0].saveData(), "v1|2|2", "restored task finishes its own remaining count");
+        });
+    }
+
+    private static int nonRodCount(CompanionEntity companion) {
+        int total = 0;
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            ItemStack stack = companion.inventory().getItem(slot);
+            if (!stack.isEmpty() && !stack.is(Items.FISHING_ROD)) total += stack.getCount();
+        }
+        return total;
     }
 }

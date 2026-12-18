@@ -42,6 +42,12 @@ public final class RoutineSave {
         root.addProperty("summary", routine.lastSummary());
         root.addProperty("report", routine.report());
         root.addProperty("blocker", routine.lastBlocker());
+        if (routine.companion() != null) {
+            root.addProperty("companion", routine.companion().toString());
+        }
+        if (!routine.occurrenceGoal().isEmpty()) {
+            root.addProperty("occurrenceGoal", routine.occurrenceGoal());
+        }
         return root.toString();
     }
 
@@ -87,7 +93,12 @@ public final class RoutineSave {
                     root.has("report")
                             && !root.get("report").isJsonNull()
                             && root.get("report").getAsBoolean(),
-                    string(root, "blocker"));
+                    string(root, "blocker"),
+                    root.has("companion") && root.get("companion").isJsonPrimitive()
+                            ? dev.friendai.foundation.companion.CompanionId.parse(string(root, "companion"))
+                                    .orElse(null)
+                            : null,
+                    string(root, "occurrenceGoal"));
             Routine.validate(routine);
             return Optional.of(routine);
         } catch (RuntimeException broken) {

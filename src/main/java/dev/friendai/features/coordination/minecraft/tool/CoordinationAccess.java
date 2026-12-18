@@ -86,7 +86,9 @@ public interface CoordinationAccess {
         }
 
         @Override
-        public void requestReplan(UUID owner, long planId, String reason) {}
+        public boolean requestReplan(CompanionEntity companion, long planId, String reason) {
+            return false;
+        }
     };
 
     /** Whether the live books exist on this server; false makes every tool report an unavailable runtime. */
@@ -127,5 +129,6 @@ public interface CoordinationAccess {
     ToolResult teamStatus(CompanionEntity sender);
 
     /** Posts a repair request for one queued plan to its owner's brain. */
-    void requestReplan(UUID owner, long planId, String reason);
+    /** Requests a replan for one plan on the speaking companion; true only when that body accepted the event. */
+    boolean requestReplan(CompanionEntity companion, long planId, String reason);
 }

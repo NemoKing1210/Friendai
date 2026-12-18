@@ -86,7 +86,18 @@ public final class FreeTimeService {
             }
             history.addAll(s.history());
             return with(
-                    s, false, s.origin(), "", 0, null, false, s.nextShiftId(), history, s.cooldownUntil(), Map.of(), Set.of());
+                    s,
+                    false,
+                    s.origin(),
+                    "",
+                    0,
+                    null,
+                    false,
+                    s.nextShiftId(),
+                    history,
+                    s.cooldownUntil(),
+                    Map.of(),
+                    Set.of());
         });
     }
 
@@ -97,19 +108,21 @@ public final class FreeTimeService {
 
     /** A director turn was asked to choose an activity; no companion is named, so it applies to any legacy choice. */
     public FreeTime awaitChoice(UUID owner) {
-        return update(owner, s -> with(
-                s,
-                s.on(),
-                s.origin(),
-                s.wish(),
-                s.sinceMillis(),
-                s.shift(),
-                true,
-                s.nextShiftId(),
-                s.history(),
-                s.cooldownUntil(),
-                s.companionShifts(),
-                s.awaitingCompanions()));
+        return update(
+                owner,
+                s -> with(
+                        s,
+                        s.on(),
+                        s.origin(),
+                        s.wish(),
+                        s.sinceMillis(),
+                        s.shift(),
+                        true,
+                        s.nextShiftId(),
+                        s.history(),
+                        s.cooldownUntil(),
+                        s.companionShifts(),
+                        s.awaitingCompanions()));
     }
 
     /** A specific companion was asked to choose an activity. */
@@ -135,19 +148,21 @@ public final class FreeTimeService {
 
     /** The director turn ended without a choice on any companion (legacy owner-wide clear). */
     public FreeTime clearChoice(UUID owner) {
-        return update(owner, s -> with(
-                s,
-                s.on(),
-                s.origin(),
-                s.wish(),
-                s.sinceMillis(),
-                s.shift(),
-                false,
-                s.nextShiftId(),
-                s.history(),
-                s.cooldownUntil(),
-                s.companionShifts(),
-                Set.of()));
+        return update(
+                owner,
+                s -> with(
+                        s,
+                        s.on(),
+                        s.origin(),
+                        s.wish(),
+                        s.sinceMillis(),
+                        s.shift(),
+                        false,
+                        s.nextShiftId(),
+                        s.history(),
+                        s.cooldownUntil(),
+                        s.companionShifts(),
+                        Set.of()));
     }
 
     /** One companion's director turn ended; siblings' pending choices stay intact. */
@@ -162,7 +177,7 @@ public final class FreeTimeService {
                     s.wish(),
                     s.sinceMillis(),
                     s.shift(),
-                    !choices.isEmpty() && s.awaitingCompanions().isEmpty() ? false : !choices.isEmpty(),
+                    !choices.isEmpty(),
                     s.nextShiftId(),
                     s.history(),
                     s.cooldownUntil(),
@@ -375,6 +390,42 @@ public final class FreeTimeService {
         });
     }
 
+    /** Records one companion's need cooldown, keeping the legacy owner map as a mirror for status and old readers. */
+    public FreeTime cooldown(UUID owner, CompanionId companion, NeedKind need, long untilMillis) {
+        return update(owner, s -> {
+            Map<NeedKind, Long> legacy = new EnumMap<>(NeedKind.class);
+            legacy.putAll(s.cooldownUntil());
+            legacy.put(need, untilMillis);
+            Map<CompanionId, Map<NeedKind, Long>> byBody = new LinkedHashMap<>();
+            s.companionCooldowns().forEach((id, cooldowns) -> {
+                Map<NeedKind, Long> copy = new EnumMap<>(NeedKind.class);
+                copy.putAll(cooldowns);
+                byBody.put(id, copy);
+            });
+            if (companion != null) {
+                boolean migrateLegacy = s.companionCooldowns().isEmpty();
+                Map<NeedKind, Long> own = byBody.computeIfAbsent(companion, id -> new EnumMap<>(NeedKind.class));
+                if (migrateLegacy) own.putAll(s.cooldownUntil());
+                own.put(need, untilMillis);
+            }
+            return new FreeTime(
+                    s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    s.shift(),
+                    s.awaitingChoice(),
+                    s.nextShiftId(),
+                    s.history(),
+                    s.lessons(),
+                    legacy,
+                    s.away(),
+                    s.companionShifts(),
+                    s.awaitingCompanions(),
+                    byBody);
+        });
+    }
+
     public FreeTime addLesson(UUID owner, String lesson) {
         return update(owner, s -> {
             List<String> lessons = new ArrayList<>(s.lessons());
@@ -392,7 +443,8 @@ public final class FreeTimeService {
                     s.cooldownUntil(),
                     s.away(),
                     s.companionShifts(),
-                    s.awaitingCompanions());
+                    s.awaitingCompanions(),
+                    s.companionCooldowns());
         });
     }
 
@@ -425,8 +477,7 @@ public final class FreeTimeService {
         return shifts.isEmpty() ? null : shifts.values().iterator().next();
     }
 
-    private static ShiftRecord record(
-            Shift shift, boolean success, String summary, long now, ShiftStopWhen stopWhen) {
+    private static ShiftRecord record(Shift shift, boolean success, String summary, long now, ShiftStopWhen stopWhen) {
         return new ShiftRecord(shift.id(), shift.goal(), shift.need(), success, summary, now, stopWhen);
     }
 
@@ -456,6 +507,7 @@ public final class FreeTimeService {
                 cooldowns,
                 s.away(),
                 shifts,
-                awaitingCompanions);
+                awaitingCompanions,
+                s.companionCooldowns());
     }
 }

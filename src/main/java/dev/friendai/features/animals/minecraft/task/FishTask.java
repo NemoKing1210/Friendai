@@ -4,37 +4,39 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.inventory.DropCollector;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.world.movement.Approach;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.IntSupplier;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.FluidTags;
-import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.SwingAnimation;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
-import net.minecraft.world.item.enchantment.Enchantments;
-import net.minecraft.world.level.storage.loot.BuiltInLootTables;
-import net.minecraft.world.level.storage.loot.LootParams;
-import net.minecraft.world.level.storage.loot.LootTable;
-import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
-import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-/** Fishes at nearby open water with a fishing rod. */
+/** Fishes at nearby open water with a real rod, bobber, bite and retrieved vanilla loot. */
 public final class FishTask implements Task {
+    public static final String TYPE = "fish";
     private static final int RADIUS = 16;
+    private static final int COLLECT_RADIUS = 16;
+
+    private enum Phase {
+        CAST,
+        WAIT,
+        COLLECT
+    }
+
     private final int count;
     private final @Nullable IntSupplier waitSource;
     private final Map<String, Integer> caught = new LinkedHashMap<>();
@@ -45,28 +47,52 @@ public final class FishTask implements Task {
     private String summary = "";
     private BlockPos water;
     private Approach approach;
-    private LootTable table;
+    private Phase phase = Phase.CAST;
     private int remainingWait = -1;
     private int caughtCount;
     private boolean rodBroke;
+    private int rodSlot = -1;
+    private @Nullable DropCollector collector;
 
     public FishTask(int count) {
         this(count, null);
     }
-    /** @param waitSource ticks to wait per catch; tests pass a fixed value */
+
+    /** @param waitSource ticks to wait per catch before a deterministic bite; tests pass a fixed value */
     public FishTask(int count, @Nullable IntSupplier waitSource) {
         this.count = count;
         this.waitSource = waitSource;
     }
 
+    private FishTask(int count, int alreadyCaught, boolean resumed) {
+        this.count = count;
+        this.waitSource = null;
+        this.caughtCount = alreadyCaught;
+    }
+
+    static FishTask resumed(int count, int alreadyCaught) {
+        return new FishTask(count, alreadyCaught, true);
+    }
+
+    int requestedCount() {
+        return count;
+    }
+
+    int caughtSoFar() {
+        return caughtCount;
+    }
+
     @Override
     public String type() {
-        return "fish";
+        return TYPE;
     }
 
     @Override
     public void start(TaskContext c) {
         origin = c.companion().position();
+        phase = Phase.CAST;
+        remainingWait = -1;
+        collector = null;
     }
 
     @Override
@@ -92,39 +118,175 @@ public final class FishTask implements Task {
             }
             water = spot.water();
             approach = new Approach(spot.stand());
-            table = c.level().getServer().reloadableRegistries().getLootTable(BuiltInLootTables.FISHING);
         }
-        if (caughtCount >= count) {
+        if (phase != Phase.COLLECT && caughtCount >= count) {
             return finish();
         }
+        return switch (phase) {
+            case COLLECT -> tickCollecting(c);
+            case CAST -> tickCast(c);
+            case WAIT -> tickWaiting(c);
+        };
+    }
+
+    private TaskStatus tickCast(TaskContext c) {
         Approach.State state = approach.tick(c);
         if (state == Approach.State.MOVING) {
             return TaskStatus.RUNNING;
         }
         if (state == Approach.State.UNREACHABLE) {
-            summary = "can't reach the water at " + coords(water);
-            failed = true;
-            return TaskStatus.FAILED;
+            return stop(c, "can't reach the water at " + coords(water), false);
         }
-        if (remainingWait < 0) {
-            remainingWait = nextWait(c);
+        if (!liveWater(c.level(), water)) {
+            return stop(c, "the water is no longer there", false);
         }
-        if (remainingWait-- > 0) {
+        rodSlot = findRodSlot(c.companion());
+        if (rodSlot < 0) {
+            return stop(c, "I have no minecraft:fishing_rod", false);
+        }
+        CompanionEntity companion = c.companion();
+        ItemStack rod = companion.inventory().getItem(rodSlot).copyWithCount(1);
+        Vec3 aim = Vec3.atCenterOf(water).add(0.0, 0.8, 0.0);
+        if (!companion.hands().castFishingRod(rod, aim)) {
+            return stop(c, "could not cast the fishing rod into the water", false);
+        }
+        remainingWait = waitSource == null ? -1 : Math.max(1, waitSource.getAsInt());
+        phase = Phase.WAIT;
+        return TaskStatus.RUNNING;
+    }
+
+    private TaskStatus tickWaiting(TaskContext c) {
+        CompanionEntity companion = c.companion();
+        FishingHook hook = companion.hands().fishingHook();
+        if (hook == null) {
+            return stop(c, "the fishing hook disappeared before the catch", true);
+        }
+        if (!liveWater(c.level(), water)) {
+            return stop(c, "the water is no longer there", true);
+        }
+        boolean inWater = c.level().getFluidState(hook.blockPosition()).is(FluidTags.WATER);
+        if (!inWater) {
+            if (hook.onGround() && remainingWait < 0) {
+                return stop(c, "the fishing hook missed the water", true);
+            }
+            if (hook.onGround() && waitSource != null && remainingWait > 0) {
+                // Tests use a short fixed wait; a hook that landed on ground has still missed the live water.
+                return stop(c, "the fishing hook missed the water", true);
+            }
             return TaskStatus.RUNNING;
         }
-        if (!catchFish(c)) {
-            return TaskStatus.FAILED;
+        if (waitSource != null) {
+            if (remainingWait > 0) {
+                remainingWait--;
+                return TaskStatus.RUNNING;
+            }
+            companion.hands().lureFishingBite();
+        } else if (companion.hands().fishingNibble() <= 0) {
+            return TaskStatus.RUNNING;
         }
-        remainingWait = -1;
-        if (rodBroke) {
+        return reel(c, companion, hook);
+    }
+
+    private TaskStatus reel(TaskContext c, CompanionEntity companion, FishingHook hook) {
+        Vec3 hookPosition = hook.position();
+        Set<UUID> before = nearbyItemIds(c.level(), hookPosition);
+        var reel = companion.hands().reelFishingRod();
+        if (!reel.retrieved()) {
+            return stop(c, "could not reel the fishing rod", false);
+        }
+        applyRodWear(companion, reel.rod());
+        Set<UUID> spawned = new HashSet<>(nearbyItemIds(c.level(), hookPosition));
+        spawned.removeAll(before);
+        if (spawned.isEmpty()) {
+            return stop(c, "the catch dropped nothing", false);
+        }
+        caughtCount++;
+        collector = new DropCollector(hookPosition, COLLECT_RADIUS, null, spawned);
+        phase = Phase.COLLECT;
+        return TaskStatus.RUNNING;
+    }
+
+    private TaskStatus tickCollecting(TaskContext c) {
+        if (collector == null) {
+            phase = Phase.CAST;
+            return TaskStatus.RUNNING;
+        }
+        DropCollector.State state = collector.tick(c);
+        if (state == DropCollector.State.COLLECTING) {
+            return TaskStatus.RUNNING;
+        }
+        for (ItemStack stack : collector.collectedStacks()) {
+            String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            caught.merge(id, stack.getCount(), Integer::sum);
+        }
+        int collected = collector.collected();
+        collector = null;
+        phase = Phase.CAST;
+        if (collected == 0) {
+            return stop(c, "could not pick up the catch", false);
+        }
+        if (rodBroke || caughtCount >= count) {
             return finish();
         }
-        return caughtCount >= count ? finish() : TaskStatus.RUNNING;
+        return TaskStatus.RUNNING;
+    }
+
+    private void applyRodWear(CompanionEntity companion, ItemStack remainder) {
+        int slot = rodSlot >= 0
+                        && rodSlot < companion.inventory().getContainerSize()
+                        && companion.inventory().getItem(rodSlot).is(Items.FISHING_ROD)
+                ? rodSlot
+                : findRodSlot(companion);
+        if (remainder == null || remainder.isEmpty()) {
+            if (slot >= 0) {
+                companion.inventory().setItem(slot, ItemStack.EMPTY);
+                companion.inventory().setChanged();
+            }
+            rodBroke = true;
+            return;
+        }
+        if (slot >= 0) {
+            companion.inventory().setItem(slot, remainder);
+            companion.inventory().setChanged();
+        } else {
+            InventoryOps.insertOrDrop(companion, remainder);
+        }
+    }
+
+    private static Set<UUID> nearbyItemIds(ServerLevel level, Vec3 around) {
+        Set<UUID> ids = new HashSet<>();
+        for (ItemEntity entity :
+                level.getEntitiesOfClass(ItemEntity.class, new AABB(around, around).inflate(COLLECT_RADIUS))) {
+            if (entity.isAlive() && !entity.isRemoved()) ids.add(entity.getUUID());
+        }
+        return ids;
+    }
+
+    private static boolean liveWater(ServerLevel level, BlockPos pos) {
+        return level.getFluidState(pos).isSource() && level.getFluidState(pos).is(FluidTags.WATER);
+    }
+
+    private TaskStatus stop(TaskContext c, String reason, boolean abortCast) {
+        if (abortCast && c.companion() != null) {
+            c.companion().hands().abortFishingRod();
+        }
+        if (collector != null) {
+            collector.stop(c);
+            collector = null;
+        }
+        summary = caughtCount > 0 ? "caught " + caughtCount + "; " + reason : reason;
+        failed = true;
+        return TaskStatus.FAILED;
     }
 
     @Override
     public void stop(TaskContext c) {
         c.companion().getNavigation().stop();
+        c.companion().hands().abortFishingRod();
+        if (collector != null) {
+            collector.stop(c);
+            collector = null;
+        }
     }
 
     @Override
@@ -137,63 +299,13 @@ public final class FishTask implements Task {
         return summary;
     }
 
-    private boolean catchFish(TaskContext c) {
-        int slot = findRodSlot(c.companion());
-        if (slot < 0) {
-            summary = "I have no minecraft:fishing_rod";
-            failed = true;
-            return false;
-        }
-        ItemStack rod = c.companion().inventory().getItem(slot);
-        int luck = enchantLevel(c.level(), rod, Enchantments.LUCK_OF_THE_SEA);
-        LootParams params = new LootParams.Builder(c.level())
-                .withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(water))
-                .withParameter(LootContextParams.TOOL, rod.copy())
-                .withParameter(LootContextParams.THIS_ENTITY, c.companion())
-                .withLuck(luck)
-                .create(LootContextParamSets.FISHING);
-        for (ItemStack loot : table.getRandomItems(params)) {
-            if (loot.isEmpty()) {
-                continue;
-            }
-            String id = BuiltInRegistries.ITEM.getKey(loot.getItem()).toString();
-            caught.merge(id, loot.getCount(), Integer::sum);
-            InventoryOps.insertOrDrop(c.companion(), loot);
-        }
-        caughtCount++;
-        c.companion().swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
-        c.level()
-                .sendParticles(
-                        ParticleTypes.SPLASH,
-                        water.getX() + 0.5,
-                        water.getY() + 1.0,
-                        water.getZ() + 0.5,
-                        10,
-                        0.2,
-                        0.1,
-                        0.2,
-                        0.05);
-        c.level().playSound(null, water, SoundEvents.FISHING_BOBBER_SPLASH, SoundSource.NEUTRAL, 0.5F, 1.0F);
-        int damage = rod.getDamageValue() + 1;
-        if (rod.isDamageableItem() && damage >= rod.getMaxDamage()) {
-            c.companion().inventory().setItem(slot, ItemStack.EMPTY);
-            c.companion().inventory().setChanged();
-            rodBroke = true;
-        } else {
-            rod.setDamageValue(damage);
-            c.companion().inventory().setChanged();
-        }
-        return true;
+    @Override
+    public String saveData() {
+        return developedProgress();
     }
 
-    private int nextWait(TaskContext c) {
-        if (waitSource != null) {
-            return Math.max(1, waitSource.getAsInt());
-        }
-        int slot = findRodSlot(c.companion());
-        int lure =
-                slot < 0 ? 0 : enchantLevel(c.level(), c.companion().inventory().getItem(slot), Enchantments.LURE);
-        return Math.max(20, 100 + c.level().getRandom().nextInt(500) - 100 * lure);
+    private String developedProgress() {
+        return FishCheckpoints.encode(this);
     }
 
     private TaskStatus finish() {
@@ -229,13 +341,6 @@ public final class FishTask implements Task {
             }
         }
         return -1;
-    }
-
-    private static int enchantLevel(
-            ServerLevel level, ItemStack stack, ResourceKey<net.minecraft.world.item.enchantment.Enchantment> key) {
-        var holder =
-                level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
-        return EnchantmentHelper.getItemEnchantmentLevel(holder, stack);
     }
 
     private WaterSpot findWater(ServerLevel level) {

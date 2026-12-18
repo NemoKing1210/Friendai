@@ -10,7 +10,8 @@
 		"TargetGoalAccessor",
 		"PlayerAdvancementsMixin",
 		"EnderDragonFightMixin",
-		"EnderDragonFightAccessor"
+		"EnderDragonFightAccessor",
+		"FishingHookAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

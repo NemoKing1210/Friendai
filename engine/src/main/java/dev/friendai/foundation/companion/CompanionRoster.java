@@ -79,11 +79,26 @@ public final class CompanionRoster {
     private record Key(UUID owner, CompanionId id) {}
 
     private final Map<CompanionId, Entry> entries = new HashMap<>();
+    /** Live (reserved or published) entries per owner, so active lookups never scan retired tombstones. */
+    private final Map<UUID, Map<CompanionId, Entry>> active = new HashMap<>();
     /** Per owner, the creation counter and name index; creation order is dense and never reused. */
     private final Map<UUID, Long> nextCreationOrder = new HashMap<>();
 
     private final Map<UUID, Map<String, CompanionId>> names = new HashMap<>();
     private final Map<UUID, CompanionId> primary = new HashMap<>();
+
+    private void store(Entry entry) {
+        entries.put(entry.id(), entry);
+        if (entry.state() == State.RETIRED) {
+            Map<CompanionId, Entry> live = active.get(entry.owner());
+            if (live != null) {
+                live.remove(entry.id());
+                if (live.isEmpty()) active.remove(entry.owner());
+            }
+        } else {
+            active.computeIfAbsent(entry.owner(), ignored -> new HashMap<>()).put(entry.id(), entry);
+        }
+    }
 
     /** Reserves a slot with the default of no limit; see {@link #reserve(UUID, CompanionId, String, CompanionId, int)}. */
     public Admission reserve(UUID owner, CompanionId id, String name, CompanionId requestedId) {
@@ -113,7 +128,7 @@ public final class CompanionRoster {
         }
         long order = nextCreationOrder.merge(owner, 1L, Long::sum) - 1;
         names.computeIfAbsent(owner, ignored -> new HashMap<>()).put(normalized, id);
-        entries.put(id, new Entry(id, owner, name, State.RESERVED, order, Optional.empty()));
+        store(new Entry(id, owner, name, State.RESERVED, order, Optional.empty()));
         return Admission.ok(id);
     }
 
@@ -142,19 +157,12 @@ public final class CompanionRoster {
             // A repeated publish (a duplicate load notification) is idempotent: it may refresh the body, never
             // steal the primary from a live one, and never allocates a second slot.
             if (bound.isPresent() && !bound.equals(current.body())) {
-                entries.put(id, withBody(current, bound));
+                store(withBody(current, bound));
             }
             return;
         }
-        entries.put(
-                id,
-                new Entry(
-                        current.id(),
-                        current.owner(),
-                        current.name(),
-                        State.PUBLISHED,
-                        current.creationOrder(),
-                        bound));
+        store(new Entry(
+                current.id(), current.owner(), current.name(), State.PUBLISHED, current.creationOrder(), bound));
         primary.putIfAbsent(current.owner(), id);
     }
 
@@ -198,7 +206,7 @@ public final class CompanionRoster {
         if (current == null || current.state() == State.RETIRED) {
             return;
         }
-        entries.put(id, withBody(current, Optional.ofNullable(body)));
+        store(withBody(current, Optional.ofNullable(body)));
     }
 
     /** Finalises a dismissal: the identity is retired once, the slot and the name are released. */
@@ -207,15 +215,7 @@ public final class CompanionRoster {
         if (current == null || current.state() == State.RETIRED) {
             return;
         }
-        entries.put(
-                id,
-                new Entry(
-                        current.id(),
-                        current.owner(),
-                        current.name(),
-                        State.RETIRED,
-                        current.creationOrder(),
-                        Optional.empty()));
+        store(new Entry(current.id(), current.owner(), "", State.RETIRED, current.creationOrder(), Optional.empty()));
         names.getOrDefault(current.owner(), Map.of()).remove(normalize(current.name()));
         UUID owner = current.owner();
         if (current.id().equals(primary.get(owner))) {
@@ -236,7 +236,7 @@ public final class CompanionRoster {
         if (current == null || current.state() != State.RESERVED) {
             return;
         }
-        entries.put(id, withBody(current, Optional.ofNullable(body)));
+        store(withBody(current, Optional.ofNullable(body)));
     }
 
     /** Rolls back a reservation whose spawn was refused; the slot and the name become free again. */
@@ -246,6 +246,11 @@ public final class CompanionRoster {
             return;
         }
         entries.remove(id);
+        Map<CompanionId, Entry> live = active.get(current.owner());
+        if (live != null) {
+            live.remove(id);
+            if (live.isEmpty()) active.remove(current.owner());
+        }
         names.getOrDefault(current.owner(), Map.of()).remove(normalize(current.name()));
     }
 
@@ -258,7 +263,7 @@ public final class CompanionRoster {
         }
         long order = nextCreationOrder.merge(owner, 1L, Long::sum) - 1;
         names.computeIfAbsent(owner, ignored -> new HashMap<>()).put(normalize(name), legacy);
-        entries.put(legacy, new Entry(legacy, owner, name, State.PUBLISHED, order, Optional.empty()));
+        store(new Entry(legacy, owner, name, State.PUBLISHED, order, Optional.empty()));
         primary.putIfAbsent(owner, legacy);
     }
 
@@ -278,7 +283,7 @@ public final class CompanionRoster {
             if (existing.state() != State.RETIRED
                     && body != null
                     && !Optional.of(body).equals(existing.body())) {
-                entries.put(id, withBody(existing, Optional.of(body)));
+                store(withBody(existing, Optional.of(body)));
             }
             return;
         }
@@ -292,7 +297,7 @@ public final class CompanionRoster {
             displayName = unusedName(owner, index);
         }
         index.put(normalize(displayName), id);
-        entries.put(id, new Entry(id, owner, displayName, State.PUBLISHED, order, Optional.ofNullable(body)));
+        store(new Entry(id, owner, displayName, State.PUBLISHED, order, Optional.ofNullable(body)));
         primary.putIfAbsent(owner, id);
     }
 
@@ -320,10 +325,7 @@ public final class CompanionRoster {
         }
         index.remove(normalize(current.name()));
         index.put(normalized, id);
-        entries.put(
-                id,
-                new Entry(
-                        current.id(), current.owner(), name, current.state(), current.creationOrder(), current.body()));
+        store(new Entry(current.id(), current.owner(), name, current.state(), current.creationOrder(), current.body()));
         return Admission.ok(id);
     }
 
@@ -355,13 +357,8 @@ public final class CompanionRoster {
 
     /** How many slots count against the owner's quota: every reserved and published entry. */
     public int countedSlots(UUID owner) {
-        int count = 0;
-        for (Entry entry : entries.values()) {
-            if (entry.owner().equals(owner) && entry.state() != State.RETIRED) {
-                count++;
-            }
-        }
-        return count;
+        Map<CompanionId, Entry> live = active.get(owner);
+        return live == null ? 0 : live.size();
     }
 
     /** The owner's roster in stable creation order, paged after {@code after} (exclusive). */
@@ -394,10 +391,7 @@ public final class CompanionRoster {
         Objects.requireNonNull(owner, "owner");
         int published = 0;
         int reserved = 0;
-        for (Entry entry : entries.values()) {
-            if (!entry.owner().equals(owner)) {
-                continue;
-            }
+        for (Entry entry : active.getOrDefault(owner, Map.of()).values()) {
             if (entry.state() == State.PUBLISHED) {
                 published++;
             } else if (entry.state() == State.RESERVED) {
@@ -416,25 +410,27 @@ public final class CompanionRoster {
 
     /** Restores a persisted entry verbatim, without touching the quota or the name index; used only by loads. */
     public void restore(Entry entry) {
-        entries.put(entry.id(), entry);
-        names.computeIfAbsent(entry.owner(), ignored -> new HashMap<>())
-                .putIfAbsent(normalize(entry.name()), entry.id());
-        nextCreationOrder.merge(entry.owner(), entry.creationOrder() + 1, Math::max);
-        if (entry.state() != State.RETIRED) {
-            primary.putIfAbsent(entry.owner(), entry.id());
+        Entry normalized = entry.state() == State.RETIRED
+                ? new Entry(entry.id(), entry.owner(), "", State.RETIRED, entry.creationOrder(), Optional.empty())
+                : entry;
+        store(normalized);
+        if (normalized.state() != State.RETIRED) {
+            names.computeIfAbsent(normalized.owner(), ignored -> new HashMap<>())
+                    .putIfAbsent(normalize(normalized.name()), normalized.id());
+            primary.putIfAbsent(normalized.owner(), normalized.id());
         }
+        nextCreationOrder.merge(normalized.owner(), normalized.creationOrder() + 1, Math::max);
     }
 
     private Optional<CompanionId> oldestPublished(UUID owner) {
-        return entries.values().stream()
-                .filter(entry -> entry.owner().equals(owner) && entry.state() == State.PUBLISHED)
+        return active.getOrDefault(owner, Map.of()).values().stream()
+                .filter(entry -> entry.state() == State.PUBLISHED)
                 .min(Comparator.comparingLong(Entry::creationOrder))
                 .map(Entry::id);
     }
 
     private List<Entry> ordered(UUID owner) {
-        return entries.values().stream()
-                .filter(entry -> entry.owner().equals(owner) && entry.state() != State.RETIRED)
+        return active.getOrDefault(owner, Map.of()).values().stream()
                 .sorted(Comparator.comparingLong(Entry::creationOrder))
                 .toList();
     }

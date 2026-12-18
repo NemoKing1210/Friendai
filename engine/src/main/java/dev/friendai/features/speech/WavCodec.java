@@ -71,9 +71,10 @@ public final class WavCodec {
                 channels = buffer.getShort(body + 2) & 0xFFFF;
                 sampleRate = buffer.getInt(body + 4);
                 bits = buffer.getShort(body + 14) & 0xFFFF;
-                if (format != 1 || channels != 1 || bits != 16 || sampleRate <= 0) {
+                if (format != 1 || channels != 1 || bits != 16) {
                     throw new IllegalArgumentException("only 16-bit mono PCM is supported");
                 }
+                PcmAudio.requireSupportedSamples(0, sampleRate);
             } else if (id.equals("data")) {
                 if (format != 1 || channels != 1 || bits != 16) {
                     throw new IllegalArgumentException("only 16-bit mono PCM is supported");
@@ -81,6 +82,8 @@ public final class WavCodec {
                 if ((size % 2) != 0) {
                     throw new IllegalArgumentException("odd-sized data chunk");
                 }
+                // Bound before allocating the decoded buffer, so a small malformed header cannot demand gigabytes.
+                PcmAudio.requireSupportedBytes(size, sampleRate);
                 byte[] pcm = new byte[(int) size];
                 System.arraycopy(wav, body, pcm, 0, (int) size);
                 return new Parsed(pcm, sampleRate);

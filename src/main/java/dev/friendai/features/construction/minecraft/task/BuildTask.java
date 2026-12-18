@@ -90,6 +90,8 @@ public final class BuildTask implements Task {
      * verified in slices like the site preflight instead of stalling one server tick.
      */
     private static final int VERIFY_CELLS_PER_TICK = 256;
+    /** Bound on cells visited/repaired by the main placement and foundation traversals in one server tick. */
+    private static final int PLACEMENT_CELLS_PER_TICK = 256;
     /** How many times one planned cell may be rebuilt before the build reports it as still wrong. */
     private static final int MAX_VERIFY_REPAIRS = 2;
     /**
@@ -273,6 +275,8 @@ public final class BuildTask implements Task {
     private int verifyRepairCount;
     /** How many cells the current pass has read, so the debug line can show the slice's progress. */
     private int verifyScanned;
+    /** Remaining cells this tick's main traversal may inspect, repair or skip. */
+    private int placementWorkRemaining;
     /** Whether a repair is being placed, so a pass that ends without progress can name the cell it could not fix. */
     private boolean verifyingRepair;
     /** The single foundation cell a repair pass rebuilds; null outside one. */
@@ -491,6 +495,7 @@ public final class BuildTask implements Task {
 
     @Override
     public TaskStatus tick(TaskContext c) {
+        placementWorkRemaining = PLACEMENT_CELLS_PER_TICK;
         TaskStatus status;
         if (phase != Phase.CLEANUP && ++ticks > tickLimit) {
             status = fail(c, new PlacementRefusal.AttemptsExhausted(toPos(origin), "timed out", ticks), true);
@@ -706,6 +711,9 @@ public final class BuildTask implements Task {
 
     private TaskStatus buildFoundation(TaskContext c) {
         while (foundationIndex < foundation.size()) {
+            if (!spendPlacementCell()) {
+                return TaskStatus.RUNNING;
+            }
             Placement.PlacedSpec spec = foundation.get(foundationIndex);
             BlockState world = c.level().getBlockState(spec.pos());
             if (world.equals(spec.wanted())) {
@@ -782,6 +790,13 @@ public final class BuildTask implements Task {
         return TaskStatus.RUNNING;
     }
 
+    /** Charges one visited, skipped, already-matching or repaired cell to this tick's bounded traversal allowance. */
+    private boolean spendPlacementCell() {
+        if (placementWorkRemaining <= 0) return false;
+        placementWorkRemaining--;
+        return true;
+    }
+
     private TaskStatus place(TaskContext c) {
         ServerLevel level = c.level();
         // Finish jump/place before reevaluating reach or moving to another column.
@@ -810,6 +825,9 @@ public final class BuildTask implements Task {
             }
         }
         while (true) {
+            if (!spendPlacementCell()) {
+                return TaskStatus.RUNNING;
+            }
             if (current == null) {
                 BlockSpec next = nextSpec();
                 if (next == null) {

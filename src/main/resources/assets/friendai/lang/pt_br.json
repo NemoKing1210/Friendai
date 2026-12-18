@@ -1270,5 +1270,8 @@
   "friendai.menu.history.open_request": "Open request",
   "friendai.menu.transcript.unavailable": "Request %s is no longer available.",
   "friendai.plan.approved": "Plano #%s aprovado e iniciado.",
-  "friendai.plan.not_pending": "Não há proposta de plano #%s aguardando sua aprovação."
+  "friendai.plan.not_pending": "Não há proposta de plano #%s aguardando sua aprovação.",
+  "friendai.config.client_protected": "Não foi possível ler as configurações do cliente com segurança. friendai-client.json permanece somente leitura e os padrões são usados na memória. Verifique o arquivo e as permissões da pasta e reinicie o jogo.",
+  "friendai.config.client_unsupported": "friendai-client.json tem um formato desconhecido ou mais novo. Os padrões são usados na memória e o arquivo fica inalterado. Use uma versão compatível do mod ou faça backup e substitua o arquivo.",
+  "friendai.menu.skills.rate_limited": "Muitas ações de habilidades de uma vez. Tente novamente em instantes."
 }

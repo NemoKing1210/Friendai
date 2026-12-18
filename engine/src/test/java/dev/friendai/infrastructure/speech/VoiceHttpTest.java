@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -155,6 +156,27 @@ class VoiceHttpTest {
 
         assertArrayEquals("ok".getBytes(StandardCharsets.UTF_8), next);
         assertTrue(elapsedMillis < 1_500, "the cancelled exchange held the client for " + elapsedMillis + " ms");
+    }
+
+    @Test
+    void aStalledBodyTimesOutAndReleasesTheNextRequest() throws Exception {
+        VoiceHttp shortDeadline = new VoiceHttp(HttpClient.newHttpClient(), Duration.ofMillis(200));
+        server.enqueueStreamDelayed(200, List.of("first"), 3_000);
+        CompletableFuture<byte[]> held = shortDeadline.postBytes(request());
+        awaitRequestCount(1);
+
+        long started = System.nanoTime();
+        ExecutionException failure = assertThrows(ExecutionException.class, () -> held.get(3, TimeUnit.SECONDS));
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        assertInstanceOf(UserFacingException.class, failure.getCause());
+        assertEquals(
+                "friendai.voice.error.network",
+                ((UserFacingException) failure.getCause()).userMessage().key());
+        assertTrue(elapsedMillis < 1_500, "the stalled body held the caller for " + elapsedMillis + " ms");
+
+        server.enqueue(200, "ok");
+        assertEquals(
+                "ok", new String(shortDeadline.postBytes(request()).get(2, TimeUnit.SECONDS), StandardCharsets.UTF_8));
     }
 
     private void awaitRequestCount(int expected) {

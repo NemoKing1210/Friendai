@@ -63,6 +63,31 @@ public final class SkillsViewStream {
         return query == null ? "" : query.selected();
     }
 
+    /**
+     * Answers a rate-limited request with the smallest typed refusal the instructions protocol already carries. It
+     * reads no catalogue, profile or detail state, so a burst of rejected mutations cannot turn into repeated full
+     * view builds; the connected client keeps its current view because an unsuccessful view carries no page data,
+     * while the next scheduled tick still refreshes an open subscription authoritatively.
+     */
+    public static void sendRefusal(ServerRuntime runtime, ServerPlayer p, String statusKey, long requestId) {
+        if (!isOpen(p)) return;
+        var view = new SkillView(
+                        false,
+                        0,
+                        0,
+                        0,
+                        List.of(),
+                        null,
+                        dev.friendai.features.memory.CompanionDescription.EMPTY,
+                        dev.friendai.features.memory.OwnerProfile.EMPTY,
+                        statusKey,
+                        false,
+                        "")
+                .withResponseId(requestId);
+        runtime.protocolConnections()
+                .sendView(p, ProtocolFamily.INSTRUCTIONS, SkillProtocolViewCodec.encode(view, requestId));
+    }
+
     public static void sendNow(ServerRuntime runtime, ServerPlayer p, SkillActionResult result) {
         sendNow(runtime, p, result, 0);
     }

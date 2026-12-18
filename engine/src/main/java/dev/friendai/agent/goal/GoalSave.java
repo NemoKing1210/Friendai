@@ -78,6 +78,11 @@ public final class GoalSave {
             }
         }
         if (!events.isEmpty()) root.add("committed", events);
+        if (!board.retainedGoalIds().isEmpty()) {
+            JsonArray retained = new JsonArray();
+            board.retainedGoalIds().stream().sorted().forEach(retained::add);
+            root.add("retained", retained);
+        }
         return root.toString();
     }
 
@@ -174,8 +179,14 @@ public final class GoalSave {
                     }
                 }
             }
+            java.util.Set<Long> retained = new java.util.LinkedHashSet<>();
+            if (root.has("retained") && root.get("retained").isJsonArray()) {
+                for (JsonElement row : root.getAsJsonArray("retained")) {
+                    if (row != null && row.isJsonPrimitive()) retained.add(row.getAsLong());
+                }
+            }
             long nextId = root.has("nextId") ? root.get("nextId").getAsLong() : 1;
-            return Optional.of(GoalBoard.restore(maxBackground, maxReplans, nextId, goals, events));
+            return Optional.of(GoalBoard.restore(maxBackground, maxReplans, nextId, goals, events, retained));
         } catch (RuntimeException e) {
             return Optional.empty();
         }

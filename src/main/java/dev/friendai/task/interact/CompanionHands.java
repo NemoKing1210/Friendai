@@ -24,6 +24,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MerchantMenu;
@@ -192,16 +193,22 @@ public final class CompanionHands {
      * companion.
      */
     public InteractionResult interact(Entity target, ItemStack stack) {
-        ServerLevel level = level();
         FakePlayer hands = handsPlayer();
-        sync(hands, target.getEyePosition());
         ItemStack held = stack.copy();
-        hands.setItemInHand(InteractionHand.MAIN_HAND, held);
-        Vec3 hitPoint = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0);
+        boolean handedOver = false;
         try {
+            sync(hands, target.getEyePosition());
+            hands.setItemInHand(InteractionHand.MAIN_HAND, held);
+            handedOver = true;
+            Vec3 hitPoint = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0);
             return hands.interactOn(target, InteractionHand.MAIN_HAND, hitPoint);
         } finally {
-            returnItems(hands);
+            if (handedOver) {
+                // The fake player owns the handed copy now: return its remainder to the companion exactly once.
+                returnItems(hands);
+            } else if (!held.isEmpty()) {
+                InventoryOps.insertOrDrop(companion, held);
+            }
         }
     }
 
@@ -306,6 +313,89 @@ public final class CompanionHands {
         } finally {
             returnItems(hands);
         }
+    }
+
+    /** The outcome of reeling the active hook: the rod remainder (empty when it broke) and whether vanilla reeled. */
+    public record FishingReel(ItemStack rod, boolean retrieved) {}
+
+    /**
+     * Casts {@code rod} with the fake player toward {@code aim} through vanilla's rod use. The copied rod stays in the
+     * fake player's main hand while the hook is out, because vanilla discards a hook whose owner is not holding a rod.
+     */
+    public boolean castFishingRod(ItemStack rod, Vec3 aim) {
+        if (rod == null || rod.isEmpty() || !rod.is(Items.FISHING_ROD)) return false;
+        ServerLevel level = level();
+        FakePlayer hands = handsPlayer();
+        if (hands.fishing != null && !hands.fishing.isRemoved()) {
+            return false;
+        }
+        sync(hands, aim);
+        clearFishingHand(hands);
+        hands.setItemInHand(InteractionHand.MAIN_HAND, rod.copyWithCount(1));
+        InteractionResult result =
+                hands.gameMode.useItem(hands, level, hands.getMainHandItem(), InteractionHand.MAIN_HAND);
+        if (!result.consumesAction() || hands.fishing == null || hands.fishing.isRemoved()) {
+            clearFishingHand(hands);
+            return false;
+        }
+        return true;
+    }
+
+    /** The active fishing bobber this fake player owns, or null when none is alive in the current level. */
+    public @Nullable FishingHook fishingHook() {
+        if (player == null
+                || player.fishing == null
+                || player.fishing.isRemoved()
+                || player.fishing.level() != level()) {
+            return null;
+        }
+        return player.fishing;
+    }
+
+    /** The remaining bite window on the active hook, or zero when no hook is out. */
+    public int fishingNibble() {
+        FishingHook hook = fishingHook();
+        return hook == null ? 0 : ((dev.friendai.mixin.FishingHookAccessor) hook).friendai$nibble();
+    }
+
+    /** Shortens a deterministic test wait to a real vanilla bite window of one tick. */
+    public void lureFishingBite() {
+        FishingHook hook = fishingHook();
+        if (hook != null) {
+            ((dev.friendai.mixin.FishingHookAccessor) hook).friendai$setNibble(1);
+        }
+    }
+
+    /** Reels the active hook through vanilla rod use and returns the rod remainder without inserting it anywhere. */
+    public FishingReel reelFishingRod() {
+        FakePlayer hands = handsPlayer();
+        FishingHook hook = fishingHook();
+        if (hook == null) {
+            clearFishingHand(hands);
+            return new FishingReel(ItemStack.EMPTY, false);
+        }
+        ItemStack held = hands.getMainHandItem();
+        InteractionResult result = hands.gameMode.useItem(hands, level(), held, InteractionHand.MAIN_HAND);
+        ItemStack remainder = hands.getMainHandItem().copy();
+        clearFishingHand(hands);
+        return new FishingReel(remainder, result.consumesAction());
+    }
+
+    /** Cancels an unfinished cast without looting or wearing the rod; the companion's own rod is untouched. */
+    public void abortFishingRod() {
+        if (player == null) return;
+        FishingHook hook = player.fishing;
+        if (hook != null) {
+            hook.discard();
+            player.fishing = null;
+        }
+        clearFishingHand(player);
+    }
+
+    private static void clearFishingHand(FakePlayer hands) {
+        hands.fishing = null;
+        hands.getInventory().clearContent();
+        hands.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
     }
 
     /** Right-clicks pos with {@code stack} in the fake player's main hand; the remainder returns to the companion. */

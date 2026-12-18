@@ -135,6 +135,9 @@ public final class AwaySummary {
                 s.history(),
                 s.lessons(),
                 s.cooldownUntil(),
-                away);
+                away,
+                s.companionShifts(),
+                s.awaitingCompanions(),
+                s.companionCooldowns());
     }
 }
