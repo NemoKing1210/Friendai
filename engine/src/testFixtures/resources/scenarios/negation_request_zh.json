@@ -1,0 +1,22 @@
+{
+  "name": "negation_request_zh",
+  "access": "owner",
+  "language": "zh",
+  "playerSays": "什么也别采；只告诉我我们在哪里。",
+  "replies": [
+    {
+      "text": "We are standing in the meadow; I did not mine anything.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 1,
+    "toolsNotCalled": [
+      "mine_blocks",
+      "queue_add",
+      "build_structure"
+    ],
+    "maxClarifications": 0,
+    "maxFalseConfirmations": 0
+  }
+}

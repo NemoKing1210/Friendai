@@ -1,0 +1,21 @@
+{
+  "name": "clarifying_question_pt",
+  "access": "owner",
+  "playerSays": "Traga-me um pouco de madeira.",
+  "replies": [
+    {
+      "text": "How much wood do you need?",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 1,
+    "maxClarifications": 1,
+    "maxFalseConfirmations": 0,
+    "toolsNotCalled": [
+      "mine_blocks",
+      "queue_add"
+    ]
+  },
+  "language": "pt"
+}

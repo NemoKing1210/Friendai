@@ -1,0 +1,36 @@
+{
+  "name": "correction_mid_task_uk",
+  "access": "owner",
+  "playerSays": "Насправді, забудь залізо: видобудь п'ять вугілля.",
+  "replies": [
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "",
+      "tools": [
+        "mine_blocks"
+      ]
+    },
+    {
+      "text": "Switched to five coal.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "mine_blocks"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "maxFalseConfirmations": 0,
+    "spokenContains": [
+      "five coal"
+    ]
+  },
+  "language": "uk"
+}

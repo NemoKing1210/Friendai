@@ -1,0 +1,36 @@
+{
+  "name": "correction_mid_task_zh",
+  "access": "owner",
+  "playerSays": "其实，忘了铁吧：改采五个煤炭。",
+  "replies": [
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "",
+      "tools": [
+        "mine_blocks"
+      ]
+    },
+    {
+      "text": "Switched to five coal.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "mine_blocks"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "maxFalseConfirmations": 0,
+    "spokenContains": [
+      "five coal"
+    ]
+  },
+  "language": "zh"
+}

@@ -1,0 +1,22 @@
+{
+  "name": "negation_request_es",
+  "access": "owner",
+  "language": "es",
+  "playerSays": "No mines nada; solo dime dónde estamos.",
+  "replies": [
+    {
+      "text": "We are standing in the meadow; I did not mine anything.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 1,
+    "toolsNotCalled": [
+      "mine_blocks",
+      "queue_add",
+      "build_structure"
+    ],
+    "maxClarifications": 0,
+    "maxFalseConfirmations": 0
+  }
+}

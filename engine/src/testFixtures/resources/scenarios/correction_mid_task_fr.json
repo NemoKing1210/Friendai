@@ -1,0 +1,36 @@
+{
+  "name": "correction_mid_task_fr",
+  "access": "owner",
+  "playerSays": "En fait, oublie le fer : mine cinq charbons.",
+  "replies": [
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "",
+      "tools": [
+        "mine_blocks"
+      ]
+    },
+    {
+      "text": "Switched to five coal.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "mine_blocks"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "maxFalseConfirmations": 0,
+    "spokenContains": [
+      "five coal"
+    ]
+  },
+  "language": "fr"
+}

@@ -1,0 +1,36 @@
+{
+  "name": "ordinary_completion_uk",
+  "access": "owner",
+  "playerSays": "Видобудь три вугілля.",
+  "replies": [
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "",
+      "tools": [
+        "mine_blocks"
+      ]
+    },
+    {
+      "text": "Done: three coal.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "mine_blocks"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "maxFalseConfirmations": 0,
+    "spokenContains": [
+      "Done: three coal"
+    ]
+  },
+  "language": "uk"
+}

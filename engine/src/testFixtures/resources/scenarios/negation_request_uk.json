@@ -1,0 +1,22 @@
+{
+  "name": "negation_request_uk",
+  "access": "owner",
+  "language": "uk",
+  "playerSays": "Нічого не видобувай; просто скажи, де ми.",
+  "replies": [
+    {
+      "text": "We are standing in the meadow; I did not mine anything.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 1,
+    "toolsNotCalled": [
+      "mine_blocks",
+      "queue_add",
+      "build_structure"
+    ],
+    "maxClarifications": 0,
+    "maxFalseConfirmations": 0
+  }
+}

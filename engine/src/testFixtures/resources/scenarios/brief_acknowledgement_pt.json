@@ -1,0 +1,37 @@
+{
+  "name": "brief_acknowledgement_pt",
+  "access": "owner",
+  "playerSays": "Minere três carvões.",
+  "replies": [
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "On it.",
+      "tools": [
+        "mine_blocks"
+      ]
+    },
+    {
+      "text": "Mined three coal.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "mine_blocks"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "maxFalseConfirmations": 0,
+    "spokenContains": [
+      "On it.",
+      "three coal"
+    ]
+  },
+  "language": "pt"
+}
