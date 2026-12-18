@@ -3,6 +3,7 @@ package dev.friendai.server.runtime;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.server.net.SkillsViewStream;
 import dev.friendai.server.trading.TraderRefreshService;
+import java.util.Map;
 import net.minecraft.server.MinecraftServer;
 
 /** Preserves the existing END_SERVER_TICK order and each service's own cadence. */
@@ -12,6 +13,11 @@ public final class ServerTickPipeline {
     private final ServerServiceGraph services;
     private final TraderRefreshService traderRefresh;
     private final OwnerRecordFlush ownerRecordFlush;
+    /** Bounded synchronous stage timings; enabled only while this pipeline ticks and reset every reporting window. */
+    private final dev.friendai.foundation.diagnostics.TickStageTimer stageTimer =
+            new dev.friendai.foundation.diagnostics.TickStageTimer(System::nanoTime);
+
+    private static final int REPORT_INTERVAL_TICKS = 400;
 
     ServerTickPipeline(MinecraftServer server, ServerServiceGraph services, TraderRefreshService traderRefresh) {
         this.server = server;
@@ -28,18 +34,44 @@ public final class ServerTickPipeline {
     }
 
     public void tick(ServerRuntime runtime) {
+        long tickStarted = stageTimer.begin();
+        long mark = tickStarted;
         long gameTime = server.overworld().getGameTime();
         services.barterDropTracker().expire(gameTime);
         services.tradeSessionGuard().tick(gameTime);
+        stageTimer.end("barter_trade", mark);
+
+        mark = stageTimer.begin();
         traderRefresh.tick();
+        stageTimer.end("traders", mark);
+
+        mark = stageTimer.begin();
         services.observations().tick(server, gameTime);
+        stageTimer.end("observations", mark);
+
+        mark = stageTimer.begin();
         services.sessions().tick();
+        stageTimer.end("sessions", mark);
+
+        mark = stageTimer.begin();
         runtime.socialDirector().tick(runtime);
+        stageTimer.end("social", mark);
+
+        mark = stageTimer.begin();
         services.terrainSampler().tick(runtime);
         services.chunkLoader().tick();
+        stageTimer.end("terrain_chunks", mark);
+
+        mark = stageTimer.begin();
         CompanionManager.get(server).tick();
         runtime.coordination().tickTeams();
+        stageTimer.end("companions_teams", mark);
+
+        mark = stageTimer.begin();
         services.tick(System.currentTimeMillis());
+        stageTimer.end("services", mark);
+
+        mark = stageTimer.begin();
         services.memory().flushIfDue();
         services.transcripts().maintain(System.currentTimeMillis());
         services.transcripts().flushIfDue();
@@ -48,11 +80,48 @@ public final class ServerTickPipeline {
         services.placed().flushIfDue();
         services.trading().flushIfDue();
         ownerRecordFlush.tick();
+        stageTimer.end("persistence", mark);
+
+        mark = stageTimer.begin();
         runtime.debugStream().tick(runtime);
         runtime.memoryViewStream().tick(runtime);
         SkillsViewStream.tick(runtime);
         runtime.placeViewStream().tick(runtime);
         runtime.movementDebugStream().tick(runtime);
         runtime.actionDebugStream().tick(runtime);
+        stageTimer.end("debug_views", mark);
+        stageTimer.tick(tickStarted);
+
+        if (server.getTickCount() % REPORT_INTERVAL_TICKS == 0) {
+            var window = stageTimer.drain();
+            if (window.ticks() > 0) {
+                Map<String, String> facts = stageTimer.facts(window);
+                runtime.sessions()
+                        .debug()
+                        .pipeline()
+                        .emit(new dev.friendai.foundation.diagnostics.LogRecord(
+                                0L,
+                                0L,
+                                dev.friendai.foundation.diagnostics.LogLevel.DEBUG,
+                                dev.friendai.foundation.diagnostics.LogCategory.SERVER,
+                                null,
+                                dev.friendai.foundation.diagnostics.LogEvents.SERVER_TICK_COST,
+                                null,
+                                null,
+                                "",
+                                0L,
+                                0L,
+                                0L,
+                                0L,
+                                "",
+                                0L,
+                                -1L,
+                                "friendai pipeline timing: " + window.ticks() + " ticks, worst stage "
+                                        + window.worstStage() + " " + (window.worstStageNanos() / 1_000_000L)
+                                        + " ms",
+                                facts,
+                                null));
+            }
+        }
     }
 }

@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Friendai now records bounded synchronous stage timings for its server pipeline every reporting window, with count, total, maximum and p95 per subsystem and explicit separation from asynchronous waits and world pauses.
+
 - Shared route and planning budgets now expose saturation, minimum-grant, exhaustion and actual-use counters with real search-time reporting, and client speech logs carry measured queue wait, engine load, synthesis and playback timing by backend and companion.
 
 - Free time now records each companion body’s waiting intervals with the concrete reason, elapsed duration and release cause, including bounded samples during long waits, without speaking or flooding chat.

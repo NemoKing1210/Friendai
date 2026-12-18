@@ -62,6 +62,7 @@ public final class LogEvents {
     public static final String SERVER_STOP = "server.stop";
     public static final String SERVER_WARN = "server.warn";
     public static final String SERVER_ERROR = "server.error";
+    public static final String SERVER_TICK_COST = "server.tick_cost";
     public static final String CLIENT_ERROR = "client.error";
     public static final String SPEECH_STREAM = "speech.stream";
     public static final String SPEECH_PLAY = "speech.play";
@@ -133,6 +134,7 @@ public final class LogEvents {
             SERVER_STOP,
             SERVER_WARN,
             SERVER_ERROR,
+            SERVER_TICK_COST,
             CLIENT_ERROR,
             SPEECH_STREAM,
             SPEECH_PLAY,
