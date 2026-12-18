@@ -777,6 +777,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
 
     /** The session of one body the caller already holds, without touching the manager again. */
+    private void forgetCorrelation(UUID owner, CompanionSession session) {
+        CompanionEntity body = session.companion();
+        if (body != null) {
+            debug.clearCorrelation(owner, body.getUUID(), session.logSession());
+        }
+    }
+
     private Optional<CompanionSession> sessionFor(CompanionEntity companion) {
         if (companion == null || companion.ownerUuid() == null) return Optional.empty();
         return companion.companionId().flatMap(sessions::get);
@@ -805,6 +812,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         CompanionSession session = session(id, owner);
         if (session.owner() == null || !session.owner().equals(owner)) {
             // The same logical id under a different owner is not this companion; never reuse another owner's state.
+            forgetCorrelation(owner, session);
             session.invalidateBrain();
             sessions.remove(id);
             session = session(id, owner);
@@ -919,6 +927,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
      */
     public void onCompanionRemoved(UUID owner) {
         for (CompanionSession session : sessions.of(owner)) {
+            forgetCorrelation(owner, session);
             session.invalidateBrain();
         }
         freeTime.onCompanionInvalidated(owner);
@@ -927,7 +936,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     /** One explicitly named companion went away; its siblings keep their sessions and work. */
     public void onCompanionRemoved(UUID owner, CompanionId id) {
         sessions.get(id).ifPresent(session -> {
-            if (session.owner().equals(owner)) session.invalidateBrain();
+            if (session.owner().equals(owner)) {
+                forgetCorrelation(owner, session);
+                session.invalidateBrain();
+            }
         });
         // The session outlives its brain (it holds the collected facts), so an empty session says nothing about
         // whether a body is left; the loaded roster does. With none left, a planner answer still in flight has no
@@ -1439,6 +1451,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         Speaker effective = session.speakerWrapper()
                 .apply(new dev.friendai.agent.turn.OwnerPresentSpeaker(
                         speaker, () -> companion.owner().isPresent()));
+        if (!session.logSession().isEmpty()) {
+            debug.clearCorrelation(owner, companion.getUUID(), session.logSession());
+        }
         String logSession = Long.toString(System.currentTimeMillis(), 36);
         session.logSession(logSession);
         DebugLogObserver debugObserver =
@@ -2004,41 +2019,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         || dev.friendai.foundation.diagnostics.LogEvents.TASK_FINISH.equals(event.event())
                                 && "start_failed".equals(event.facts().get("reason")))
                     agent.cancelled(event.context().execution());
-                dev.friendai.execution.log.TaskLogCorrelation correlation = debug.correlation(owner);
-                long parent = correlation.parentSeq(event);
-                java.util.Map<String, String> data = new java.util.LinkedHashMap<>(
-                        dev.friendai.foundation.diagnostics.LogEventData.build(event.context(), event.facts()));
-                long cause = parent;
-                if (parent < 0L) {
-                    cause = 0L;
-                    data.put("unresolved", event.parent().name().toLowerCase(java.util.Locale.ROOT));
-                }
-                long seq = debug.pipeline()
-                        .emit(new dev.friendai.foundation.diagnostics.LogRecord(
-                                0L,
-                                0L,
-                                dev.friendai.foundation.diagnostics.LogLevel.INFO,
-                                dev.friendai.foundation.diagnostics.LogCategory.TASK,
-                                dev.friendai.foundation.diagnostics.LogKind.TASK,
-                                event.event(),
-                                owner,
-                                companion.getUUID(),
-                                logSession,
-                                event.context().turn(),
-                                event.context().plan(),
-                                event.context().job(),
-                                event.context().task(),
-                                event.tool(),
-                                cause,
-                                event.durationMs(),
-                                dev.friendai.execution.log.TaskLogEvents.message(event),
-                                data,
-                                null));
-                if (event.starts()) {
-                    correlation.recordStart(event, seq);
-                } else if (event.terminal()) {
-                    correlation.recordTerminal(event);
-                }
+                debug.emitTaskDiagnostic(owner, companion.getUUID(), logSession, event);
             }
 
             @Override

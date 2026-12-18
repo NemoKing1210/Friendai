@@ -2,14 +2,21 @@ package dev.friendai.debug;
 
 import dev.friendai.execution.history.TaskHistory;
 import dev.friendai.execution.log.TaskLogCorrelation;
+import dev.friendai.execution.log.TaskLogEvent;
+import dev.friendai.execution.log.TaskLogEvents;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.diagnostics.DebugLog;
+import dev.friendai.foundation.diagnostics.LogCategory;
+import dev.friendai.foundation.diagnostics.LogEventData;
+import dev.friendai.foundation.diagnostics.LogKind;
+import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.diagnostics.LogPipeline;
 import dev.friendai.foundation.diagnostics.LogRecord;
 import dev.friendai.foundation.diagnostics.LogSettings;
 import dev.friendai.foundation.diagnostics.LogSink;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -32,7 +39,11 @@ public final class DebugService implements LogSink {
     private final Map<UUID, Long> subscribers = new HashMap<>();
     private final Set<UUID> movementViewers = new HashSet<>();
     private final Set<UUID> actionViewers = new HashSet<>();
-    private final Map<UUID, TaskLogCorrelation> correlations = new HashMap<>();
+    public static final int CORRELATION_CAPACITY = 64;
+
+    private record CorrelationScope(UUID owner, UUID companion, String session) {}
+
+    private final Map<CorrelationScope, TaskLogCorrelation> correlations = new LinkedHashMap<>();
 
     public DebugService(UnaryOperator<String> redactor, LongSupplier clock) {
         this(redactor, clock, () -> LogSettings.off(), null);
@@ -74,11 +85,77 @@ public final class DebugService implements LogSink {
     }
 
     /**
-     * The bounded parent resolver for one owner's deferred lifecycle facts. It is transient bookkeeping, not an event
-     * store, and lives beside the owner's other debug state.
+     * The bounded parent resolver for one companion session's deferred lifecycle facts. It is transient bookkeeping,
+     * not an event store: local execution and span numbers belong to one companion session, so sibling bodies can
+     * reuse the same numbers without one body's terminal record erasing another's active parent.
      */
-    public synchronized TaskLogCorrelation correlation(UUID owner) {
-        return correlations.computeIfAbsent(owner, key -> new TaskLogCorrelation());
+    public synchronized TaskLogCorrelation correlation(UUID owner, UUID companion, String session) {
+        CorrelationScope scope = new CorrelationScope(owner, companion, session == null ? "" : session);
+        TaskLogCorrelation existing = correlations.get(scope);
+        if (existing != null) {
+            return existing;
+        }
+        while (correlations.size() >= CORRELATION_CAPACITY) {
+            var oldest = correlations.keySet().iterator();
+            if (!oldest.hasNext()) break;
+            oldest.next();
+            oldest.remove();
+        }
+        TaskLogCorrelation created = new TaskLogCorrelation();
+        correlations.put(scope, created);
+        return created;
+    }
+
+    /** Drops one companion session's resolver when its body or brain goes away; siblings keep theirs. */
+    public synchronized void clearCorrelation(UUID owner, UUID companion, String session) {
+        correlations.remove(new CorrelationScope(owner, companion, session == null ? "" : session));
+    }
+
+    /** Emits one task lifecycle diagnostic with its cause resolved inside the originating companion session. */
+    public long emitTaskDiagnostic(UUID owner, UUID companion, String session, TaskLogEvent event) {
+        if (event == null) return 0L;
+        TaskLogCorrelation correlation;
+        long seq;
+        synchronized (this) {
+            correlation = correlation(owner, companion, session);
+        }
+        long parent = correlation.parentSeq(event);
+        Map<String, String> data = new java.util.LinkedHashMap<>(LogEventData.build(event.context(), event.facts()));
+        long cause = parent;
+        if (parent < 0L) {
+            cause = 0L;
+            data.put("unresolved", event.parent().name().toLowerCase(java.util.Locale.ROOT));
+        }
+        seq = pipeline.emit(new LogRecord(
+                0L,
+                0L,
+                LogLevel.INFO,
+                LogCategory.TASK,
+                LogKind.TASK,
+                event.event(),
+                owner,
+                companion,
+                session == null ? "" : session,
+                event.context().turn(),
+                event.context().plan(),
+                event.context().job(),
+                event.context().task(),
+                event.tool(),
+                cause,
+                event.durationMs(),
+                TaskLogEvents.message(event),
+                data,
+                null));
+        if (event.starts()) {
+            correlation.recordStart(event, seq);
+        } else if (event.terminal()) {
+            correlation.recordTerminal(event);
+        }
+        return seq;
+    }
+
+    synchronized int correlationCount() {
+        return correlations.size();
     }
 
     public synchronized TaskHistory historyOf(UUID owner) {
