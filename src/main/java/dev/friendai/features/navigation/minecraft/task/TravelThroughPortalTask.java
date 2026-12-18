@@ -57,6 +57,8 @@ public final class TravelThroughPortalTask implements Task {
 
     private static final String PORTAL_STRUCTURE = "nether_portal";
     private static final int SEARCH_RADIUS = 16;
+    /** How far a remembered portal place may lie when no portal is close enough to see. */
+    private static final int REMEMBERED_PORTAL_RADIUS = 256;
     /** How far from the companion a clear portal site is looked for; the scan never leaves loaded chunks. */
     private static final int SITE_RADIUS = 6;
 
@@ -157,6 +159,11 @@ public final class TravelThroughPortalTask implements Task {
             return TaskStatus.FAILED;
         }
         BlockPos found = nearestPortal(c.level(), c.companion().blockPosition());
+        if (found == null) {
+            // The portal may be out of sight after walking away, reloading or arriving on the far side: the owner's
+            // book still names verified portal approaches with the dimension each belongs to.
+            found = rememberedPortal(c);
+        }
         ServerLevel targetLevel = targetLevel(c.level(), target);
         var settings = c.resourceSearchSettings();
         RouteFacts facts = new RouteFacts(
@@ -448,9 +455,53 @@ public final class TravelThroughPortalTask implements Task {
             summary = "landed in " + normalize(targetDimension) + " without safe ground";
             return TaskStatus.FAILED;
         }
+        recordArrivalAnchor(body, landed, c);
         mover.stop(c);
         summary = "arrived in " + normalize(targetDimension);
         return TaskStatus.SUCCESS;
+    }
+
+    /**
+     * Records the portal this side of the trip landed at, with the dimension it belongs to. The return trip can then
+     * find the same lit frame even after walking away and reloading, without spending obsidian again.
+     */
+    private static void recordArrivalAnchor(CompanionEntity body, ServerLevel landed, TaskContext c) {
+        UUID owner = body.ownerUuid();
+        if (owner == null) {
+            return;
+        }
+        BlockPos at = nearestPortal(landed, body.blockPosition());
+        BlockPos lowest = lowestPortalBlock(landed, at);
+        if (lowest == null) {
+            return;
+        }
+        String dimension = landed.dimension().identifier().toString();
+        PlaceLookup places = c.placeLookup();
+        Place existing = places.find(body, RETURN_PLACE, dimension);
+        if (existing != null
+                && (existing.source() == PlaceSource.MANUAL
+                        || existing.source() == PlaceSource.COMMAND
+                        || !existing.name().equalsIgnoreCase(RETURN_PLACE))) {
+            return;
+        }
+        PlaceValues values = new PlaceValues(
+                RETURN_PLACE,
+                PlaceKind.PORTAL,
+                "",
+                dimension,
+                new Pos(lowest.getX(), lowest.getY(), lowest.getZ()),
+                PORTAL_PLACE_RADIUS,
+                Set.of(),
+                PlaceSource.STRUCTURE,
+                owner,
+                "",
+                1,
+                4);
+        try {
+            places.rememberAsOwner(body, values, landed.getGameTime());
+        } catch (IllegalArgumentException ignored) {
+            // The trip is already complete; an unrecorded anchor must not turn a real arrival into a failure.
+        }
     }
 
     private TaskStatus land(TaskContext c) {
@@ -532,6 +583,40 @@ public final class TravelThroughPortalTask implements Task {
             outboundName = "the nearest portal";
         }
         return spot;
+    }
+
+    /**
+     * The nearest remembered portal in this dimension that still stands lit, bounded so a stale or distant entry
+     * cannot send the companion on an endless walk. A place outside the local search radius is only an approach
+     * hint: the block itself is read again before it is used.
+     */
+    private static BlockPos rememberedPortal(TaskContext c) {
+        ServerLevel level = c.level();
+        BlockPos origin = c.companion().blockPosition();
+        String dimension = level.dimension().identifier().toString();
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (Place place : c.placeLookup().all(c.companion())) {
+            if (place.kind() != PlaceKind.PORTAL || !place.dimension().equals(dimension)) {
+                continue;
+            }
+            BlockPos anchor = new BlockPos(
+                    place.anchor().x(), place.anchor().y(), place.anchor().z());
+            double dx = anchor.getX() - origin.getX();
+            double dy = anchor.getY() - origin.getY();
+            double dz = anchor.getZ() - origin.getZ();
+            double distance = dx * dx + dy * dy + dz * dz;
+            if (distance > (double) REMEMBERED_PORTAL_RADIUS * REMEMBERED_PORTAL_RADIUS || distance >= bestDistance) {
+                continue;
+            }
+            BlockPos at = nearestPortal(level, anchor);
+            if (at == null || lowestPortalBlock(level, at) == null) {
+                continue;
+            }
+            best = at;
+            bestDistance = distance;
+        }
+        return best;
     }
 
     /** The nearest portal place the owner keeps in this dimension, within walking distance of the landing. */
@@ -686,7 +771,10 @@ public final class TravelThroughPortalTask implements Task {
             return false;
         }
         if (at.is(Blocks.NETHER_PORTAL) || below.is(Blocks.NETHER_PORTAL)) {
-            return true;
+            // Landing inside the frame is only safe when a real step out exists: an encased portal must not count as
+            // a successful exit.
+            BlockPos lowest = lowestPortalBlock(level, at.is(Blocks.NETHER_PORTAL) ? feet : belowPos);
+            return lowest != null && portalStandingSpot(level, lowest) != null;
         }
         return below.isFaceSturdy(level, belowPos, Direction.UP);
     }

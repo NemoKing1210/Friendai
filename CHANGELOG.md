@@ -19,6 +19,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Portal trips now remember the portal on the far side, find it again after walking away or reloading and refuse an encased exit instead of arriving trapped.
 - A hunt order no longer gives up after two unlucky kills that dropped nothing: the companion keeps hunting within its normal limits and still takes the real drops.
 - Companions now say their crew assignments in chat and aloud: when the leader hands work to a teammate, or a crew order splits work across several companions, the request and the answer are visible and spoken in your language, and nearby players see the line too.
 - Companions no longer abort a stone or iron tool order on a cobblestone count: they mine stone for it and keep going.

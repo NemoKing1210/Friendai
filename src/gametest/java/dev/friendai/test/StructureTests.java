@@ -19,16 +19,19 @@ import dev.friendai.features.places.PlaceRegistry;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceLimits;
+import dev.friendai.foundation.places.PlaceValues;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.structure.StructureIndex;
 import dev.friendai.task.structure.StructureSite;
 import dev.friendai.task.structure.StructureSnapshotBuilder;
+import java.util.List;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -564,6 +567,261 @@ public class StructureTests {
                     reloaded.find("return portal", "minecraft:overworld").isPresent(),
                     "the return anchor should survive a save and reload");
         });
+    }
+
+    /**
+     * Builds a portal, crosses, walks out of the local portal search radius, reloads the owner's place book and
+     * returns through the same paired portal without obsidian or the owner moving.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 6000)
+    public void portal_trip_returns_through_the_paired_portal(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var state = GameTestSupport.runtime(h);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 10);
+        UUID ownerId = owner(h, c);
+        c.executionCoordinator().setPaused(true);
+        clearStrayPortals(h, c);
+        c.inventory().addItem(new ItemStack(Items.OBSIDIAN, 10));
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 16));
+        c.inventory().addItem(new ItemStack(Items.FLINT_AND_STEEL, 1));
+        Result outbound = new Result();
+        ExecutionCoordinator outboundRunner = runner(c, outbound, 1800);
+        outboundRunner.start(new TravelThroughPortalTask("the_nether"), "travel_through_portal");
+        Result homeward = new Result();
+        ExecutionCoordinator[] returnRunner = {null};
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            if (returnRunner[0] == null) {
+                outboundRunner.tick();
+                if (outbound.status == TaskStatus.FAILED) h.fail("outbound trip failed: " + outbound.summary);
+                if (outbound.status != TaskStatus.SUCCESS) return;
+                CompanionEntity arrived = CompanionManager.get(h.getLevel().getServer())
+                        .find(ownerId)
+                        .orElse(null);
+                h.assertTrue(arrived != null, "the arriving body should be indexed for its owner");
+                h.assertTrue(
+                        arrived.level().dimension().identifier().toString().equals("minecraft:the_nether"),
+                        "still in " + arrived.level().dimension().identifier());
+                h.assertValueEqual(
+                        arrived.inventory().countItem(Items.OBSIDIAN), 0, "the built portal spent all obsidian");
+                PlaceRegistry book = state.places().book(ownerId);
+                Place arrival =
+                        book.find("return portal", "minecraft:the_nether").orElse(null);
+                h.assertTrue(
+                        arrival != null && arrival.kind() == PlaceKind.PORTAL,
+                        "the arrival portal is recorded in the nether, got " + arrival);
+                ServerLevel nether = h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+                BlockPos portal = TravelThroughPortalTask.nearestPortal(nether, arrived.blockPosition());
+                h.assertTrue(portal != null, "the paired portal should stand near the arrival");
+                // A corridor beside the frame, never through it, from the far end to a cell next to the portal.
+                BlockPos far =
+                        new BlockPos(portal.getX() + 24, arrived.blockPosition().getY(), portal.getZ() + 1);
+                keepNetherPathLoaded(nether, portal, far);
+                for (int x = portal.getX(); x <= far.getX(); x++) {
+                    nether.setBlock(new BlockPos(x, far.getY() - 1, far.getZ()), Blocks.STONE.defaultBlockState(), 3);
+                    nether.setBlock(new BlockPos(x, far.getY(), far.getZ()), Blocks.AIR.defaultBlockState(), 3);
+                    nether.setBlock(new BlockPos(x, far.getY() + 1, far.getZ()), Blocks.AIR.defaultBlockState(), 3);
+                }
+                h.assertTrue(
+                        TravelThroughPortalTask.nearestPortal(nether, far) == null,
+                        "the far end must lie beyond the local portal search radius");
+                arrived.teleportTo(far.getX() + 0.5, far.getY(), far.getZ() + 0.5);
+                // Replace the live book with what a save and reload leaves: only the persisted records remain.
+                PlaceRegistry reloaded = PlaceFile.decode(PlaceFile.encode(book), PlaceLimits.DEFAULTS);
+                for (Place old : List.copyOf(book.all())) book.remove(old.id());
+                for (Place kept : reloaded.all()) {
+                    book.remember(
+                            new PlaceValues(
+                                    kept.name(),
+                                    kept.kind(),
+                                    kept.label(),
+                                    kept.dimension(),
+                                    kept.anchor(),
+                                    kept.radius(),
+                                    kept.aliases(),
+                                    kept.source(),
+                                    kept.author(),
+                                    kept.note(),
+                                    kept.below(),
+                                    kept.above()),
+                            kept.updatedTick());
+                }
+                h.assertTrue(
+                        book.find("return portal", "minecraft:the_nether").isPresent(),
+                        "the arrival anchor survives the reload");
+                returnRunner[0] = runner(arrived, homeward, 1800);
+                returnRunner[0].start(new TravelThroughPortalTask("minecraft:overworld"), "travel_through_portal");
+                return;
+            }
+            returnRunner[0].tick();
+            if (++ticks[0] > 5000 && homeward.status == null) {
+                h.fail("return trip did not settle: " + homeward.summary);
+            }
+            if (homeward.status == TaskStatus.FAILED) h.fail("return trip failed: " + homeward.summary);
+            if (homeward.status != TaskStatus.SUCCESS) return;
+            CompanionEntity home =
+                    CompanionManager.get(h.getLevel().getServer()).find(ownerId).orElse(null);
+            h.assertTrue(home != null, "the returning body should be indexed for its owner");
+            h.assertTrue(
+                    home.level().dimension().identifier().toString().equals("minecraft:overworld"),
+                    "returned to " + home.level().dimension().identifier());
+            h.assertValueEqual(
+                    home.inventory().countItem(Items.OBSIDIAN), 0, "the return used the paired portal, not obsidian");
+            PlaceRegistry book = state.places().book(ownerId);
+            h.assertTrue(
+                    book.find("return portal", "minecraft:overworld").isPresent(),
+                    "the outbound anchor stays in the overworld");
+            h.assertTrue(
+                    book.find("return portal", "minecraft:the_nether").isPresent(),
+                    "the arrival anchor stays in the nether");
+        });
+    }
+
+    /**
+     * A remembered portal is only an approach hint: once the frame on the far side is gone, the return order refuses
+     * plainly instead of treating the stale memory as a lit exit or spending obsidian it does not carry.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 6000)
+    public void portal_return_refuses_when_the_paired_portal_is_gone(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 10);
+        UUID ownerId = owner(h, c);
+        c.executionCoordinator().setPaused(true);
+        clearStrayPortals(h, c);
+        c.inventory().addItem(new ItemStack(Items.OBSIDIAN, 10));
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 16));
+        c.inventory().addItem(new ItemStack(Items.FLINT_AND_STEEL, 1));
+        Result outbound = new Result();
+        ExecutionCoordinator outboundRunner = runner(c, outbound, 1800);
+        outboundRunner.start(new TravelThroughPortalTask("the_nether"), "travel_through_portal");
+        Result homeward = new Result();
+        ExecutionCoordinator[] returnRunner = {null};
+        h.succeedWhen(() -> {
+            if (returnRunner[0] == null) {
+                outboundRunner.tick();
+                if (outbound.status == TaskStatus.FAILED) h.fail("outbound trip failed: " + outbound.summary);
+                if (outbound.status != TaskStatus.SUCCESS) return;
+                CompanionEntity arrived = CompanionManager.get(h.getLevel().getServer())
+                        .find(ownerId)
+                        .orElse(null);
+                h.assertTrue(arrived != null, "the arriving body should be indexed for its owner");
+                ServerLevel nether = h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+                BlockPos portal = TravelThroughPortalTask.nearestPortal(nether, arrived.blockPosition());
+                h.assertTrue(portal != null, "the paired portal should stand near the arrival");
+                for (int dx = -2; dx <= 2; dx++) {
+                    for (int dz = -2; dz <= 2; dz++) {
+                        for (int dy = -1; dy <= 4; dy++) {
+                            BlockPos at = portal.offset(dx, dy, dz);
+                            if (nether.getBlockState(at).is(Blocks.NETHER_PORTAL)) {
+                                nether.setBlock(at, Blocks.AIR.defaultBlockState(), 3);
+                            }
+                        }
+                    }
+                }
+                h.assertValueEqual(
+                        arrived.inventory().countItem(Items.OBSIDIAN), 0, "the outbound trip spent all obsidian");
+                returnRunner[0] = runner(arrived, homeward, 1800);
+                returnRunner[0].start(new TravelThroughPortalTask("minecraft:overworld"), "travel_through_portal");
+                return;
+            }
+            returnRunner[0].tick();
+            if (homeward.status == null || homeward.status == TaskStatus.RUNNING) return;
+            h.assertTrue(homeward.status == TaskStatus.FAILED, "status " + homeward.status + " " + homeward.summary);
+            h.assertTrue(
+                    homeward.summary.contains("minecraft:obsidian"),
+                    "a lost portal must refuse for missing materials: " + homeward.summary);
+            CompanionEntity still =
+                    CompanionManager.get(h.getLevel().getServer()).find(ownerId).orElse(null);
+            h.assertTrue(still != null, "the body should still be indexed");
+            h.assertTrue(
+                    still.level().dimension().identifier().toString().equals("minecraft:the_nether"),
+                    "a refused return stays in the nether, not "
+                            + still.level().dimension().identifier());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 6000)
+    public void portal_return_refuses_an_obstructed_exit(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 10);
+        UUID ownerId = owner(h, c);
+        c.executionCoordinator().setPaused(true);
+        clearStrayPortals(h, c);
+        c.inventory().addItem(new ItemStack(Items.OBSIDIAN, 10));
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 16));
+        c.inventory().addItem(new ItemStack(Items.FLINT_AND_STEEL, 1));
+        Result outbound = new Result();
+        ExecutionCoordinator outboundRunner = runner(c, outbound, 1800);
+        outboundRunner.start(new TravelThroughPortalTask("the_nether"), "travel_through_portal");
+        Result homeward = new Result();
+        ExecutionCoordinator[] returnRunner = {null};
+        h.succeedWhen(() -> {
+            if (returnRunner[0] == null) {
+                outboundRunner.tick();
+                if (outbound.status == TaskStatus.FAILED) h.fail("outbound trip failed: " + outbound.summary);
+                if (outbound.status != TaskStatus.SUCCESS) return;
+                CompanionEntity arrived = CompanionManager.get(h.getLevel().getServer())
+                        .find(ownerId)
+                        .orElse(null);
+                h.assertTrue(arrived != null, "the arriving body should be indexed for its owner");
+                BlockPos homeSite = h.absolutePos(new BlockPos(10, 2, 10));
+                BlockPos overPortal = TravelThroughPortalTask.nearestPortal(h.getLevel(), homeSite);
+                h.assertTrue(overPortal != null, "the overworld portal should have been built");
+                for (int dx = -3; dx <= 3; dx++) {
+                    for (int dz = -3; dz <= 3; dz++) {
+                        for (int dy = -1; dy <= 4; dy++) {
+                            BlockPos at = overPortal.offset(dx, dy, dz);
+                            var state = h.getLevel().getBlockState(at);
+                            if (!state.is(Blocks.NETHER_PORTAL)) continue;
+                            var normal = state.getValue(net.minecraft.world.level.block.NetherPortalBlock.AXIS)
+                                            == net.minecraft.core.Direction.Axis.X
+                                    ? net.minecraft.core.Direction.NORTH
+                                    : net.minecraft.core.Direction.EAST;
+                            h.getLevel().setBlock(at.relative(normal), Blocks.OBSIDIAN.defaultBlockState(), 3);
+                            h.getLevel().setBlock(at.relative(normal).above(), Blocks.OBSIDIAN.defaultBlockState(), 3);
+                            h.getLevel()
+                                    .setBlock(
+                                            at.relative(normal.getOpposite()), Blocks.OBSIDIAN.defaultBlockState(), 3);
+                            h.getLevel()
+                                    .setBlock(
+                                            at.relative(normal.getOpposite()).above(),
+                                            Blocks.OBSIDIAN.defaultBlockState(),
+                                            3);
+                        }
+                    }
+                }
+                returnRunner[0] = runner(arrived, homeward, 1800);
+                returnRunner[0].start(new TravelThroughPortalTask("minecraft:overworld"), "travel_through_portal");
+                return;
+            }
+            returnRunner[0].tick();
+            if (homeward.status == null || homeward.status == TaskStatus.RUNNING) return;
+            h.assertTrue(homeward.status == TaskStatus.FAILED, "status " + homeward.status + " " + homeward.summary);
+            h.assertTrue(
+                    homeward.summary.contains("minecraft:overworld is not safe"),
+                    "an encased exit must be refused: " + homeward.summary);
+            CompanionEntity still =
+                    CompanionManager.get(h.getLevel().getServer()).find(ownerId).orElse(null);
+            h.assertTrue(still != null, "the body should still be indexed");
+            h.assertTrue(
+                    still.level().dimension().identifier().toString().equals("minecraft:the_nether"),
+                    "a refused crossing stays in the nether, not "
+                            + still.level().dimension().identifier());
+            h.assertValueEqual(still.inventory().countItem(Items.OBSIDIAN), 0, "the obstructed exit spent no obsidian");
+        });
+    }
+
+    private static void keepNetherPathLoaded(ServerLevel level, BlockPos from, BlockPos to) {
+        int minChunkX = Math.floorDiv(Math.min(from.getX(), to.getX()), 16);
+        int maxChunkX = Math.floorDiv(Math.max(from.getX(), to.getX()), 16);
+        int minChunkZ = Math.floorDiv(Math.min(from.getZ(), to.getZ()), 16);
+        int maxChunkZ = Math.floorDiv(Math.max(from.getZ(), to.getZ()), 16);
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                level.setChunkForced(chunkX, chunkZ, true);
+                level.getChunk(chunkX, chunkZ);
+            }
+        }
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
