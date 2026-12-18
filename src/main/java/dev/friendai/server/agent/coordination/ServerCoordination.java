@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import dev.friendai.FriendaiMod;
 import dev.friendai.agent.autonomy.WorkConflict;
 import dev.friendai.agent.chat.TeamWorkload;
+import dev.friendai.agent.coordination.AssignmentReadiness;
 import dev.friendai.agent.coordination.CompanionClaim;
 import dev.friendai.agent.coordination.HandoffBook;
 import dev.friendai.agent.coordination.HandoffRequest;
@@ -747,6 +748,15 @@ public final class ServerCoordination {
         } catch (RuntimeException malformed) {
             return ToolResult.error("arguments must be a JSON object");
         }
+        AssignmentReadiness.Result readiness = readiness(worker, name, args);
+        if (!readiness.isReady()) {
+            String prefix = switch (readiness.status()) {
+                case MISSING_PREREQUISITE -> "is not ready for that work: ";
+                case BUSY -> "is busy: ";
+                case REFUSED, READY -> "cannot take that work: ";
+            };
+            return ToolResult.error(target.name() + " " + prefix + readiness.reason());
+        }
         TeamRun run = teamRuns.get(owner);
         if (run != null && !run.delegated) {
             return ToolResult.error("the crew is already working on an order");
@@ -1026,6 +1036,49 @@ public final class ServerCoordination {
                 .entry(id)
                 .map(CompanionRoster.Entry::name)
                 .orElse(id.value().toString());
+    }
+
+    /** Evaluates the target's readiness before any job is queued, so a refusal changes neither queue nor bag. */
+    private static AssignmentReadiness.Result readiness(CompanionEntity worker, String tool, JsonObject args) {
+        ExecutionCoordinator runner = worker.executionCoordinator();
+        boolean requiresTool = false;
+        boolean hasTool = true;
+        if ("mine_blocks".equals(tool) && args != null) {
+            boolean requireToolArg = !args.has("require_tool")
+                    || args.get("require_tool").isJsonNull()
+                    || args.get("require_tool").getAsBoolean();
+            String blockId = args.has("block") && args.get("block").isJsonPrimitive()
+                    ? args.get("block").getAsString()
+                    : "";
+            net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.tryParse(blockId);
+            if (requireToolArg && id != null && BuiltInRegistries.BLOCK.containsKey(id)) {
+                var state = BuiltInRegistries.BLOCK.getValue(id).defaultBlockState();
+                requiresTool = state.requiresCorrectToolForDrops();
+                hasTool = !requiresTool
+                        || dev.friendai.world.block.MiningToolView.currentToolFor(worker, state)
+                                .isPresent();
+            }
+        }
+        boolean needsSpace = "obtain_item".equals(tool) || "obtain_items".equals(tool) || "craft_item".equals(tool);
+        boolean hasSpace = !needsSpace || hasRoom(worker);
+        return AssignmentReadiness.evaluate(new AssignmentReadiness.Facts(
+                worker.isAlive() && !worker.isRemoved(),
+                runner.stoppedByOrder(),
+                runner.paused() || runner.suspended(),
+                !runner.holdReason().isEmpty(),
+                runner.hasWork(),
+                requiresTool,
+                hasTool,
+                needsSpace,
+                hasSpace));
+    }
+
+    private static boolean hasRoom(CompanionEntity worker) {
+        var bag = worker.inventory();
+        for (int slot = 0; slot < bag.getContainerSize(); slot++) {
+            if (bag.getItem(slot).isEmpty()) return true;
+        }
+        return worker.getMainHandItem().isEmpty();
     }
 
     private static String safeName(String name) {

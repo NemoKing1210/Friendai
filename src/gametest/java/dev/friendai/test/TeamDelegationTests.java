@@ -700,9 +700,9 @@ public class TeamDelegationTests {
         var secondSpot = h.absolutePos(new net.minecraft.core.BlockPos(12, 2, 12));
         second.snapTo(secondSpot.getX() + 0.5, 2, secondSpot.getZ() + 0.5, 0, 0);
         BlockPos block = new BlockPos(12, 2, 13);
-        h.setBlock(block, Blocks.DIAMOND_BLOCK);
+        h.setBlock(block, Blocks.DIRT);
         JsonObject inner = new JsonObject();
-        inner.addProperty("block", "minecraft:diamond_block");
+        inner.addProperty("block", "minecraft:dirt");
         inner.addProperty("count", 1);
         inner.addProperty("radius", 4);
         ToolResult assigned =
@@ -751,6 +751,47 @@ public class TeamDelegationTests {
                     h.getBlockState(first).isAir() && h.getBlockState(second).isAir(), "both waves felled their trees");
             h.assertTrue(report.workers() >= 1, "the worker's receipts stay counted once");
         });
+    }
+
+    /** An under-equipped worker declines before admission and the equipped sibling receives the job once. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void assignmentReadinessRefusesAnUnpreparedWorkerBeforeQueueing(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-ready", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity unprepared = manager.create(owner, "Unprepared").body().orElseThrow();
+        CompanionEntity prepared = manager.create(owner, "Prepared").body().orElseThrow();
+        prepared.inventory().addItem(new ItemStack(Items.STONE_PICKAXE));
+        BlockPos stone = new BlockPos(6, 2, 6);
+        h.setBlock(stone, Blocks.STONE);
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, prepared, h.absolutePos(stone)),
+                "the equipped worker can see the stone");
+        JsonObject inner = new JsonObject();
+        inner.addProperty("block", "minecraft:stone");
+        inner.addProperty("count", 1);
+        inner.addProperty("radius", 6);
+        ToolResult refused = run(runtime, leader, "assign_task", assignArgs("Unprepared", "mine_blocks", inner), owner);
+        h.assertTrue(refused.error(), "the under-equipped worker is refused before admission");
+        h.assertTrue(
+                refused.content().contains("pickaxe") || refused.content().contains("tool"),
+                "the refusal names the missing prerequisite: " + refused.content());
+        h.assertFalse(
+                unprepared.executionCoordinator().queue().jobs().stream()
+                        .anyMatch(job -> "mine_blocks".equals(job.tool())),
+                "nothing was queued on the unprepared worker");
+        ToolResult accepted = run(runtime, leader, "assign_task", assignArgs("Prepared", "mine_blocks", inner), owner);
+        h.assertFalse(accepted.error(), "the equipped worker accepts: " + accepted.content());
+        h.assertValueEqual(
+                prepared.executionCoordinator().queue().jobs().stream()
+                        .filter(job -> "mine_blocks".equals(job.tool()))
+                        .count(),
+                1L,
+                "the accepted job is queued exactly once");
+        h.succeed();
     }
 
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
