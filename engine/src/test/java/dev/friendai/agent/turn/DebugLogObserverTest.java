@@ -57,8 +57,21 @@ class DebugLogObserverTest {
                 List.of(LogKind.ASSISTANT, LogKind.ASSISTANT),
                 entries.stream().map(LogEntry::kind).toList());
         assertEquals(
-                "delivered line: friendai.agent.plan_queued", entries.get(0).text());
+                "delivered translation key: friendai.agent.plan_queued",
+                entries.get(0).text());
         assertEquals("reply suppressed: policy", entries.get(1).text());
+    }
+
+    @Test
+    void sentinelAssistantTextIsNotLoggedAsSpeech() {
+        DebugLog log = new DebugLog(50, 500, UnaryOperator.identity(), () -> 0L);
+        DebugLogObserver observer = new DebugLogObserver(log);
+        observer.onAssistantText(ReplyGuard.SILENT);
+        observer.onReplySuppressed("sentinel");
+
+        List<LogEntry> entries = log.after(0, 50);
+        assertEquals(1, entries.size(), entries.toString());
+        assertEquals("reply suppressed: sentinel", entries.get(0).text());
     }
 
     @Test

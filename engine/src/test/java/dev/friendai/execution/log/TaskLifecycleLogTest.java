@@ -158,6 +158,18 @@ class TaskLifecycleLogTest {
     }
 
     @Test
+    void diagnosticMessagesNameTheTaskOrTheWorldInsteadOfAnEmptyPrefix() {
+        TaskLogEvent active = TaskLogEvents.clockGap(
+                executionContext(1L, 0L, 0L, 0L, 0L), 7_000L, "paused", Map.of("tool", "search_resource"));
+        assertEquals("search_resource: paused", TaskLogEvents.message(active));
+        TaskLogEvent idle = TaskLogEvents.clockGap(LogContext.NONE, 7_000L, "unknown", Map.of());
+        assertEquals("world: unknown", TaskLogEvents.message(idle));
+        assertEquals(
+                "world: paused",
+                TaskLogEvents.message(TaskLogEvents.clockGap(LogContext.NONE, 7_000L, "paused", Map.of())));
+    }
+
+    @Test
     void aPhaseFactCarriesOnlyWhatTheTaskActuallyMeasured() {
         TaskLogEvent phase = TaskLogEvents.phaseEvent(
                 executionContext(3L, 0L, 0L, 0L, 9L),

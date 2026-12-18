@@ -259,6 +259,11 @@ public final class DebugLogObserver implements BrainObserver {
 
     @Override
     public void onAssistantText(String text) {
+        if (ReplyGuard.filterDetailed(text, true, java.util.List.of(), java.util.Set.of())
+                        .silence()
+                == ReplyGuard.Silence.SENTINEL) {
+            return;
+        }
         if (legacy != null) {
             legacy.add(LogKind.ASSISTANT, text);
             return;
@@ -301,7 +306,7 @@ public final class DebugLogObserver implements BrainObserver {
     public void onDirectLine(String translationKey) {
         String key = translationKey == null ? "" : translationKey;
         if (legacy != null) {
-            legacy.add(LogKind.ASSISTANT, "delivered line: " + key);
+            legacy.add(LogKind.ASSISTANT, "delivered translation key: " + key);
             return;
         }
         emit(
@@ -311,7 +316,7 @@ public final class DebugLogObserver implements BrainObserver {
                 LogEvents.ASSISTANT_DIRECT,
                 lastRequestSeq,
                 "",
-                "delivered line: " + key,
+                "delivered translation key: " + key,
                 Map.of("key", key),
                 null);
     }

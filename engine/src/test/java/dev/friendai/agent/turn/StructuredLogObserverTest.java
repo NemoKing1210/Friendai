@@ -22,7 +22,9 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.foundation.diagnostics.LogCategory;
 import dev.friendai.foundation.diagnostics.LogContext;
+import dev.friendai.foundation.diagnostics.LogDigest;
 import dev.friendai.foundation.diagnostics.LogEvents;
+import dev.friendai.foundation.diagnostics.LogFileHeader;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.diagnostics.LogPipeline;
@@ -398,6 +400,26 @@ class StructuredLogObserverTest {
                 List.of(LogEvents.ASSISTANT_DIRECT, LogEvents.ASSISTANT_SUPPRESSED),
                 sink.records.stream().map(LogRecord::event).toList());
         assertEquals("friendai.agent.step_limit", sink.records.get(0).data().get("key"));
+        assertEquals(
+                "delivered translation key: friendai.agent.step_limit",
+                sink.records.get(0).message());
         assertEquals("repeat", sink.records.get(1).data().get("reason"));
+    }
+
+    @Test
+    void aSuppressedSentinelIsNotCountedAsSpokenAssistantText() {
+        Recall sink = new Recall();
+        DebugLogObserver observer = new DebugLogObserver(OWNER, COMPANION, "s1", pipeline(sink, LogLevel.DEBUG));
+        observer.onAssistantText(ReplyGuard.SILENT);
+        observer.onReplySuppressed("sentinel");
+
+        assertEquals(
+                List.of(LogEvents.ASSISTANT_SUPPRESSED),
+                sink.records.stream().map(LogRecord::event).toList());
+        LogFileHeader header =
+                new LogFileHeader(1, "7f3c", "World", "0.0.0", "26.3", OWNER, "Alex", "detailed", List.of("brain"), 0L);
+        String digest = LogDigest.render(header, sink.records, 100_000);
+        assertFalse(digest.contains(ReplyGuard.SILENT), digest);
+        assertTrue(digest.contains("reply suppressed: sentinel"), digest);
     }
 }

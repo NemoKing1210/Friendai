@@ -159,6 +159,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     private int materialReserveTaskId = -1;
 
     private final DiagnosticClock diagnosticClock;
+    /** How much wall time the pause menu has covered at a given wall millisecond; the process watch by default. */
+    private final java.util.function.LongUnaryOperator pauseWatch;
+
     private long lastTickWall = -1L;
     private boolean clockGapReported;
     /** Paused wall time accumulated at the previous tick, so a pause shows up as the interval it covered. */
@@ -213,12 +216,31 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             BooleanSupplier mayFollowOwner,
             Supplier<ServerSettings> settingsSupplier,
             DiagnosticClock clock) {
+        this(
+                companion,
+                timeoutSec,
+                defaultFollow,
+                mayFollowOwner,
+                settingsSupplier,
+                clock,
+                IntegratedPauseWatch::pausedMillisAt);
+    }
+
+    ExecutionCoordinator(
+            CompanionEntity companion,
+            IntSupplier timeoutSec,
+            BooleanSupplier defaultFollow,
+            BooleanSupplier mayFollowOwner,
+            Supplier<ServerSettings> settingsSupplier,
+            DiagnosticClock clock,
+            java.util.function.LongUnaryOperator pauseWatch) {
         this.companion = companion;
         this.timeoutSec = timeoutSec;
         this.defaultFollow = defaultFollow;
         this.mayFollowOwner = mayFollowOwner;
         this.settingsSupplier = settingsSupplier;
         this.diagnosticClock = clock;
+        this.pauseWatch = pauseWatch == null ? IntegratedPauseWatch::pausedMillisAt : pauseWatch;
         this.activeTasks = new ActiveTaskController(timeoutSec, clock);
         this.activeTasks.setDiagnostics(event -> emit(sink -> sink.onDiagnostic(event)));
         this.queueDriver = new QueueDriver(this);
@@ -1441,7 +1463,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
      */
     private void reportClockGap() {
         long now = diagnosticClock.wallMillis();
-        long pausedTotal = IntegratedPauseWatch.pausedMillisAt(now);
+        long pausedTotal = pauseWatch.applyAsLong(now);
         long pausedMs = Math.max(0L, pausedTotal - lastPausedMillis);
         lastPausedMillis = pausedTotal;
         if (lastTickWall > 0L) {
@@ -1452,28 +1474,32 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 if (interrupted == null) interrupted = frozenTask();
                 long workMs = lastTickWorkNanos / 1_000_000L;
                 String reason = ClockGapPolicy.reason(gap, workMs, pausedMs);
-                Map<String, String> facts = new java.util.LinkedHashMap<>();
-                facts.put("workMs", Long.toString(workMs));
-                facts.put("pausedMs", Long.toString(pausedMs));
-                TaskLogEvent event;
-                if (interrupted == null) {
-                    event = TaskLogEvents.clockGap(LogContext.NONE, gap, reason, facts);
-                } else {
-                    String phase = interrupted.task().debugStatus();
-                    if (phase == null || phase.isBlank())
-                        phase = interrupted.task().describe();
-                    ExecutionTiming.Snapshot measured = interrupted.timing().snapshot();
-                    facts.put("tool", interrupted.toolName());
-                    facts.put("task", Integer.toString(interrupted.id()));
-                    facts.put("plan", Long.toString(interrupted.planId()));
-                    facts.put("job", Long.toString(interrupted.jobId()));
-                    facts.put("phase", phase == null ? "" : phase);
-                    facts.put("taskTickMs", Long.toString(measured.tickNanos() / 1_000_000L));
-                    facts.put("activeTicks", Long.toString(measured.activeTicks()));
-                    facts.put("heldTicks", Long.toString(measured.heldTicks()));
-                    event = TaskLogEvents.clockGap(interrupted.logContext(), gap, reason, facts);
+                // A pause menu is one world-wide interval: each affected task reports it once under its own
+                // activation, while idle coordinators stay quiet instead of repeating the same pause.
+                if (interrupted != null || !"paused".equals(reason)) {
+                    Map<String, String> facts = new java.util.LinkedHashMap<>();
+                    facts.put("workMs", Long.toString(workMs));
+                    facts.put("pausedMs", Long.toString(pausedMs));
+                    TaskLogEvent event;
+                    if (interrupted == null) {
+                        event = TaskLogEvents.clockGap(LogContext.NONE, gap, reason, facts);
+                    } else {
+                        String phase = interrupted.task().debugStatus();
+                        if (phase == null || phase.isBlank())
+                            phase = interrupted.task().describe();
+                        ExecutionTiming.Snapshot measured = interrupted.timing().snapshot();
+                        facts.put("tool", interrupted.toolName());
+                        facts.put("task", Integer.toString(interrupted.id()));
+                        facts.put("plan", Long.toString(interrupted.planId()));
+                        facts.put("job", Long.toString(interrupted.jobId()));
+                        facts.put("phase", phase == null ? "" : phase);
+                        facts.put("taskTickMs", Long.toString(measured.tickNanos() / 1_000_000L));
+                        facts.put("activeTicks", Long.toString(measured.activeTicks()));
+                        facts.put("heldTicks", Long.toString(measured.heldTicks()));
+                        event = TaskLogEvents.clockGap(interrupted.logContext(), gap, reason, facts);
+                    }
+                    emit(sink -> sink.onDiagnostic(event));
                 }
-                emit(sink -> sink.onDiagnostic(event));
             } else if (gap <= ClockGapPolicy.THRESHOLD_MS) {
                 clockGapReported = false;
             }

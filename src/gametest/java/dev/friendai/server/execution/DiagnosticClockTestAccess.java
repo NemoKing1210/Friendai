@@ -12,6 +12,12 @@ public final class DiagnosticClockTestAccess {
                 companion, () -> 300, () -> false, () -> false, companion::serverSettings, clock);
     }
 
+    public static ExecutionCoordinator createWithPause(
+            CompanionEntity companion, DiagnosticClock clock, java.util.function.LongUnaryOperator pauseWatch) {
+        return new ExecutionCoordinator(
+                companion, () -> 300, () -> false, () -> false, companion::serverSettings, clock, pauseWatch);
+    }
+
     public static void parkCurrent(ExecutionCoordinator runner) {
         runner.activeTasks().parkCurrent();
     }

@@ -173,6 +173,17 @@ public final class TaskLogEvents {
                 bounded);
     }
 
+    /**
+     * The readable line for a diagnostic event: a task event names its tool, while a detached world-level event
+     * names its scope instead of starting with a bare colon.
+     */
+    public static String message(TaskLogEvent event) {
+        if (event == null) return "";
+        String status = event.status() == null || event.status().isBlank() ? "unknown" : event.status();
+        String label = event.tool().isBlank() ? "world" : event.tool();
+        return label + ": " + status;
+    }
+
     /** One observed server tick gap with no evidence for its cause, so its reason stays {@code unknown}. */
     public static TaskLogEvent clockGap(long gapMs) {
         return clockGap(LogContext.NONE, gapMs, Map.of());

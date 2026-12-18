@@ -7,6 +7,7 @@ import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.log.TaskLogCorrelation;
 import dev.friendai.execution.log.TaskLogEvent;
+import dev.friendai.execution.log.TaskLogEvents;
 import dev.friendai.execution.queue.FailurePolicy;
 import dev.friendai.execution.queue.Guard;
 import dev.friendai.execution.queue.GuardAction;
@@ -633,6 +634,7 @@ public class ActiveTaskLifecycleTests {
             h.assertValueEqual(gap.tool(), "", "idle tool");
             h.assertValueEqual(gap.parent(), TaskLogEvent.Parent.INVOCATION, "idle parent");
             h.assertTrue(!gap.facts().containsKey("phase"), "idle has no invented phase");
+            h.assertValueEqual(TaskLogEvents.message(gap), "world: unknown", "detached gap names the world scope");
             clock.millis += 2000;
             runner.tick();
             h.assertValueEqual(events.named(LogEvents.CLOCK_GAP).size(), 1, "consecutive large gaps are suppressed");
@@ -648,6 +650,51 @@ public class ActiveTaskLifecycleTests {
             h.assertValueEqual(events.named(LogEvents.CLOCK_GAP).size(), 3, "rollback also resets suppression");
         } finally {
             runner.stopAll("test cleanup");
+        }
+        h.succeed();
+    }
+
+    @GameTest
+    public void onePauseReportsEachAffectedTaskOnceAndSkipsIdleCoordinators(GameTestHelper h) {
+        CompanionEntity activeCompanion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        CompanionEntity firstIdle = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        CompanionEntity secondIdle = h.spawn(FriendaiEntities.COMPANION, 6, 2, 6);
+        MutableClock clock = new MutableClock();
+        long[] pausedMillis = {0L};
+        ExecutionCoordinator active =
+                DiagnosticClockTestAccess.createWithPause(activeCompanion, clock, now -> pausedMillis[0]);
+        ExecutionCoordinator idleOne =
+                DiagnosticClockTestAccess.createWithPause(firstIdle, clock, now -> pausedMillis[0]);
+        ExecutionCoordinator idleTwo =
+                DiagnosticClockTestAccess.createWithPause(secondIdle, clock, now -> pausedMillis[0]);
+        Events activeEvents = new Events();
+        Events idleOneEvents = new Events();
+        Events idleTwoEvents = new Events();
+        active.setEventSink(activeEvents);
+        idleOne.setEventSink(idleOneEvents);
+        idleTwo.setEventSink(idleTwoEvents);
+        active.start(new DiagnosticTask(), "search_resource");
+        try {
+            active.tick();
+            idleOne.tick();
+            idleTwo.tick();
+            pausedMillis[0] = 7_000L;
+            clock.millis += 7_000;
+            active.tick();
+            idleOne.tick();
+            idleTwo.tick();
+            h.assertValueEqual(activeEvents.named(LogEvents.CLOCK_GAP).size(), 1, "one gap for the active task");
+            TaskLogEvent gap = activeEvents.named(LogEvents.CLOCK_GAP).getFirst();
+            h.assertValueEqual("paused", gap.facts().get("reason"), "the pause explains the gap");
+            h.assertValueEqual("search_resource", gap.tool(), "the gap names the interrupted task");
+            h.assertValueEqual(TaskLogEvents.message(gap), "search_resource: paused", "non-empty task label");
+            h.assertTrue(
+                    idleOneEvents.named(LogEvents.CLOCK_GAP).isEmpty(), "an idle sibling does not repeat the pause");
+            h.assertTrue(idleTwoEvents.named(LogEvents.CLOCK_GAP).isEmpty(), "the second idle sibling stays quiet");
+        } finally {
+            active.stopAll("test cleanup");
+            idleOne.stopAll("test cleanup");
+            idleTwo.stopAll("test cleanup");
         }
         h.succeed();
     }

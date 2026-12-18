@@ -2027,7 +2027,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 event.tool(),
                                 cause,
                                 event.durationMs(),
-                                event.tool() + ": " + event.status(),
+                                dev.friendai.execution.log.TaskLogEvents.message(event),
                                 data,
                                 null));
                 if (event.starts()) {
