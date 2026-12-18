@@ -23,6 +23,12 @@ public final class RelativeDirection {
         return RELATIVE[Math.floorMod((int) Math.floor((relative + 22.5) / 45.0), 8)];
     }
 
+    /** The compass side a viewer faces for a Minecraft yaw (0 = south, -90 = east, 90 = west, 180 = north). */
+    public static String facing(double yawDegrees) {
+        double radians = Math.toRadians(yawDegrees);
+        return compass(-Math.sin(radians), Math.cos(radians));
+    }
+
     /** Degrees clockwise from south: 0 = south, 90 = west, +/-180 = north, -90 = east. */
     private static double bearing(double dx, double dz) {
         return Math.toDegrees(Math.atan2(-dx, dz));

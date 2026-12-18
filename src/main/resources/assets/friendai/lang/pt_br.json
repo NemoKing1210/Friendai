@@ -783,6 +783,8 @@
   "friendai.menu.places.error.name_invalid": "Um nome de lugar deve ter de 1 a %s caracteres.",
   "friendai.mining.unsafe_support": "Não posso minerar um bloco que me sustenta ou sustenta a rota.",
   "friendai.mining.lava_below": "Não vou quebrar %s: há lava logo abaixo.",
+  "friendai.mining.lava_ahead": "Não vou quebrar %s: há lava ao lado ou acima e não consigo selá-la.",
+  "friendai.mining.water_ahead": "Não vou quebrar %s: há água ao lado ou acima e não consigo selá-la.",
   "friendai.mining.server_protected": "%s está protegido pelo servidor (proteção do ponto de renascimento ou uma regra do mundo).",
   "friendai.mining.place_protected": "%s está dentro de um lugar que o dono pediu para eu proteger.",
   "friendai.mining.own_support_unsafe": "O bloco sob meus pés em %s tem uma queda perigosa abaixo.",

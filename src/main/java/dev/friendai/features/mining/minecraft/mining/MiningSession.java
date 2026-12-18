@@ -9,6 +9,7 @@ import dev.friendai.features.mining.MiningPathPolicy;
 import dev.friendai.features.mining.ReturnAssessment;
 import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.mining.DropRisk;
+import dev.friendai.foundation.mining.FluidSeal;
 import dev.friendai.foundation.spatial.Cell;
 import dev.friendai.foundation.spatial.CellView;
 import dev.friendai.foundation.spatial.CostModel;
@@ -26,7 +27,9 @@ import dev.friendai.foundation.spatial.SearchOptions;
 import dev.friendai.foundation.spatial.SearchResult;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.task.TaskContext;
+import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.world.block.BreakAction;
+import dev.friendai.world.block.FluidSealer;
 import dev.friendai.world.block.MiningRefusal;
 import dev.friendai.world.block.MiningToolView;
 import dev.friendai.world.movement.Approach;
@@ -121,6 +124,14 @@ public final class MiningSession {
     /** The catch platform under the target while it is built, and the ledger that records its blocks. */
     private CatchPlatform platform;
 
+    /** Plugs water or lava beside the current target before its first break. */
+    private FluidSealer sealer;
+
+    private BlockPos sealerTarget;
+    private List<Pos> sealerCells = List.of();
+    /** Target mining seals sealable fluid neighbours by default; excavation keeps its strict fluid refusal. */
+    private boolean sealFluid = true;
+
     private boolean catchChecked;
     private final PlacementLedger placements;
     private BlockPos target;
@@ -128,6 +139,8 @@ public final class MiningSession {
     private UserMessage failure;
     /** The first concrete refusal this session hit, kept when later attempts have nothing left to try. */
     private UserMessage primaryFailure;
+    /** The diagnostic token of that first concrete refusal, kept beside it for a typed failure detail. */
+    private String primaryDiagnostic = "";
     /** A refusal caused by the wrong tool; it must not be replaced by the generic "unreachable" that follows. */
     private UserMessage toolFailure;
 
@@ -168,6 +181,15 @@ public final class MiningSession {
     }
 
     /**
+     * Turns fluid sealing before a target break on or off. On by default for resource mining: a target beside water
+     * or lava gets the fluid cell plugged with a carried block first, or is refused with the typed cause. Excavation
+     * turns it off because its own liquid rules refuse fluid-adjacent cells instead of filling them.
+     */
+    public void setFluidSealing(boolean enabled) {
+        this.sealFluid = enabled;
+    }
+
+    /**
      * Selects a batch and says whether a target one block forward and one block down is an intended step. An
      * excavation region planned its own passage, so its cells may be carved from the step above; a resource request
      * keeps the stricter floor rule and takes a side stance instead.
@@ -183,6 +205,7 @@ public final class MiningSession {
         this.target = null;
         this.failure = null;
         this.primaryFailure = null;
+        this.primaryDiagnostic = "";
         this.toolFailure = null;
         this.diagnostic = "";
         this.airborneTicks = 0;
@@ -195,6 +218,9 @@ public final class MiningSession {
         this.excludedStances.clear();
         this.refusedExplorationSteps.clear();
         this.explorationRetryFrom = null;
+        this.sealer = null;
+        this.sealerTarget = null;
+        this.sealerCells = List.of();
         this.mustRelocateFromSupport =
                 this.targets.stream().anyMatch(pos -> pos.equals(blockPos(initialNode.support())));
         this.closeApproach = false;
@@ -215,6 +241,7 @@ public final class MiningSession {
         this.target = null;
         this.failure = null;
         this.primaryFailure = null;
+        this.primaryDiagnostic = "";
         this.toolFailure = null;
         this.diagnostic = "";
         this.lastState = State.WORKING;
@@ -329,7 +356,17 @@ public final class MiningSession {
         if (diagnostic.isEmpty() && returnRefusal.isEmpty() && primaryFailure == null) {
             return "";
         }
-        String why = diagnostic.isEmpty() ? "refused-" + shortKey(primaryFailure.key()) : diagnostic;
+        boolean fluidFailure = primaryFailure != null
+                && ("friendai.mining.lava_ahead".equals(primaryFailure.key())
+                        || "friendai.mining.water_ahead".equals(primaryFailure.key()));
+        String why;
+        if (fluidFailure && !primaryDiagnostic.isEmpty()) {
+            why = primaryDiagnostic;
+        } else {
+            why = diagnostic.isEmpty()
+                    ? "refused-" + shortKey(primaryFailure == null ? "" : primaryFailure.key())
+                    : diagnostic;
+        }
         return detailText(why, target == null ? "" : coords(target), targets.size(), excludedTargets.size());
     }
 
@@ -370,7 +407,17 @@ public final class MiningSession {
             case "catch-refused", "platform-refused" -> "there is no safe place for the drops";
             case "break-blocked" -> "the break was refused";
             case "break-failed" -> "the break failed";
-            default -> token;
+            default -> {
+                if (token.startsWith("lava-ahead") || token.startsWith("water-ahead")) {
+                    String fluid = token.startsWith("lava") ? "lava" : "water";
+                    int open = token.indexOf('(');
+                    String reason = open >= 0 && token.endsWith(")")
+                            ? " (" + token.substring(open + 1, token.length() - 1) + ")"
+                            : "";
+                    yield fluid + " is beside or above the block and cannot be sealed" + reason;
+                }
+                yield token;
+            }
         };
     }
 
@@ -411,9 +458,9 @@ public final class MiningSession {
         return brokenBlocks + (executor == null ? 0 : executor.brokenBlocks());
     }
 
-    /** Whether a route, a break or a catch platform is already running; a stalled planning phase is not work. */
+    /** Whether a route, a break, a plug or a catch platform is already running; a stalled planning phase is not work. */
     public boolean busy() {
-        return executor != null || extraction != null || platform != null;
+        return executor != null || extraction != null || platform != null || sealer != null;
     }
 
     /**
@@ -536,6 +583,9 @@ public final class MiningSession {
             platform.stop();
             platform = null;
         }
+        sealer = null;
+        sealerTarget = null;
+        sealerCells = List.of();
         search = null;
         exploration = null;
         activeSteps = List.of();
@@ -597,8 +647,8 @@ public final class MiningSession {
             setPhase("extract");
             search = null;
             catchChecked = false;
-            if (!guard(context).allowTarget(context, target, stepDownTargets)) {
-                UserMessage reason = guard(context).targetFailure(context, target);
+            if (!guard(context).allowTarget(context, target, stepDownTargets, sealFluid)) {
+                UserMessage reason = guard(context).targetFailure(context, target, sealFluid);
                 if (reason.key().equals("friendai.mining.no_tool")
                         || reason.key().equals("friendai.mining.unsafe_passage")
                         || !companion.hands().canInteract(target)) {
@@ -915,35 +965,36 @@ public final class MiningSession {
     }
 
     private State tickExtraction(TaskContext context) {
+        boolean sealPending = sealFluid && !descent;
         MiningRefusal supportRefusal = descent && target != null ? MiningRefusal.check(context, target, true) : null;
         boolean refused = target == null
-                || (descent ? supportRefusal != null : !guard(context).allowTarget(context, target, stepDownTargets));
+                || (descent
+                        ? supportRefusal != null
+                        : !guard(context).allowTarget(context, target, stepDownTargets, sealPending));
         if (refused) {
-            if (extraction != null) {
-                extraction.stop(context);
-                extraction = null;
-            }
-            if (target != null) {
-                excludedTargets.add(plain(target));
-            }
             UserMessage lost = target == null
                     ? UserMessage.of("friendai.mining.unreachable")
-                    : descent ? ownerMessage(supportRefusal) : guard(context).targetFailure(context, target);
-            diagnostic = target == null ? "target-gone" : "target-refused-" + shortKey(lost.key());
-            target = null;
-            descent = false;
-            return retryPlan(context, lost);
+                    : descent
+                            ? ownerMessage(supportRefusal)
+                            : guard(context).targetFailure(context, target, sealPending);
+            return refuseExtractionTarget(
+                    context, lost, target == null ? "target-gone" : "target-refused-" + shortKey(lost.key()), false);
+        }
+        if (sealPending) {
+            var place = PlaceGuard.protecting(context, target);
+            if (place != null) {
+                MiningRefusal refusal = new MiningRefusal.PlaceProtected(
+                        target,
+                        place.name(),
+                        place.kind(),
+                        place.radius(),
+                        place.anchor().x(),
+                        place.anchor().z());
+                return refuseExtractionTarget(context, ownerMessage(refusal), "target-refused-place_protected", false);
+            }
         }
         if (!DropRoom.hasRoom(context, target)) {
-            if (extraction != null) {
-                extraction.stop(context);
-                extraction = null;
-            }
-            target = null;
-            search = null;
-            descent = false;
-            diagnostic = "inventory-full";
-            return fail(context, UserMessage.of("friendai.mining.inventory_full"));
+            return inventoryFull(context);
         }
         if (!catchChecked) {
             catchChecked = true;
@@ -951,10 +1002,7 @@ public final class MiningSession {
             if (plan.refusal() != null) {
                 excludedTargets.add(plain(target));
                 UserMessage refusal = ownerMessage(plan.refusal());
-                if (extraction != null) {
-                    extraction.stop(context);
-                    extraction = null;
-                }
+                stopExtraction(context);
                 target = null;
                 search = null;
                 descent = false;
@@ -971,10 +1019,7 @@ public final class MiningSession {
             CatchPlatform finished = platform;
             platform = null;
             if (state == CatchPlatform.State.REFUSED) {
-                if (extraction != null) {
-                    extraction.stop(context);
-                    extraction = null;
-                }
+                stopExtraction(context);
                 MiningRefusal refusal = new MiningRefusal.DropUnprotected(
                         target, null, DropRisk.Reason.PROTECTED_CELL, finished.failure());
                 excludedTargets.add(plain(target));
@@ -983,6 +1028,19 @@ public final class MiningSession {
                 descent = false;
                 diagnostic = "platform-refused";
                 return retryPlan(context, ownerMessage(refusal));
+            }
+        }
+        if (sealPending) {
+            State sealing = sealBeforeBreak(context);
+            if (sealing != null) {
+                return sealing;
+            }
+            if (!guard(context).allowTarget(context, target, stepDownTargets)) {
+                UserMessage lost = guard(context).targetFailure(context, target, false);
+                return refuseExtractionTarget(context, lost, "target-refused-" + shortKey(lost.key()), false);
+            }
+            if (extraction == null) {
+                extraction = new BreakAction(target);
             }
         }
         BreakAction.State result = extraction.tick(context, matches);
@@ -1019,6 +1077,148 @@ public final class MiningSession {
                         : UserMessage.of("friendai.mining.unreachable"));
     }
 
+    private void stopExtraction(TaskContext context) {
+        if (extraction != null) {
+            extraction.stop(context);
+            extraction = null;
+        }
+    }
+
+    private State refuseExtractionTarget(TaskContext context, UserMessage lost, String token, boolean stance) {
+        stopExtraction(context);
+        if (target != null) {
+            if (stance) {
+                excludedStances.add(node());
+            } else {
+                excludedTargets.add(plain(target));
+            }
+        }
+        diagnostic = token;
+        target = null;
+        descent = false;
+        return retryPlan(context, lost);
+    }
+
+    private State inventoryFull(TaskContext context) {
+        stopExtraction(context);
+        target = null;
+        search = null;
+        descent = false;
+        diagnostic = "inventory-full";
+        return fail(context, UserMessage.of("friendai.mining.inventory_full"));
+    }
+
+    /**
+     * Plugs the current target's fluid neighbours before the first break. Returns {@code WORKING} while a plug is
+     * being placed, a failed state with the typed refusal when the fluid cannot be sealed, or null once the target is
+     * dry and the ordinary break check may run.
+     */
+    private State sealBeforeBreak(TaskContext context) {
+        if (PlaceGuard.protects(context, target)) {
+            return null;
+        }
+        CellView view = ExcavationGuard.planningView(context, context.pathingConfig());
+        Pos at = plain(target);
+        FluidSeal.Plan plan = FluidSeal.plan(view, at, pos -> canSealFluid(context, pos));
+        if (plan.blocked()) {
+            return refuseFluid(context, plan, blockedSealReason(context, plan.blockedAt()));
+        }
+        if (!plan.needsSeal()) {
+            sealer = null;
+            sealerTarget = null;
+            sealerCells = List.of();
+            return null;
+        }
+        // A break already in progress must restart after the plug: the opening is about to change under its crack.
+        stopExtraction(context);
+        if (sealer == null || !target.equals(sealerTarget) || !plan.cells().equals(sealerCells)) {
+            MaterialPicker materials = materials(context);
+            if (materials.count(companion.inventory()) < plan.cells().size()) {
+                return refuseFluid(context, plan, "not enough building blocks to seal every fluid cell");
+            }
+            List<BlockPos> cells = new ArrayList<>(plan.cells().size());
+            for (Pos cell : plan.cells()) {
+                cells.add(blockPos(cell));
+            }
+            sealer = new FluidSealer(target, cells, materials);
+            sealerTarget = target;
+            sealerCells = List.copyOf(plan.cells());
+        }
+        FluidSealer.State state = sealer.tick(context);
+        if (state == FluidSealer.State.WORKING) {
+            setPhase("seal");
+            return State.WORKING;
+        }
+        if (state == FluidSealer.State.REFUSED) {
+            return refuseFluid(context, plan, sealer.failure());
+        }
+        sealer = null;
+        sealerTarget = null;
+        sealerCells = List.of();
+        return null;
+    }
+
+    private MaterialPicker materials(TaskContext context) {
+        return new MaterialPicker(
+                context.pathingConfig(), context.breakList(), context.placeList(), context.materialReserve());
+    }
+
+    /** Whether the live block at a fluid neighbour can actually be replaced by a carried block. */
+    private boolean canSealFluid(TaskContext context, Pos pos) {
+        if (!context.pathingConfig().allowPlace()) {
+            return false;
+        }
+        BlockPos at = blockPos(pos);
+        if (!context.level().hasChunkAt(at)
+                || PlaceGuard.protects(context, at)
+                || !companion.hands().canInteract(at)) {
+            return false;
+        }
+        BlockState state = context.level().getBlockState(at);
+        return state.getDestroySpeed(context.level(), at) >= 0 && state.canBeReplaced();
+    }
+
+    private String blockedSealReason(TaskContext context, Pos blockedAt) {
+        if (blockedAt == null) {
+            return "";
+        }
+        if (!context.pathingConfig().allowPlace()) {
+            return "placing is disabled";
+        }
+        BlockPos at = blockPos(blockedAt);
+        if (PlaceGuard.protects(context, at) || !companion.hands().canInteract(at)) {
+            return "the fluid cell is protected";
+        }
+        BlockState state = context.level().getBlockState(at);
+        if (state.getDestroySpeed(context.level(), at) < 0) {
+            return "the fluid cell is unbreakable";
+        }
+        if (!state.canBeReplaced()) {
+            return "the fluid cell cannot be replaced";
+        }
+        return "the fluid cell cannot be sealed";
+    }
+
+    /** Stops work on the target because its fluid neighbour cannot be sealed first, and types the cause. */
+    private State refuseFluid(TaskContext context, FluidSeal.Plan plan, String detail) {
+        stopExtraction(context);
+        sealer = null;
+        sealerTarget = null;
+        sealerCells = List.of();
+        FluidSeal.Kind kind = plan.fluid() == null ? FluidSeal.Kind.WATER : plan.fluid();
+        String reason = detail == null ? "" : detail;
+        MiningRefusal.FluidAhead refusal = new MiningRefusal.FluidAhead(target, kind, reason);
+        boolean lava = kind == FluidSeal.Kind.LAVA;
+        diagnostic = (lava ? "lava-ahead" : "water-ahead") + (reason.isBlank() ? "" : " (" + reason + ")");
+        if (target != null) {
+            excludedTargets.add(plain(target));
+        }
+        target = null;
+        search = null;
+        descent = false;
+        return retryPlan(context, ownerMessage(refusal));
+    }
+
     /** A translated sentence for the owner, one per typed refusal; the model gets the English one elsewhere. */
     private static UserMessage ownerMessage(MiningRefusal refusal) {
         if (refusal == null) {
@@ -1029,6 +1229,10 @@ public final class MiningSession {
             case MiningRefusal.PlaceProtected p -> UserMessage.of("friendai.mining.place_protected", coords(p.pos()));
             case MiningRefusal.OwnSupport p -> UserMessage.of("friendai.mining.own_support_unsafe", coords(p.pos()));
             case MiningRefusal.LavaBelow p -> UserMessage.of("friendai.mining.lava_below", coords(p.pos()));
+            case MiningRefusal.FluidAhead f ->
+                UserMessage.of(
+                        f.fluid() == FluidSeal.Kind.LAVA ? "friendai.mining.lava_ahead" : "friendai.mining.water_ahead",
+                        coords(f.pos()));
             case MiningRefusal.Blacklisted p -> UserMessage.of("friendai.mining.not_breakable", coords(p.pos()));
             case MiningRefusal.Unbreakable p -> UserMessage.of("friendai.mining.not_breakable", coords(p.pos()));
             case MiningRefusal.OutOfReach p -> UserMessage.of("friendai.mining.unreachable");
@@ -1104,7 +1308,8 @@ public final class MiningSession {
                 supports,
                 excludedStances,
                 closeApproach,
-                stepDownTargets);
+                stepDownTargets,
+                sealFluid);
         MiningPathPolicy miningPolicy = new MiningPathPolicy(view, bounds, supports, CostModel.DEFAULTS);
         PathPolicy policy = (freshView, step) -> {
             // A body standing on one of its targets has to leave that cell before it can be mined, and the move
@@ -1179,12 +1384,16 @@ public final class MiningSession {
         noProgressPlans++;
         if (primaryFailure == null) {
             primaryFailure = reason;
+            primaryDiagnostic = diagnostic;
         }
         if ("friendai.mining.no_tool".equals(reason.key())) {
             toolFailure = reason;
         }
         search = null;
         exploration = null;
+        sealer = null;
+        sealerTarget = null;
+        sealerCells = List.of();
         remainingSteps = List.of();
         if (noProgressPlans >= 3) {
             return fail(context, reason);

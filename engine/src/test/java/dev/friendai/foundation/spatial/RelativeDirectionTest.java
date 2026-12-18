@@ -27,4 +27,12 @@ class RelativeDirectionTest {
         assertEquals("ahead-right", RelativeDirection.relativeTo(0, -5, 5));
         assertEquals("ahead", RelativeDirection.relativeTo(180, 0, -5)); // facing north
     }
+
+    @Test
+    void facingNamesTheCompassSideOfAMinecraftYaw() {
+        assertEquals("south", RelativeDirection.facing(0));
+        assertEquals("west", RelativeDirection.facing(90));
+        assertEquals("north", RelativeDirection.facing(180));
+        assertEquals("east", RelativeDirection.facing(-90));
+    }
 }

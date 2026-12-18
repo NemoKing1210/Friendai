@@ -49,13 +49,13 @@ class ToolPayloadBudgetTest {
     /** Model-facing bytes (name + description + schema) a player message may send. */
     static final int ACTION_BYTES = 47_000;
     /** News that needs no work: the event floor, nothing more. */
-    static final int LIGHT_TURN_TOOLS = 50;
+    static final int LIGHT_TURN_TOOLS = 51;
 
     static final int LIGHT_TURN_BYTES = 36_000;
     /** A repair keeps its whole kit, because the cause is unknown until the diagnosis is read. */
     static final int RECOVERY_TOOLS = 80;
 
-    static final int RECOVERY_BYTES = 66_000;
+    static final int RECOVERY_BYTES = 67_000;
     /** Prompt bytes the per-tool guidance adds to the system prompt on an ordinary action turn. */
     static final int ACTION_NOTES = 6_000;
 

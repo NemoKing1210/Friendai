@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.foundation.mining.FluidSeal;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.world.block.MiningRefusal;
 import net.minecraft.core.BlockPos;
@@ -72,5 +73,16 @@ class MiningRefusalTest {
     void noReachCarriesTheReasonWhenThereIsOne() {
         assertTrue(new MiningRefusal.OutOfReach(POS, "").describe().contains("can't reach"));
         assertTrue(new MiningRefusal.OutOfReach(POS, "no route").describe().contains("no route"));
+    }
+
+    @Test
+    void fluidAheadNamesTheFluidAndTheReasonItCouldNotBeSealed() {
+        MiningRefusal.FluidAhead refusal =
+                new MiningRefusal.FluidAhead(POS, FluidSeal.Kind.LAVA, "no building material");
+        assertTrue(refusal.describe().contains("24 68 17"), refusal.describe());
+        assertTrue(refusal.describe().contains("lava"), refusal.describe());
+        assertTrue(refusal.describe().contains("no building material"), refusal.describe());
+        assertEquals("lava beside or above the block", refusal.cause());
+        assertFalse(refusal.remedy().isBlank());
     }
 }

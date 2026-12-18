@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.308.0-blue)
+![Version](https://img.shields.io/badge/version-0.309.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai icon" width="128" align="right">
@@ -230,6 +230,8 @@ Container contents are cached only after the companion opens a container during 
 Search policy is under `tasks.resources` in `config/friendai-server.json`: local searches default to 64 blocks and 2,400 ticks. Expeditions default to disabled and require both `allowExpeditions` and companion chunk loading. They hold at most the next-leg chunk ticket; with chunk loading disabled, the companion stops at its current loaded frontier. The atlas, coverage and executed trails are owner-scoped and bounded.
 
 `excavate` mines a bounded shape rather than a resource count: a box between two corners, a tunnel, a descending stair, a shaft or a strip mine with alternating branches. A stair is always a walkable passage at least three blocks high, and the companion carves it from inside its own cross-section. One call covers the whole region; `count` stops early and `until_item`/`until_count` stop once that many items were actually taken. Cell by cell it uses the same protection, support, lava, drop-guard, tool and inventory rules as `mine_blocks`; containers, lava and protected places are never broken by default. A long excavation writes a bounded checkpoint and resumes after a reload without re-mining cells it already took.
+
+In survival, `mine_blocks` and `mine_block_at` plug water or lava above or beside a target with a carried building block before the first break, then mine it; with nothing that can plug the fluid they refuse and name it instead of flooding or burning the opening. `excavate` keeps its strict fluid refusal (liquids only with `allow_liquids`). `survey_underground` reports a compact read of the surroundings for underground work: depth, facing, light, health, hunger and the nearest visible ores, lava and water by relative direction within a bounded scan radius (4–10 blocks, default 8); it never reports a block behind stone.
 
 ## Goals and planning
 

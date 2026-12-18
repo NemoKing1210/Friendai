@@ -196,6 +196,41 @@ public class PerceptionTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void surveyUndergroundNamesVisibleOreAndLavaByRelativeDirection(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        for (int x = 0; x < 12; x++) {
+            for (int z = 0; z < 12; z++) {
+                h.setBlock(x, 5, z, Blocks.STONE);
+            }
+        }
+        h.setBlock(new BlockPos(5, 2, 8), Blocks.IRON_ORE);
+        // A floor cell: the surrounding stone keeps the lava from flowing before the snapshot is taken.
+        h.setBlock(new BlockPos(8, 1, 5), Blocks.LAVA);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 5, 2, 5);
+        c.setYRot(0.0F);
+        c.setOwner(java.util.UUID.randomUUID());
+        var tools = GameTestToolRegistry.create(c, () -> 32).bind(c);
+        var caller = new dev.friendai.execution.tool.Caller(
+                c.ownerUuid(), "owner", dev.friendai.execution.tool.AccessLevel.OWNER);
+        h.succeedWhen(() -> {
+            var result = tools.execute(
+                    new dev.friendai.agent.llm.model.ToolCall(
+                            "1", "survey_underground", new com.google.gson.JsonObject(), "{}", null),
+                    caller);
+            h.assertTrue(!result.error(), result.content());
+            h.assertTrue(result.content().contains("Underground at Y="), result.content());
+            h.assertTrue(result.content().contains("facing south"), result.content());
+            h.assertTrue(
+                    result.content().contains("iron_ore 3 blocks ahead"),
+                    "the visible ore should be named ahead: " + result.content());
+            h.assertTrue(
+                    result.content().contains("lava 3 blocks left"),
+                    "the visible lava should be named left: " + result.content());
+            h.succeed();
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16)
     public void surveyAreaShowsSelfWallAndSpeaker(GameTestHelper h) {
         GameTestSupport.platform(h, 12);

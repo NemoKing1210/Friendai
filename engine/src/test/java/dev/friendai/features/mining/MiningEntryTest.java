@@ -89,6 +89,18 @@ class MiningEntryTest {
     }
 
     @Test
+    void sealFlagAcceptsAWaterNeighbourTheCallerCanSealFirst() {
+        GridCellView water = new GridCellView("###/###/###", "###/.##/###", ".../.~./...");
+
+        MiningEntry.Verdict strict = MiningEntry.check(water, TARGET, Set.of(), false);
+        MiningEntry.Verdict sealing = MiningEntry.check(water, TARGET, Set.of(), false, true);
+
+        assertEquals(MiningEntry.Refusal.UNSAFE, strict.refusal());
+        assertTrue(sealing.ready(), "the open western stance can start a target whose water is plugged first");
+        assertEquals(new Node(0, 1, 1), sealing.stance());
+    }
+
+    @Test
     void aVerdictNamesEitherAStanceOrACause() {
         assertThrows(IllegalArgumentException.class, () -> new MiningEntry.Verdict(null, null));
         assertThrows(

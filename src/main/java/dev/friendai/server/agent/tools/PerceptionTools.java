@@ -15,6 +15,7 @@ import dev.friendai.server.agent.perception.AreaMapBuilder;
 import dev.friendai.server.agent.perception.OwnerFocusBuilder;
 import dev.friendai.server.agent.perception.PerceptionBuilder;
 import dev.friendai.server.agent.perception.PerceptionContext;
+import dev.friendai.server.agent.perception.UndergroundSurveyBuilder;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import java.util.List;
@@ -26,6 +27,7 @@ public final class PerceptionTools implements FeatureToolContributor {
     private static final String LOOK_AROUND = "look_around";
     private static final String PLAYER_VIEW = "player_view";
     private static final String SURVEY_AREA = "survey_area";
+    private static final String SURVEY_UNDERGROUND = "survey_underground";
 
     private final Function<CompanionEntity, PerceptionContext> perceptionContext;
     private final Function<CompanionEntity, ResourceCandidates> resourceCandidates;
@@ -87,6 +89,24 @@ public final class PerceptionTools implements FeatureToolContributor {
                                     AreaMapBuilder.of(companion, caller.uuid(), radius) + hintLine(companion));
                         }),
                 metadata(SURVEY_AREA));
+        registry.registerTool(
+                callerTool(
+                        SURVEY_UNDERGROUND,
+                        "Report a compact view of your surroundings: depth and facing, light, health and hunger, and the "
+                                + "nearest visible ores, lava and water with their direction and distance. It only reports "
+                                + "what a sight ray reaches, never a hidden block. Use it when underground or before "
+                                + "choosing which way to dig.",
+                        SchemaBuilder.object()
+                                .integer("radius", "How far around yourself to scan in blocks", 4, 10)
+                                .build(),
+                        AccessLevel.TRUSTED,
+                        (companion, caller, args) -> {
+                            int radius = args.has("radius")
+                                    ? args.get("radius").getAsInt()
+                                    : UndergroundSurveyBuilder.DEFAULT_RADIUS;
+                            return ToolResult.ok(UndergroundSurveyBuilder.text(companion, radius));
+                        }),
+                metadata(SURVEY_UNDERGROUND));
     }
 
     private ToolResult lookAround(CompanionEntity companion) {
@@ -106,6 +126,17 @@ public final class PerceptionTools implements FeatureToolContributor {
         return switch (name) {
             case LOOK_AROUND -> new ToolMeta(name, ToolGroup.CORE, true, "", List.of(), Cost.LOW);
             case PLAYER_VIEW, SURVEY_AREA -> new ToolMeta(name, ToolGroup.INFO, false, "", List.of(), Cost.LOW);
+            case SURVEY_UNDERGROUND ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.INFO,
+                        false,
+                        "- Use survey_underground underground, before choosing where to dig or when the way out is "
+                                + "unclear: it lists the nearest visible ores, lava and water by relative direction with "
+                                + "depth, light and health. It never shows a hidden block; use look_around for the full "
+                                + "surroundings and survey_area for a top-down map.",
+                        List.of(),
+                        Cost.LOW);
             default -> throw new IllegalArgumentException("No metadata declared for perception tool: " + name);
         };
     }

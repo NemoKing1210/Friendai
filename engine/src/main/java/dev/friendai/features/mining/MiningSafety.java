@@ -49,7 +49,7 @@ public final class MiningSafety {
 
     /** Whether a target may be extracted from this stance without removing its feet, head, or support. */
     public static boolean canBreak(CellView view, Node stance, Pos target, Set<Pos> protectedSupports) {
-        return canBreak(view, stance, target, protectedSupports, false);
+        return canBreak(view, stance, target, protectedSupports, false, false);
     }
 
     /**
@@ -62,12 +62,22 @@ public final class MiningSafety {
      */
     public static boolean canBreak(
             CellView view, Node stance, Pos target, Set<Pos> protectedSupports, boolean stepDown) {
+        return canBreak(view, stance, target, protectedSupports, stepDown, false);
+    }
+
+    /**
+     * The full form: {@code sealFluid} lets a caller that will plug water or lava above or beside the target consider
+     * it breakable. Fluid directly below the target is still refused; sealing is handled by the caller before the
+     * first break.
+     */
+    public static boolean canBreak(
+            CellView view, Node stance, Pos target, Set<Pos> protectedSupports, boolean stepDown, boolean sealFluid) {
         if (target.equals(stance.pos())
                 || target.equals(stance.head())
                 || target.equals(stance.support())
                 || protectedSupports.contains(target)
                 || !safeNode(view, stance)
-                || (!safeTarget(view, target) || buriesStance(view, stance, target))) {
+                || (!safeTarget(view, target, sealFluid) || buriesStance(view, stance, target))) {
             return false;
         }
         if (target.y() == stance.y() - 1
@@ -81,19 +91,25 @@ public final class MiningSafety {
 
     /** A supported approach cell may still need its feet or head cleared by the final planned edge. */
     public static boolean canApproach(CellView view, Node stance, Pos target, Set<Pos> protectedSupports) {
-        return canApproach(view, stance, target, protectedSupports, false);
+        return canApproach(view, stance, target, protectedSupports, false, false);
     }
 
     /** The approach form of {@link #canBreak(CellView, Node, Pos, Set, boolean)}: a planned step may be approached. */
     public static boolean canApproach(
             CellView view, Node stance, Pos target, Set<Pos> protectedSupports, boolean stepDown) {
+        return canApproach(view, stance, target, protectedSupports, stepDown, false);
+    }
+
+    /** The seal-tolerant approach form; see {@link #canBreak(CellView, Node, Pos, Set, boolean, boolean)}. */
+    public static boolean canApproach(
+            CellView view, Node stance, Pos target, Set<Pos> protectedSupports, boolean stepDown, boolean sealFluid) {
         if (target.equals(stance.pos())
                 || target.equals(stance.head())
                 || target.equals(stance.support())
                 || protectedSupports.contains(target)
                 || !view.at(stance.support()).supports()
                 || view.at(stance.support()).kind() == Cell.Kind.UNLOADED
-                || (!safeTarget(view, target) || buriesStance(view, stance, target))) {
+                || (!safeTarget(view, target, sealFluid) || buriesStance(view, stance, target))) {
             return false;
         }
         if (target.y() == stance.y() - 1
@@ -112,6 +128,14 @@ public final class MiningSafety {
 
     /** Checks target hazards independently of the stance. */
     static boolean safeTarget(CellView view, Pos target) {
+        return safeTarget(view, target, false);
+    }
+
+    /**
+     * Checks target hazards independently of the stance. With {@code sealFluid} a water or lava cell beside or above
+     * the target is tolerated because the caller will plug it first; a fluid cell directly below stays a refusal.
+     */
+    static boolean safeTarget(CellView view, Pos target, boolean sealFluid) {
         Cell targetCell = view.at(target);
         if (targetCell.kind() == Cell.Kind.UNLOADED
                 || targetCell.kind() == Cell.Kind.WATER
@@ -120,10 +144,13 @@ public final class MiningSafety {
         }
         for (int[] d : NEIGHBORS) {
             Cell neighbor = view.at(target.x() + d[0], target.y() + d[1], target.z() + d[2]);
-            if (neighbor.kind() == Cell.Kind.UNLOADED
-                    || neighbor.kind() == Cell.Kind.WATER
-                    || neighbor.kind() == Cell.Kind.LAVA) {
+            if (neighbor.kind() == Cell.Kind.UNLOADED) {
                 return false;
+            }
+            if (neighbor.kind() == Cell.Kind.WATER || neighbor.kind() == Cell.Kind.LAVA) {
+                if (!sealFluid || d[1] < 0) {
+                    return false;
+                }
             }
         }
         return true;

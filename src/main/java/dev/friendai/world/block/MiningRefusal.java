@@ -1,6 +1,7 @@
 package dev.friendai.world.block;
 
 import dev.friendai.foundation.mining.DropRisk;
+import dev.friendai.foundation.mining.FluidSeal;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.spatial.Pos;
@@ -38,6 +39,7 @@ public sealed interface MiningRefusal {
             case PlaceProtected p -> "inside " + p.name();
             case OwnSupport p -> p.safeDrop() ? "under my feet" : "unsafe drop under my feet";
             case LavaBelow l -> "lava below";
+            case FluidAhead f -> f.fluid().name().toLowerCase(Locale.ROOT) + " beside or above the block";
             case Blacklisted p -> "break list";
             case Unbreakable p -> "unbreakable";
             case OutOfReach p -> "out of reach";
@@ -161,6 +163,28 @@ public sealed interface MiningRefusal {
         @Override
         public String remedy() {
             return "mine it from a side with solid ground below, or seal the lava first";
+        }
+    }
+
+    /**
+     * The block has water or lava beside or above it and the fluid cell could not be plugged first. Breaking it would
+     * flood or burn the opening.
+     */
+    record FluidAhead(BlockPos pos, FluidSeal.Kind fluid, String detail) implements MiningRefusal {
+        public FluidAhead {
+            detail = detail == null ? "" : detail;
+        }
+
+        @Override
+        public String describe() {
+            String name = fluid == FluidSeal.Kind.LAVA ? "lava" : "water";
+            String suffix = detail.isBlank() ? "" : " (" + detail + ")";
+            return coords(pos) + " has " + name + " beside or above it and cannot be sealed" + suffix;
+        }
+
+        @Override
+        public String remedy() {
+            return "carry cobblestone or dirt to plug the fluid, or mine it from another side";
         }
     }
 

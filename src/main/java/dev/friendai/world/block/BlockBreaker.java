@@ -1,14 +1,24 @@
 package dev.friendai.world.block;
 
+import dev.friendai.foundation.mining.FluidSeal;
+import dev.friendai.foundation.spatial.Cell;
+import dev.friendai.foundation.spatial.CellView;
+import dev.friendai.foundation.spatial.CostModel;
+import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.task.TaskContext;
+import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.world.movement.Approach;
+import dev.friendai.world.movement.LevelCellView;
+import dev.friendai.world.movement.MaterialPicker;
 import dev.friendai.world.movement.MoveHelper;
 import dev.friendai.world.movement.Sight;
 import dev.friendai.world.placement.PlacementLedger;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -58,6 +68,12 @@ public final class BlockBreaker {
 
     private final PlacementLedger ledger;
     private final boolean routeDigging;
+    /** Whether water or lava beside the target is plugged before the first break. */
+    private final boolean sealFluid;
+
+    private FluidSealer sealer;
+    private BlockPos sealerTarget;
+    private List<Pos> sealerCells = List.of();
 
     private final Approach approach;
     /** A precise stance goal: interaction reach alone does not put the eyes around the obstruction. */
@@ -162,7 +178,8 @@ public final class BlockBreaker {
                 allowBreakingSupport,
                 ledger,
                 state -> true,
-                true);
+                true,
+                false);
     }
 
     /**
@@ -189,6 +206,7 @@ public final class BlockBreaker {
                 allowBreakingSupport,
                 ledger,
                 diggable,
+                false,
                 false);
     }
 
@@ -201,7 +219,9 @@ public final class BlockBreaker {
             boolean allowBreakingSupport,
             PlacementLedger ledger,
             Predicate<BlockState> diggable,
-            boolean routeDigging) {
+            boolean routeDigging,
+            boolean sealFluid) {
+
         if (candidates.isEmpty()) {
             throw new IllegalArgumentException("BlockBreaker needs at least one candidate");
         }
@@ -214,6 +234,7 @@ public final class BlockBreaker {
         this.mayPlace = mayPlace;
         this.ledger = ledger;
         this.routeDigging = routeDigging;
+        this.sealFluid = sealFluid;
         this.approach = new Approach(this.candidates, mayPlace, ledger, requireSight, digToTarget ? diggable : null);
         if (!routeDigging) {
             this.approach.walkWithoutDigging();
@@ -246,7 +267,34 @@ public final class BlockBreaker {
      */
     public BlockBreaker allowingSupport() {
         return new BlockBreaker(
-                candidates, stillValid, requireSight, mayPlace, digToTarget, true, ledger, diggable, routeDigging);
+                candidates,
+                stillValid,
+                requireSight,
+                mayPlace,
+                digToTarget,
+                true,
+                ledger,
+                diggable,
+                routeDigging,
+                sealFluid);
+    }
+
+    /**
+     * The same breaker, also plugging water or lava beside or above the target with a carried block before the first
+     * break. A fluid cell that cannot be sealed is refused as a typed {@link MiningRefusal.FluidAhead}.
+     */
+    public BlockBreaker withFluidSealing() {
+        return new BlockBreaker(
+                candidates,
+                stillValid,
+                requireSight,
+                mayPlace,
+                digToTarget,
+                allowBreakingSupport,
+                ledger,
+                diggable,
+                routeDigging,
+                true);
     }
 
     public State tick(TaskContext c) {
@@ -271,6 +319,7 @@ public final class BlockBreaker {
             digAction = null;
             digging = null;
         }
+        clearSealer();
         for (BlockPos pos : target != null ? List.of(target) : candidates) {
             c.level().destroyBlockProgress(c.companion().getId(), pos, -1);
         }
@@ -346,9 +395,121 @@ public final class BlockBreaker {
             viewApproach.stop(c);
             viewApproach = null;
         }
+        State sealing = sealBeforeBreak(c);
+        if (sealing != null) {
+            return sealing;
+        }
         action = new BreakAction(target, allowBreakingSupport);
         phase = Phase.BREAK;
         return State.WORKING;
+    }
+
+    private State sealBeforeBreak(TaskContext c) {
+        if (!sealFluid || c.companion().creativeMode() || PlaceGuard.protects(c, target)) {
+            return null;
+        }
+        FluidSeal.Plan plan = FluidSeal.plan(
+                planningView(c), new Pos(target.getX(), target.getY(), target.getZ()), pos -> canSealFluid(c, pos));
+        if (plan.blocked()) {
+            refusal = new MiningRefusal.FluidAhead(
+                    target,
+                    plan.fluid() == null ? FluidSeal.Kind.WATER : plan.fluid(),
+                    blockedSealReason(c, plan.blockedAt()));
+            clearSealer();
+            return State.PROTECTED;
+        }
+        if (!plan.needsSeal()) {
+            clearSealer();
+            return null;
+        }
+        if (sealer == null || !target.equals(sealerTarget) || !plan.cells().equals(sealerCells)) {
+            MaterialPicker materials =
+                    new MaterialPicker(c.pathingConfig(), c.breakList(), c.placeList(), c.materialReserve());
+            if (materials.count(c.companion().inventory()) < plan.cells().size()) {
+                refusal = new MiningRefusal.FluidAhead(
+                        target,
+                        plan.fluid() == null ? FluidSeal.Kind.WATER : plan.fluid(),
+                        "not enough building blocks to seal every fluid cell");
+                clearSealer();
+                return State.PROTECTED;
+            }
+            List<BlockPos> cells = new ArrayList<>(plan.cells().size());
+            for (Pos cell : plan.cells()) {
+                cells.add(new BlockPos(cell.x(), cell.y(), cell.z()));
+            }
+            sealer = new FluidSealer(target, cells, materials);
+            sealerTarget = target;
+            sealerCells = List.copyOf(plan.cells());
+        }
+        FluidSealer.State state = sealer.tick(c);
+        if (state == FluidSealer.State.WORKING) {
+            return State.WORKING;
+        }
+        if (state == FluidSealer.State.REFUSED) {
+            refusal = new MiningRefusal.FluidAhead(
+                    target, plan.fluid() == null ? FluidSeal.Kind.WATER : plan.fluid(), sealer.failure());
+            clearSealer();
+            return State.PROTECTED;
+        }
+        clearSealer();
+        return null;
+    }
+
+    private void clearSealer() {
+        sealer = null;
+        sealerTarget = null;
+        sealerCells = List.of();
+    }
+
+    private static CellView planningView(TaskContext c) {
+        var terrain = new LevelCellView(c.companion(), c.pathingConfig(), CostModel.DEFAULTS, c.breakList());
+        var level = c.level();
+        return (x, y, z) -> {
+            Cell cell = terrain.at(x, y, z);
+            BlockPos pos = new BlockPos(x, y, z);
+            if (!level.hasChunkAt(pos)) {
+                return cell;
+            }
+            if (level.getBlockState(pos).getFluidState().is(FluidTags.WATER)) {
+                return new Cell(Cell.Kind.WATER, cell.breakTicks(), false, cell.placeable(), 0.0);
+            }
+            return cell;
+        };
+    }
+
+    private static boolean canSealFluid(TaskContext c, Pos pos) {
+        if (!c.pathingConfig().allowPlace()) {
+            return false;
+        }
+        BlockPos at = new BlockPos(pos.x(), pos.y(), pos.z());
+        if (!c.level().hasChunkAt(at)
+                || PlaceGuard.protects(c, at)
+                || !c.companion().hands().canInteract(at)) {
+            return false;
+        }
+        BlockState state = c.level().getBlockState(at);
+        return state.getDestroySpeed(c.level(), at) >= 0 && state.canBeReplaced();
+    }
+
+    private static String blockedSealReason(TaskContext c, Pos blockedAt) {
+        if (blockedAt == null) {
+            return "";
+        }
+        if (!c.pathingConfig().allowPlace()) {
+            return "placing is disabled";
+        }
+        BlockPos at = new BlockPos(blockedAt.x(), blockedAt.y(), blockedAt.z());
+        if (PlaceGuard.protects(c, at) || !c.companion().hands().canInteract(at)) {
+            return "the fluid cell is protected";
+        }
+        BlockState state = c.level().getBlockState(at);
+        if (state.getDestroySpeed(c.level(), at) < 0) {
+            return "the fluid cell is unbreakable";
+        }
+        if (!state.canBeReplaced()) {
+            return "the fluid cell cannot be replaced";
+        }
+        return "the fluid cell cannot be sealed";
     }
 
     /** Digs away a block that hides the target; true while there is something left to dig. */

@@ -90,6 +90,15 @@ public final class ExcavationGuard implements PathExecutionGuard {
      *     Pos, Set, boolean)}.
      */
     public boolean allowTarget(TaskContext context, BlockPos target, boolean stepDown) {
+        return allowTarget(context, target, stepDown, false);
+    }
+
+    /**
+     * @param sealFluid the caller will plug sealable water or lava beside or above the target before the first break,
+     *     so those cells do not refuse the target here; see
+     *     {@link MiningSafety#canBreak(CellView, dev.friendai.foundation.spatial.Node, Pos, Set, boolean, boolean)}.
+     */
+    public boolean allowTarget(TaskContext context, BlockPos target, boolean stepDown, boolean sealFluid) {
         CompanionEntity companion = context.companion();
         ServerLevel level = context.level();
         Pos targetPos = plain(target);
@@ -112,11 +121,16 @@ public final class ExcavationGuard implements PathExecutionGuard {
         CellView view = planningView(context, context.pathingConfig());
         var block = companion.blockPosition();
         var stance = new dev.friendai.foundation.spatial.Node(block.getX(), block.getY(), block.getZ());
-        return MiningSafety.canBreak(view, stance, targetPos, protectedSupports, stepDown);
+        return MiningSafety.canBreak(view, stance, targetPos, protectedSupports, stepDown, sealFluid);
     }
 
     /** Localized explanation for a refused explicit target. */
     public UserMessage targetFailure(TaskContext context, BlockPos target) {
+        return targetFailure(context, target, false);
+    }
+
+    /** The seal-aware explanation: a sealable fluid neighbour is not "the passage is unsafe". */
+    public UserMessage targetFailure(TaskContext context, BlockPos target, boolean sealFluid) {
         CompanionEntity companion = context.companion();
         BlockState state = context.level().getBlockState(target);
         if (state.requiresCorrectToolForDrops() && !hasCorrectTool(companion, state)) {
@@ -126,7 +140,7 @@ public final class ExcavationGuard implements PathExecutionGuard {
         if (!bounds.contains(pos) || supportsFootprint(companion, target) || protectedSupports.contains(pos)) {
             return UserMessage.of("friendai.mining.unsafe_support");
         }
-        if (unsafeExposure(context.level(), target)) {
+        if (!sealFluid && unsafeExposure(context.level(), target)) {
             return UserMessage.of("friendai.mining.unsafe_passage");
         }
         return UserMessage.of("friendai.mining.unreachable");
