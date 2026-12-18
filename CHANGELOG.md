@@ -46,6 +46,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Creating a companion now works on ground covered by snow, tall grass, flowers and other non-solid plants; liquid and hazardous blocks are still refused.
 - The construction generator example now includes the required house walls and floor, so a model can copy it without a validation retry.
 
 - A dismissed companion drops its tool, shield, armor and bag exactly once; if the world refuses a drop, dismissal stops and keeps the companion and the rejected stack intact.

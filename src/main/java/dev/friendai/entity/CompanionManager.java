@@ -548,19 +548,103 @@ public final class CompanionManager {
 
     private static BlockPos safeSpawnSpot(ServerLevel level, List<BlockPos> candidates) {
         for (BlockPos pos : candidates) {
-            BlockPos below = pos.below();
-            if (!level.hasChunkAt(pos) || !level.hasChunkAt(pos.above()) || !level.hasChunkAt(below)) {
-                continue;
-            }
-            if (level.getBlockState(pos).isAir()
-                    && level.getBlockState(pos.above()).isAir()
-                    && level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)
-                    && level.getEntities(null, new AABB(pos).expandTowards(0, 1, 0))
-                            .isEmpty()) {
-                return pos;
+            BlockPos spot = safeStandingSpot(level, pos, null);
+            if (spot != null) {
+                return spot;
             }
         }
         return null;
+    }
+
+    /**
+     * The cell a body can stand in near {@code base}, or null. Usually {@code base} itself. When {@code base} is a
+     * low surface that cannot be occupied — accumulated snow layers, carpet, a bottom slab — the cell above it is
+     * returned so the body settles onto the surface instead of sharing it.
+     */
+    @Nullable
+    private static BlockPos safeStandingSpot(ServerLevel level, BlockPos base, @Nullable Entity ignoredEntity) {
+        BlockPos spot = standableAt(level, base, ignoredEntity);
+        if (spot != null) {
+            return spot;
+        }
+        if (!isLowSurface(level, base)) {
+            return null;
+        }
+        return standableAt(level, base.above(), ignoredEntity);
+    }
+
+    /**
+     * A cell a body can stand in: both it and the cell above admit the body, the cell below is a solid floor or a low
+     * surface, and no entity already occupies it. "Admits" means no collision, no fluid and no hazard: snow layers,
+     * grass, flowers, vines and other non-solid cover are fine, while water, lava, powder snow, fire, cobwebs and berry
+     * bushes are not.
+     */
+    @Nullable
+    private static BlockPos standableAt(ServerLevel level, BlockPos pos, @Nullable Entity ignoredEntity) {
+        BlockPos above = pos.above();
+        BlockPos below = pos.below();
+        if (!level.hasChunkAt(pos) || !level.hasChunkAt(above) || !level.hasChunkAt(below)) {
+            return null;
+        }
+        BlockState floor = level.getBlockState(below);
+        if ((!floor.isFaceSturdy(level, below, Direction.UP) && !isLowSurface(level, below, floor))
+                || !floor.getFluidState().isEmpty()
+                || hazardous(floor)) {
+            return null;
+        }
+        if (!clearSpawnCell(level, pos)
+                || !clearSpawnCell(level, above)
+                || !level.getEntities(ignoredEntity, new AABB(pos).expandTowards(0, 1, 0))
+                        .isEmpty()) {
+            return null;
+        }
+        return pos;
+    }
+
+    private static boolean isLowSurface(ServerLevel level, BlockPos pos) {
+        return isLowSurface(level, pos, level.getBlockState(pos));
+    }
+
+    /**
+     * A block that holds a body above its own lower top surface: snow layers with collision, carpet, a bottom slab.
+     * It must touch the bottom of its cell, be lower than a full block and rest on solid ground.
+     */
+    private static boolean isLowSurface(ServerLevel level, BlockPos pos, BlockState state) {
+        if (!level.hasChunkAt(pos) || hazardous(state)) {
+            return false;
+        }
+        var shape = state.getCollisionShape(level, pos);
+        if (shape.isEmpty() || shape.min(Direction.Axis.Y) > 0.0 || shape.max(Direction.Axis.Y) >= 1.0) {
+            return false;
+        }
+        BlockPos support = pos.below();
+        if (!level.hasChunkAt(support)) {
+            return false;
+        }
+        BlockState under = level.getBlockState(support);
+        return under.isFaceSturdy(level, support, Direction.UP)
+                && under.getFluidState().isEmpty()
+                && !hazardous(under);
+    }
+
+    /** A spawn cell that does not obstruct, drown, sink or hurt a body placed in it. */
+    private static boolean clearSpawnCell(ServerLevel level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        return state.getCollisionShape(level, pos).isEmpty()
+                && state.getFluidState().isEmpty()
+                && !hazardous(state);
+    }
+
+    private static boolean hazardous(BlockState state) {
+        return state.is(Blocks.MAGMA_BLOCK)
+                || state.is(Blocks.CAMPFIRE)
+                || state.is(Blocks.SOUL_CAMPFIRE)
+                || state.is(Blocks.FIRE)
+                || state.is(Blocks.SOUL_FIRE)
+                || state.is(Blocks.POWDER_SNOW)
+                || state.is(Blocks.COBWEB)
+                || state.is(Blocks.SWEET_BERRY_BUSH)
+                || state.is(Blocks.WITHER_ROSE);
     }
 
     /**
@@ -836,13 +920,9 @@ public final class CompanionManager {
         }
         candidates.add(feet);
         for (BlockPos pos : candidates) {
-            BlockPos below = pos.below();
-            if (level.getBlockState(pos).isAir()
-                    && level.getBlockState(pos.above()).isAir()
-                    && level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)
-                    && level.getEntities(owner, new AABB(pos).expandTowards(0, 1, 0))
-                            .isEmpty()) {
-                return pos;
+            BlockPos spot = safeStandingSpot(level, pos, owner);
+            if (spot != null) {
+                return spot;
             }
         }
         return feet;

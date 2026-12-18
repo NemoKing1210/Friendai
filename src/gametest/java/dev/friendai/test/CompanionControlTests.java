@@ -786,6 +786,130 @@ public class CompanionControlTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void createStandsOnSnowCoveredGround(GameTestHelper h) {
+        int floor = 20;
+        GameTestSupport.platformAt(h, floor, 16);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                h.setBlock(x, floor + 1, z, Blocks.SNOW);
+            }
+        }
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 8, floor + 1, 8);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        var result = manager.create(owner, "Snowy");
+        h.assertTrue(
+                result.created(),
+                "create over snow should be admitted: " + result.reason().orElse("ok"));
+        CompanionEntity body = result.body().orElseThrow();
+        h.assertTrue(
+                h.relativePos(body.blockPosition()).getY() == floor + 1,
+                "the companion stands at the snow-covered ground level, got " + h.relativePos(body.blockPosition()));
+        h.assertTrue(
+                h.getLevel()
+                        .getBlockState(body.blockPosition())
+                        .getCollisionShape(h.getLevel(), body.blockPosition())
+                        .isEmpty(),
+                "the companion must not stand inside a colliding block");
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(body.isAlive(), "the companion should remain alive on snow");
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void createStandsThroughNonSolidVegetation(GameTestHelper h) {
+        int floor = 20;
+        GameTestSupport.platformAt(h, floor, 16);
+        var lower = Blocks.TALL_GRASS
+                .defaultBlockState()
+                .setValue(
+                        net.minecraft.world.level.block.DoublePlantBlock.HALF,
+                        net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER);
+        var upper = lower.setValue(
+                net.minecraft.world.level.block.DoublePlantBlock.HALF,
+                net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                h.setBlock(x, floor, z, Blocks.GRASS_BLOCK);
+                h.setBlock(x, floor + 1, z, lower);
+                h.setBlock(x, floor + 2, z, upper);
+            }
+        }
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 8, floor + 1, 8);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        var result = manager.create(owner, "Meadow");
+        h.assertTrue(
+                result.created(),
+                "create through tall grass should be admitted: "
+                        + result.reason().orElse("ok"));
+        CompanionEntity body = result.body().orElseThrow();
+        h.assertTrue(body.isAlive(), "the companion should remain alive among vegetation");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void createSettlesOnDeepSnowAndCarpet(GameTestHelper h) {
+        int floor = 20;
+        GameTestSupport.platformAt(h, floor, 16);
+        var deepSnow =
+                Blocks.SNOW.defaultBlockState().setValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS, 2);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                h.setBlock(x, floor, z, Blocks.GRASS_BLOCK);
+                h.setBlock(
+                        x,
+                        floor + 1,
+                        z,
+                        (x + z) % 2 == 0
+                                ? deepSnow
+                                : Blocks.CARPET
+                                        .pick(net.minecraft.world.item.DyeColor.WHITE)
+                                        .defaultBlockState());
+            }
+        }
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 8, floor + 1, 8);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        var result = manager.create(owner, "Drift");
+        h.assertTrue(
+                result.created(),
+                "create over deep snow and carpet should be admitted: "
+                        + result.reason().orElse("ok"));
+        CompanionEntity body = result.body().orElseThrow();
+        h.runAfterDelay(10, () -> {
+            h.assertTrue(body.isAlive(), "the companion should settle onto the low surface alive");
+            h.assertTrue(
+                    h.relativePos(body.blockPosition()).getY() == floor + 1,
+                    "the companion should rest on the low surface, got " + h.relativePos(body.blockPosition()));
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void createRefusesHazardousOrLiquidCover(GameTestHelper h) {
+        int floor = 20;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 8, floor + 1, 8);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                h.setBlock(x, floor + 1, z, Blocks.POWDER_SNOW);
+            }
+        }
+        var powder = manager.create(owner, "Powder");
+        h.assertTrue(
+                powder instanceof CompanionCreateResult.UnsafeSpawn, "powder snow must not host a spawn: " + powder);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                h.setBlock(x, floor + 1, z, Blocks.WATER);
+            }
+        }
+        var water = manager.create(owner, "Water");
+        h.assertTrue(water instanceof CompanionCreateResult.UnsafeSpawn, "water must not host a spawn: " + water);
+        h.assertTrue(manager.countedFor(owner.getUUID()) == 0, "refused spawns must leave no roster slot");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aRefusedCreateTakesNoQuotaSlot(GameTestHelper h) {
         int floor = 0;
