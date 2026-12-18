@@ -661,6 +661,10 @@ public class CompanionSiblingTests {
     public void twoFollowersClearAPassageWithoutBothWaiting(GameTestHelper h) {
         int floor = 120;
         Pair pair = twoCompanions(h, floor);
+        for (int x = 2; x <= 8; x++) {
+            h.setBlock(new BlockPos(x, floor + 1, 3), Blocks.STONE);
+            h.setBlock(new BlockPos(x, floor + 1, 5), Blocks.STONE);
+        }
         Vec3 firstAt = h.absoluteVec(new Vec3(4.5, floor + 1, 4.5));
         Vec3 secondAt = h.absoluteVec(new Vec3(5.5, floor + 1, 4.5));
         pair.first().teleportTo(firstAt.x, firstAt.y, firstAt.z);
@@ -671,11 +675,10 @@ public class CompanionSiblingTests {
         h.succeedWhen(() -> {
             pair.first().executionCoordinator().tick();
             pair.second().executionCoordinator().tick();
-            if (Math.abs(pair.first().getZ() - firstAt.z) > 0.5
-                    || Math.abs(pair.second().getZ() - secondAt.z) > 0.5) {
-                cleared[0] = true;
-            }
-            h.assertTrue(cleared[0], "one follower should step aside so the pair can clear the passage");
+            double firstMoved = pair.first().position().distanceTo(firstAt);
+            double secondMoved = pair.second().position().distanceTo(secondAt);
+            if (firstMoved > 0.5 || secondMoved > 0.5) cleared[0] = true;
+            h.assertTrue(cleared[0], "one follower should back out of the narrow passage");
         });
     }
 
