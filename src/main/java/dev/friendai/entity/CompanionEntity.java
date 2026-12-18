@@ -204,6 +204,9 @@ public class CompanionEntity extends PathfinderMob {
     private static final int SPEECH_LOOK_MIN_TICKS = 60;
 
     private static final int SPEECH_LOOK_MAX_TICKS = 240;
+    /** How long an idle listener keeps its attention on the teammate who just spoke to it. */
+    private static final int TEAMMATE_ACK_TICKS = 40;
+
     private UUID ownerUuid;
     /** The permanent logical identity, absent until a body written before the roster imports it deterministically. */
     private dev.friendai.foundation.companion.CompanionId companionId;
@@ -231,6 +234,10 @@ public class CompanionEntity extends PathfinderMob {
     private transient UUID speechLookTarget;
 
     private transient int speechLookTicks;
+    /** The speaking teammate an idle listener briefly turns toward, and how long that attention lasts. */
+    private UUID teammateLookTarget;
+
+    private transient int teammateLookTicks;
     private transient CompanionHands hands;
     private transient Blueprint lastPreview;
     private transient dev.friendai.features.construction.minecraft.build.PreviewIntent previewIntent;
@@ -605,6 +612,7 @@ public class CompanionEntity extends PathfinderMob {
             body.tick();
             swim.tick();
             tickSpeechLook();
+            tickTeammateLook();
             facing.tick();
             if (isSprinting() && !pathing() && (getNavigation().isDone() || !canSprint())) {
                 setSprinting(false);
@@ -758,6 +766,66 @@ public class CompanionEntity extends PathfinderMob {
         }
         ServerPlayer player = level.getServer().getPlayerList().getPlayer(id);
         return player != null && player.level() == level ? player : null;
+    }
+
+    /**
+     * A nearby teammate just spoke to this companion. A safe, idle listener briefly turns toward the speaker as a
+     * restrained acknowledgement; a working, fighting, sleeping, held or threatened body keeps its important action,
+     * and an unrelated bystander is never told about the line.
+     */
+    public void noteHeardTeammate(CompanionEntity speaker) {
+        if (level().isClientSide() || !isAlive() || speaker == null || speaker == this || speaker.level() != level()) {
+            return;
+        }
+        if (!canAcknowledgeTeammate()) {
+            return;
+        }
+        if (speaker.distanceToSqr(this) > SPEECH_LOOK_RADIUS * SPEECH_LOOK_RADIUS) {
+            return;
+        }
+        teammateLookTarget = speaker.getUUID();
+        teammateLookTicks = TEAMMATE_ACK_TICKS;
+    }
+
+    /** True while a short listener acknowledgement is aimed at a teammate. */
+    public boolean teammateLooking() {
+        return teammateLookTicks > 0 && teammateLookTarget != null;
+    }
+
+    private boolean canAcknowledgeTeammate() {
+        return idle()
+                && !body().looking()
+                && !isSleeping()
+                && !isPassenger()
+                && getTarget() == null
+                && combatController.state() == CombatController.State.IDLE;
+    }
+
+    /** Turns an idle listener toward the teammate that addressed it, without overriding a reply gaze or a task. */
+    private void tickTeammateLook() {
+        if (teammateLookTicks <= 0) {
+            return;
+        }
+        teammateLookTicks--;
+        ServerLevel level = (ServerLevel) level();
+        if (!canAcknowledgeTeammate()) {
+            teammateLookTarget = null;
+            teammateLookTicks = 0;
+            return;
+        }
+        if (speechLookTicks > 0) {
+            return;
+        }
+        Entity target = teammateLookTarget == null ? null : findLoaded(level, teammateLookTarget);
+        if (target == null || !isNearbyListener(level, target)) {
+            teammateLookTarget = null;
+            teammateLookTicks = 0;
+            return;
+        }
+        if (Math.abs(getX() - xo) + Math.abs(getZ() - zo) >= 0.01) {
+            return;
+        }
+        facing().aimYaw(Facing.yawToward(target.getX() - getX(), target.getZ() - getZ()), 2);
     }
 
     private boolean isNearbyListener(ServerLevel level, Entity entity) {

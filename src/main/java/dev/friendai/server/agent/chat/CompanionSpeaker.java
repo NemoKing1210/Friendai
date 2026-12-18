@@ -110,6 +110,7 @@ public final class CompanionSpeaker implements Speaker {
         text = dev.friendai.agent.coordination.TeammateAddress.address(
                 text, listener.getName().getString());
         speaker.noteSpokenTo(listener.getUUID(), text.length());
+        listener.noteHeardTeammate(speaker);
         String name = speaker.getName().getString();
         UUID addressee = speaker.ownerUuid();
         MinecraftServer server = speaker.level().getServer();
@@ -132,6 +133,7 @@ public final class CompanionSpeaker implements Speaker {
             CompanionEntity speaker, CompanionEntity listener, UserMessage line, int hearingRadius) {
         if (!canHearTeammate(speaker, listener, hearingRadius)) return;
         speaker.noteSpokenTo(listener.getUUID(), 0);
+        listener.noteHeardTeammate(speaker);
         String name = speaker.getName().getString();
         UUID addressee = speaker.ownerUuid();
         MinecraftServer server = speaker.level().getServer();

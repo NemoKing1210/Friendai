@@ -11,6 +11,7 @@ import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.features.navigation.minecraft.task.RelativeMoveTask;
 import dev.friendai.foundation.movement.Emotes;
 import dev.friendai.foundation.movement.Facing;
+import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BreakAction;
@@ -83,6 +84,47 @@ public class BodyLanguageTests {
         h.succeedWhen(() -> {
             float diff = Facing.difference(speaker.getYRot(), -90.0f);
             h.assertTrue(diff < 5.0f, "yaw was " + speaker.getYRot());
+        });
+    }
+
+    /** An idle addressed sibling turns toward the teammate who spoke; an unrelated nearby body does not. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void aTeammateLineMakesAnIdleListenerLookAtTheSpeaker(GameTestHelper h) {
+        int floor = 270;
+        GameTestSupport.platformAt(h, floor, 12);
+        CompanionEntity speaker = h.spawn(FriendaiEntities.COMPANION, 3, floor + 1, 3);
+        CompanionEntity listener = h.spawn(FriendaiEntities.COMPANION, 9, floor + 1, 3);
+        CompanionEntity bystander = h.spawn(FriendaiEntities.COMPANION, 6, floor + 1, 9);
+        listener.setYRot(0.0f);
+        bystander.setYRot(0.0f);
+        h.runAfterDelay(2, () -> CompanionSpeaker.teammateLine(speaker, listener, "Second, could you help?", 16));
+        h.runAfterDelay(20, () -> {
+            float expected = Facing.yawToward(speaker.getX() - listener.getX(), speaker.getZ() - listener.getZ());
+            float diff = Facing.difference(listener.getYRot(), expected);
+            h.assertTrue(diff < 5.0f, "the listener looked toward the speaker: yaw " + listener.getYRot());
+            float bystanderDiff = Facing.difference(bystander.getYRot(), 0.0f);
+            h.assertTrue(bystanderDiff < 5.0f, "an unrelated nearby companion did not react: " + bystander.getYRot());
+            h.succeed();
+        });
+    }
+
+    /** A working listener keeps its task and does not turn away; the acknowledgement is cleared, not queued. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 160)
+    public void aWorkingListenerKeepsItsActionInsteadOfAcknowledging(GameTestHelper h) {
+        int floor = 280;
+        GameTestSupport.platformAt(h, floor, 12);
+        CompanionEntity speaker = h.spawn(FriendaiEntities.COMPANION, 3, floor + 1, 3);
+        CompanionEntity listener = h.spawn(FriendaiEntities.COMPANION, 9, floor + 1, 3);
+        listener.setYRot(0.0f);
+        listener.executionCoordinator().start(new WaitTask(120), "busy");
+        h.runAfterDelay(2, () -> CompanionSpeaker.teammateLine(speaker, listener, "Second, take this one?", 16));
+        h.runAfterDelay(40, () -> {
+            float diff = Facing.difference(listener.getYRot(), 0.0f);
+            h.assertTrue(diff < 5.0f, "a working listener did not turn: " + listener.getYRot());
+            h.assertFalse(listener.teammateLooking(), "no acknowledgement stayed queued while working");
+            h.assertTrue(listener.executionCoordinator().current().isPresent(), "the listener kept its task");
+            listener.executionCoordinator().stop("test");
+            h.succeed();
         });
     }
 
