@@ -1274,6 +1274,7 @@
   "friendai.config.client_protected": "No se pudo leer la configuración del cliente de forma segura. friendai-client.json permanece en solo lectura y se usan valores predeterminados en memoria. Revisa el archivo y los permisos de la carpeta y reinicia el juego.",
   "friendai.config.client_unsupported": "friendai-client.json tiene un formato desconocido o más reciente. Se usan valores predeterminados en memoria y el archivo no cambia. Usa una versión compatible del mod o haz una copia y reemplázalo.",
   "friendai.menu.skills.rate_limited": "Demasiadas acciones de habilidades a la vez. Inténtalo de nuevo en un momento.",
+  "friendai.command.summon_unavailable": "Tu compañero no está cargado ahora mismo. Espera a que vuelva su cuerpo en lugar de crear un duplicado.",
   "friendai.team.assignment_completed": "%s, esa tarea ya está terminada.",
   "friendai.team.assignment_failed": "%s, esa tarea no salió bien.",
   "friendai.team.assignment_cancelled": "%s, esa tarea se detuvo antes de que pudiera empezar."

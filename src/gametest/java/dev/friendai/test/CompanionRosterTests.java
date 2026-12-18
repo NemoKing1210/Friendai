@@ -1,6 +1,7 @@
 package dev.friendai.test;
 
 import com.mojang.authlib.GameProfile;
+import dev.friendai.entity.CompanionAnchors;
 import dev.friendai.entity.CompanionControlResult;
 import dev.friendai.entity.CompanionCreateResult;
 import dev.friendai.entity.CompanionEntity;
@@ -18,6 +19,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 /** Server-side roster paging and target resolution, without a network round trip. */
 public class CompanionRosterTests {
@@ -408,6 +411,35 @@ public class CompanionRosterTests {
         manager.unregister(second);
         manager.register(second);
         h.assertValueEqual(CompanionSpeaker.voiceSlotFor(second), b, "reloading the body keeps the same voice slot");
+        h.succeed();
+    }
+
+    /** Legacy summon must not replace an unloaded living body; loading the original keeps its identity and stock. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void legacySummonKeepsAnUnloadedLivingBodyInsteadOfReplacingIt(GameTestHelper h) {
+        int floor = 170;
+        GameTestSupport.platformAt(h, floor, 16);
+        var online = GameTestSupport.onlinePlayer(h, "roster-unloaded-summon", 2, floor + 1, 2, true);
+        ServerPlayer owner = online.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity original = created(manager, owner, "Kept").body().orElseThrow();
+        CompanionId id = original.companionId().orElseThrow();
+        original.inventory().addItem(new ItemStack(Items.DIAMOND, 3));
+        CompanionAnchors anchors = h.getLevel().getServer().getDataStorage().computeIfAbsent(CompanionAnchors.TYPE);
+        anchors.put(id, new CompanionAnchors.Anchor(h.getLevel().dimension(), original.chunkPosition()));
+        manager.unregister(original);
+
+        CompanionEntity summoned = manager.summon(owner);
+
+        h.assertTrue(summoned == null, "legacy summon must not build a replacement for a living unloaded body");
+        h.assertTrue(manager.findById(id).isEmpty(), "no empty duplicate was admitted");
+        h.assertTrue(manager.roster().roster().live(id), "the identity remains live in the roster");
+        h.assertTrue(manager.loadedForOwner(owner.getUUID()).isEmpty(), "no new body took the owner's slot");
+
+        manager.register(original);
+        h.assertTrue(manager.findById(id).orElse(null) == original, "the loaded original keeps the identity");
+        h.assertValueEqual(original.inventory().countItem(Items.DIAMOND), 3, "its carried stock survived");
+        h.assertValueEqual(manager.loadedForOwner(owner.getUUID()).size(), 1, "only the original body exists");
         h.succeed();
     }
 

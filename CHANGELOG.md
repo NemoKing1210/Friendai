@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Legacy `/friendai summon` no longer creates an empty duplicate while your living companion is only unloaded; it says the companion is not loaded and keeps the original body, its items and its identity for when it returns.
 - Navigation now reports structured route telemetry: attempt count, replan count, search outcome, measured horizontal distance travelled, remaining route distance, nodes, cost and partial flag, both in task decisions and the movement debug overlay.
 
 - Friendai now records bounded synchronous stage timings for its server pipeline every reporting window, with count, total, maximum and p95 per subsystem and explicit separation from asynchronous waits and world pauses.

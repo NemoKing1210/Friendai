@@ -167,6 +167,10 @@ public final class FriendaiCommands {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
         var server = ctx.getSource().getServer();
         CompanionEntity companion = CompanionManager.get(server).summon(player);
+        if (companion == null) {
+            ctx.getSource().sendFailure(Component.translatable("friendai.command.summon_unavailable"));
+            return 0;
+        }
         if (companion.level() != player.level()) {
             ctx.getSource().sendFailure(Component.translatable("friendai.command.summon_other_dimension"));
             return 0;
