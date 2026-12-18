@@ -128,4 +128,21 @@ class DebugServiceTest {
         service.logOf(OWNER).add(LogKind.USER, "legacy");
         assertFalse(service.logOf(OWNER).after(0, 10).isEmpty());
     }
+
+    @Test
+    void actionOverlayViewersArePerOwnerAndIndependentOfTheMovementOverlay() {
+        DebugService service = new DebugService(text -> text, () -> 1L);
+        UUID other = UUID.fromString("00000000-0000-0000-0000-000000000002");
+
+        service.setActionDebug(OWNER, true);
+        service.setMovementDebug(other, true);
+
+        assertTrue(service.actionDebug(OWNER));
+        assertFalse(service.actionDebug(other));
+        assertEquals(Set.of(OWNER), service.actionViewers());
+        assertEquals(Set.of(other), service.movementViewers());
+        service.setActionDebug(OWNER, false);
+        assertFalse(service.actionDebug(OWNER));
+        assertTrue(service.movementDebug(other));
+    }
 }

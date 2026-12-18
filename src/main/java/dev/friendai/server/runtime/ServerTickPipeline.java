@@ -53,5 +53,6 @@ public final class ServerTickPipeline {
         SkillsViewStream.tick(runtime);
         runtime.placeViewStream().tick(runtime);
         runtime.movementDebugStream().tick(runtime);
+        runtime.actionDebugStream().tick(runtime);
     }
 }

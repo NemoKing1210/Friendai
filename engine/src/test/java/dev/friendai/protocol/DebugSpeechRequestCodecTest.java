@@ -22,6 +22,17 @@ final class DebugSpeechRequestCodecTest {
     }
 
     @Test
+    void encodesActionToggleAsCanonicalBooleanAndDistinctOperation() {
+        byte[] encoded = ClientRequestCodec.encode(5, new DebugRequest.ActionStreamSet(true));
+
+        assertArrayEquals(new byte[] {1, 6, 3, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 1}, encoded);
+        assertEquals(
+                new DebugRequest.ActionStreamSet(true),
+                ((DecodedClientRequest) ((DecodeResult.Valid<?>) ClientRequestCodec.decode(encoded)).value())
+                        .request());
+    }
+
+    @Test
     void boundsTranscriptByUtf8BytesAndRejectsNoncanonicalDebugBoolean() {
         SpeechRequest.Transcript max = new SpeechRequest.Transcript("é".repeat(250));
         byte[] encoded = ClientRequestCodec.encode(1, max);

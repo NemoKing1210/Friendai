@@ -171,6 +171,12 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Under a ceiling one block above its head, order a short walk: it never jumps into the ceiling, and it stops and says so if the way needs a jump it has no room for.
 - [ ] Disconnect and reconnect as an operator; the saved preference should restore after support/operator state arrives. Verify a non-operator receives no debug stream.
 
+## Action overlay
+
+- [ ] As an operator, enable **Action overlay** on the companion settings tab, give the companion a task and confirm each loaded companion shows localized lines above its head: task, thinking wait or request, hold reason or waiting count, path state and target.
+- [ ] Pause the companion or make it wait on a provider and confirm the overlay names the reason; switch the overlay off, disconnect or lose operator status and confirm the stack disappears.
+- [ ] Confirm the action overlay and the movement overlay can be toggled independently and both start off on a new connection.
+
 ## Voice
 
 - [ ] Settings → Voice → Download `base`: progress toasts, then "Installed".

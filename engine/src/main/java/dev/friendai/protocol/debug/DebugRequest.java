@@ -4,7 +4,7 @@ import dev.friendai.protocol.ClientRequest;
 import dev.friendai.protocol.ProtocolFamily;
 
 public sealed interface DebugRequest extends ClientRequest
-        permits DebugRequest.PromptGet, DebugRequest.MovementStreamSet {
+        permits DebugRequest.PromptGet, DebugRequest.MovementStreamSet, DebugRequest.ActionStreamSet {
     @Override
     default ProtocolFamily family() {
         return ProtocolFamily.DEBUG;
@@ -21,6 +21,13 @@ public sealed interface DebugRequest extends ClientRequest
         @Override
         public int operationId() {
             return 2;
+        }
+    }
+
+    record ActionStreamSet(boolean enabled) implements DebugRequest {
+        @Override
+        public int operationId() {
+            return 3;
         }
     }
 }

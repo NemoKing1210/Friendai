@@ -36,6 +36,7 @@ import dev.friendai.server.agent.coordination.ServerCoordination;
 import dev.friendai.server.configuration.ServerSettings;
 import dev.friendai.server.execution.persistence.TaskPersistenceCoordinator;
 import dev.friendai.server.memory.TrustConfirmations;
+import dev.friendai.server.net.ActionDebugStream;
 import dev.friendai.server.net.DebugStream;
 import dev.friendai.server.net.MemoryViewStream;
 import dev.friendai.server.net.MovementDebugStream;
@@ -66,6 +67,7 @@ public final class ServerRuntime implements AutoCloseable {
     private final dev.friendai.server.agent.social.SocialDirector socialDirector;
     private final DebugStream debugStream;
     private final MovementDebugStream movementDebugStream;
+    private final ActionDebugStream actionDebugStream;
     private final MemoryViewStream memoryViewStream;
     private final PlaceViewStream placeViewStream;
     /** When this server's players left, so a genuine return can be mentioned once; dropped with the runtime. */
@@ -112,6 +114,7 @@ public final class ServerRuntime implements AutoCloseable {
         this.coordination = companions == null ? null : new ServerCoordination(this);
         this.debugStream = new DebugStream();
         this.movementDebugStream = new MovementDebugStream();
+        this.actionDebugStream = new ActionDebugStream();
         this.memoryViewStream = new MemoryViewStream();
         this.placeViewStream = new PlaceViewStream();
     }
@@ -166,6 +169,7 @@ public final class ServerRuntime implements AutoCloseable {
         if (protocolConnections != null) protocolConnections.leave(player);
         debugStream.onDisconnect(this, player);
         movementDebugStream.onDisconnect(this, player);
+        actionDebugStream.onDisconnect(this, player);
         memoryViewStream.onDisconnect(this, player);
         SkillsViewStream.onDisconnect(player);
         placeViewStream.onDisconnect(this, player);
@@ -340,6 +344,10 @@ public final class ServerRuntime implements AutoCloseable {
 
     public MovementDebugStream movementDebugStream() {
         return movementDebugStream;
+    }
+
+    public ActionDebugStream actionDebugStream() {
+        return actionDebugStream;
     }
 
     public CompanionProfileRepository profiles() {

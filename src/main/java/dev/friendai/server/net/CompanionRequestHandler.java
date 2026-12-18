@@ -73,6 +73,10 @@ public final class CompanionRequestHandler {
             runtime.movementDebugStream().set(runtime, player, movement.enabled(), requestId);
             return;
         }
+        if (request instanceof DebugRequest.ActionStreamSet actionToggle) {
+            runtime.actionDebugStream().set(runtime, player, actionToggle.enabled(), requestId);
+            return;
+        }
         if (request instanceof MemoryRequest.Open) {
             if (!mayOpen(runtime, owner, "memory", server)) return;
             runtime.memoryViewStream().open(runtime, player, requestId);
@@ -330,6 +334,7 @@ public final class CompanionRequestHandler {
         if (request instanceof PlaceRequest) return DebugAccess.Action.EDIT_PLACES;
         if (request instanceof DebugRequest.PromptGet) return DebugAccess.Action.VIEW_PROMPT;
         if (request instanceof DebugRequest.MovementStreamSet) return DebugAccess.Action.VIEW_MOVEMENT;
+        if (request instanceof DebugRequest.ActionStreamSet) return DebugAccess.Action.VIEW_ACTION;
         return null;
     }
 

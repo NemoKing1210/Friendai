@@ -129,6 +129,7 @@
 				"PathingTests",
 				"NavigatorStateTests",
 				"MovementDebugTests",
+				"ActionDebugTests",
 				"CompanionEntityTests",
 				"CompanionDeathTests",
 				"CompanionChunkLoadingTests",

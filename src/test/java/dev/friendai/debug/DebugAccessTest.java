@@ -23,7 +23,8 @@ class DebugAccessTest {
                         DebugAccess.Action.VIEW_PROMPT,
                         DebugAccess.Action.SEND_MESSAGE,
                         DebugAccess.Action.RUN_TOOL,
-                        DebugAccess.Action.VIEW_MOVEMENT),
+                        DebugAccess.Action.VIEW_MOVEMENT,
+                        DebugAccess.Action.VIEW_ACTION),
                 operatorOnly);
     }
 

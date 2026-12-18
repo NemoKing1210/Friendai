@@ -3,6 +3,7 @@ package dev.friendai.client.runtime;
 import dev.friendai.FriendaiMod;
 import dev.friendai.client.companion.session.CompanionClientSession;
 import dev.friendai.client.config.ClientConfigurationCoordinator;
+import dev.friendai.client.debug.ActionDebugState;
 import dev.friendai.client.debug.MovementDebugState;
 import dev.friendai.client.skin.SkinCache;
 import dev.friendai.client.tts.SpeechRuntime;
@@ -96,6 +97,7 @@ public final class ClientRuntime implements AutoCloseable {
         lifecycle.ownSession(id, () -> SpeechRuntime.onDisconnect(id));
         lifecycle.ownSession(id, () -> VoiceSubmission.onDisconnect(id));
         lifecycle.ownSession(id, MovementDebugState::reset);
+        lifecycle.ownSession(id, ActionDebugState::reset);
         lifecycle.ownSession(id, SkinCache::clear);
         PushToTalkHandler handler;
         WakeWordHandler wake;

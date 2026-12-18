@@ -1,6 +1,7 @@
 package dev.friendai.client.ui;
 
 import dev.friendai.agent.goal.GoalBoard;
+import dev.friendai.client.debug.DebugLabelKeys;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.execution.queue.RetryPolicy;
 import dev.friendai.foundation.companion.CompanionId;
@@ -669,65 +670,16 @@ final class ControlTab extends StatefulMenuTab {
     }
 
     private static String actionName(String action) {
-        return Component.translatable(
-                        switch (action) {
-                            case "attack" -> "friendai.menu.action.attack";
-                            case "melee_approach" -> "friendai.menu.action.melee_approach";
-                            case "keep_range" -> "friendai.menu.action.keep_range";
-                            case "shield" -> "friendai.menu.action.shield";
-                            case "dodge" -> "friendai.menu.action.dodge";
-                            case "seek_cover" -> "friendai.menu.action.seek_cover";
-                            case "retreat" -> "friendai.menu.action.retreat";
-                            case "eat" -> "friendai.menu.action.eat";
-                            case "fire_bow" -> "friendai.menu.action.fire_bow";
-                            case "throw_potion" -> "friendai.menu.action.throw_potion";
-                            case "disengage" -> "friendai.menu.action.disengage";
-                            case "avoid" -> "friendai.menu.action.avoid";
-                            default -> "friendai.menu.action.none";
-                        })
-                .getString();
+        return Component.translatable(DebugLabelKeys.actionKey(action)).getString();
     }
 
     /** The reason the companion is not working, translated from the server's stable token. */
     private static String holdName(String reason) {
-        return Component.translatable(
-                        switch (reason) {
-                            case "manual_pause" -> "friendai.menu.hold.manual_pause";
-                            case "owner_away" -> "friendai.menu.hold.owner_away";
-                            case "stopped" -> "friendai.menu.hold.stopped";
-                            case "paused" -> "friendai.menu.hold.paused";
-                            case "combat" -> "friendai.menu.hold.combat";
-                            case "self_care" -> "friendai.menu.hold.self_care";
-                            case "inventory" -> "friendai.menu.hold.inventory";
-                            default -> "friendai.menu.hold.other";
-                        })
-                .getString();
+        return Component.translatable(DebugLabelKeys.holdKey(reason)).getString();
     }
 
     private static String reasonName(String reason) {
-        return Component.translatable(
-                        switch (reason) {
-                            case "imminent_danger" -> "friendai.menu.reason.imminent_danger";
-                            case "block_projectile" -> "friendai.menu.reason.block_projectile";
-                            case "block_melee" -> "friendai.menu.reason.block_melee";
-                            case "evade_projectile" -> "friendai.menu.reason.evade_projectile";
-                            case "evade_melee" -> "friendai.menu.reason.evade_melee";
-                            case "survive" -> "friendai.menu.reason.survive";
-                            case "recover" -> "friendai.menu.reason.recover";
-                            case "defend_self" -> "friendai.menu.reason.defend_self";
-                            case "defend_owner" -> "friendai.menu.reason.defend_owner";
-                            case "guard" -> "friendai.menu.reason.guard";
-                            case "attack" -> "friendai.menu.reason.attack";
-                            case "position" -> "friendai.menu.reason.position";
-                            case "out_of_pursuit" -> "friendai.menu.reason.out_of_pursuit";
-                            case "style_range" -> "friendai.menu.reason.style_range";
-                            case "avoid_combat" -> "friendai.menu.reason.avoid_combat";
-                            case "no_weapon" -> "friendai.menu.reason.no_weapon";
-                            case "no_ammunition" -> "friendai.menu.reason.no_ammunition";
-                            case "unsafe_lane" -> "friendai.menu.reason.unsafe_lane";
-                            default -> "friendai.menu.reason.none";
-                        })
-                .getString();
+        return Component.translatable(DebugLabelKeys.reasonKey(reason)).getString();
     }
 
     static Component paceName(String mode) {

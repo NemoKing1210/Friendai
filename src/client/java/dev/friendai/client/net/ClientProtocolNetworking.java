@@ -2,6 +2,7 @@ package dev.friendai.client.net;
 
 import dev.friendai.FriendaiMod;
 import dev.friendai.client.companion.session.CompanionClientSession;
+import dev.friendai.client.debug.ActionDebugState;
 import dev.friendai.client.debug.MovementDebugState;
 import dev.friendai.client.runtime.ClientRuntime;
 import dev.friendai.client.skin.SkinCache;
@@ -20,6 +21,7 @@ import dev.friendai.protocol.control.MenuNoticeProtocolCodec;
 import dev.friendai.protocol.control.MenuNoticeView;
 import dev.friendai.protocol.control.RosterPageProtocolCodec;
 import dev.friendai.protocol.control.TerrainMapProtocolCodec;
+import dev.friendai.protocol.debug.ActionDebugProtocolViewCodec;
 import dev.friendai.protocol.debug.MovementDebugProtocolViewCodec;
 import dev.friendai.protocol.debug.PromptProtocolViewCodec;
 import dev.friendai.protocol.instructions.SkillProtocolViewCodec;
@@ -198,6 +200,11 @@ public final class ClientProtocolNetworking {
             var view = decodedView(decoded);
             if (view != null) MovementDebugState.onView(view.value());
             else warnView("movement debug", decoded);
+        } else if (frame.operationId() == ActionDebugProtocolViewCodec.OPERATION) {
+            var decoded = ActionDebugProtocolViewCodec.decode(bytes);
+            var view = decodedView(decoded);
+            if (view != null) ActionDebugState.onView(view.value());
+            else warnView("action debug", decoded);
         }
     }
 

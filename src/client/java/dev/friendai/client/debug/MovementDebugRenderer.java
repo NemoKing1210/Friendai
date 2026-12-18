@@ -2,7 +2,6 @@ package dev.friendai.client.debug;
 
 import dev.friendai.FriendaiMod;
 import dev.friendai.debug.DebugAction;
-import dev.friendai.debug.DebugDetail;
 import dev.friendai.debug.MovementDebug;
 import dev.friendai.foundation.spatial.Move;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -291,85 +290,16 @@ public final class MovementDebugRenderer {
     }
 
     private static String actionLabel(DebugAction action) {
-        return Component.translatable(
-                        switch (action) {
-                            case BREAK -> "friendai.debug.action.break";
-                            case PLACE -> "friendai.debug.action.place";
-                            case HARVEST -> "friendai.debug.action.harvest";
-                            case USE -> "friendai.debug.action.use";
-                            case CRAFT -> "friendai.debug.action.craft";
-                            case SMELT -> "friendai.debug.action.smelt";
-                            case COLLECT -> "friendai.debug.action.collect";
-                        })
-                .getString();
+        return Component.translatable(DebugLabelKeys.debugActionKey(action)).getString();
     }
 
     private static String stepLabel(String tool) {
-        return switch (tool) {
-            case "mine_blocks" ->
-                Component.translatable("friendai.debug.step.mine_blocks").getString();
-            case "mine_block_at" ->
-                Component.translatable("friendai.debug.step.mine_block_at").getString();
-            case "place_block" ->
-                Component.translatable("friendai.debug.step.place_block").getString();
-            case "use_block" ->
-                Component.translatable("friendai.debug.step.use_block").getString();
-            case "use_bucket" ->
-                Component.translatable("friendai.debug.step.use_bucket").getString();
-            case "build_structure" ->
-                Component.translatable("friendai.debug.step.build_structure").getString();
-            case "build_special" ->
-                Component.translatable("friendai.debug.step.build_special").getString();
-            case "craft_item" ->
-                Component.translatable("friendai.debug.step.craft_item").getString();
-            case "smelt_items" ->
-                Component.translatable("friendai.debug.step.smelt_items").getString();
-            case "cook_food" ->
-                Component.translatable("friendai.debug.step.cook_food").getString();
-            case "collect_smelted" ->
-                Component.translatable("friendai.debug.step.collect_smelted").getString();
-            case "collect_station" ->
-                Component.translatable("friendai.debug.step.collect_station").getString();
-            case "farm" -> Component.translatable("friendai.debug.step.farm").getString();
-            case "tend_farm" ->
-                Component.translatable("friendai.debug.step.tend_farm").getString();
-            case "use_bonemeal" ->
-                Component.translatable("friendai.debug.step.use_bonemeal").getString();
-            case "obtain_item" ->
-                Component.translatable("friendai.debug.step.obtain_item").getString();
-            default -> Component.translatable("friendai.debug.step.generic").getString();
-        };
+        return Component.translatable(DebugLabelKeys.stepKey(tool)).getString();
     }
 
     private static String detailLabel(String detail) {
-        DebugDetail resolved = DebugDetail.from(detail);
-        if (resolved.translationKey().isBlank()) {
-            return detail;
-        }
-        String argument = resolved.argument();
-        if (argument.contains(":")) {
-            int separator = argument.indexOf(':');
-            String namespace = argument.substring(0, separator);
-            String path = argument.substring(separator + 1).replace('/', '.');
-            argument = Component.translatable("item." + namespace + "." + path).getString();
-        } else if (!argument.isBlank()) {
-            String block = switch (argument) {
-                case "furnace",
-                        "crafting table",
-                        "stonecutter",
-                        "smithing table",
-                        "blast furnace",
-                        "smoker",
-                        "campfire" -> "block.minecraft." + argument.replace(' ', '_');
-                default -> null;
-            };
-            if (block != null) {
-                argument = Component.translatable(block).getString();
-            }
-        }
-        return resolved.argument().isBlank()
-                ? Component.translatable(resolved.translationKey()).getString()
-                : Component.translatable(resolved.translationKey(), argument).getString();
+        return DebugLabelKeys.detailLabel(
+                detail, (key, args) -> Component.translatable(key, args).getString());
     }
 
     private static String clipLabel(String label) {

@@ -31,6 +31,7 @@ public final class DebugService implements LogSink {
     private final Map<CompanionId, TaskHistory> companionHistories = new HashMap<>();
     private final Map<UUID, Long> subscribers = new HashMap<>();
     private final Set<UUID> movementViewers = new HashSet<>();
+    private final Set<UUID> actionViewers = new HashSet<>();
     private final Map<UUID, TaskLogCorrelation> correlations = new HashMap<>();
 
     public DebugService(UnaryOperator<String> redactor, LongSupplier clock) {
@@ -119,6 +120,23 @@ public final class DebugService implements LogSink {
 
     public synchronized Set<UUID> movementViewers() {
         return new HashSet<>(movementViewers);
+    }
+
+    /** Turns the action overlay on or off for a player. */
+    public synchronized void setActionDebug(UUID owner, boolean on) {
+        if (on) {
+            actionViewers.add(owner);
+        } else {
+            actionViewers.remove(owner);
+        }
+    }
+
+    public synchronized boolean actionDebug(UUID owner) {
+        return actionViewers.contains(owner);
+    }
+
+    public synchronized Set<UUID> actionViewers() {
+        return new HashSet<>(actionViewers);
     }
 
     public synchronized long lastSent(UUID owner) {

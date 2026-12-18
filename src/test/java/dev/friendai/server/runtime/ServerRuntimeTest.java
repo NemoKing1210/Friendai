@@ -19,6 +19,7 @@ class ServerRuntimeTest {
         assertNotSame(first.placeViewStream(), second.placeViewStream());
         assertNotSame(first.debugStream(), second.debugStream());
         assertNotSame(first.movementDebugStream(), second.movementDebugStream());
+        assertNotSame(first.actionDebugStream(), second.actionDebugStream());
     }
 
     @Test

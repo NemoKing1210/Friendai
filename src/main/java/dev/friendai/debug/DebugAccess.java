@@ -15,6 +15,7 @@ public final class DebugAccess {
         VIEW_MEMORY,
         EDIT_MEMORY,
         VIEW_MOVEMENT,
+        VIEW_ACTION,
         RENAME,
         SET_AUTO_RESPAWN,
         VIEW_PLACES,
@@ -44,7 +45,7 @@ public final class DebugAccess {
                     SET_FREE_TIME,
                     SET_FOLLOW_MODE,
                     TOGGLE_OUTLINE -> true;
-            case VIEW_LOG, VIEW_PROMPT, SEND_MESSAGE, RUN_TOOL, VIEW_MOVEMENT -> operator;
+            case VIEW_LOG, VIEW_PROMPT, SEND_MESSAGE, RUN_TOOL, VIEW_MOVEMENT, VIEW_ACTION -> operator;
         };
     }
 }

@@ -13,6 +13,7 @@
 			"dev.friendai.test.PathingTests",
 			"dev.friendai.test.NavigatorStateTests",
 			"dev.friendai.server.net.MovementDebugTests",
+			"dev.friendai.server.net.ActionDebugTests",
 			"dev.friendai.test.CompanionEntityTests",
 			"dev.friendai.test.CompanionDeathTests",
 					"dev.friendai.test.CreativeModeTests",

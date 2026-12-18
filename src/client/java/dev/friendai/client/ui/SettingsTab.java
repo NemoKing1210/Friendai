@@ -1,5 +1,6 @@
 package dev.friendai.client.ui;
 
+import dev.friendai.client.debug.ActionDebugState;
 import dev.friendai.client.debug.MovementDebugState;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.protocol.control.ControlRequest;
@@ -42,6 +43,7 @@ final class SettingsTab extends StatefulMenuTab {
     private Setting followMode;
     private Setting outline;
     private Setting movementDebug;
+    private Setting actionDebug;
     private List<Setting> all = List.of();
 
     /** One card: its texts, its switch and where the last layout put it. */
@@ -104,13 +106,19 @@ final class SettingsTab extends StatefulMenuTab {
                 "friendai.menu.settings.movement_debug.desc",
                 Ui.PURPLE,
                 this::toggleMovementDebug);
+        actionDebug = setting(
+                host,
+                "friendai.menu.settings.action_debug.title",
+                "friendai.menu.settings.action_debug.desc",
+                Ui.PURPLE,
+                this::toggleActionDebug);
         outline = setting(
                 host,
                 "friendai.menu.settings.outline.title",
                 "friendai.menu.settings.outline.desc",
                 Ui.ACCENT,
                 OutlineKeybind::toggle);
-        all = List.of(creativeMode, autoRespawn, freeTime, followMode, outline, movementDebug);
+        all = List.of(creativeMode, autoRespawn, freeTime, followMode, outline, movementDebug, actionDebug);
         tick();
     }
 
@@ -137,6 +145,16 @@ final class SettingsTab extends StatefulMenuTab {
         MovementDebugState.setRequestFailed(request < 0);
         if (request >= 0) {
             MovementDebugState.setEnabled(on);
+        }
+    }
+
+    /** Session-only: the overlay is off whenever a connection starts, so it never switches itself on. */
+    private void toggleActionDebug() {
+        boolean on = !ActionDebugState.enabled();
+        long request = CompanionRequests.send(new DebugRequest.ActionStreamSet(on));
+        ActionDebugState.setRequestFailed(request < 0);
+        if (request >= 0) {
+            ActionDebugState.setEnabled(on);
         }
     }
 
@@ -169,6 +187,18 @@ final class SettingsTab extends StatefulMenuTab {
             movementDebug.statusColor = Ui.DIM;
         } else {
             movementDebug.status = null;
+        }
+
+        actionDebug.visible = operator;
+        apply(actionDebug, ActionDebugState.enabled(), connected && operator);
+        if (ActionDebugState.requestFailed()) {
+            actionDebug.status = Component.translatable("friendai.menu.settings.action_debug.unavailable");
+            actionDebug.statusColor = Ui.WARN;
+        } else if (ActionDebugState.awaitingView()) {
+            actionDebug.status = Component.translatable("friendai.menu.settings.action_debug.waiting");
+            actionDebug.statusColor = Ui.DIM;
+        } else {
+            actionDebug.status = null;
         }
 
         boolean hardcore = snapshot.map(s -> !s.autoRespawnAvailable()).orElse(false);

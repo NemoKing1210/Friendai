@@ -390,6 +390,7 @@ public final class ClientRequestCodec {
     private static byte[] encodeDebug(DebugRequest request) {
         ProtocolBodyWriter out = new ProtocolBodyWriter();
         if (request instanceof DebugRequest.MovementStreamSet movement) out.writeBoolean(movement.enabled());
+        else if (request instanceof DebugRequest.ActionStreamSet action) out.writeBoolean(action.enabled());
         else if (!(request instanceof DebugRequest.PromptGet))
             throw new IllegalArgumentException("unsupported debug request");
         return out.toByteArray();
@@ -400,6 +401,7 @@ public final class ClientRequestCodec {
         DebugRequest request = switch (operationId) {
             case 1 -> new DebugRequest.PromptGet();
             case 2 -> new DebugRequest.MovementStreamSet(in.readBoolean());
+            case 3 -> new DebugRequest.ActionStreamSet(in.readBoolean());
             default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         };
         in.requireEnd();

@@ -1246,7 +1246,8 @@ Object.assign(RU, {
   "Inventory window": "Окно инвентаря",
   "A vanilla container menu, not a custom payload.": "Ванильное меню контейнера, а не свой пейлоад.",
   "Debug stream": "Отладочный поток",
-  "Live views for the menu and the movement overlay": "Живые виды для меню и оверлея движения",
+  "Live views for the menu and the movement and action overlays":
+    "Живые виды для меню, оверлея движения и оверлея действий",
   "Stream": "Поток",
   "A rejected frame closes that viewer's menu with a warning instead of escaping into the tick.":
     "Отклонённый кадр закрывает меню этого зрителя с предупреждением, а не утекает в тик.",
@@ -1259,6 +1260,9 @@ Object.assign(RU, {
   "Movement overlay": "Оверлей движения",
   "The active task's work snapshot plus independent route obstacle cells.":
     "Снимок работы активной задачи плюс независимые клетки препятствий маршрута.",
+  "Action overlay": "Оверлей действий",
+  "Above each companion: task, thinking wait, hold or waiting reason, path, target and queue.":
+    "Над каждым компаньоном: задача, ожидание или запрос модели, причина паузы или ожидания, путь, цель и очередь.",
   "The overlay switch resets per connection and is never saved.":
     "Переключатель оверлея сбрасывается на соединение и никогда не сохраняется.",
   "Bounded": "Ограничено",
