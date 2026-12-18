@@ -677,8 +677,25 @@ public final class ServerCoordination {
             CompanionSpeaker.teammateLine(
                     sender, worker, runtime.sessions().redactor().apply(spokenOrder), hearing);
         }
-        CompanionSpeaker.teammateLine(worker, sender, UserMessage.of("friendai.team.assignment_accepted"), hearing);
+        String summary = spokenOrder.isEmpty()
+                ? "a queued task"
+                : runtime.sessions().redactor().apply(spokenOrder);
+        runtime.sessions().post(owner, target.id(), new BrainEvent.AssignmentGiven(leader, nameOf(leader), summary));
         return ToolResult.ok("assigned " + name + " to " + target.name());
+    }
+
+    /**
+     * The bounded fallback for a worker whose assignment turn produced no line: one localized acknowledgement from
+     * the worker to its leader through the ordinary teammate chat and speech path, never a second model turn.
+     */
+    public void assignmentReplyMissing(CompanionEntity worker, BrainEvent.AssignmentGiven assignment) {
+        if (worker == null || assignment == null || worker.ownerUuid() == null) return;
+        CompanionEntity leader =
+                runtime.companions().findById(assignment.fromId()).orElse(null);
+        if (leader == null || leader.isRemoved() || !leader.isAlive()) return;
+        int hearing = runtime.config().chat.hearingRadius;
+        if (!CompanionSpeaker.canHearTeammate(worker, leader, hearing)) return;
+        CompanionSpeaker.teammateLine(worker, leader, UserMessage.of("friendai.team.assignment_accepted"), hearing);
     }
 
     /** A bounded, model-facing view of the owner's crew and the active or most recent team plan. */
@@ -984,7 +1001,12 @@ public final class ServerCoordination {
         int hearing = runtime.config().chat.hearingRadius;
         CompanionSpeaker.teammateLine(
                 speaker, worker, UserMessage.of("friendai.team.assignment_request", nameOf(workerId)), hearing);
-        CompanionSpeaker.teammateLine(worker, speaker, UserMessage.of("friendai.team.assignment_accepted"), hearing);
+        runtime.sessions()
+                .post(
+                        run.owner,
+                        workerId,
+                        new BrainEvent.AssignmentGiven(
+                                run.speaker, nameOf(run.speaker), "your share of the crew order"));
     }
 
     /** A job this run created, never a settled row with the same footprint from an earlier order. */

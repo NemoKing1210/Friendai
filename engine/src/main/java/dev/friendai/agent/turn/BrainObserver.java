@@ -36,6 +36,12 @@ public interface BrainObserver {
     /** The same reply for an observer that does not need the audience; a public line by default. */
     default void onReply(dev.friendai.execution.tool.Caller caller, String text) {}
 
+    /**
+     * The crew turn for a task assignment ended without a spoken line (provider unavailable, error or silence), so the
+     * server should deliver the one localized acknowledgement instead.
+     */
+    default void onCrewAssignmentReplyMissing(BrainEvent.AssignmentGiven assignment) {}
+
     /** A player-facing line delivered from a translation key rather than from model text. */
     default void onDirectLine(String translationKey) {}
 

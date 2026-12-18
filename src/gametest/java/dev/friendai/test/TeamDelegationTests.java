@@ -135,6 +135,7 @@ public class TeamDelegationTests {
         h.assertTrue(status.content().contains("Third"), "the status names the second sibling: " + status.content());
         h.assertTrue(status.content().contains("job #"), "the status names the running jobs: " + status.content());
 
+        List<net.minecraft.network.chat.Component> delivered = new ArrayList<>();
         TaskTrace.of(h, sibling.executionCoordinator(), sibling).succeedWhen(() -> {
             sibling.executionCoordinator().tick();
             other.executionCoordinator().tick();
@@ -143,14 +144,12 @@ public class TeamDelegationTests {
             h.assertTrue(h.getBlockState(firstTarget).isAir(), "the first sibling mined its block");
             h.assertTrue(h.getBlockState(secondTarget).isAir(), "the second sibling mined its block");
             ownerOnline.channel().flushOutbound();
-            List<net.minecraft.network.chat.Component> messages = ownerOnline.drainSystemMessages();
-            h.assertTrue(
-                    messages.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_request")),
-                    "the leader asks the teammate in chat: " + messages);
-            h.assertTrue(
-                    messages.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")),
-                    "the teammate answers in chat: " + messages);
-            boolean reported = messages.stream()
+            delivered.addAll(ownerOnline.drainSystemMessages());
+            boolean asked = delivered.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_request"));
+            boolean answered =
+                    delivered.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted"));
+            if (!asked || !answered) return;
+            boolean reported = delivered.stream()
                     .anyMatch(message -> message.getContents() instanceof TranslatableContents text
                             && text.getKey().startsWith("friendai.team.delegation_"));
             h.assertFalse(reported, "routine delegated successes need not interrupt the owner");
@@ -455,6 +454,146 @@ public class TeamDelegationTests {
                     2,
                     "the giver retained the remainder");
         });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aWorkerAnswersAnAssignmentInItsOwnWords(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "assign-own-words", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "Second").body().orElseThrow();
+        h.setBlock(new BlockPos(5, 2, 5), Blocks.BIRCH_LOG);
+        String leaderName = leader.getName().getString();
+        List<String> systems = java.util.Collections.synchronizedList(new ArrayList<>());
+        runtime.sessions().setGatewayOverride(worker.companionId().orElseThrow(), (system, messages, tools) -> {
+            systems.add(system);
+            JsonObject args = new JsonObject();
+            args.addProperty("name", leaderName);
+            args.addProperty("message", "I can take that.");
+            args.addProperty("expects_reply", false);
+            ToolCall call = new ToolCall("reply-1", "tell_teammate", args, args.toString(), null);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("", List.of(call), StopReason.TOOL_USE, new Usage(0, 0)));
+        });
+        var connections = runtime.protocolConnections();
+        connections.negotiateForTest(owner, dev.friendai.protocol.ProtocolCapabilities.friendai());
+        List<byte[]> speechFrames = java.util.Collections.synchronizedList(new ArrayList<>());
+        connections.setViewSenderForTest((player, frame) -> speechFrames.add(frame));
+        try {
+            JsonObject inner = new JsonObject();
+            inner.addProperty("block", "minecraft:birch_log");
+            inner.addProperty("count", 1);
+            ToolResult assigned =
+                    run(runtime, leader, "assign_task", assignArgs("Second", "mine_blocks", inner), owner);
+            h.assertFalse(assigned.error(), assigned.content());
+            List<net.minecraft.network.chat.Component> seen = new ArrayList<>();
+            h.succeedWhen(() -> {
+                leader.executionCoordinator().tick();
+                worker.executionCoordinator().tick();
+                ownerOnline.channel().flushOutbound();
+                seen.addAll(ownerOnline.drainSystemMessages());
+                boolean own =
+                        seen.stream().anyMatch(message -> message.getString().contains("I can take that."));
+                if (!own) return;
+                h.assertFalse(
+                        seen.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")),
+                        "the worker's own words replace the template");
+                h.assertTrue(
+                        systems.stream().anyMatch(system -> system.contains("assigned you")),
+                        "the worker saw the assignment prompt: " + systems);
+                boolean spoke = false;
+                synchronized (speechFrames) {
+                    for (byte[] frame : speechFrames) {
+                        var decoded = dev.friendai.protocol.speech.CompanionSpeechProtocolViewCodec.decode(frame);
+                        if (decoded
+                                        instanceof
+                                        dev.friendai.protocol.DecodeResult.Valid<
+                                                        dev.friendai.protocol.ProtocolView<
+                                                                dev.friendai.protocol.speech.CompanionSpeechView>>
+                                                valid
+                                && "I can take that."
+                                        .equals(valid.value().value().text())) {
+                            spoke = true;
+                            h.assertValueEqual(
+                                    "Second", valid.value().value().companion(), "the speech view names the worker");
+                        }
+                    }
+                }
+                h.assertTrue(spoke, "the owner gets the worker's own speech view");
+            });
+        } finally {
+            connections.setViewSenderForTest(null);
+        }
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aWorkerWithoutAProviderGivesTheLocalizedAcknowledgement(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "assign-fallback", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "Second").body().orElseThrow();
+        h.setBlock(new BlockPos(5, 2, 5), Blocks.BIRCH_LOG);
+        runtime.sessions()
+                .setGatewayOverride(
+                        worker.companionId().orElseThrow(),
+                        (system, messages, tools) ->
+                                CompletableFuture.failedFuture(new IllegalStateException("no provider configured")));
+        var connections = runtime.protocolConnections();
+        connections.negotiateForTest(owner, dev.friendai.protocol.ProtocolCapabilities.friendai());
+        List<byte[]> speechFrames = java.util.Collections.synchronizedList(new ArrayList<>());
+        connections.setViewSenderForTest((player, frame) -> speechFrames.add(frame));
+        try {
+            JsonObject inner = new JsonObject();
+            inner.addProperty("block", "minecraft:birch_log");
+            inner.addProperty("count", 1);
+            ToolResult assigned =
+                    run(runtime, leader, "assign_task", assignArgs("Second", "mine_blocks", inner), owner);
+            h.assertFalse(assigned.error(), assigned.content());
+            List<net.minecraft.network.chat.Component> seen = new ArrayList<>();
+            h.succeedWhen(() -> {
+                leader.executionCoordinator().tick();
+                worker.executionCoordinator().tick();
+                ownerOnline.channel().flushOutbound();
+                seen.addAll(ownerOnline.drainSystemMessages());
+                boolean acknowledged =
+                        seen.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted"));
+                if (!acknowledged) return;
+                h.assertTrue(
+                        seen.stream()
+                                .anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")
+                                        && message.getString().startsWith("<Second>")),
+                        "the localized line is spoken as the worker: " + seen);
+                boolean localized = false;
+                synchronized (speechFrames) {
+                    for (byte[] frame : speechFrames) {
+                        var decoded = dev.friendai.protocol.speech.CompanionTextSpeechProtocolViewCodec.decode(frame);
+                        if (decoded
+                                        instanceof
+                                        dev.friendai.protocol.DecodeResult.Valid<
+                                                        dev.friendai.protocol.ProtocolView<
+                                                                dev.friendai.protocol.speech.CompanionTextSpeechView>>
+                                                valid
+                                && "friendai.team.assignment_accepted"
+                                        .equals(valid.value().value().message().key())) {
+                            localized = true;
+                        }
+                    }
+                }
+                h.assertTrue(localized, "the localized speech view is sent to the owner");
+                h.assertTrue(
+                        worker.executionCoordinator().queue().jobs().stream()
+                                .anyMatch(job -> "mine_blocks".equals(job.tool())),
+                        "the job is still queued unchanged");
+            });
+        } finally {
+            connections.setViewSenderForTest(null);
+        }
     }
 
     private static JsonObject assignArgs(String name, String tool, JsonObject inner) {

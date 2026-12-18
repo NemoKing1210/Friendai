@@ -1219,91 +1219,94 @@ public class CompanionCoordinationTests {
         h.setBlock(new BlockPos(4, 2, 4), Blocks.IRON_ORE);
         h.setBlock(new BlockPos(6, 2, 2), Blocks.IRON_ORE);
 
-        ChatRouter.onChat(runtime, owner, "everyone mine iron");
-        runtime.coordination().tickTeams();
-        List<Job> ownerJobs = new ArrayList<>();
-        for (CompanionEntity body : List.of(first, secondBody)) {
-            ownerJobs.addAll(queueOf(body).jobs().stream()
-                    .filter(job -> "mine_block_at".equals(job.tool()) && !JobQueue.terminal(job))
-                    .toList());
-        }
-        h.assertValueEqual(ownerJobs.size(), 2, "the owner's plan queued two jobs");
-        var connections = runtime.protocolConnections();
-        connections.negotiateForTest(owner, dev.friendai.protocol.ProtocolCapabilities.friendai());
-        connections.negotiateForTest(guest, dev.friendai.protocol.ProtocolCapabilities.friendai());
-
-        java.util.List<byte[]> frames = new java.util.ArrayList<>();
-        var originalLimiter = connections.controlLimiter();
-        connections.setControlLimiterForTest(
-                new dev.friendai.foundation.limits.RateLimiter(0, System::currentTimeMillis));
-        connections.setViewSenderForTest((player, frame) -> frames.add(frame));
-        try {
-            CompanionRequestHandler.handle(
-                    new dev.friendai.server.net.AuthenticatedRequestContext(
-                            owner, java.util.UUID.randomUUID(), 41, runtime),
-                    new dev.friendai.protocol.control.ControlRequest.Team());
-            h.assertValueEqual(frames.size(), 1, "the owner gets one crew plan frame");
-            var decoded = dev.friendai.protocol.control.TeamPlanProtocolCodec.decode(frames.getFirst());
-            h.assertTrue(
-                    decoded instanceof dev.friendai.protocol.DecodeResult.Valid<?>, "the frame decodes: " + decoded);
-            @SuppressWarnings("unchecked")
-            var plan = ((dev.friendai.protocol.DecodeResult.Valid<
-                                    dev.friendai.protocol.ProtocolView<
-                                            dev.friendai.features.companion.view.TeamPlanView>>)
-                            decoded)
-                    .value()
-                    .value();
-            h.assertTrue(plan.present() && plan.active(), "the active plan is shown");
-            h.assertFalse(plan.rows().isEmpty(), "assigned jobs appear as rows");
-
-            frames.clear();
-            CompanionRequestHandler.handle(
-                    new dev.friendai.server.net.AuthenticatedRequestContext(
-                            guest, java.util.UUID.randomUUID(), 42, runtime),
-                    new dev.friendai.protocol.control.ControlRequest.StopTeam());
-            h.assertValueEqual(frames.size(), 1, "the guest only gets their own empty view");
-            @SuppressWarnings("unchecked")
-            var guestPlan = ((dev.friendai.protocol.DecodeResult.Valid<
-                                    dev.friendai.protocol.ProtocolView<
-                                            dev.friendai.features.companion.view.TeamPlanView>>)
-                            dev.friendai.protocol.control.TeamPlanProtocolCodec.decode(frames.getFirst()))
-                    .value()
-                    .value();
-            h.assertFalse(guestPlan.present(), "a guest has no plan and cannot touch another owner's");
-            for (Job job : ownerJobs) {
-                Job after = queueOf(first)
-                        .job(job.id())
-                        .orElse(queueOf(secondBody).job(job.id()).orElse(null));
-                h.assertTrue(
-                        after == null || !JobQueue.terminal(after), "the guest stop left the owner's jobs running");
+        h.runAfterDelay(2, () -> {
+            ChatRouter.onChat(runtime, owner, "everyone mine iron");
+            runtime.coordination().tickTeams();
+            List<Job> ownerJobs = new ArrayList<>();
+            for (CompanionEntity body : List.of(first, secondBody)) {
+                ownerJobs.addAll(queueOf(body).jobs().stream()
+                        .filter(job -> "mine_block_at".equals(job.tool()) && !JobQueue.terminal(job))
+                        .toList());
             }
+            h.assertValueEqual(ownerJobs.size(), 2, "the owner's plan queued two jobs");
+            var connections = runtime.protocolConnections();
+            connections.negotiateForTest(owner, dev.friendai.protocol.ProtocolCapabilities.friendai());
+            connections.negotiateForTest(guest, dev.friendai.protocol.ProtocolCapabilities.friendai());
 
-            frames.clear();
-            CompanionRequestHandler.handle(
-                    new dev.friendai.server.net.AuthenticatedRequestContext(
-                            plainOnline.player(), java.util.UUID.randomUUID(), 43, runtime),
-                    new dev.friendai.protocol.control.ControlRequest.Team());
-            h.assertTrue(frames.isEmpty(), "a client without the capability receives no crew frame");
-
-            frames.clear();
-            CompanionRequestHandler.handle(
-                    new dev.friendai.server.net.AuthenticatedRequestContext(
-                            owner, java.util.UUID.randomUUID(), 44, runtime),
-                    new dev.friendai.protocol.control.ControlRequest.StopTeam());
-            h.assertValueEqual(frames.size(), 1, "the owner gets the view after stopping");
-            for (Job job : ownerJobs) {
-                Job after = queueOf(first)
-                        .job(job.id())
-                        .orElse(queueOf(secondBody).job(job.id()).orElse(null));
+            java.util.List<byte[]> frames = new java.util.ArrayList<>();
+            var originalLimiter = connections.controlLimiter();
+            connections.setControlLimiterForTest(
+                    new dev.friendai.foundation.limits.RateLimiter(0, System::currentTimeMillis));
+            connections.setViewSenderForTest((player, frame) -> frames.add(frame));
+            try {
+                CompanionRequestHandler.handle(
+                        new dev.friendai.server.net.AuthenticatedRequestContext(
+                                owner, java.util.UUID.randomUUID(), 41, runtime),
+                        new dev.friendai.protocol.control.ControlRequest.Team());
+                h.assertValueEqual(frames.size(), 1, "the owner gets one crew plan frame");
+                var decoded = dev.friendai.protocol.control.TeamPlanProtocolCodec.decode(frames.getFirst());
                 h.assertTrue(
-                        after == null || JobQueue.terminal(after) || Job.TEAM_STOPPED.equals(after.result()),
-                        "the owner's stop cancels its own crew jobs");
+                        decoded instanceof dev.friendai.protocol.DecodeResult.Valid<?>,
+                        "the frame decodes: " + decoded);
+                @SuppressWarnings("unchecked")
+                var plan = ((dev.friendai.protocol.DecodeResult.Valid<
+                                        dev.friendai.protocol.ProtocolView<
+                                                dev.friendai.features.companion.view.TeamPlanView>>)
+                                decoded)
+                        .value()
+                        .value();
+                h.assertTrue(plan.present() && plan.active(), "the active plan is shown");
+                h.assertFalse(plan.rows().isEmpty(), "assigned jobs appear as rows");
+
+                frames.clear();
+                CompanionRequestHandler.handle(
+                        new dev.friendai.server.net.AuthenticatedRequestContext(
+                                guest, java.util.UUID.randomUUID(), 42, runtime),
+                        new dev.friendai.protocol.control.ControlRequest.StopTeam());
+                h.assertValueEqual(frames.size(), 1, "the guest only gets their own empty view");
+                @SuppressWarnings("unchecked")
+                var guestPlan = ((dev.friendai.protocol.DecodeResult.Valid<
+                                        dev.friendai.protocol.ProtocolView<
+                                                dev.friendai.features.companion.view.TeamPlanView>>)
+                                dev.friendai.protocol.control.TeamPlanProtocolCodec.decode(frames.getFirst()))
+                        .value()
+                        .value();
+                h.assertFalse(guestPlan.present(), "a guest has no plan and cannot touch another owner's");
+                for (Job job : ownerJobs) {
+                    Job after = queueOf(first)
+                            .job(job.id())
+                            .orElse(queueOf(secondBody).job(job.id()).orElse(null));
+                    h.assertTrue(
+                            after == null || !JobQueue.terminal(after), "the guest stop left the owner's jobs running");
+                }
+
+                frames.clear();
+                CompanionRequestHandler.handle(
+                        new dev.friendai.server.net.AuthenticatedRequestContext(
+                                plainOnline.player(), java.util.UUID.randomUUID(), 43, runtime),
+                        new dev.friendai.protocol.control.ControlRequest.Team());
+                h.assertTrue(frames.isEmpty(), "a client without the capability receives no crew frame");
+
+                frames.clear();
+                CompanionRequestHandler.handle(
+                        new dev.friendai.server.net.AuthenticatedRequestContext(
+                                owner, java.util.UUID.randomUUID(), 44, runtime),
+                        new dev.friendai.protocol.control.ControlRequest.StopTeam());
+                h.assertValueEqual(frames.size(), 1, "the owner gets the view after stopping");
+                for (Job job : ownerJobs) {
+                    Job after = queueOf(first)
+                            .job(job.id())
+                            .orElse(queueOf(secondBody).job(job.id()).orElse(null));
+                    h.assertTrue(
+                            after == null || JobQueue.terminal(after) || Job.TEAM_STOPPED.equals(after.result()),
+                            "the owner's stop cancels its own crew jobs");
+                }
+            } finally {
+                connections.setViewSenderForTest(null);
+                connections.setControlLimiterForTest(originalLimiter);
             }
-        } finally {
-            connections.setViewSenderForTest(null);
-            connections.setControlLimiterForTest(originalLimiter);
-        }
-        h.succeed();
+            h.succeed();
+        });
     }
 
     private static boolean hasKey(Component component, String key) {

@@ -445,6 +445,30 @@ public sealed interface BrainEvent {
         }
     }
 
+    /**
+     * The leader handed this companion one queued task or its share of a crew order. The worker answers once in its
+     * own words through tell_teammate, or the brain falls back to the localized acknowledgement when the turn ends
+     * without a line. It never grants general authority to accept owner orders.
+     */
+    record AssignmentGiven(CompanionId fromId, String fromName, String summary) implements BrainEvent {
+        public static final int MAX_SUMMARY = 200;
+
+        public AssignmentGiven {
+            if (fromId == null) throw new IllegalArgumentException("an assignment needs its leader");
+            fromName = fromName == null || fromName.isBlank() ? "your leader" : fromName.strip();
+            summary = summary == null ? "" : summary.strip();
+            if (summary.isEmpty()) summary = "a queued task";
+            if (summary.length() > MAX_SUMMARY) summary = summary.substring(0, MAX_SUMMARY);
+        }
+
+        @Override
+        public String toPromptLine() {
+            return "[event] your leader " + fromName + " assigned you " + summary
+                    + ". Answer them once with tell_teammate and expects_reply=false, accepting briefly or saying you"
+                    + " cannot take it. Do not ask questions or start other work.";
+        }
+    }
+
     /** A nearby, available teammate may be approached with one short social line. */
     record TeammateOpening(CompanionId targetId, String targetName, String topic) implements BrainEvent {
         public TeammateOpening {

@@ -1583,6 +1583,55 @@ class CompanionBrainTest {
     }
 
     @Test
+    void anAssignmentTurnAnswersOnceInTheWorkersOwnWords() {
+        tools.offers("tell_teammate", "assign_task", "get_inventory");
+        gateway.enqueue(calls("", call("answer", "tell_teammate"), call("second-message", "tell_teammate")));
+        List<BrainEvent.AssignmentGiven> missing = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onCrewAssignmentReplyMissing(BrainEvent.AssignmentGiven assignment) {
+                missing.add(assignment);
+            }
+        });
+        var assignment = new BrainEvent.AssignmentGiven(
+                new dev.friendai.foundation.companion.CompanionId(GUEST), "Ada", "your share of the crew order");
+        brain.post(assignment);
+
+        assertEquals(1, gateway.requests.size(), "the assignment is one provider turn");
+        var request = gateway.requests.getFirst();
+        assertEquals(List.of("tell_teammate"), toolNames(request));
+        assertTrue(request.system().contains("assigned you"), request.system());
+        assertTrue(request.system().contains("Ada"), request.system());
+        assertTrue(request.system().contains("your share of the crew order"), request.system());
+        assertEquals(List.of("tell_teammate"), tools.executed, "only one reply is allowed");
+        assertTrue(missing.isEmpty(), "a delivered line needs no fallback");
+        assertTrue(speaker.said.isEmpty(), "crew talk never narrates to the owner");
+        assertFalse(brain.isThinking());
+    }
+
+    @Test
+    void anAssignmentWithoutAProviderLineFallsBackOnce() {
+        List<BrainEvent.AssignmentGiven> missing = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onCrewAssignmentReplyMissing(BrainEvent.AssignmentGiven assignment) {
+                missing.add(assignment);
+            }
+        });
+        var assignment = new BrainEvent.AssignmentGiven(
+                new dev.friendai.foundation.companion.CompanionId(GUEST), "Ada", "a queued task");
+        gateway.enqueue(text("I have nothing to add."));
+        brain.post(assignment);
+        assertEquals(1, missing.size(), "silent text-only crew turn falls back once");
+        assertEquals(assignment, missing.getFirst());
+
+        gateway.enqueueFailure(new LlmException(LlmErrorKind.AUTH, "bad key"));
+        brain.post(assignment);
+        assertEquals(2, missing.size(), "a provider error also falls back once");
+        assertFalse(brain.isThinking());
+    }
+
+    @Test
     void aCrewOpeningIsOneShortDirectedTurnAndCanBeMuted() {
         var chatter = new java.util.concurrent.atomic.AtomicBoolean(true);
         brain.setAllowRoutineSpeech(chatter::get);

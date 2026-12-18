@@ -1605,6 +1605,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                                 owner,
                                                 runtime.server().overworld().getGameTime()));
                     }
+
+                    @Override
+                    public void onCrewAssignmentReplyMissing(BrainEvent.AssignmentGiven assignment) {
+                        dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                                .ifPresent(runtime ->
+                                        runtime.coordination().assignmentReplyMissing(companion, assignment));
+                    }
                 },
                 new TranscriptObserver(
                         transcripts.book(owner),

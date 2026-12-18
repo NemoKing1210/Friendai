@@ -1096,6 +1096,7 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       the two companions, and one report names how many logs the crew
       collected. A tree outside the immediate area is left standing.
 - [ ] With two idle companions carrying pickaxes beside two iron ore blocks (and a third outside the scanned area), say "everyone mine iron": one leader acknowledgement appears and is spoken, the two ore blocks are mined by different companions, the third is untouched, and the team status shows two verified receipts.
+- [ ] Ask the leader to assign a task to a teammate with a provider configured: the teammate answers in its own short words in chat and aloud, with no second template line. Repeat with the provider unavailable: the one localized acceptance still appears from the teammate.
 - [ ] Queue an unrelated `fell_tree` on one companion, then say "everyone stop" while the crew is working: only the
       crew's two trees stop, and the unrelated order keeps running.
 - [ ] Say "everyone dance" to two companions: the typed "team work is not available" refusal appears and neither body

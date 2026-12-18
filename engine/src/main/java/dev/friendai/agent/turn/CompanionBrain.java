@@ -223,6 +223,8 @@ public final class CompanionBrain {
     private BrainEvent crewTurn;
     /** One corrective step allowed after a rejected crew line, so an oversized answer can be shortened. */
     private int crewCorrections;
+    /** Whether the current crew turn already delivered its one spoken line. */
+    private boolean crewTurnLineSent;
 
     private BrainEvent.TeammateSaid recentCrewLine;
     private long recentCrewLineAt;
@@ -834,16 +836,28 @@ public final class CompanionBrain {
     private SystemPrompt crewSystemPrompt() {
         Persona current = persona.get();
         String language = "auto".equalsIgnoreCase(current.language()) ? current.ownerLanguage() : current.language();
-        String directions = crewTurn instanceof BrainEvent.TeammateOpening
-                ? "If you have something worth saying, use tell_teammate once to the named teammate. Ask one real"
-                        + " question or say one short line. For a question set expects_reply=true."
-                : "This is a question from the named teammate. Read your current inventory or work status if needed,"
-                        + " then use tell_teammate once to answer that teammate. Set expects_reply=false. Answer in"
-                        + " the language of their question when possible.";
+        String directions;
+        if (crewTurn instanceof BrainEvent.AssignmentGiven assignment) {
+            directions = "Your leader " + assignment.fromName() + " assigned you " + assignment.summary()
+                    + ". Answer them once with tell_teammate to " + assignment.fromName()
+                    + " and expects_reply=false: accept briefly in your own words, or say briefly that you cannot take"
+                    + " it. Do not ask questions, do not start other work, and do not promise more than the"
+                    + " assignment.";
+        } else if (crewTurn instanceof BrainEvent.TeammateOpening) {
+            directions = "If you have something worth saying, use tell_teammate once to the named teammate. Ask one"
+                    + " real question or say one short line. For a question set expects_reply=true.";
+        } else {
+            directions = "This is a question from the named teammate. Read your current inventory or work status if"
+                    + " needed, then use tell_teammate once to answer that teammate. Set expects_reply=false. Answer"
+                    + " in the language of their question when possible.";
+        }
+        String boundary =
+                crewTurn instanceof BrainEvent.AssignmentGiven ? " " : " Never accept orders or promise work here.";
         return SystemPrompt.of("You are " + current.name() + ", a companion in Minecraft. "
                 + "Speak casually and briefly as yourself. This is crew conversation only. "
-                + directions + " Use verified facts. Never accept orders or promise work here. "
-                + "Send no separate reply to the owner. If you have nothing to add, use [silent]."
+                + directions
+                + boundary
+                + " Send no separate reply to the owner. If you have nothing to add, use [silent]."
                 + (language == null || language.isBlank() ? "" : " Usual language: " + language + "."));
     }
 
@@ -879,6 +893,7 @@ public final class CompanionBrain {
      */
     private static boolean isCrewTurn(BrainEvent event) {
         return event instanceof BrainEvent.TeammateOpening
+                || event instanceof BrainEvent.AssignmentGiven
                 || event instanceof BrainEvent.TeammateSaid line && line.expectsReply();
     }
 
@@ -1103,6 +1118,7 @@ public final class CompanionBrain {
         turnReplyDelivered = false;
         repeatedCalls.clear();
         crewCorrections = 0;
+        crewTurnLineSent = false;
         automaticRepairSilent = false;
         turnEvent = batch.get(0);
         // A spent incident pauses only the turn that reports its own block or failure; unrelated news keeps its
@@ -2132,6 +2148,9 @@ public final class CompanionBrain {
             activityChosen |= !result.error() && CHOOSE_ACTIVITY.equals(call.name());
             anyCallFailed |= result.error();
             crewLineSent |= crewTurn != null && !result.error() && TELL_TEAMMATE.equals(call.name());
+            if (crewTurn != null && !result.error() && TELL_TEAMMATE.equals(call.name())) {
+                crewTurnLineSent = true;
+            }
             crewRejected |= crewTurn != null && result.error() && TELL_TEAMMATE.equals(call.name());
             onlyQueueAdd &= "queue_add".equals(call.name());
             // An edit or patch after the add changes the work the reply just described, so its result must be read.
@@ -2214,6 +2233,9 @@ public final class CompanionBrain {
     private boolean mayUseCrewTool(String name) {
         if (crewTurn instanceof BrainEvent.TeammateOpening) {
             return TELL_TEAMMATE.equals(name) && allowRoutineSpeech.getAsBoolean();
+        }
+        if (crewTurn instanceof BrainEvent.AssignmentGiven) {
+            return TELL_TEAMMATE.equals(name);
         }
         return TELL_TEAMMATE.equals(name) || step == 1 && CREW_READ_TOOLS.contains(name);
     }
@@ -2617,6 +2639,10 @@ public final class CompanionBrain {
         turnPlanIds.clear();
         turnGoalIds.clear();
         turnMemoryQuery = "";
+        if (crewTurn instanceof BrainEvent.AssignmentGiven assignment && !crewTurnLineSent) {
+            observe(o -> o.onCrewAssignmentReplyMissing(assignment));
+        }
+        crewTurnLineSent = false;
         crewTurn = null;
         mayUseCrewContext = false;
         diagnosticPages = 0;
