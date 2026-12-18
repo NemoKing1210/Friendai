@@ -16,6 +16,7 @@ import dev.friendai.features.acquisition.SearchScope;
 import dev.friendai.features.acquisition.minecraft.ResourceSearchTaskFactory;
 import dev.friendai.features.acquisition.minecraft.search.ResourceResolver;
 import dev.friendai.features.acquisition.minecraft.search.SearchTargets;
+import dev.friendai.features.acquisition.minecraft.task.ExploreOceanMonumentTask;
 import dev.friendai.features.acquisition.minecraft.task.SearchResourceCheckpoints;
 import dev.friendai.features.acquisition.minecraft.task.SearchResourceTask;
 import dev.friendai.features.knowledge.ResourceKnowledgeText;
@@ -160,6 +161,32 @@ public final class ResourceTools implements FeatureToolContributor {
                         .build(),
                 AccessLevel.TRUSTED,
                 (companion, caller, args) -> query(companion, args));
+        registry.registerTask(new TaskToolDefinition(
+                        "explore_ocean_monument",
+                        "Travel to a remembered ocean monument, verify its markers, dive with water breathing and "
+                                + "bring back the requested item from its containers, retreating to a safe exit when "
+                                + "breath, health or the way back runs out.",
+                        SchemaBuilder.object()
+                                .string("item", "Item id to bring back from the monument")
+                                .integer("count", "How many to bring back", 1, 64)
+                                .required("item")
+                                .build(),
+                        (companion, args) -> monument(args),
+                        (companion, caller, args) -> monument(args),
+                        true,
+                        AccessLevel.OWNER,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("explore_ocean_monument"))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
+    }
+
+    private static Task monument(JsonObject args) {
+        int count = args.has("count") && !args.get("count").isJsonNull()
+                ? args.get("count").getAsInt()
+                : 1;
+        return new ExploreOceanMonumentTask(args.get("item").getAsString(), count);
     }
 
     private static Task structureTask(
@@ -555,6 +582,14 @@ public final class ResourceTools implements FeatureToolContributor {
                         ToolGroup.RESOURCE,
                         false,
                         "- Use known_resources to list what you already remember about a material and where it was seen: read-only, no travel. Use find_blocks for the nearest visible or remembered blocks and search_resource to go looking when nothing is known.",
+                        java.util.List.of(),
+                        Cost.HIGH);
+            case "explore_ocean_monument" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.RESOURCE,
+                        false,
+                        "- Use explore_ocean_monument after find_structure found an ocean monument: it reaches the remembered place, dives with water breathing, brings back the named item from its containers and returns to a safe exit, retreating when air or health runs out.",
                         java.util.List.of(),
                         Cost.HIGH);
             default -> new ToolMeta(name, ToolGroup.RESOURCE, false, "", java.util.List.of(), Cost.HIGH);

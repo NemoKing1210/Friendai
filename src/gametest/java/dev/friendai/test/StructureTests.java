@@ -8,6 +8,7 @@ import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.acquisition.minecraft.task.ExploreOceanMonumentTask;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.construction.minecraft.task.SpecialStructureTask;
 import dev.friendai.features.construction.special.Offset;
@@ -20,7 +21,9 @@ import dev.friendai.features.places.PlaceRegistry;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceLimits;
+import dev.friendai.foundation.places.PlaceSource;
 import dev.friendai.foundation.places.PlaceValues;
+import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory;
@@ -37,8 +40,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.phys.Vec3;
 
 public class StructureTests {
     private static SpecialStructure structure(String id) {
@@ -668,6 +674,105 @@ public class StructureTests {
             h.assertValueEqual(
                     arrived.inventory().countItem(Items.OBSIDIAN), 0, "the portal was lit from the ruined frame");
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_32, maxTicks = 6000)
+    public void divesAtAMonumentAndBringsBackItsLoot(GameTestHelper h) {
+        GameTestSupport.platform(h, 32);
+        buildMonumentPool(h);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 14, 2, 2);
+        UUID ownerId = owner(h, c);
+        c.inventory().addItem(PotionContents.createItemStack(Items.POTION, Potions.WATER_BREATHING));
+        rememberMonument(h, c, ownerId, 14, 2, 4);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result, 1800);
+        runner.start(new ExploreOceanMonumentTask("minecraft:gold_block", 1), "explore_ocean_monument");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null || result.status == TaskStatus.RUNNING) return;
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.GOLD_BLOCK), 1, "brought back the monument loot");
+            h.assertTrue(
+                    c.position().distanceTo(Vec3.atCenterOf(h.absolutePos(new BlockPos(14, 2, 2)))) <= 4.0,
+                    "returned to the safe exit at " + c.blockPosition());
+            h.assertTrue(c.isAlive(), "the companion survived the dive");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_32, maxTicks = 6000)
+    public void monumentDiveRetreatsWhenBreathingSupplyIsMissing(GameTestHelper h) {
+        GameTestSupport.platform(h, 32);
+        buildMonumentPool(h);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 14, 2, 2);
+        UUID ownerId = owner(h, c);
+        rememberMonument(h, c, ownerId, 14, 2, 4);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result, 1800);
+        runner.start(new ExploreOceanMonumentTask("minecraft:gold_block", 1), "explore_ocean_monument");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null || result.status == TaskStatus.RUNNING) return;
+            h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("retreated from the ocean monument"), "summary was " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.GOLD_BLOCK), 0, "no loot was taken");
+            h.assertTrue(
+                    c.position().distanceTo(Vec3.atCenterOf(h.absolutePos(new BlockPos(14, 2, 2)))) <= 4.0,
+                    "stayed at the safe exit at " + c.blockPosition());
+        });
+    }
+
+    private static void buildMonumentPool(GameTestHelper h) {
+        for (int x = 11; x <= 17; x++) {
+            for (int z = 11; z <= 17; z++) {
+                for (int y = 2; y <= 4; y++) {
+                    h.setBlock(new BlockPos(x, y, z), Blocks.WATER);
+                }
+            }
+        }
+        for (int x = 10; x <= 18; x++) {
+            for (int z = 10; z <= 18; z++) {
+                boolean edge = x == 10 || x == 18 || z == 10 || z == 18;
+                if (!edge) continue;
+                for (int y = 2; y <= 5; y++) {
+                    boolean opening = z == 10 && x >= 13 && x <= 15 && y <= 3;
+                    if (!opening) h.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+                }
+            }
+        }
+        h.setBlock(new BlockPos(12, 2, 13), Blocks.PRISMARINE);
+        h.setBlock(new BlockPos(16, 2, 15), Blocks.PRISMARINE_BRICKS);
+        h.setBlock(new BlockPos(14, 3, 16), Blocks.SEA_LANTERN);
+        h.setBlock(new BlockPos(14, 2, 14), Blocks.CHEST);
+        net.minecraft.world.Container chest = h.getLevel().getBlockEntity(h.absolutePos(new BlockPos(14, 2, 14)))
+                        instanceof net.minecraft.world.Container container
+                ? container
+                : null;
+        if (chest != null) {
+            chest.setItem(0, new ItemStack(Items.GOLD_BLOCK, 1));
+            chest.setChanged();
+        }
+    }
+
+    private static void rememberMonument(GameTestHelper h, CompanionEntity c, UUID ownerId, int x, int y, int z) {
+        BlockPos anchor = h.absolutePos(new BlockPos(x, y, z));
+        GameTestSupport.runtime(h)
+                .places()
+                .book(ownerId)
+                .remember(
+                        new PlaceValues(
+                                "structure ocean_monument",
+                                PlaceKind.LANDMARK,
+                                "",
+                                "minecraft:overworld",
+                                new Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                                16,
+                                java.util.Set.of(),
+                                PlaceSource.STRUCTURE,
+                                ownerId,
+                                "seen by its marker blocks",
+                                1,
+                                4),
+                        h.getLevel().getGameTime());
     }
 
     /**

@@ -47,6 +47,7 @@ class FeatureToolRegistryTest {
                 "stay",
                 "go_to",
                 "travel_through_portal",
+                "ride_to",
                 "jump",
                 "set_pace",
                 "step",
@@ -106,9 +107,22 @@ class FeatureToolRegistryTest {
                 "mount",
                 "dismount",
                 "use_block",
-                "use_bucket");
-        Set<String> taskNames =
-                Set.of("turn", "emote", "sit", "wait", "interact_entity", "mount", "use_block", "use_bucket");
+                "use_bucket",
+                "activate_end_portal",
+                "open_vault",
+                "configure_beacon");
+        Set<String> taskNames = Set.of(
+                "turn",
+                "emote",
+                "sit",
+                "wait",
+                "interact_entity",
+                "mount",
+                "use_block",
+                "use_bucket",
+                "activate_end_portal",
+                "open_vault",
+                "configure_beacon");
         Set<String> plannableNames =
                 Set.of("turn", "emote", "wait", "interact_entity", "mount", "use_block", "use_bucket");
         Set<String> runtimeNames =
@@ -220,6 +234,7 @@ class FeatureToolRegistryTest {
                 "search_structure",
                 "search_hint",
                 "known_resources",
+                "explore_ocean_monument",
                 "place_block",
                 "light_area",
                 "clear_area",

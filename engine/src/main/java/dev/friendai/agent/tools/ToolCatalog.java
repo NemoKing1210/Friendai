@@ -212,6 +212,7 @@ public final class ToolCatalog {
                 "stay",
                 "go_to",
                 "travel_through_portal",
+                "ride_to",
                 "jump",
                 "set_pace",
                 "set_follow_mode",
@@ -237,6 +238,10 @@ public final class ToolCatalog {
                 "- Use travel_through_portal to go to the nether, the end or back to the overworld. It walks into a lit"
                         + " portal within 16 blocks or a remembered one, builds and lights a nether portal from 10 obsidian"
                         + " and flint and steel when none is near (never for the End), and records the portal before leaving.");
+        hint(
+                metas,
+                "ride_to",
+                "- Use ride_to to board a real empty boat or minecart near you, travel to the destination and dismount safely; it refuses an occupied seat.");
         hint(metas, "jump", "- Use jump for a single hop; put several jump steps in one plan for repeats.");
         group(
                 metas,
@@ -321,7 +326,7 @@ public final class ToolCatalog {
                 "trade_item",
                 "level_trader",
                 "barter");
-        group(metas, ToolGroup.RESOURCE, Cost.HIGH, "search_resource", "known_resources");
+        group(metas, ToolGroup.RESOURCE, Cost.HIGH, "search_resource", "known_resources", "explore_ocean_monument");
         group(
                 metas,
                 ToolGroup.BLUEPRINT,
@@ -385,7 +390,10 @@ public final class ToolCatalog {
                 "mount",
                 "dismount",
                 "throw_item",
-                "use_bucket");
+                "use_bucket",
+                "activate_end_portal",
+                "open_vault",
+                "configure_beacon");
         hint(
                 metas,
                 "fell_tree",
@@ -424,6 +432,10 @@ public final class ToolCatalog {
                         + " that explores, inspects and returns, then reports what it found and where. Use find_blocks"
                         + " for the question alone and known_resources for remembered sites. Taking the material is a"
                         + " separate mine_blocks, excavate or obtain_item call.");
+        hint(
+                metas,
+                "explore_ocean_monument",
+                "- Use explore_ocean_monument after find_structure found an ocean monument: it reaches the remembered place, dives with water breathing, brings back the named item from its containers and returns to a safe exit, retreating when air or health runs out.");
         hint(
                 metas,
                 "excavate",

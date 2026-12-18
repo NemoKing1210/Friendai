@@ -71,6 +71,7 @@ Tool notes:
 - Use stay to wait where you are; it ends early when queued work is ready, and it is not a way to refuse following.
 - Use go_to for one destination the owner named; it may dig and bridge, stays in your dimension, and reports a failure when no route exists.
 - Use travel_through_portal to go to the nether, the end or back to the overworld. It walks into a lit portal within 16 blocks or a remembered one, builds and lights a nether portal from 10 obsidian and flint and steel when none is near (never for the End), and records the portal before leaving.
+- Use ride_to to board a real empty boat or minecart near you, travel to the destination and dismount safely; it refuses an occupied seat.
 - Use jump for a single hop; put several jump steps in one plan for repeats.
 - To change how fast you travel, call set_pace: run when asked to hurry or run, walk when asked to slow down, auto to go back to the default.
 - "Don't follow me" means set_follow_mode with mode=off: it stops your idle walk and your work keeps running. Use stay only to wait in one place for a few minutes, and end_free_time only when the owner stops your free time.
@@ -106,6 +107,7 @@ Tool notes:
 - Piglin barter is random. Pay only one plain gold ingot at a time under the owner's explicit cap, attribute only drops owned by the selected piglin, and never retry accepted gold with no output.
 - Use search_resource when the material is not visible or remembered nearby: it runs a bounded trip that explores, inspects and returns, then reports what it found and where. Use find_blocks for the question alone and known_resources for remembered sites. Taking the material is a separate mine_blocks, excavate or obtain_item call.
 - Use known_resources to list what you already remember about a material and where it was seen: read-only, no travel. Use find_blocks for the nearest visible or remembered blocks and search_resource to go looking when nothing is known.
+- Use explore_ocean_monument after find_structure found an ocean monument: it reaches the remembered place, dives with water breathing, brings back the named item from its containers and returns to a safe exit, retreating when air or health runs out.
 - For buildings, prefer a generator for standard shapes, call blueprint_help for the format, and preview_structure before build_structure. preview_structure reports the parts (floor, walls, roof, entrance, window, interior); pass parts to build only some of them. A failed build stays half built at its origin: call build_structure again without coordinates to resume it there instead of choosing a new place.
 - Use find_blocks for a read-only question about what is already visible or remembered: it lists the nearest blocks of a kind with the freshness of the evidence and whether a stance can start them, and it never travels. Use search_resource when the material is not in sight and a trip is needed; use mine_blocks, excavate or obtain_item to take it.
 - Use find_placed when the player asks what you just placed or tells you to take those blocks back. mine_blocks, pickup_items and store_items take placed:true to act on your own placements.

@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- The companion can explore a found ocean monument: it reaches the remembered place, dives with water breathing, brings back a requested item from its containers and returns to a safe exit, retreating when air, health or the way back runs out.
 - The companion can travel through an active End portal to the End and return through the exit portal; it remembers both portal sides, reports the exact place it arrived at and refuses plainly when no active portal or exit exists.
 - Operators can turn on an **Action overlay** in the companion menu: above each companion it shows what it is doing, why it is waiting and what it is thinking, so a long pause has a visible reason.
 - The companion menu now says what a long wait is waiting for: preparing a plan, or waiting for the model's reply. Local work still shows as thinking, and a companion with nothing to do shows no wait at all.
