@@ -1345,6 +1345,11 @@ public final class ObtainTask implements Task {
     }
 
     @Override
+    public List<BlockPos> workClaims() {
+        return current == null ? List.of() : current.workClaims();
+    }
+
+    @Override
     public String resultSummary() {
         return summary;
     }

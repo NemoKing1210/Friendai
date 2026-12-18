@@ -66,6 +66,10 @@ public final class MineBlocksTask implements Task {
     private static final double FEET_RADIUS = 1.5;
     /** Allow the shared sight scheduler to inspect newly exposed faces before declaring the vein exhausted. */
     private static final int OBSERVATION_WAIT_TICKS = 400;
+    /** How long this job waits while every nearby candidate is claimed by another companion, in ticks. */
+    private static final int CLAIM_WAIT_TICKS = 200;
+    /** How often that wait rescans the nearby candidates, in ticks. */
+    private static final int CLAIM_RECHECK_TICKS = 5;
     /** How many cells of the planned passage the overlay draws around a mining session. */
     private static final int PASSAGE_DEBUG_CELLS = 64;
 
@@ -96,6 +100,12 @@ public final class MineBlocksTask implements Task {
      * the temporary-block cleanup that run while {@link #pendingObservation} is still set.
      */
     private boolean observationWaitActive;
+
+    /** True while every legal candidate is claimed by a sibling; the job waits boundedly instead of stealing one. */
+    private boolean claimWaitActive;
+
+    private int claimWaitTicks;
+    private long claimNextCheck;
 
     private String summary = "";
     /** The last typed refusal, so a job that stops says what stopped it. */
@@ -767,7 +777,12 @@ public final class MineBlocksTask implements Task {
 
     private TaskStatus search(TaskContext c) {
         toolSkipped = false;
+        if (claimWaitActive && c.level().getGameTime() < claimNextCheck) {
+            return TaskStatus.RUNNING;
+        }
+        boolean claimedBlocked = false;
         if (mined >= count) {
+            clearClaimWait();
             if (startSweep()) {
                 return TaskStatus.RUNNING;
             }
@@ -847,15 +862,30 @@ public final class MineBlocksTask implements Task {
             }
         }
         candidates = legal;
-        if (!candidates.isEmpty() && c.companion().ownerUuid() != null) {
+        boolean hadCandidates = !candidates.isEmpty();
+        if (hadCandidates && c.companion().ownerUuid() != null) {
             java.util.Set<BlockPos> claimed = c.claimedBlockPositions(c.companion());
             if (!claimed.isEmpty()) {
                 java.util.List<BlockPos> unclaimed = new java.util.ArrayList<>();
                 for (BlockPos pos : candidates) {
                     if (!claimed.contains(pos)) unclaimed.add(pos);
                 }
-                if (!unclaimed.isEmpty()) candidates = unclaimed;
+                candidates = unclaimed;
             }
+        }
+        if (hadCandidates && candidates.isEmpty()) {
+            claimedBlocked = true;
+        }
+        if (claimedBlocked) {
+            if (claimWaitTicks < CLAIM_WAIT_TICKS) {
+                claimWaitActive = true;
+                claimWaitTicks += CLAIM_RECHECK_TICKS;
+                claimNextCheck = c.level().getGameTime() + CLAIM_RECHECK_TICKS;
+                return TaskStatus.RUNNING;
+            }
+            claimWaitActive = false;
+        } else {
+            clearClaimWait();
         }
         if (requireTool) {
             List<BlockPos> harvestable = new ArrayList<>(candidates.size());
@@ -954,6 +984,9 @@ public final class MineBlocksTask implements Task {
             }
             if (lastRefusal != null) {
                 summary += "; " + lastRefusal.describe() + "; " + lastRefusal.remedy();
+            }
+            if (claimedBlocked && !summary.isBlank()) {
+                summary += "; another companion is already working on the nearby " + matcher.label();
             }
             if (incompleteLook && !placedOnly) summary += "; the focused look was incomplete";
             return TaskStatus.FAILED;
@@ -1170,6 +1203,7 @@ public final class MineBlocksTask implements Task {
     public int waitingTicks() {
         if (exploration.searching()) return exploration.waitingTicks();
         if (observationWaitActive) return observationWaitTicks;
+        if (claimWaitActive) return claimWaitTicks;
         return -1;
     }
 
@@ -1177,7 +1211,14 @@ public final class MineBlocksTask implements Task {
     public int waitingLimitTicks() {
         if (exploration.searching()) return exploration.waitingLimitTicks();
         if (observationWaitActive) return OBSERVATION_WAIT_TICKS;
+        if (claimWaitActive) return CLAIM_WAIT_TICKS;
         return 0;
+    }
+
+    private void clearClaimWait() {
+        claimWaitActive = false;
+        claimWaitTicks = 0;
+        claimNextCheck = 0L;
     }
 
     @Override

@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Companions now reserve the tree, block or farm cell they are working on, so a crew spreads across separate targets instead of swinging at the same tree or block; when every nearby target is claimed, a companion waits briefly instead of taking a sibling's target.
 - Diagnostics now group repeated blockers into one bounded incident, capture failure and stall bundles automatically through a per-runtime gate, record per-companion effectiveness windows with partial flushes, attribute model requests by purpose/provider/model and tokens, and fingerprint effective runtime settings.
 - The Log tab now filters by companion, severity, event and text, shows each row's event, body, plan, task and parent, jumps to an available parent or marks it missing, and copies the filtered metadata; older clients still decode the same rows.
 - Session comparison now produces a deterministic report with confounders, unknown values and normalized rates, and the capability-map guide lists the new farm, End city and scouting tools.

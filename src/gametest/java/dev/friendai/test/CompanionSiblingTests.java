@@ -22,6 +22,7 @@ import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.farming.minecraft.task.FarmTask;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
 import dev.friendai.features.inventory.DeliveredLedger;
 import dev.friendai.features.mining.minecraft.task.MineBlockAtTask;
@@ -51,6 +52,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -771,6 +773,71 @@ public class CompanionSiblingTests {
                                     && t.y() == secondBlock.getY()
                                     && t.z() == secondBlock.getZ()),
                     "the second companion should choose the other nearby dirt block: " + targets);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void twoFarmPassesSplitRipeCropsInsteadOfWorkingTheSameCell(GameTestHelper h) {
+        int floor = 150;
+        Pair pair = twoCompanions(h, floor);
+        BlockPos firstCrop = new BlockPos(8, floor + 1, 8);
+        BlockPos secondCrop = new BlockPos(9, floor + 1, 8);
+        for (BlockPos cell : List.of(firstCrop, secondCrop)) {
+            h.setBlock(new BlockPos(cell.getX(), floor, cell.getZ()), Blocks.FARMLAND);
+            h.setBlock(cell, Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7));
+        }
+        BlockPos center = h.absolutePos(new BlockPos(8, floor + 1, 8));
+        Vec3 at = h.absoluteVec(new Vec3(10.5, floor + 1, 8.5));
+        pair.first().teleportTo(at.x, at.y, at.z);
+        pair.second().teleportTo(at.x, at.y, at.z);
+        pair.first().executionCoordinator().start(new FarmTask(center, 3, null, false), "farm");
+        pair.first().executionCoordinator().tick();
+        pair.second().executionCoordinator().start(new FarmTask(center, 3, null, false), "farm");
+        pair.second().executionCoordinator().tick();
+        List<BlockPos> firstClaims =
+                pair.first().executionCoordinator().current().orElseThrow().workClaims();
+        List<BlockPos> secondClaims =
+                pair.second().executionCoordinator().current().orElseThrow().workClaims();
+        h.assertValueEqual(firstClaims.size(), 1, "the first farm pass claims its current crop: " + firstClaims);
+        h.assertValueEqual(secondClaims.size(), 1, "the second farm pass claims its current crop: " + secondClaims);
+        h.assertFalse(
+                firstClaims.getFirst().equals(secondClaims.getFirst()),
+                "the two farm passes must not work the same crop: " + firstClaims + " / " + secondClaims);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aMinerNeverSelectsTheOnlyBlockClaimedByItsSibling(GameTestHelper h) {
+        int floor = 140;
+        Pair pair = twoCompanions(h, floor);
+        BlockPos dirtRelative = new BlockPos(8, floor + 1, 4);
+        BlockPos dirt = h.absolutePos(dirtRelative);
+        h.setBlock(dirtRelative, Blocks.DIRT);
+        Vec3 firstAt = h.absoluteVec(new Vec3(4.5, floor + 1, 4.5));
+        Vec3 secondAt = h.absoluteVec(new Vec3(5.5, floor + 1, 4.5));
+        pair.first().teleportTo(firstAt.x, firstAt.y, firstAt.z);
+        pair.second().teleportTo(secondAt.x, secondAt.y, secondAt.z);
+        h.assertTrue(GameTestSupport.observeVisible(h, pair.first(), dirt), "dirt visible to the first miner");
+        h.assertTrue(GameTestSupport.observeVisible(h, pair.second(), dirt), "dirt visible to the second miner");
+        pair.first().executionCoordinator().start(new MineBlockAtTask(dirt, false, 1, false), "mine_block_at");
+        pair.first().executionCoordinator().tick();
+        pair.second()
+                .executionCoordinator()
+                .start(new MineBlocksTask(BlockMatcher.parse("minecraft:dirt").orElseThrow(), 1, 16), "mine_blocks");
+        boolean[] secondTargeted = {false};
+        h.succeedWhen(() -> {
+            pair.first().executionCoordinator().tick();
+            pair.second().executionCoordinator().tick();
+            pair.second().executionCoordinator().current().ifPresent(task -> {
+                if (task.debugTargets().stream()
+                        .anyMatch(t -> t.x() == dirt.getX() && t.y() == dirt.getY() && t.z() == dirt.getZ())) {
+                    secondTargeted[0] = true;
+                }
+            });
+            h.assertFalse(secondTargeted[0], "the second miner selected its sibling's claimed block");
+            if (h.getBlockState(dirtRelative).isAir()) {
+                h.succeed();
+            }
         });
     }
 

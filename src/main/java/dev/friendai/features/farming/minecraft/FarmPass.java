@@ -95,6 +95,8 @@ public final class FarmPass {
     private int lastUnsown;
     private List<FarmStep.NeedSeeds> shortfall = List.of();
     private FarmStep current;
+    /** Whether the selected step was already checked against sibling claims on this activation. */
+    private boolean stepChecked;
 
     private BlockBreaker breaker;
     private BlockPos breakerPos;
@@ -163,10 +165,19 @@ public final class FarmPass {
                 done = true;
                 return true;
             }
+            if (!stepChecked) {
+                stepChecked = true;
+                if (claimedBySibling(c, current)) {
+                    current = null;
+                    replanRequested = true;
+                    continue;
+                }
+            }
             if (run(c, current) == Step.BUSY) {
                 return false;
             }
             current = null;
+            stepChecked = false;
             workedSincePlan = true;
         }
     }
@@ -176,6 +187,14 @@ public final class FarmPass {
             finish();
         }
         return report;
+    }
+
+    /** The concrete cell this pass is working, so a sibling farm pass leaves it alone. */
+    public List<BlockPos> workClaims() {
+        if (current == null || current instanceof FarmStep.NeedSeeds) {
+            return List.of();
+        }
+        return List.of(at(currentCell(current)));
     }
 
     /** The concrete block currently being worked, if the plan has selected one. */
@@ -297,7 +316,15 @@ public final class FarmPass {
             plan(c);
         }
         current = queue.poll();
+        stepChecked = false;
         return current != null;
+    }
+
+    private boolean claimedBySibling(TaskContext c, FarmStep step) {
+        if (step == null || step instanceof FarmStep.NeedSeeds || c.companion().ownerUuid() == null) {
+            return false;
+        }
+        return c.claimedBlockPositions(c.companion()).contains(at(currentCell(step)));
     }
 
     private void plan(TaskContext c) {
@@ -315,8 +342,11 @@ public final class FarmPass {
             return;
         }
         int remaining = harvestLimit > 0 ? Math.max(0, harvestLimit - harvestsDone) : 0;
+        Set<BlockPos> claimed = c.companion().ownerUuid() == null ? Set.of() : c.claimedBlockPositions(c.companion());
+        Set<BlockPos> exclude = claimed.isEmpty() ? attempted : new HashSet<>(attempted);
+        if (!claimed.isEmpty()) exclude.addAll(claimed);
         FarmPlan plan = FarmPlanner.plan(
-                FarmSnapshotBuilder.build(c, center, radius, attempted),
+                FarmSnapshotBuilder.build(c, center, radius, exclude),
                 new FarmGoal(
                         crop == null ? null : itemId(crop),
                         till,

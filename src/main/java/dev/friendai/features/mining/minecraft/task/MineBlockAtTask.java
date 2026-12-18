@@ -31,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -54,6 +55,8 @@ public final class MineBlockAtTask implements Task {
     private static final int MAX_VEIN_BLOCKS = 32;
     /** The largest sweep a vein's spread can ask for. */
     private static final int MAX_SWEEP_RADIUS = 24;
+    /** How long a pointed job waits for a sibling to finish the exact block before refusing, in ticks. */
+    private static final int CLAIM_WAIT_TICKS = 200;
 
     private final BlockPos pos;
     private final boolean veinEnabled;
@@ -63,6 +66,10 @@ public final class MineBlockAtTask implements Task {
     private final String expect;
     /** The dimension the order was made in, so a queued order cannot mine the same coordinates elsewhere. */
     private final String dimension;
+    /** How long this job has waited on a sibling claim of the pointed block, and whether it is waiting now. */
+    private int claimWaitTicks;
+
+    private boolean claimWaitActive;
 
     private BlockBreaker breaker;
     private DropCollector sweep;
@@ -198,6 +205,10 @@ public final class MineBlockAtTask implements Task {
     }
 
     private TaskStatus tickInner(TaskContext c) {
+        TaskStatus waiting = waitWhileClaimed(c);
+        if (waiting != null) {
+            return waiting;
+        }
         if (platform != null) {
             CatchPlatform.State state = platform.tick(c);
             if (state == CatchPlatform.State.WORKING) {
@@ -227,6 +238,30 @@ public final class MineBlockAtTask implements Task {
             return begin(c);
         }
         return next(c);
+    }
+
+    /**
+     * Waits boundedly while a sibling claims the exact pointed block, so two companions never break it together.
+     * Returns null when the block is free or this job has already started; a failed status when the wait expired.
+     */
+    private TaskStatus waitWhileClaimed(TaskContext c) {
+        if (mined > 0 || breaker != null || platform != null) {
+            claimWaitActive = false;
+            return null;
+        }
+        boolean claimed = c.companion().ownerUuid() != null
+                && c.claimedBlockPositions(c.companion()).contains(pos);
+        if (!claimed) {
+            claimWaitActive = false;
+            return null;
+        }
+        claimWaitActive = true;
+        if (++claimWaitTicks > CLAIM_WAIT_TICKS) {
+            claimWaitActive = false;
+            summary = "another companion is already working on the block at " + coords();
+            return TaskStatus.FAILED;
+        }
+        return TaskStatus.RUNNING;
     }
 
     private TaskStatus begin(TaskContext c) {
@@ -378,10 +413,13 @@ public final class MineBlockAtTask implements Task {
         if (!veinEnabled || (!startBlock.is(BlockTags.ORES) && !startBlock.is(BlockTags.LOGS))) {
             return;
         }
+        Set<BlockPos> claimed = c.companion().ownerUuid() == null ? Set.of() : c.claimedBlockPositions(c.companion());
         List<Pos> seeds = new ArrayList<>(6);
         for (Direction side : Direction.values()) {
             BlockPos neighbour = broken.relative(side);
-            if (c.level().isLoaded(neighbour) && stillTarget(c.level().getBlockState(neighbour))) {
+            if (!claimed.contains(neighbour)
+                    && c.level().isLoaded(neighbour)
+                    && stillTarget(c.level().getBlockState(neighbour))) {
                 seeds.add(new Pos(neighbour.getX(), neighbour.getY(), neighbour.getZ()));
             }
         }
@@ -392,7 +430,9 @@ public final class MineBlockAtTask implements Task {
                 seeds,
                 (x, y, z) -> {
                     BlockPos cell = new BlockPos(x, y, z);
-                    return c.level().isLoaded(cell) && stillTarget(c.level().getBlockState(cell));
+                    return !claimed.contains(cell)
+                            && c.level().isLoaded(cell)
+                            && stillTarget(c.level().getBlockState(cell));
                 },
                 veinLimit - 1);
         for (Pos cell : cluster) {
@@ -462,6 +502,16 @@ public final class MineBlockAtTask implements Task {
                 c.companion().getName().getString(),
                 blockId(),
                 coords());
+    }
+
+    @Override
+    public int waitingTicks() {
+        return claimWaitActive ? claimWaitTicks : -1;
+    }
+
+    @Override
+    public int waitingLimitTicks() {
+        return claimWaitActive ? CLAIM_WAIT_TICKS : 0;
     }
 
     @Override

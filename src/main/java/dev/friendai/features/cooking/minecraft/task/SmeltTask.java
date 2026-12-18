@@ -338,6 +338,11 @@ public final class SmeltTask implements Task {
     }
 
     @Override
+    public List<BlockPos> workClaims() {
+        return craftTask != null ? craftTask.workClaims() : Task.super.workClaims();
+    }
+
+    @Override
     public List<DebugTarget> debugTargets() {
         if (craftTask != null) {
             return craftTask.debugTargets();

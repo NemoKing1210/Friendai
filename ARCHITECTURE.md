@@ -288,6 +288,13 @@ acceptance simulates the component-aware addition on a copy of the receiver's ba
 only the stacks it places in the world as drops, and the receiving companion picks those exact drops up through the
 ordinary pickup path. The throw and the receipt are reported separately.
 
+Live block work is coordinated without a second store: `Task.workClaims()` names the blocks a running or parked
+activation still intends to work on (a tree's surviving logs, a breaker's candidates, a farm step);
+`ExecutionCoordinator.workClaims()` aggregates them and `SiblingWorkClaims.claimedBySiblings` (reached through
+`TaskContext.claimedBlockPositions`) derives sibling claims in the same dimension from active and parked work plus
+live station leases, clearing them when the task stops, unloads or dies. Felling, mining and farming selection skip
+claimed targets and wait boundedly when every candidate is claimed.
+
 Animal leading tracks each leash attachment and its original lead. A blocked route or an animal that cannot
 catch up ends the task and releases only its own surviving attachments. Tying checks fence protection.
 A burning-entity target carries its UUID. Extinguishing checks that same living entity in the original

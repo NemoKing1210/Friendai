@@ -444,7 +444,17 @@ public final class GatheringTools implements FeatureToolContributor {
             }
             return new FellTreeSearchTask(matcher, origin, radius, limit, collect, treesOnly);
         }
-        return new FellTreeTask(found.get(0), logs, limit, collect);
+        Set<BlockPos> claimed =
+                c.ownerUuid() == null ? Set.of() : new dev.friendai.task.TaskContext(c, level).claimedBlockPositions(c);
+        List<TreeFinder.TreeInfo> free = claimed.isEmpty()
+                ? found
+                : found.stream()
+                        .filter(tree -> !FellTreeSearchTask.claimed(tree, claimed))
+                        .toList();
+        if (free.isEmpty()) {
+            return new FellTreeSearchTask(matcher, origin, radius, limit, collect, treesOnly);
+        }
+        return new FellTreeTask(free.get(0), logs, limit, collect);
     }
 
     /**

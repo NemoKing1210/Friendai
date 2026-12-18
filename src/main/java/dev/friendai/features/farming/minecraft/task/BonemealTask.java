@@ -144,8 +144,9 @@ public final class BonemealTask implements Task {
     }
 
     private @Nullable BlockPos nextGrowing(TaskContext c) {
+        Set<BlockPos> claimed = c.companion().ownerUuid() == null ? Set.of() : c.claimedBlockPositions(c.companion());
         if (target != null) {
-            return growing(c.level(), target) ? target : null;
+            return growing(c.level(), target) && !claimed.contains(target) ? target : null;
         }
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
@@ -157,7 +158,10 @@ public final class BonemealTask implements Task {
                 }
                 for (int dy = -2; dy <= 2; dy++) {
                     BlockPos pos = center.offset(dx, dy, dz).immutable();
-                    if (unreachable.contains(pos) || ripened.contains(pos) || !growing(c.level(), pos)) {
+                    if (unreachable.contains(pos)
+                            || ripened.contains(pos)
+                            || claimed.contains(pos)
+                            || !growing(c.level(), pos)) {
                         continue;
                     }
                     double distance = Vec3.atCenterOf(pos).distanceToSqr(at);

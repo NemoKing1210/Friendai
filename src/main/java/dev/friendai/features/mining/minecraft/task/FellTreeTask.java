@@ -197,6 +197,12 @@ public final class FellTreeTask implements Task {
         return verifiedProgress;
     }
 
+    /** The whole surviving footprint of this tree, so a sibling never starts felling or mining the same logs. */
+    @Override
+    public List<BlockPos> workClaims() {
+        return List.copyOf(remaining);
+    }
+
     /** Resume constructor used only by the checkpoint decoder. */
     FellTreeTask(
             TreeFinder.TreeInfo tree,
@@ -357,6 +363,13 @@ public final class FellTreeTask implements Task {
         if (usable.isEmpty()) {
             refuse("every log of the " + label + " tree at " + coords(tree.base()) + " is protected");
             return;
+        }
+        if (cutCount == 0 && c.companion().ownerUuid() != null) {
+            Set<BlockPos> claimed = c.claimedBlockPositions(c.companion());
+            if (usable.stream().anyMatch(claimed::contains)) {
+                refuse("another companion is already working on the " + label + " tree at " + coords(tree.base()));
+                return;
+            }
         }
         BlockPos feet = c.companion().blockPosition();
         int baseY = usable.stream().mapToInt(BlockPos::getY).min().orElse(feet.getY());

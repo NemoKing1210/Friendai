@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 
 /**
@@ -1083,6 +1084,11 @@ public final class BatchObtainTask implements Task {
     @Override
     public List<DebugTarget> debugTargets() {
         return current == null ? List.of() : current.debugTargets();
+    }
+
+    @Override
+    public List<BlockPos> workClaims() {
+        return current == null ? List.of() : current.workClaims();
     }
 
     @Override

@@ -12,6 +12,7 @@ import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BlockMatcher;
 import java.util.ArrayDeque;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -294,6 +295,11 @@ public final class FellLogsTask implements Task {
     @Override
     public long progressStamp() {
         return verifiedProgress;
+    }
+
+    @Override
+    public List<BlockPos> workClaims() {
+        return current == null ? List.of() : current.workClaims();
     }
 
     @Override

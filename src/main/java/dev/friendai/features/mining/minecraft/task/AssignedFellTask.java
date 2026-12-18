@@ -164,6 +164,11 @@ public final class AssignedFellTask implements Task {
     }
 
     @Override
+    public List<BlockPos> workClaims() {
+        return inner != null ? inner.workClaims() : List.copyOf(tree.logs());
+    }
+
+    @Override
     public int waitingTicks() {
         return inner == null ? -1 : inner.waitingTicks();
     }

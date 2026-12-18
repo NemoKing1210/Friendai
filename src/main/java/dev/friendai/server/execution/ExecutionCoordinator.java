@@ -52,6 +52,7 @@ import dev.friendai.task.plan.PlanEntry;
 import dev.friendai.task.plan.PlanStepFactory;
 import dev.friendai.task.plan.SequenceTask;
 import dev.friendai.task.plan.StepFactory;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,6 +61,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -645,6 +647,21 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     public Optional<Task> current() {
         return activeTasks.current();
+    }
+
+    /**
+     * Live block claims of every activation this runner holds — the current task and each parked one — so a held or
+     * frozen task keeps its target reserved until it finishes or is stopped. Empty when nothing claims a block.
+     */
+    public List<BlockPos> workClaims() {
+        List<BlockPos> claims = new ArrayList<>();
+        activeTasks.current().ifPresent(task -> claims.addAll(task.workClaims()));
+        for (ActiveTaskController.Parked entry : activeTasks.allParked()) {
+            if (entry.task() != null && entry.task().task() != null) {
+                claims.addAll(entry.task().task().workClaims());
+            }
+        }
+        return claims;
     }
     /** Current task context for adapters such as movement controllers that tick below the Task boundary. */
     public TaskContext activeTaskContext() {

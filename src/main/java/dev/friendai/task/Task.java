@@ -4,9 +4,11 @@ import dev.friendai.debug.DebugTarget;
 import dev.friendai.debug.WorkSet;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.features.places.PlaceCandidate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import net.minecraft.core.BlockPos;
 
 /** A long-running activity of the companion. {@code describe()} and {@code resultSummary()} are English, LLM-facing. */
 public interface Task {
@@ -50,6 +52,26 @@ public interface Task {
     /** Concrete block targets for the debug overlay while this task is running; empty when it has none. */
     default List<DebugTarget> debugTargets() {
         return List.of();
+    }
+
+    /**
+     * Block positions this task currently claims against sibling companions' work. The default maps the task's
+     * concrete debug targets, so existing tasks keep their live claims; a task whose planned work is richer than its
+     * current overlay target (a whole tree, a planned farm pass) overrides this with the positions it still intends
+     * to work on. Derived live, never persisted: the claim disappears with the task, stop, unload or death.
+     */
+    default List<BlockPos> workClaims() {
+        List<DebugTarget> targets = debugTargets();
+        if (targets.isEmpty()) {
+            return List.of();
+        }
+        List<BlockPos> claims = new ArrayList<>(targets.size());
+        for (DebugTarget target : targets) {
+            if (target != null) {
+                claims.add(new BlockPos(target.x(), target.y(), target.z()));
+            }
+        }
+        return claims;
     }
 
     /** Immutable, task-owned snapshot of its complete planned work, when the task exposes one. */

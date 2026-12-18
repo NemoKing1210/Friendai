@@ -128,33 +128,39 @@ public final class FellTreeSearchTask implements Task {
                         .filter(pos -> pos.distSqr(origin) <= (double) radius * radius)
                         .collect(java.util.stream.Collectors.toUnmodifiableSet());
         int searchLimit = remaining > 0 ? 64 : limit > 0 ? Math.min(256, limit + 8) : 16;
-        List<TreeFinder.TreeInfo> found = TreeFinder.findObserved(
+        List<TreeFinder.TreeInfo> observedTrees = TreeFinder.findObserved(
                         (ServerLevel) c.level(), origin, observed, observedLeaves, searchLimit, remaining <= 0)
                 .stream()
                 .filter(tree -> !treesOnly || tree.kind() != TreeFinder.Kind.LOG_STRUCTURE)
                 .toList();
+        int claimedSkipped = 0;
+        List<TreeFinder.TreeInfo> found = observedTrees;
         if (!found.isEmpty() && c.companion().ownerUuid() != null) {
             java.util.Set<BlockPos> claimed = c.claimedBlockPositions(c.companion());
             if (!claimed.isEmpty()) {
-                java.util.List<TreeFinder.TreeInfo> unclaimed = found.stream()
-                        .filter(tree -> !claimed.contains(tree.base())
-                                && tree.logs().stream().noneMatch(claimed::contains))
-                        .toList();
-                if (!unclaimed.isEmpty()) found = unclaimed;
+                found = found.stream().filter(tree -> !claimed(tree, claimed)).toList();
+                claimedSkipped = observedTrees.size() - found.size();
             }
         }
         if (found.isEmpty()) {
             if (timedOut) {
-                summary = (pending ? "observation incomplete; " : "") + "no " + logs.label()
-                        + " tree observed or remembered within " + radius
-                        + " blocks; use search_resource to search for it, or look_around for a visible exposure";
-                recordExhausted(c, 0, 0, 0, 0, 0);
+                if (claimedSkipped > 0) {
+                    summary = "no free " + logs.label() + " tree within " + radius + " blocks; " + claimedSkipped
+                            + (claimedSkipped == 1 ? " is" : " are") + " already being worked on by another companion";
+                } else {
+                    summary = (pending ? "observation incomplete; " : "") + "no " + logs.label()
+                            + " tree observed or remembered within " + radius
+                            + " blocks; use search_resource to search for it, or look_around for a visible exposure";
+                }
+                recordExhausted(c, observedTrees.size(), 0, 0, 0, 0);
                 return TaskStatus.FAILED;
             }
             c.observations()
                     .observer(c.companion())
                     .scheduleSweep(c.level().getServer().overworld().getGameTime());
-            summary = "looking for a " + logs.label() + " tree within " + radius + " blocks";
+            summary = claimedSkipped > 0
+                    ? "waiting for another companion to finish the " + logs.label() + " tree nearby"
+                    : "looking for a " + logs.label() + " tree within " + radius + " blocks";
             return TaskStatus.RUNNING;
         }
 
@@ -167,6 +173,12 @@ public final class FellTreeSearchTask implements Task {
         delegate.start(c);
         summary = delegate.describe();
         return TaskStatus.RUNNING;
+    }
+
+    /** Whether a tree overlaps any position a sibling has claimed. */
+    public static boolean claimed(TreeFinder.TreeInfo tree, java.util.Set<BlockPos> claimed) {
+        if (tree == null || claimed == null || claimed.isEmpty()) return false;
+        return claimed.contains(tree.base()) || tree.logs().stream().anyMatch(claimed::contains);
     }
 
     /** Ranks at most eight cheap observed groups, then expands and revalidates only the chosen group. */
@@ -210,6 +222,9 @@ public final class FellTreeSearchTask implements Task {
                     .findFirst()
                     .orElse(null);
             if (chosen == null || excluded(chosen.base())) continue;
+            if (c.companion().ownerUuid() != null && claimed(chosen, c.claimedBlockPositions(c.companion()))) {
+                continue;
+            }
             TreeCandidateRanker.Candidate checked = FellTreeTask.rankFacts(c, chosen, logs, collect);
             if (TreeCandidateRanker.rank(List.of(checked), remaining).isEmpty()) continue;
             selectedBase = chosen.base().immutable();
@@ -297,6 +312,11 @@ public final class FellTreeSearchTask implements Task {
     @Override
     public long progressStamp() {
         return delegate == null ? ProgressWatch.UNKNOWN : delegate.progressStamp();
+    }
+
+    @Override
+    public List<BlockPos> workClaims() {
+        return delegate == null ? List.of() : delegate.workClaims();
     }
 
     @Override

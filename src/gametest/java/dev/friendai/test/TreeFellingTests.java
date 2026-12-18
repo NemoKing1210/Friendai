@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.log.TaskLogEvent;
@@ -22,6 +23,7 @@ import dev.friendai.server.agent.perception.PerceptionContext;
 import dev.friendai.server.agent.tools.FriendaiTools;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
+import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.world.block.BlockMatcher;
 import java.util.ArrayList;
@@ -38,6 +40,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Tree recognition and felling. The world is shared and tests run in parallel, so each test uses its own wood types
@@ -724,6 +727,158 @@ public class TreeFellingTests {
 
     private static String what(BlockPos pos) {
         return pos.getX() + " " + pos.getY() + " " + pos.getZ();
+    }
+
+    /**
+     * Two companions that both see the same nearest tree must split the work: the first claims that tree and the
+     * second chooses the other one instead of walking to the same trunk.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void twoCompanionsChooseDifferentTreesWhenBothSeeTheSameNearestOne(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 5; y++) {
+            h.setBlock(new BlockPos(3, y, 3), Blocks.OAK_LOG);
+            h.setBlock(new BlockPos(12, y, 12), Blocks.OAK_LOG);
+        }
+        leaf(h, 2, 5, 3);
+        leaf(h, 4, 5, 3);
+        leaf(h, 3, 5, 2);
+        leaf(h, 3, 5, 4);
+        leaf(h, 11, 5, 12);
+        leaf(h, 13, 5, 12);
+        leaf(h, 12, 5, 11);
+        leaf(h, 12, 5, 13);
+        var owner = GameTestSupport.onlinePlayer(h, "tree-pair", 7, 2, 8, true);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner.player());
+        CompanionEntity second =
+                manager.create(owner.player(), "SecondFeller").body().orElseThrow();
+        Vec3 firstAt = h.absoluteVec(new Vec3(4.5, 2, 4.5));
+        Vec3 secondAt = h.absoluteVec(new Vec3(5.5, 2, 4.5));
+        first.teleportTo(firstAt.x, firstAt.y, firstAt.z);
+        second.teleportTo(secondAt.x, secondAt.y, secondAt.z);
+        BlockPos firstBase = h.absolutePos(new BlockPos(3, 2, 3));
+        BlockPos secondBase = h.absolutePos(new BlockPos(12, 2, 12));
+        for (CompanionEntity body : List.of(first, second)) {
+            h.assertTrue(GameTestSupport.observeVisible(h, body, firstBase), "near tree visible to " + body);
+            h.assertTrue(GameTestSupport.observeVisible(h, body, secondBase), "far tree visible to " + body);
+        }
+        Caller caller = new Caller(owner.id(), owner.player().getName().getString(), AccessLevel.OWNER);
+        ToolResult firstStarted = run(tools(first), caller, "fell_tree", "{\"radius\":16}");
+        h.assertTrue(!firstStarted.error(), firstStarted.content());
+        ToolResult secondStarted = run(tools(second), caller, "fell_tree", "{\"radius\":16}");
+        h.assertTrue(!secondStarted.error(), secondStarted.content());
+        String firstTask = first.executionCoordinator().current().orElseThrow().describe();
+        String secondTask =
+                second.executionCoordinator().current().orElseThrow().describe();
+        boolean firstTookNear = firstTask.contains(what(firstBase));
+        boolean secondTookNear = secondTask.contains(what(firstBase));
+        boolean firstTookFar = firstTask.contains(what(secondBase));
+        boolean secondTookFar = secondTask.contains(what(secondBase));
+        h.assertTrue(
+                (firstTookNear && secondTookFar) || (firstTookFar && secondTookNear),
+                "the companions must choose different trees: " + firstTask + " / " + secondTask);
+        h.succeed();
+    }
+
+    /** A tree being felled is claimed as a whole, and the claim leaves with the felling. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aFellingClaimsItsLogsAndLeavesThemWhenStopped(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 5; y++) {
+            h.setBlock(new BlockPos(8, y, 8), Blocks.OAK_LOG);
+        }
+        leaf(h, 7, 5, 8);
+        leaf(h, 9, 5, 8);
+        leaf(h, 8, 5, 7);
+        leaf(h, 8, 5, 9);
+        var owner = GameTestSupport.onlinePlayer(h, "tree-claim", 7, 2, 4, true);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner.player());
+        CompanionEntity second =
+                manager.create(owner.player(), "SecondFellerClaim").body().orElseThrow();
+        BlockPos base = h.absolutePos(new BlockPos(8, 2, 8));
+        for (CompanionEntity body : List.of(first, second)) {
+            h.assertTrue(GameTestSupport.observeVisible(h, body, base), "tree visible to " + body);
+        }
+        Caller caller = new Caller(owner.id(), owner.player().getName().getString(), AccessLevel.OWNER);
+        ToolResult started = run(tools(first), caller, "fell_tree", "{\"radius\":16}");
+        h.assertTrue(!started.error(), started.content());
+        var claims = new TaskContext(second, h.getLevel()).claimedBlockPositions(second);
+        for (int y = 2; y <= 5; y++) {
+            BlockPos log = h.absolutePos(new BlockPos(8, y, 8));
+            h.assertTrue(claims.contains(log), "a feller must claim its log at " + log);
+        }
+        ToolResult secondStarted = run(tools(second), caller, "fell_tree", "{\"radius\":16}");
+        h.assertTrue(!secondStarted.error(), secondStarted.content());
+        List<BlockPos> secondClaims =
+                second.executionCoordinator().current().orElseThrow().workClaims();
+        for (int y = 2; y <= 5; y++) {
+            BlockPos log = h.absolutePos(new BlockPos(8, y, 8));
+            h.assertFalse(secondClaims.contains(log), "the second companion must not claim the same tree");
+        }
+        first.executionCoordinator().stop("test over");
+        h.assertTrue(
+                new TaskContext(second, h.getLevel())
+                        .claimedBlockPositions(second)
+                        .isEmpty(),
+                "stopping the felling releases its claimed logs");
+        h.succeed();
+    }
+
+    /**
+     * The "gather wood" path: two companions running the log-gathering task must claim different trees through the
+     * search and felling wrappers instead of both felling the nearest one.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void twoLogGatherersChooseDifferentTrees(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 5; y++) {
+            h.setBlock(new BlockPos(3, y, 3), Blocks.OAK_LOG);
+            h.setBlock(new BlockPos(12, y, 12), Blocks.OAK_LOG);
+        }
+        leaf(h, 2, 5, 3);
+        leaf(h, 4, 5, 3);
+        leaf(h, 3, 5, 2);
+        leaf(h, 3, 5, 4);
+        leaf(h, 11, 5, 12);
+        leaf(h, 13, 5, 12);
+        leaf(h, 12, 5, 11);
+        leaf(h, 12, 5, 13);
+        var owner = GameTestSupport.onlinePlayer(h, "log-pair", 7, 2, 8, true);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner.player());
+        CompanionEntity second =
+                manager.create(owner.player(), "SecondLogger").body().orElseThrow();
+        Vec3 at = h.absoluteVec(new Vec3(4.5, 2, 4.5));
+        first.teleportTo(at.x, at.y, at.z);
+        second.teleportTo(at.x, at.y, at.z);
+        BlockPos firstBase = h.absolutePos(new BlockPos(3, 2, 3));
+        BlockPos secondBase = h.absolutePos(new BlockPos(12, 2, 12));
+        for (CompanionEntity body : List.of(first, second)) {
+            h.assertTrue(GameTestSupport.observeVisible(h, body, firstBase), "near tree visible to " + body);
+            h.assertTrue(GameTestSupport.observeVisible(h, body, secondBase), "far tree visible to " + body);
+        }
+        first.executionCoordinator().start(new FellLogsTask(oak(), 4, 16, false), "obtain_logs");
+        first.executionCoordinator().tick();
+        first.executionCoordinator().tick();
+        second.executionCoordinator().start(new FellLogsTask(oak(), 4, 16, false), "obtain_logs");
+        second.executionCoordinator().tick();
+        second.executionCoordinator().tick();
+        List<BlockPos> firstClaims =
+                first.executionCoordinator().current().orElseThrow().workClaims();
+        List<BlockPos> secondClaims =
+                second.executionCoordinator().current().orElseThrow().workClaims();
+        h.assertFalse(firstClaims.isEmpty(), "the first gatherer claims its chosen tree");
+        h.assertFalse(secondClaims.isEmpty(), "the second gatherer claims its chosen tree");
+        for (BlockPos claimed : secondClaims) {
+            h.assertFalse(
+                    firstClaims.contains(claimed), "the two log gatherers must not claim the same log: " + claimed);
+        }
+        boolean firstTookFirst = firstClaims.contains(firstBase);
+        boolean secondTookFirst = secondClaims.contains(firstBase);
+        h.assertFalse(firstTookFirst == secondTookFirst, "they must pick different trees");
+        h.succeed();
     }
 
     /** A reserved target is felled exactly, never a nearer tree of the same wood. */

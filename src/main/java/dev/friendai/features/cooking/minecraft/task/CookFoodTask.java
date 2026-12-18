@@ -13,6 +13,7 @@ import dev.friendai.task.TaskStatus;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
@@ -74,6 +75,11 @@ public final class CookFoodTask implements Task {
     @Override
     public List<DebugTarget> debugTargets() {
         return current == null ? List.of() : current.debugTargets();
+    }
+
+    @Override
+    public List<BlockPos> workClaims() {
+        return current == null ? List.of() : current.workClaims();
     }
 
     @Override

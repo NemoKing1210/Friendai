@@ -140,6 +140,11 @@ public final class FarmTask implements Task {
     }
 
     @Override
+    public java.util.List<BlockPos> workClaims() {
+        return pass == null ? java.util.List.of() : pass.workClaims();
+    }
+
+    @Override
     public java.util.List<WorkSet> debugWorkSets() {
         return pass == null ? java.util.List.of() : pass.debugWorkSets();
     }

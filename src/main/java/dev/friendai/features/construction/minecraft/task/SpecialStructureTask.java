@@ -101,6 +101,15 @@ public final class SpecialStructureTask implements Task {
         if (child != null) {
             return child.debugTargets();
         }
+        return pendingDebugTargets();
+    }
+
+    @Override
+    public List<BlockPos> workClaims() {
+        return child != null ? child.workClaims() : Task.super.workClaims();
+    }
+
+    private List<DebugTarget> pendingDebugTargets() {
         StructureStep step = steps.peek();
         if (!(step instanceof StructureStep.Finish finish)) {
             return List.of();

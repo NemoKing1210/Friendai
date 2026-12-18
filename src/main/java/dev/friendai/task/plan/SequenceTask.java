@@ -9,6 +9,7 @@ import dev.friendai.task.TaskStatus;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntSupplier;
+import net.minecraft.core.BlockPos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -181,6 +182,11 @@ public final class SequenceTask implements Task {
     @Override
     public List<DebugTarget> debugTargets() {
         return active == null ? List.of() : active.debugTargets();
+    }
+
+    @Override
+    public List<BlockPos> workClaims() {
+        return active == null ? List.of() : active.workClaims();
     }
 
     @Override

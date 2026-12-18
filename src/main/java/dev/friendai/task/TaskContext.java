@@ -347,9 +347,9 @@ public record TaskContext(
         return runtime().coordination();
     }
 
-    /** Block positions a loaded sibling currently targets; kept off the server type in feature signatures. */
+    /** Block positions loaded siblings currently claim in this dimension; kept off the server type in feature signatures. */
     public java.util.Set<net.minecraft.core.BlockPos> claimedBlockPositions(CompanionEntity self) {
-        return runtime().coordination().claimedBlockPositions(self);
+        return dev.friendai.server.agent.coordination.SiblingWorkClaims.claimedBySiblings(self);
     }
 
     public SearchHintStore searchHints() {
