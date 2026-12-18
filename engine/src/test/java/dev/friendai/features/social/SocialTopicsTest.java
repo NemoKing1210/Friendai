@@ -4,9 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.agent.coordination.TeamAssignment;
+import dev.friendai.agent.goal.Goal;
+import dev.friendai.agent.goal.GoalStatus;
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.features.memory.Category;
 import dev.friendai.features.memory.Fact;
 import dev.friendai.features.memory.Subject;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -61,6 +66,91 @@ class SocialTopicsTest {
         assertEquals(List.of(), SocialTopics.fromFacts(null, OWNER));
         assertTrue(SocialTopics.fromFacts(List.of(fact(9, Category.PREFERENCE, "  ", OWNER)), OWNER)
                 .isEmpty());
+    }
+
+    @Test
+    void crewTopicsUseOnlyVerifiedSharedWorkAndFinishedGoals() {
+        CompanionId worker = CompanionId.create();
+        TeamAssignment.Outcome verified = new TeamAssignment.Outcome(
+                new TeamAssignment.AssignmentRef(UUID.randomUUID(), worker, 1L),
+                "minecraft:oak_log",
+                8,
+                8,
+                false,
+                TaskWorkResult.Evidence.PICKED_UP,
+                "");
+        TeamAssignment.Outcome unverified = new TeamAssignment.Outcome(
+                new TeamAssignment.AssignmentRef(UUID.randomUUID(), worker, 2L), "minecraft:cobblestone", 12, 0, true);
+        TeamAssignment.Outcome partial = new TeamAssignment.Outcome(
+                new TeamAssignment.AssignmentRef(UUID.randomUUID(), worker, 3L),
+                "minecraft:oak_log",
+                8,
+                3,
+                false,
+                TaskWorkResult.Evidence.CARRIED,
+                "");
+
+        List<TopicCandidate> topics = CrewTopics.fromTeamOutcomes(List.of(verified, unverified, partial));
+
+        assertEquals(2, topics.size(), "only measured receipts become topics");
+        assertEquals("crew:team:" + verified.ref().assignmentId(), topics.get(0).id());
+        assertEquals(
+                "Our team finished some work together: 8 oak log gathered.",
+                topics.get(0).text());
+        assertEquals(
+                "Our team finished some work together: 3 oak log gathered so far.",
+                topics.get(1).text());
+        assertTrue(topics.stream().noneMatch(t -> t.text().contains("cobblestone")));
+
+        Goal done = new Goal(
+                1L,
+                "build a shared shelter",
+                List.of(),
+                GoalStatus.DONE,
+                0,
+                0,
+                List.of(),
+                0,
+                false,
+                0,
+                "",
+                List.of(),
+                null,
+                null);
+        Goal active = new Goal(
+                2L,
+                "unfinished secret plan",
+                List.of(),
+                GoalStatus.ACTIVE,
+                0,
+                0,
+                List.of(),
+                0,
+                true,
+                0,
+                "",
+                List.of(),
+                null,
+                null);
+        Goal abandoned = new Goal(
+                3L,
+                "abandoned idea",
+                List.of(),
+                GoalStatus.ABANDONED,
+                0,
+                0,
+                List.of(),
+                0,
+                true,
+                0,
+                "",
+                List.of(),
+                null,
+                null);
+        List<TopicCandidate> goals = CrewTopics.fromFinishedGoals(List.of(done, active, abandoned));
+        assertEquals(1, goals.size());
+        assertEquals("crew:goal:1", goals.get(0).id());
+        assertTrue(goals.get(0).text().contains("build a shared shelter"));
     }
 
     @Test

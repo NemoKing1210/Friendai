@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Teammate conversations now draw on work the crew really finished together and goals the world confirmed, so companions can mention a completed shared job or discovery without inventing an unfinished plan or repeating the same story.
 - Two idle companions can now have a short local conversation while a third keeps working, during a free-time lull, or while you are away when offline autonomy is allowed; hungry, hurt, busy or threatened companions stay out of it and the social switches still bound it.
 - Companions now take turns starting unprompted conversations and rotate between nearby available teammates, so one close pair no longer dominates and a third idle companion also gets a chance to join within the same owner-wide pace.
 - A companion that a teammate speaks to now briefly turns toward the speaker when idle, so the owner can see who is listening, while a working or threatened companion keeps its task and bystanders do not react.

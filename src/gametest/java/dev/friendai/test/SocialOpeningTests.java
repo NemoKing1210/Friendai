@@ -799,6 +799,75 @@ public class SocialOpeningTests {
         return false;
     }
 
+    /** A teammate opening uses a verified completed job and never an unverified active goal, and says it once. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void teammateTopicsAreGroundedInVerifiedSharedWork(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "social-grounded", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        var board = runtime.goals().board(owner.getUUID());
+        h.assertTrue(
+                board.set(
+                                "unfinished secret plan",
+                                java.util.List.of(),
+                                false,
+                                h.getLevel().getGameTime())
+                        .ok(),
+                "the active goal is recorded");
+        var done = board.set(
+                "build a shared shelter",
+                java.util.List.of(),
+                true,
+                h.getLevel().getGameTime());
+        h.assertTrue(done.ok(), "the finished goal is recorded");
+        h.assertTrue(board.finish(done.value().id(), true, "done").ok(), "the goal is proved done");
+        runtime.goals().save(owner.getUUID());
+        var manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.create(owner, "GroundOne").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "GroundTwo").body().orElseThrow();
+        Script ownerScript = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), ownerScript);
+        Script firstScript = new Script();
+        Script secondScript = new Script();
+        runtime.sessions().setGatewayOverride(first.companionId().orElseThrow(), firstScript);
+        runtime.sessions().setGatewayOverride(second.companionId().orElseThrow(), secondScript);
+        long[] clock = {1_000};
+        int[] pumps = {0};
+        h.succeedWhen(() -> {
+            if (h.getTick() % 5 == 0 && pumps[0] < 4) {
+                clock[0] += 3_200;
+                runtime.socialDirector().tickOpeningsFor(owner.getUUID(), runtime, clock[0]);
+                pumps[0]++;
+                return;
+            }
+            if (pumps[0] < 4) return;
+            java.util.List<String> teammateLines = new java.util.ArrayList<>();
+            for (Script script : java.util.List.of(firstScript, secondScript)) {
+                synchronized (script.requests) {
+                    for (Message message : script.requests.stream()
+                            .flatMap(java.util.List::stream)
+                            .toList()) {
+                        String text = message.text();
+                        if (text != null && text.contains("[event] a chance to talk to teammate ")) {
+                            teammateLines.add(text);
+                        }
+                    }
+                }
+            }
+            long grounded = teammateLines.stream()
+                    .filter(line -> line.contains("build a shared shelter"))
+                    .count();
+            long unverified = teammateLines.stream()
+                    .filter(line -> line.contains("unfinished secret plan"))
+                    .count();
+            h.assertTrue(grounded >= 1, "the verified shared job grounds a teammate line: " + teammateLines);
+            h.assertValueEqual(grounded, 1L, "the same shared story is told only once: " + teammateLines);
+            h.assertValueEqual(unverified, 0L, "an unfinished goal is never claimed as done: " + teammateLines);
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void aFreshRussianOwnerGetsNoInventedMemory(GameTestHelper h) {
         GameTestSupport.platform(h, 12);

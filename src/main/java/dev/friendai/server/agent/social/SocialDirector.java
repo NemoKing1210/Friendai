@@ -6,6 +6,7 @@ import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.memory.Subject;
 import dev.friendai.features.social.ConversationCadence;
+import dev.friendai.features.social.CrewTopics;
 import dev.friendai.features.social.SocialActivity;
 import dev.friendai.features.social.SocialMemoryRepository;
 import dev.friendai.features.social.SocialMemorySave;
@@ -287,7 +288,7 @@ public final class SocialDirector {
                     ? idleListener(pace, runtime, companion, player, companions, hearing, (int) now)
                     : null;
             boolean mayAsk = listener != null || pace.mayAskQuestion();
-            TopicCandidate topic = nextTopic(runtime, owner, mayAsk, listener == null);
+            TopicCandidate topic = nextTopic(runtime, owner, mayAsk, true, listener != null);
             if (topic == null) {
                 continue;
             }
@@ -346,7 +347,7 @@ public final class SocialDirector {
         if (listener == null) {
             return false;
         }
-        TopicCandidate topic = nextTopic(runtime, owner, pace.mayAskQuestion(), false);
+        TopicCandidate topic = nextTopic(runtime, owner, pace.mayAskQuestion(), true, true);
         if (topic == null) {
             return false;
         }
@@ -537,13 +538,14 @@ public final class SocialDirector {
      * The next subject to raise: a grounded fact the ring has not used, else a neutral question from the bank. The
      * identity is committed by the caller only when the event is actually posted; choosing alone changes nothing.
      */
-    private TopicCandidate nextTopic(ServerRuntime runtime, UUID owner, boolean allowQuestion, boolean allowGrounded) {
+    private TopicCandidate nextTopic(
+            ServerRuntime runtime, UUID owner, boolean allowQuestion, boolean allowGrounded, boolean teammate) {
         String language = runtime.memory().book(owner).ownerLanguage(owner).orElse(null);
         TopicRing ring = topicRing(owner);
         TopicTaste learned = tasteOf(owner);
         if (allowGrounded) {
             List<TopicCandidate> grounded =
-                    TopicCandidates.allowed(groundedTopics(runtime, owner), ring, language, allowQuestion);
+                    TopicCandidates.allowed(groundedTopics(runtime, owner, teammate), ring, language, allowQuestion);
             if (!grounded.isEmpty()) {
                 return preferTaste(grounded, learned);
             }
@@ -556,9 +558,18 @@ public final class SocialDirector {
         return neutral.isEmpty() ? null : preferTaste(neutral, learned);
     }
 
-    /** The owner's own durable statements about themselves, each rendered with its source named. */
-    private List<TopicCandidate> groundedTopics(ServerRuntime runtime, UUID owner) {
-        return SocialTopics.fromFacts(runtime.memory().book(owner).facts(new Subject.Player(owner)), owner);
+    /**
+     * Grounded topics for the addressee: an owner-facing line may refer to the owner's own statements, while a
+     * teammate conversation is grounded only in the crew's verified shared results and completed goals.
+     */
+    private List<TopicCandidate> groundedTopics(ServerRuntime runtime, UUID owner, boolean teammate) {
+        if (!teammate) {
+            return SocialTopics.fromFacts(runtime.memory().book(owner).facts(new Subject.Player(owner)), owner);
+        }
+        List<TopicCandidate> crew = new ArrayList<>();
+        crew.addAll(CrewTopics.fromTeamOutcomes(runtime.coordination().teamOutcomes(owner)));
+        crew.addAll(CrewTopics.fromFinishedGoals(runtime.goals().board(owner).finished()));
+        return List.copyOf(crew);
     }
 
     /** The candidate the owner answered before, if one is among the allowed ones; otherwise the first. */

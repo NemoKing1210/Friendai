@@ -377,7 +377,9 @@ While an owner job, free-time shift, distant owner or permitted offline absence 
 two safe idle companions of the same owner may still exchange one short local teammate opening under the same
 cadence: a working, hungry, hurt, held, sleeping, travelling or threatened body is never chosen, and offline exchange
 still requires `autonomy.whileOffline` and routine speech. Speakers and teammate partners rotate by least recent
-participation with distance and stable identity breaking ties. The chosen
+participation with distance and stable identity breaking ties. A teammate opening is grounded in verified crew receipts
+and `GoalStatus.DONE` goals through `CrewTopics`; active, blocked or abandoned goals and owner-only statements never
+become crew topics, and the shared topic ring consumes each grounded story once. The chosen
 identity is committed only when the event is actually posted. Both the ring and the taste learned from answers live in
 the owner's versioned `SocialMemorySave` record (`infrastructure/persistence/social/SocialMemoryStore`), loaded on first
 use and saved whenever they change, so a restart neither repeats a subject nor forgets a preference.
