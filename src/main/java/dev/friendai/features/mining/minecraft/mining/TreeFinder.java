@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,10 @@ public final class TreeFinder {
     private static final int STUMP_FOOTPRINT = 4;
     /** How far from a log a leaf block still counts as part of its tree. */
     private static final int LEAF_REACH = 2;
+    /** Bounds for pulling leaf-separated or diagonal same-type logs into one tree. */
+    private static final int MAX_CANOPY_LEAVES = 256;
+
+    private static final int MAX_CANOPY_LEAF_DEPTH = 2;
 
     private TreeFinder() {}
 
@@ -197,6 +202,48 @@ public final class TreeFinder {
         for (TreeCell cell : TrunkExpansion.expand(cells, world, MAX_SCANNED_LOGS)) {
             grown.add(new BlockPos(cell.x(), cell.y(), cell.z()));
         }
+        if (!grown.isEmpty()) {
+            Set<BlockPos> nearby = new LinkedHashSet<>(grown);
+            int minX = grown.stream().mapToInt(BlockPos::getX).min().orElse(0) - LEAF_REACH - 1;
+            int maxX = grown.stream().mapToInt(BlockPos::getX).max().orElse(0) + LEAF_REACH + 1;
+            int minY = grown.stream().mapToInt(BlockPos::getY).min().orElse(0) - LEAF_REACH - 1;
+            int maxY = grown.stream().mapToInt(BlockPos::getY).max().orElse(0) + LEAF_REACH + 1;
+            int minZ = grown.stream().mapToInt(BlockPos::getZ).min().orElse(0) - LEAF_REACH - 1;
+            int maxZ = grown.stream().mapToInt(BlockPos::getZ).max().orElse(0) + LEAF_REACH + 1;
+            for (BlockPos pos : grown) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            if (dx == 0 && dy == 0 && dz == 0) continue;
+                            BlockPos next = pos.offset(dx, dy, dz);
+                            if (next.getX() < minX
+                                    || next.getX() > maxX
+                                    || next.getY() < minY
+                                    || next.getY() > maxY
+                                    || next.getZ() < minZ
+                                    || next.getZ() > maxZ) continue;
+                            if (world.isLoaded(next.getX(), next.getY(), next.getZ())
+                                    && world.isLog(next.getX(), next.getY(), next.getZ())) nearby.add(next);
+                        }
+                    }
+                }
+            }
+            includeCanopyLogs(level, grown.iterator().next(), grown, nearby, new LinkedHashSet<>(grown));
+            // Also flood any newly included branch logs through the same loaded log cells.
+            ArrayDeque<BlockPos> queue = new ArrayDeque<>(grown);
+            while (!queue.isEmpty()) {
+                BlockPos pos = queue.poll();
+                for (Direction side : Direction.values()) {
+                    BlockPos next = pos.relative(side);
+                    if (nearby.contains(next)
+                            && grown.add(next)
+                            && level.hasChunkAt(next)
+                            && world.isLog(next.getX(), next.getY(), next.getZ())) {
+                        queue.add(next);
+                    }
+                }
+            }
+        }
         return grown;
     }
 
@@ -306,6 +353,24 @@ public final class TreeFinder {
                 }
             }
         }
+        if (extendDown && !cluster.isEmpty()) {
+            Set<BlockPos> before = Set.copyOf(cluster);
+            includeCanopyLogs(level, start, cluster, scanned, seen);
+            if (!before.equals(cluster)) {
+                ArrayDeque<BlockPos> added = new ArrayDeque<>();
+                for (BlockPos pos : cluster) if (!before.contains(pos)) added.add(pos);
+                while (!added.isEmpty()) {
+                    BlockPos pos = added.poll();
+                    for (Direction side : Direction.values()) {
+                        BlockPos next = pos.relative(side);
+                        if (scanned.contains(next) && seen.add(next) && isLog.test(level.getBlockState(next))) {
+                            cluster.add(next);
+                            added.add(next);
+                        }
+                    }
+                }
+            }
+        }
         if (!extendDown) return cluster;
         // The window may cut the trunk off above its foot: walk down from every column's lowest log.
         Map<Long, BlockPos> lowest = new HashMap<>();
@@ -324,6 +389,79 @@ public final class TreeFinder {
             }
         }
         return cluster;
+    }
+
+    /**
+     * Adds same-type logs attached diagonally to the trunk or through a short run of leaves, keeping separate
+     * trunked trees out: a candidate with another same-type log directly below is a trunk, not a side branch.
+     */
+    private static void includeCanopyLogs(
+            ServerLevel level, BlockPos seed, Set<BlockPos> cluster, Set<BlockPos> scanned, Set<BlockPos> seen) {
+        BlockState type = level.getBlockState(seed);
+        if (!type.is(BlockTags.LOGS)) return;
+        for (BlockPos pos : new ArrayList<>(cluster)) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        if (dx == 0 && dy == 0 && dz == 0) continue;
+                        BlockPos next = pos.offset(dx, dy, dz);
+                        if (scanned.contains(next)
+                                && !seen.contains(next)
+                                && sameLog(level, next, type)
+                                && !hasLogBelow(level, next, type)) {
+                            cluster.add(next);
+                            seen.add(next);
+                        }
+                    }
+                }
+            }
+        }
+        ArrayDeque<BlockPos> leaves = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>();
+        for (BlockPos pos : new ArrayList<>(cluster)) {
+            for (Direction side : Direction.values()) {
+                BlockPos next = pos.relative(side);
+                if (level.hasChunkAt(next) && level.getBlockState(next).is(BlockTags.LEAVES)) {
+                    leaves.add(next);
+                }
+            }
+        }
+        Map<BlockPos, Integer> depth = new HashMap<>();
+        for (BlockPos leaf : leaves) depth.put(leaf, 0);
+        while (!leaves.isEmpty() && visited.size() < MAX_CANOPY_LEAVES) {
+            BlockPos leaf = leaves.poll();
+            int at = depth.getOrDefault(leaf, 0);
+            if (!visited.add(leaf) || !level.hasChunkAt(leaf)) continue;
+            BlockState state = level.getBlockState(leaf);
+            if (!state.is(BlockTags.LEAVES)) continue;
+            for (Direction side : Direction.values()) {
+                BlockPos next = leaf.relative(side);
+                if (scanned.contains(next)
+                        && !seen.contains(next)
+                        && sameLog(level, next, type)
+                        && !hasLogBelow(level, next, type)) {
+                    cluster.add(next);
+                    seen.add(next);
+                }
+                if (at < MAX_CANOPY_LEAF_DEPTH
+                        && !visited.contains(next)
+                        && level.hasChunkAt(next)
+                        && level.getBlockState(next).is(BlockTags.LEAVES)) {
+                    depth.putIfAbsent(next, at + 1);
+                    leaves.add(next);
+                }
+            }
+        }
+    }
+
+    private static boolean sameLog(ServerLevel level, BlockPos pos, BlockState type) {
+        if (!level.hasChunkAt(pos)) return false;
+        BlockState state = level.getBlockState(pos);
+        return state.getBlock() == type.getBlock() && state.getDestroySpeed(level, pos) >= 0;
+    }
+
+    private static boolean hasLogBelow(ServerLevel level, BlockPos pos, BlockState type) {
+        return sameLog(level, pos.below(), type);
     }
 
     private static TreeInfo describe(ServerLevel level, BlockPos origin, Set<BlockPos> cluster) {

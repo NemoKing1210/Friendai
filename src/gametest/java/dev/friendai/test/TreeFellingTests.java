@@ -1615,6 +1615,44 @@ public class TreeFellingTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 6000)
+    public void aBranchSeparatedByLeavesBelongsToItsTreeAndIsFelled(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 180, 16);
+        List<BlockPos> logs = new java.util.ArrayList<>();
+        for (int y = 181; y <= 189; y++) {
+            h.setBlock(new BlockPos(8, y, 8), Blocks.OAK_LOG);
+            logs.add(new BlockPos(8, y, 8));
+        }
+        h.setBlock(
+                new BlockPos(7, 186, 8), Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
+        for (int x = 6; x >= 5; x--) {
+            h.setBlock(new BlockPos(x, 186, 8), Blocks.OAK_LOG);
+            logs.add(new BlockPos(x, 186, 8));
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 181, 2);
+        c.inventory().addItem(new ItemStack(Items.DIRT, 32));
+        c.inventory().addItem(new ItemStack(Items.IRON_AXE));
+        var found = TreeFinder.find(h.getLevel(), h.absolutePos(new BlockPos(8, 181, 8)), 16, 16, 32, oak(), 4, true);
+        var tree = found.stream()
+                .filter(t -> t.logs().contains(h.absolutePos(new BlockPos(8, 181, 8))))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no tree at the trunk, found " + found + " base "
+                        + h.absolutePos(new BlockPos(8, 181, 8)) + " block "
+                        + h.getLevel().getBlockState(h.absolutePos(new BlockPos(8, 181, 8)))));
+        h.assertTrue(
+                tree.logs().contains(h.absolutePos(new BlockPos(5, 186, 8))),
+                "the leaf-separated branch belongs to the tree: " + tree.logs());
+        Result result = new Result();
+        ExecutionCoordinator runner = start(c, result, new FellTreeTask(tree, oak(), 0, true), 400);
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            for (BlockPos p : logs) {
+                h.assertTrue(h.getBlockState(p).isAir(), "log left at " + p + "; " + result.summary);
+            }
+        });
+    }
+
     private static TreeFinder.TreeInfo info(GameTestHelper h, List<BlockPos> logs, String type, int height) {
         List<BlockPos> absolute = logs.stream().map(h::absolutePos).toList();
         return new TreeFinder.TreeInfo(
