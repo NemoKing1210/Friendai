@@ -60,6 +60,26 @@ class TickSearchBudgetTest {
     }
 
     @Test
+    void snapshotCountsMinimumAndExhaustedGrantsAndActualUse() {
+        TickSearchBudget budget = new TickSearchBudget();
+        FakeClock clock = new FakeClock();
+        long first = budget.open(10, 1_000_000L, clock::get);
+        clock.advance(5_000_000L);
+        long second = budget.open(10, 1_000_000L, clock::get);
+        budget.spent(300_000L);
+        TickSearchBudget.Snapshot snapshot = budget.snapshot();
+        assertEquals(TickSearchBudget.MINIMUM_NANOS, second);
+        assertEquals(2, snapshot.callers());
+        assertEquals(first + second, snapshot.grantedNanos());
+        assertEquals(300_000L, snapshot.spentNanos());
+        assertTrue(snapshot.exhaustedGrants() >= 1);
+        assertTrue(snapshot.minimumGrants() >= 1);
+        budget.reset();
+        assertEquals(0L, budget.snapshot().grantedNanos());
+        assertEquals(0L, budget.snapshot().spentNanos());
+    }
+
+    @Test
     void resetForgetsTheSliceEvenInsideTheSameTick() {
         TickSearchBudget budget = new TickSearchBudget();
         FakeClock clock = new FakeClock();

@@ -19,9 +19,28 @@ public final class TickSearchBudget {
      */
     public static final long MINIMUM_NANOS = 250_000L;
 
+    /** Bounded cumulative counters for one ledger window; reset clears them with the slice. */
+    public record Snapshot(
+            long tick,
+            int callers,
+            long grantedNanos,
+            long spentNanos,
+            long remainingNanos,
+            int minimumGrants,
+            int exhaustedGrants,
+            long overrunNanos) {}
+
     private long tick = Long.MIN_VALUE;
     private long deadline;
     private int callers;
+    private long grantedNanos;
+    private long spentNanos;
+    private long tickGrantedNanos;
+    private long tickSpentNanos;
+    private int minimumGrants;
+    private int exhaustedGrants;
+    private int totalCallers;
+    private long lastNow;
 
     /**
      * Opens one tick: the first call of a tick starts a fresh slice, and a repeated call in the same tick, by the
@@ -34,15 +53,45 @@ public final class TickSearchBudget {
      */
     public long open(long tickId, long nanosBudget, LongSupplier nanoClock) {
         long now = nanoClock.getAsLong();
+        lastNow = now;
         if (tickId != tick) {
             tick = tickId;
             callers = 0;
+            tickGrantedNanos = 0L;
+            tickSpentNanos = 0L;
             deadline = now + Math.max(0L, nanosBudget);
         }
         long remaining = Math.max(0L, deadline - now);
         long share = callers == 0 ? remaining : remaining / 2;
         callers++;
-        return Math.max(MINIMUM_NANOS, share);
+        totalCallers++;
+        long grant = Math.max(MINIMUM_NANOS, share);
+        grantedNanos += grant;
+        tickGrantedNanos += grant;
+        if (remaining <= 0L) exhaustedGrants++;
+        if (grant == MINIMUM_NANOS) minimumGrants++;
+        return grant;
+    }
+
+    /** Reports the route-search time one caller actually spent against its grant. */
+    public void spent(long nanos) {
+        long used = Math.max(0L, nanos);
+        spentNanos += used;
+        tickSpentNanos += used;
+    }
+
+    /** Current counters; all durations are monotonic nanoseconds and grants reconcile with actual usage. */
+    public Snapshot snapshot() {
+        long remaining = tick == Long.MIN_VALUE ? 0L : Math.max(0L, deadline - lastNow);
+        return new Snapshot(
+                tick,
+                totalCallers,
+                grantedNanos,
+                spentNanos,
+                remaining,
+                minimumGrants,
+                exhaustedGrants,
+                Math.max(0L, tickSpentNanos - tickGrantedNanos));
     }
 
     /** Forgets the current slice, so the next call starts from a fresh allowance whatever its tick id. */
@@ -50,5 +99,13 @@ public final class TickSearchBudget {
         tick = Long.MIN_VALUE;
         callers = 0;
         deadline = 0L;
+        grantedNanos = 0L;
+        spentNanos = 0L;
+        tickGrantedNanos = 0L;
+        tickSpentNanos = 0L;
+        minimumGrants = 0;
+        exhaustedGrants = 0;
+        totalCallers = 0;
+        lastNow = 0L;
     }
 }

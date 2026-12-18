@@ -134,7 +134,7 @@ public final class SpeechRuntime {
             int voiceSlot) {}
 
     /** One queued utterance; the plan travels with it so a newer reply cannot repoint older chunks. */
-    private record Chunk(String text, Plan plan, ClientSessionId sessionId) {}
+    private record Chunk(String text, Plan plan, ClientSessionId sessionId, long queuedNanos) {}
 
     /** Where local voices are downloaded to and loaded from. */
     public static VoiceModelManager models() {
@@ -178,7 +178,7 @@ public final class SpeechRuntime {
         }
         WORKER.execute(() -> {
             try {
-                playOne(sample, plan, gen, expectedSession, permit);
+                playOne(new Chunk(sample, plan, expectedSession, System.nanoTime()), gen, permit);
                 if (isCurrent(gen, expectedSession)) {
                     Minecraft.getInstance().execute(() -> {
                         if (isCurrent(gen, expectedSession)) {
@@ -482,7 +482,8 @@ public final class SpeechRuntime {
         } else {
             mix = SpatialAudio.CENTER;
         }
-        enqueue(chunks, resolve(cfg, source != null, companionId, range, voiceSlot), expectedSession);
+        Plan plan = resolve(cfg, source != null, companionId, range, voiceSlot);
+        enqueue(chunks, plan, expectedSession);
         FriendaiClient.logSpeech(
                 LogLevel.INFO,
                 LogEvents.SPEECH_PLAY,
@@ -491,7 +492,9 @@ public final class SpeechRuntime {
                 Map.of(
                         "chunks", Integer.toString(chunks.size()),
                         "spatial", Boolean.toString(source != null),
-                        "range", Integer.toString(range)));
+                        "range", Integer.toString(range),
+                        "backend", String.valueOf(plan.backend()),
+                        "local", Boolean.toString(plan.settings().local())));
     }
 
     /**
@@ -537,8 +540,9 @@ public final class SpeechRuntime {
     private static void enqueue(List<String> chunks, Plan plan, ClientSessionId expectedSession) {
         synchronized (LOCK) {
             if (closed || expectedSession == null || !expectedSession.equals(sessionId)) return;
+            long queuedAt = System.nanoTime();
             for (String chunk : chunks) {
-                QUEUE.add(new Chunk(chunk, plan, expectedSession));
+                QUEUE.add(new Chunk(chunk, plan, expectedSession, queuedAt));
             }
             if (draining) {
                 return;
@@ -565,7 +569,7 @@ public final class SpeechRuntime {
                     permit = OUTPUT.permit();
                 }
                 try {
-                    playOne(chunk.text(), chunk.plan(), gen, chunk.sessionId(), permit);
+                    playOne(chunk, gen, permit);
                 } catch (UserFacingException e) {
                     if (!isCurrent(gen, chunk.sessionId())) continue;
                     synchronized (LOCK) {
@@ -607,11 +611,15 @@ public final class SpeechRuntime {
         }
     }
 
-    private static void playOne(
-            String text, Plan plan, int gen, ClientSessionId expectedSession, PlaybackGate.Permit permit) {
+    private static void playOne(Chunk chunk, int gen, PlaybackGate.Permit permit) {
+        String text = chunk.text();
+        Plan plan = chunk.plan();
+        ClientSessionId expectedSession = chunk.sessionId();
         if (plan == null) {
             throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
         }
+        long startedNanos = System.nanoTime();
+        long queueWaitNanos = Math.max(0L, startedNanos - chunk.queuedNanos());
         playingPlan = plan;
         ResolvedTts settings = plan.settings();
         boolean installed = true;
@@ -624,9 +632,12 @@ public final class SpeechRuntime {
         if (readiness != null) {
             throw new UserFacingException(readiness);
         }
+        long engineStart = System.nanoTime();
         SpeechEngine engine = engine(settings);
-        TtsClip clip;
+        long engineNanos = System.nanoTime() - engineStart;
+        long synthesisStart = System.nanoTime();
         CompletableFuture<TtsClip> synthesis = engine.synthesize(text);
+        TtsClip clip;
         // A stop cancels this future; the join below then returns at once instead of waiting out the provider.
         pendingClip = synthesis;
         synchronized (LOCK) {
@@ -653,14 +664,22 @@ public final class SpeechRuntime {
                 pendingClip = null;
             }
         }
+        long synthesisNanos = Math.max(0L, System.nanoTime() - synthesisStart);
         synchronized (LOCK) {
             if (!isCurrentLocked(gen, expectedSession)) {
+                logSpeech(
+                        LogLevel.INFO,
+                        LogEvents.SPEECH_DROP,
+                        "playback cancelled before output",
+                        plan.companionId(),
+                        timingFacts(plan, queueWaitNanos, engineNanos, synthesisNanos, 0L, "cancelled", "output"));
                 return;
             }
         }
         markSpeaking(plan.companionId());
         playingPlan = plan;
         TtsClip varied = VoiceVariation.apply(clip, VoiceVariation.forSlot(plan.voiceSlot()));
+        long playbackStart = System.nanoTime();
         try {
             OUTPUT.play(
                     varied,
@@ -672,9 +691,60 @@ public final class SpeechRuntime {
                             plan.companionId(),
                             plan.range()),
                     permit);
+            logSpeech(
+                    LogLevel.INFO,
+                    LogEvents.SPEECH_PLAY,
+                    "playback completed",
+                    plan.companionId(),
+                    timingFacts(
+                            plan,
+                            queueWaitNanos,
+                            engineNanos,
+                            synthesisNanos,
+                            Math.max(0L, System.nanoTime() - playbackStart),
+                            "completed",
+                            "playback"));
+        } catch (RuntimeException failure) {
+            logSpeech(
+                    LogLevel.WARN,
+                    LogEvents.SPEECH_ERROR,
+                    "playback failed",
+                    plan.companionId(),
+                    timingFacts(
+                            plan,
+                            queueWaitNanos,
+                            engineNanos,
+                            synthesisNanos,
+                            Math.max(0L, System.nanoTime() - playbackStart),
+                            "failed",
+                            "playback"));
+            throw failure;
         } finally {
             playingPlan = null;
         }
+    }
+
+    private static Map<String, String> timingFacts(
+            Plan plan,
+            long queueNanos,
+            long engineNanos,
+            long synthesisNanos,
+            long playbackNanos,
+            String outcome,
+            String phase) {
+        Map<String, String> data = new java.util.LinkedHashMap<>();
+        data.put("phase", phase);
+        data.put("outcome", outcome);
+        data.put("backend", plan == null ? "" : String.valueOf(plan.backend()));
+        data.put("local", Boolean.toString(plan != null && plan.settings().local()));
+        data.put("queueMs", Long.toString(Math.max(0L, queueNanos) / 1_000_000L));
+        data.put("engineMs", Long.toString(Math.max(0L, engineNanos) / 1_000_000L));
+        data.put("synthesisMs", Long.toString(Math.max(0L, synthesisNanos) / 1_000_000L));
+        data.put("playbackMs", Long.toString(Math.max(0L, playbackNanos) / 1_000_000L));
+        data.put(
+                "speaker",
+                plan != null && plan.companionId() != null ? plan.companionId().toString() : "local");
+        return data;
     }
 
     private static SpatialAudio.Mix currentMix() {

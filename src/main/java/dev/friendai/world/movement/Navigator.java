@@ -383,7 +383,9 @@ public final class Navigator {
         }
         long begin = System.nanoTime();
         SearchResult result = search.step(budget, System::nanoTime);
-        searchNanos += System.nanoTime() - begin;
+        long used = System.nanoTime() - begin;
+        searchNanos += used;
+        c.reportSearchWork(used);
         if (result.status() != SearchResult.Status.RUNNING) {
             handleSearchResult(c, result);
         }

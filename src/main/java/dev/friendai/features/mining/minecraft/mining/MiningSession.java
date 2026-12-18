@@ -560,7 +560,9 @@ public final class MiningSession {
             }
             createTargetSearch(context);
         }
+        long searchBegin = System.nanoTime();
         SearchResult result = search.step(searchBudget(context), System::nanoTime);
+        context.reportSearchWork(System.nanoTime() - searchBegin);
         if (result.status() == SearchResult.Status.RUNNING) {
             setPhase("approach");
             return State.WORKING;
@@ -651,7 +653,9 @@ public final class MiningSession {
                     CostModel.DEFAULTS,
                     context.pathingConfig().maxNodes());
         }
+        long exploreBegin = System.nanoTime();
         ExplorationPlanner.Status result = exploration.step(searchBudget(context), System::nanoTime);
+        context.reportSearchWork(System.nanoTime() - exploreBegin);
         if (result == ExplorationPlanner.Status.RUNNING) {
             setPhase(node().y() <= targetY ? "tunnel" : "descend");
             return State.WORKING;

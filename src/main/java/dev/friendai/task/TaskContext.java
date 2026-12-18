@@ -168,6 +168,11 @@ public record TaskContext(
         return Math.min(each, share);
     }
 
+    /** Reports the measured route-search time actually spent against this tick's shared grant. */
+    public void reportSearchWork(long nanos) {
+        runtime().searchBudget().spent(nanos);
+    }
+
     /**
      * The planner work one acquisition step may spend in this tick. A step is a decision, so it always receives at
      * least one full pass's bound — another companion spending the tick must never turn a plannable order into a

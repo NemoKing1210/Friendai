@@ -52,6 +52,24 @@ class TickWorkBudgetTest {
     }
 
     @Test
+    void snapshotReportsGrantsSpendAndSaturation() {
+        TickWorkBudget budget = new TickWorkBudget();
+        int first = budget.open(10, 5_000);
+        budget.spent(9_000);
+        int second = budget.open(10, 5_000);
+        TickWorkBudget.Snapshot snapshot = budget.snapshot();
+        assertEquals(TickWorkBudget.MINIMUM_UNITS, second);
+        assertEquals(2, snapshot.callers());
+        assertEquals(first + second, snapshot.grantedUnits());
+        assertEquals(9_000, snapshot.spentUnits());
+        assertTrue(snapshot.exhaustedGrants() >= 1);
+        assertTrue(snapshot.overrunUnits() > 0);
+        budget.reset();
+        assertEquals(0, budget.snapshot().callers());
+        assertEquals(0, budget.snapshot().spentUnits());
+    }
+
+    @Test
     void resetForgetsTheTickEvenItsOwnId() {
         TickWorkBudget budget = new TickWorkBudget();
         budget.open(10, 60_000);

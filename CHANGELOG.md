@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Shared route and planning budgets now expose saturation, minimum-grant, exhaustion and actual-use counters with real search-time reporting, and client speech logs carry measured queue wait, engine load, synthesis and playback timing by backend and companion.
+
 - Free time now records each companion body’s waiting intervals with the concrete reason, elapsed duration and release cause, including bounded samples during long waits, without speaking or flooding chat.
 
 - Session digests now open with a compact overview of participating companions, verified successes, failed terminals, repeated blockers and unfinished activations, and diagnostic bundles carry a stable redacted fingerprint of the effective versions, profile and settings.

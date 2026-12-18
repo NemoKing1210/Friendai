@@ -19,8 +19,27 @@ public final class TickWorkBudget {
     /** The smallest allowance any caller receives, so a late question is still answered from a bounded search. */
     public static final int MINIMUM_UNITS = 400;
 
+    /** Bounded counters for one ledger window; units are planner work units, never wall time. */
+    public record Snapshot(
+            long tick,
+            int callers,
+            int grantedUnits,
+            int spentUnits,
+            int remainingUnits,
+            int minimumGrants,
+            int exhaustedGrants,
+            int overrunUnits) {}
+
     private long tick = Long.MIN_VALUE;
     private int remaining;
+    private int grantedUnits;
+    private int spentUnits;
+    private int tickGranted;
+    private int tickSpent;
+    private int callers;
+    private int totalCallers;
+    private int minimumGrants;
+    private int exhaustedGrants;
 
     /**
      * Opens one tick: the first call of a tick starts a fresh allowance, and a repeated call in the same tick, by the
@@ -34,15 +53,40 @@ public final class TickWorkBudget {
         if (tickId != tick) {
             tick = tickId;
             remaining = Math.max(0, tickBudget);
+            tickGranted = 0;
+            tickSpent = 0;
+            callers = 0;
         }
-        return Math.max(MINIMUM_UNITS, remaining);
+        callers++;
+        totalCallers++;
+        if (remaining <= 0) exhaustedGrants++;
+        int grant = Math.max(MINIMUM_UNITS, remaining);
+        if (grant == MINIMUM_UNITS) minimumGrants++;
+        grantedUnits += grant;
+        tickGranted += grant;
+        return grant;
     }
 
     /** Debits the work one caller really spent, so the next caller sees what this tick has left. */
     public void spent(int units) {
         if (units > 0) {
             remaining = Math.max(0, remaining - units);
+            spentUnits += units;
+            tickSpent += units;
         }
+    }
+
+    /** Current counters; the remaining allowance and actual spend reconcile with every opened grant. */
+    public Snapshot snapshot() {
+        return new Snapshot(
+                tick,
+                totalCallers,
+                grantedUnits,
+                spentUnits,
+                remaining,
+                minimumGrants,
+                exhaustedGrants,
+                Math.max(0, tickSpent - tickGranted));
     }
 
     /** The share still unclaimed on this tick; for diagnostics and tests. */
@@ -54,5 +98,13 @@ public final class TickWorkBudget {
     public void reset() {
         tick = Long.MIN_VALUE;
         remaining = 0;
+        grantedUnits = 0;
+        spentUnits = 0;
+        tickGranted = 0;
+        tickSpent = 0;
+        callers = 0;
+        totalCallers = 0;
+        minimumGrants = 0;
+        exhaustedGrants = 0;
     }
 }
