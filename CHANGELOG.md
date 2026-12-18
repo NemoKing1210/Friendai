@@ -74,6 +74,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - An owner-approved Wither expedition can now summon the boss from the soul-sand structure, defeat it with `defeat_wither` to collect a tracked Nether Star, and configure a built beacon with `configure_beacon`.
 - Companions can now complete a real trial-spawner encounter with `complete_trial_chamber`, collect its ejected trial key and open the matching vault with `open_vault`.
 - Opening a vault now uses the key item configured on the vault, so ominous vaults with ominous trial keys open correctly.
+- End cities are now in the structure catalog with corroborating purple/end-stone-brick markers and End-dimension search policy.
 
 ## [0.254.0] - 2026-12-18
 

@@ -122,6 +122,15 @@ public final class StructureMarkers {
         entries.put(
                 "minecraft:ruined_portal",
                 new Entry(Set.of("minecraft:netherrack", "minecraft:magma_block", "minecraft:crying_obsidian"), 1));
+        entries.put(
+                "minecraft:end_city",
+                new Entry(
+                        Set.of(
+                                "minecraft:purpur_block",
+                                "minecraft:purpur_pillar",
+                                "minecraft:end_stone_bricks",
+                                "minecraft:end_rod"),
+                        2));
         entries.put("minecraft:mineshaft", new Entry(Set.of("minecraft:rail", "minecraft:cobweb"), 1));
         return Map.copyOf(entries);
     }

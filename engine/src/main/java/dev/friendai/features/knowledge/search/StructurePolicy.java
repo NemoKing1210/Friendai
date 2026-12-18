@@ -45,6 +45,7 @@ public final class StructurePolicy {
     private static final Map<String, Entry> ENTRIES = build();
     public static final String OVERWORLD = "minecraft:overworld";
     public static final String NETHER = "minecraft:the_nether";
+    public static final String END = "minecraft:the_end";
 
     private StructurePolicy() {}
 
@@ -88,6 +89,7 @@ public final class StructurePolicy {
         entries.put("minecraft:swamp_hut", new Entry(Set.of(OVERWORLD), Strategy.SURFACE));
         entries.put("minecraft:ruined_portal", new Entry(Set.of(OVERWORLD, NETHER), Strategy.SURFACE));
         entries.put("minecraft:mineshaft", new Entry(Set.of(OVERWORLD, NETHER), Strategy.UNDERGROUND));
+        entries.put("minecraft:end_city", new Entry(Set.of(END), Strategy.SURFACE));
         return Map.copyOf(entries);
     }
 
