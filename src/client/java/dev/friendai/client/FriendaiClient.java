@@ -39,6 +39,10 @@ public class FriendaiClient implements ClientModInitializer {
     }
 
     private static volatile dev.friendai.debug.LogWriterService fileLog;
+    /** One monotonic sequence owner for every direct, bridged and generated client log record in this boot. */
+    private static final java.util.concurrent.atomic.AtomicLong CLIENT_SEQUENCE =
+            new java.util.concurrent.atomic.AtomicLong();
+
     private static final dev.friendai.client.config.ClientLogSecrets LOG_SECRETS =
             new dev.friendai.client.config.ClientLogSecrets(System::getenv, System::currentTimeMillis);
 
@@ -58,6 +62,7 @@ public class FriendaiClient implements ClientModInitializer {
                     config.logging.toSettings(),
                     dev.friendai.foundation.diagnostics.SecretRedactor.of(LOG_SECRETS::secrets),
                     System::currentTimeMillis);
+            fileLog.useSequenceSource(CLIENT_SEQUENCE::incrementAndGet);
             dev.friendai.debug.LogSinkHub.add(fileLog);
         } catch (RuntimeException ignored) {
             // The client keeps working without a file log.

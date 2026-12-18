@@ -446,9 +446,7 @@ public sealed interface BrainEvent {
             senderName = senderName == null || senderName.isBlank() ? "a teammate" : senderName.strip();
             text = text == null ? "" : text.strip();
             if (text.isEmpty()) throw new IllegalArgumentException("a teammate message cannot be empty");
-            if (text.length() > MAX_TEXT) {
-                text = text.substring(0, MAX_TEXT);
-            }
+            text = dev.friendai.agent.coordination.TeammateText.clip(text, MAX_TEXT);
             priorLines = priorLines == null ? java.util.List.of() : java.util.List.copyOf(priorLines);
         }
 
@@ -471,7 +469,7 @@ public sealed interface BrainEvent {
             fromName = fromName == null || fromName.isBlank() ? "your leader" : fromName.strip();
             summary = summary == null ? "" : summary.strip();
             if (summary.isEmpty()) summary = "a queued task";
-            if (summary.length() > MAX_SUMMARY) summary = summary.substring(0, MAX_SUMMARY);
+            summary = dev.friendai.agent.coordination.TeammateText.clip(summary, MAX_SUMMARY);
         }
 
         @Override
@@ -488,9 +486,7 @@ public sealed interface BrainEvent {
             java.util.Objects.requireNonNull(targetId);
             targetName = targetName == null || targetName.isBlank() ? "a teammate" : targetName.strip();
             topic = topic == null ? "" : topic.strip();
-            if (topic.length() > TeammateSaid.MAX_TEXT) {
-                topic = topic.substring(0, TeammateSaid.MAX_TEXT);
-            }
+            topic = dev.friendai.agent.coordination.TeammateText.clip(topic, TeammateSaid.MAX_TEXT);
         }
 
         @Override

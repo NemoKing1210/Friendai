@@ -61,6 +61,21 @@ public final class FollowTask implements Task {
     private Vec3 yieldTarget;
     private int yieldCooldown;
 
+    /** Sticky formation choice: small owner turns or fractional jitter must not swap adjacent target cells. */
+    private BlockPos formationCell;
+
+    private Vec3 formationBase;
+    private Vec3 formationForward;
+    private int formationIndex;
+    private int formationFollowers;
+    private boolean formationConstrained;
+    private java.util.UUID formationOwner;
+
+    /** Owner movement or turning beyond this invalidates the retained formation choice as a real change. */
+    private static final double FORMATION_MOVE_HYSTERESIS = 0.4;
+
+    private static final double FORMATION_TURN_COS = 0.5;
+
     /** @param quiet true when started as the default activity, so the brain hears nothing about it */
     public FollowTask(boolean quiet) {
         this.quiet = quiet;
@@ -72,7 +87,9 @@ public final class FollowTask implements Task {
     }
 
     @Override
-    public void start(TaskContext c) {}
+    public void start(TaskContext c) {
+        clearFormation();
+    }
 
     @Override
     public TaskStatus tick(TaskContext c) {
@@ -91,6 +108,7 @@ public final class FollowTask implements Task {
             moving = false;
             releaseJourney(c);
             clearYield(c);
+            clearFormation();
             return waiting();
         }
         if (yieldCooldown > 0) yieldCooldown--;
@@ -376,7 +394,10 @@ public final class FollowTask implements Task {
             if (active == null || !"follow".equals(active.type())) continue;
             followers.add(sibling);
         }
-        if (followers.size() < 2) return base;
+        if (followers.size() < 2) {
+            clearFormation();
+            return base;
+        }
         followers.sort(java.util.Comparator.comparingLong((CompanionEntity body) -> roster.entry(
                                 body.companionId().orElseThrow())
                         .map(dev.friendai.foundation.companion.CompanionRoster.Entry::creationOrder)
@@ -389,11 +410,10 @@ public final class FollowTask implements Task {
                 break;
             }
         }
-        if (index < 0) return base;
-        boolean constrained = constrainedPassage(level, owner, self);
-        CrewFormation.Slot slot = CrewFormation.slotFor(index, followers.size(), constrained);
-        double max = Math.max(3.0, self.body().followDistance() + 2.0);
-        if (!CrewFormation.validOffset(slot.right(), slot.forward(), max)) return base;
+        if (index < 0) {
+            clearFormation();
+            return base;
+        }
         Vec3 look = owner.getLookAngle();
         Vec3 forward = new Vec3(look.x, 0.0, look.z);
         if (forward.lengthSqr() < 1.0E-6) {
@@ -401,12 +421,76 @@ public final class FollowTask implements Task {
         } else {
             forward = forward.normalize();
         }
+        boolean constrained = constrainedPassage(level, owner, self);
+        if (formationCell != null
+                && formationRetains(c, self, level, owner, base, forward, constrained, index, followers.size())) {
+            return new Vec3(formationCell.getX() + 0.5, base.y, formationCell.getZ() + 0.5);
+        }
+        CrewFormation.Slot slot = CrewFormation.slotFor(index, followers.size(), constrained);
+        double max = Math.max(3.0, self.body().followDistance() + 2.0);
+        if (!CrewFormation.validOffset(slot.right(), slot.forward(), max)) {
+            clearFormation();
+            return base;
+        }
         Vec3 right = new Vec3(-forward.z, 0.0, forward.x);
         double x = base.x + right.x * slot.right() + forward.x * slot.forward();
         double z = base.z + right.z * slot.right() + forward.z * slot.forward();
         BlockPos targetCell = BlockPos.containing(x, base.y, z);
-        if (!standable(level, targetCell, self)) return base;
+        if (!standable(level, targetCell, self)) {
+            clearFormation();
+            return base;
+        }
+        formationCell = targetCell;
+        formationBase = base;
+        formationForward = forward;
+        formationIndex = index;
+        formationFollowers = followers.size();
+        formationConstrained = constrained;
+        formationOwner = self.ownerUuid();
         return new Vec3(targetCell.getX() + 0.5, base.y, targetCell.getZ() + 0.5);
+    }
+
+    /**
+     * Whether the retained formation cell still represents this follower's place: the same crew membership and
+     * passage shape, an owner at nearly the same ground point and facing roughly the same way, and a cell that is
+     * still standable and free of a teammate. Real travel or turning, obstruction and membership changes invalidate it.
+     */
+    private boolean formationRetains(
+            TaskContext c,
+            CompanionEntity self,
+            net.minecraft.server.level.ServerLevel level,
+            ServerPlayer owner,
+            Vec3 base,
+            Vec3 forward,
+            boolean constrained,
+            int index,
+            int followerCount) {
+        if (!java.util.Objects.equals(formationOwner, self.ownerUuid())
+                || formationIndex != index
+                || formationFollowers != followerCount
+                || formationConstrained != constrained
+                || formationBase == null
+                || formationForward == null) {
+            return false;
+        }
+        double dx = base.x - formationBase.x;
+        double dy = base.y - formationBase.y;
+        double dz = base.z - formationBase.z;
+        if (dx * dx + dz * dz > FORMATION_MOVE_HYSTERESIS * FORMATION_MOVE_HYSTERESIS
+                || Math.abs(dy) > FORMATION_MOVE_HYSTERESIS) {
+            return false;
+        }
+        if (forward.dot(formationForward) < FORMATION_TURN_COS) {
+            return false;
+        }
+        return standable(level, formationCell, self);
+    }
+
+    private void clearFormation() {
+        formationCell = null;
+        formationBase = null;
+        formationForward = null;
+        formationOwner = null;
     }
 
     private static boolean standable(

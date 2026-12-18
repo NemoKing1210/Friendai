@@ -266,12 +266,16 @@ public final class Site {
         return total;
     }
 
-    /** Ground the companion may cut: dirt, stone, sand, gravel, clay, leaves and logs, plus replaceable plants. */
+    /**
+     * Ground the companion may cut: natural soil and grass, stone, sand, gravel, clay, leaves and logs, plus
+     * replaceable plants. Vanilla's dirt tag omits the grass-covered surface blocks that ordinary survival terrain
+     * almost always has, so they are included explicitly alongside the rest of the natural soil family.
+     */
     public static boolean isNatural(BlockState state) {
         if (state.isAir()) {
             return false;
         }
-        if (state.is(BlockTags.DIRT)
+        if (isNaturalSoil(state)
                 || state.is(BlockTags.BASE_STONE_OVERWORLD)
                 || state.is(BlockTags.SAND)
                 || state.is(BlockTags.LEAVES)
@@ -281,6 +285,14 @@ public final class Site {
             return true;
         }
         return state.canBeReplaced() && state.getFluidState().isEmpty();
+    }
+
+    private static boolean isNaturalSoil(BlockState state) {
+        return state.is(BlockTags.DIRT)
+                || state.is(Blocks.GRASS_BLOCK)
+                || state.is(Blocks.MYCELIUM)
+                || state.is(Blocks.PODZOL)
+                || state.is(Blocks.MUD);
     }
 
     /** A block a foundation can stand on: not air, not liquid, not replaceable. */

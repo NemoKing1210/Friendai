@@ -31,6 +31,17 @@ class SchemaBuilderTest {
     }
 
     @Test
+    void boundedStringPublishesMaxLength() {
+        JsonObject p = SchemaBuilder.object()
+                .string("message", "M", 200)
+                .build()
+                .getAsJsonObject("properties")
+                .getAsJsonObject("message");
+        assertEquals("string", p.get("type").getAsString());
+        assertEquals(200, p.get("maxLength").getAsInt());
+    }
+
+    @Test
     void arrayShape() {
         JsonObject item =
                 SchemaBuilder.object().string("tool", "T").required("tool").build();

@@ -6,6 +6,7 @@ import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
+import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
@@ -116,7 +117,12 @@ public final class CoordinationTools implements FeatureToolContributor {
                                 + "Ask for a reply only for a concrete work or resource question.",
                         SchemaBuilder.object()
                                 .string("name", "Teammate name")
-                                .string("message", "One short message, at most 200 characters")
+                                .string(
+                                        "message",
+                                        "One short message, at most "
+                                                + BrainEvent.TeammateSaid.MAX_TEXT
+                                                + " characters",
+                                        BrainEvent.TeammateSaid.MAX_TEXT)
                                 .bool(
                                         "expects_reply",
                                         "True for one concrete question that needs a teammate's answer; defaults to false")
@@ -136,7 +142,10 @@ public final class CoordinationTools implements FeatureToolContributor {
                                 .string("arguments", "The task tool's arguments as a JSON object")
                                 .string(
                                         "message",
-                                        "Optional short spoken task request to the teammate, at most 200 characters")
+                                        "Optional short spoken task request to the teammate, at most "
+                                                + BrainEvent.TeammateSaid.MAX_TEXT
+                                                + " characters",
+                                        BrainEvent.TeammateSaid.MAX_TEXT)
                                 .required("name", "tool", "arguments")
                                 .build(),
                         this::assignTask),

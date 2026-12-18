@@ -91,6 +91,17 @@ class ArgValidatorTest {
     }
 
     @Test
+    void stringMaxLengthCountsUnicodeCodePoints() {
+        JsonObject contract = SchemaBuilder.object().string("message", "M", 3).build();
+        assertTrue(ArgValidator.validate(contract, args("{\"message\":\"\ud83d\ude00\ud83d\ude00\ud83d\ude00\"}"))
+                .isEmpty());
+        assertEquals(
+                List.of("'message' is longer than 3 characters"),
+                ArgValidator.validate(
+                        contract, args("{\"message\":\"\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\"}")));
+    }
+
+    @Test
     void requiredMissing() {
         assertEquals(1, ArgValidator.validate(SCHEMA, args("{}")).size());
         assertTrue(ArgValidator.validate(SCHEMA, args("{}")).get(0).contains("block"));

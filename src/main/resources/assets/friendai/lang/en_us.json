@@ -1273,5 +1273,8 @@
   "friendai.plan.not_pending": "There is no plan proposal #%s waiting for your approval.",
   "friendai.config.client_protected": "Client settings could not be read safely. friendai-client.json is kept read-only and defaults are used in memory. Check the file and folder permissions, then restart the game to retry.",
   "friendai.config.client_unsupported": "friendai-client.json has an unknown or newer format. Defaults are used in memory and the file is kept unchanged. Use a compatible mod version, or back it up and replace it to edit settings.",
-  "friendai.menu.skills.rate_limited": "Too many skill actions at once. Try again in a moment."
+  "friendai.menu.skills.rate_limited": "Too many skill actions at once. Try again in a moment.",
+  "friendai.team.assignment_completed": "%s, that task is already done.",
+  "friendai.team.assignment_failed": "%s, that task didn’t work out.",
+  "friendai.team.assignment_cancelled": "%s, that task was stopped before I could start."
 }

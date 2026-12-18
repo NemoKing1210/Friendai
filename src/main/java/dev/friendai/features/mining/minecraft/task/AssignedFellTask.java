@@ -2,6 +2,7 @@ package dev.friendai.features.mining.minecraft.task;
 
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
+import dev.friendai.task.ProgressWatch;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -155,6 +156,21 @@ public final class AssignedFellTask implements Task {
     @Override
     public Optional<TaskWorkResult> workResult() {
         return inner == null ? Optional.empty() : inner.workResult();
+    }
+
+    @Override
+    public long progressStamp() {
+        return inner == null ? ProgressWatch.UNKNOWN : inner.progressStamp();
+    }
+
+    @Override
+    public int waitingTicks() {
+        return inner == null ? -1 : inner.waitingTicks();
+    }
+
+    @Override
+    public int waitingLimitTicks() {
+        return inner == null ? 0 : inner.waitingLimitTicks();
     }
 
     @Override

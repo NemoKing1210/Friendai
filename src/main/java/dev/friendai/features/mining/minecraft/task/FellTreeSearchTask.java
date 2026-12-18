@@ -4,6 +4,7 @@ import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.features.mining.tree.TreeCandidateRanker;
 import dev.friendai.features.mining.tree.TreeCell;
 import dev.friendai.foundation.diagnostics.LogEvents;
+import dev.friendai.task.ProgressWatch;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -291,6 +292,27 @@ public final class FellTreeSearchTask implements Task {
     @Override
     public String resultSummary() {
         return summary;
+    }
+
+    @Override
+    public long progressStamp() {
+        return delegate == null ? ProgressWatch.UNKNOWN : delegate.progressStamp();
+    }
+
+    @Override
+    public int waitingTicks() {
+        return delegate == null ? -1 : delegate.waitingTicks();
+    }
+
+    @Override
+    public int waitingLimitTicks() {
+        return delegate == null ? 0 : delegate.waitingLimitTicks();
+    }
+
+    @Override
+    public String debugStatus() {
+        if (delegate != null) return delegate.debugStatus();
+        return "searching radius=" + radius + " waited=" + waited + (summary.isEmpty() ? "" : " summary=" + summary);
     }
 
     @Override

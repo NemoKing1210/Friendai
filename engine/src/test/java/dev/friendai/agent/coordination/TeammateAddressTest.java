@@ -35,6 +35,19 @@ class TeammateAddressTest {
     }
 
     @Test
+    void normalizesATransliteratedLeadingAddressOnce() {
+        assertEquals("Tarragon, принеси брёвна", TeammateAddress.address("Таррагон, принеси брёвна", "Tarragon"));
+        assertEquals(
+                "Glenhollow, gather eight logs",
+                TeammateAddress.address("Гленхоллоу, gather eight logs", "Glenhollow"));
+    }
+
+    @Test
+    void doesNotTreatASimilarDistinctNameAsTheRecipient() {
+        assertEquals("Kite, Kate, could you help?", TeammateAddress.address("Kate, could you help?", "Kite"));
+    }
+
+    @Test
     void leavesBlankTextOrNamesAlone() {
         assertEquals("", TeammateAddress.address("", "Kite"));
         assertEquals("hello", TeammateAddress.address("hello", ""));

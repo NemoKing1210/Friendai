@@ -424,6 +424,14 @@ public final class DebugLogObserver implements BrainObserver {
             legacy.add(LogKind.TOOL_RESULT, message);
             return;
         }
+        java.util.Map<String, String> facts = new java.util.LinkedHashMap<>();
+        facts.put("usageAvailable", Boolean.toString(usage != null));
+        if (usage != null) {
+            facts.put("inputTokens", Integer.toString(usage.inputTokens()));
+            facts.put("outputTokens", Integer.toString(usage.outputTokens()));
+            facts.put("cacheReadTokens", Integer.toString(usage.cacheReadTokens()));
+            facts.put("cacheWriteTokens", Integer.toString(usage.cacheWriteTokens()));
+        }
         emit(
                 LogLevel.DEBUG,
                 LogCategory.BRAIN,
@@ -432,7 +440,7 @@ public final class DebugLogObserver implements BrainObserver {
                 lastRequestSeq,
                 "",
                 message,
-                Map.of(),
+                facts,
                 null);
     }
 
@@ -503,6 +511,19 @@ public final class DebugLogObserver implements BrainObserver {
             return;
         }
         String message = includesBodies() ? text + "; text=" + preview(response.text()) : text;
+        java.util.Map<String, String> facts = new java.util.LinkedHashMap<>();
+        facts.put("tools", Integer.toString(response.toolCalls().size()));
+        facts.put(
+                "stop",
+                response.stopReason() == null ? "" : response.stopReason().name());
+        var usage = response.usage();
+        facts.put("usageAvailable", Boolean.toString(usage != null));
+        if (usage != null) {
+            facts.put("inputTokens", Integer.toString(usage.inputTokens()));
+            facts.put("outputTokens", Integer.toString(usage.outputTokens()));
+            facts.put("cacheReadTokens", Integer.toString(usage.cacheReadTokens()));
+            facts.put("cacheWriteTokens", Integer.toString(usage.cacheWriteTokens()));
+        }
         emit(
                 LogLevel.DEBUG,
                 LogCategory.BRAIN,
@@ -511,7 +532,7 @@ public final class DebugLogObserver implements BrainObserver {
                 lastRequestSeq,
                 "",
                 message,
-                Map.of("tools", Integer.toString(response.toolCalls().size())),
+                facts,
                 null,
                 elapsedMs(requestStartNanos));
         requestStartNanos = Long.MIN_VALUE;

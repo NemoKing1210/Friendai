@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Site clearance now treats natural grass, podzol, mycelium and mud as natural ground, so an ordinary house can be built on a grassy plot; explicit `clear_site=false` and player structures are still respected.
+- Builder, harvesting, fishing and other nested tasks now pass real measured progress and waits up to their parent, following crews keep a stable formation spot through small owner turns, and emailed-style transliterated teammate openings are normalized once instead of repeating the name.
+- Worker assignment acknowledgements now reflect the real job state: a task that already failed, finished or was stopped no longer gets an unconditional "I'll take it" line, and client log records receive unique increasing sequence numbers.
+- Teammate message length limits are published in tool schemas and count Unicode characters consistently, while crop names such as "wheat" resolve to the matching seed item.
 ### Added
 
 - The Appearance tab now keeps a custom skin when you switch it between wide and slim arms: change the shape even after reopening the menu, and the server confirms the model on your selected companion while the same image stays in place.
@@ -24,6 +28,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Configuration files from a newer mod version are kept read-only in the settings screen, and client log masking updates when speech credentials change.
 
 ### Fixed
+
+- The construction generator example now includes the required house walls and floor, so a model can copy it without a validation retry.
 
 - A dismissed companion drops its tool, shield, armor and bag exactly once; if the world refuses a drop, dismissal stops and keeps the companion and the rejected stack intact.
 - Piglin barter now consumes exactly one ingot and never duplicates payment when the piglin refuses or an interaction fails.

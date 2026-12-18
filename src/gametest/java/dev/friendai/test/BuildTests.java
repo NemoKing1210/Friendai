@@ -1240,6 +1240,42 @@ public class BuildTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void grassCoveredNaturalGroundCanBeCleared(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(5, 2, 5, Blocks.GRASS_BLOCK);
+        h.setBlock(6, 2, 5, Blocks.PODZOL);
+        h.setBlock(5, 2, 6, Blocks.MYCELIUM);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Blueprint blueprint = parse("""
+                {
+                  "palette": { "C": "minecraft:cobblestone" },
+                  "ops": [ { "op": "box", "from": [0,0,0], "to": [2,0,1], "block": "C" } ]
+                }
+                """);
+        Site.SiteReport report = Site.check(
+                h.getLevel(),
+                Placement.of(blueprint, h.absolutePos(new BlockPos(5, 2, 5)), Direction.SOUTH, companion),
+                companion,
+                true);
+        check(report.problems().isEmpty(), "natural grass ground must not block clearance: " + report.problems());
+        equal(
+                Set.of(
+                        h.absolutePos(new BlockPos(5, 2, 5)),
+                        h.absolutePos(new BlockPos(6, 2, 5)),
+                        h.absolutePos(new BlockPos(5, 2, 6))),
+                Set.copyOf(report.toClear()),
+                "grass, podzol and mycelium are prepared for clearing");
+        Site.SiteReport refused = Site.check(
+                h.getLevel(),
+                Placement.of(blueprint, h.absolutePos(new BlockPos(5, 2, 5)), Direction.SOUTH, companion),
+                companion,
+                false);
+        check(!refused.problems().isEmpty(), "clear_site=false must still refuse natural ground");
+        check(refused.toClear().isEmpty(), "clear_site=false must not schedule clearing");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void clearSiteOff(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         h.setBlock(5, 2, 5, Blocks.DIRT);

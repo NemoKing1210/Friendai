@@ -65,7 +65,8 @@ final class BuildTools {
             - layers: optional; layer i is y = i, each layer is rows (z) of equal-length strings (x); they apply after ops.
             - Limits: at most 32 blocks on each axis and 8192 blocks. Unlisted positions are left unchanged.
             Generators (pass the JSON as the "generator" argument):
-            - house: width 5..15, depth 5..15, floors 1..3, walls, floor, frame (optional log id), roof (stairs, slab,
+            - house: width 5..15, depth 5..15, floors 1..3, walls (required block id), floor (required block id),
+              frame (optional log id), roof (stairs, slab,
               planks or a full block with a stairs variant; optional, derived from walls),
               roof_style gable|pyramid|flat, windows (glass pane id, default glass pane, or "none" for solid walls),
               door_side north|east|south|west, door (door id, default from the walls, or "none" for an open doorway;
@@ -175,7 +176,10 @@ final class BuildTools {
     private static SchemaBuilder sourceSchema() {
         return SchemaBuilder.object()
                 .string("blueprint", "Blueprint JSON; blueprint_help explains the format")
-                .string("generator", "Generator JSON, for example {\"type\":\"house\",\"width\":7,\"depth\":7}")
+                .string(
+                        "generator",
+                        "Generator JSON, for example {\"type\":\"house\",\"width\":7,\"depth\":7,"
+                                + "\"walls\":\"minecraft:oak_planks\",\"floor\":\"minecraft:cobblestone\"}")
                 .string("saved", "Name of a saved blueprint")
                 .string(
                         "structure",

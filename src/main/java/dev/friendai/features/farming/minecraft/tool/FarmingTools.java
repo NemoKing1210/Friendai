@@ -65,7 +65,10 @@ public final class FarmingTools implements FeatureToolContributor {
                                 .string(
                                         "place",
                                         "Remembered place to farm around; used only when x, y and z are absent")
-                                .string("crop", "Seed item id to sow on empty farmland, like minecraft:carrot")
+                                .string(
+                                        "crop",
+                                        "Seed or crop to sow on empty farmland, like minecraft:wheat_seeds, "
+                                                + "minecraft:carrot or wheat")
                                 .bool("till", "Also till soil next to water; defaults to true when a crop is named")
                                 .bool(
                                         "bonemeal",
@@ -74,7 +77,11 @@ public final class FarmingTools implements FeatureToolContributor {
                         (c, a) -> {
                             Optional<Place> place = place(places, c, a);
                             FarmTask task = new FarmTask(
-                                    center(c, a, place), radius(a, place, 8), crop(a), till(a), flag(a, "bonemeal"));
+                                    center(c, a, place),
+                                    radius(a, place, 8),
+                                    crop(a, (ServerLevel) c.level()),
+                                    till(a),
+                                    flag(a, "bonemeal"));
                             // Explicit coordinates and remembered places bound the work. Only an unspecified centre may
                             // follow nearby work beyond its initial radius.
                             return place.isEmpty() && optionalPos(a).isEmpty() ? task.movingToNearestWork() : task;
@@ -103,7 +110,10 @@ public final class FarmingTools implements FeatureToolContributor {
                                 .integer("x", "Farm X coordinate")
                                 .integer("y", "Farm Y coordinate")
                                 .integer("z", "Farm Z coordinate")
-                                .string("crop", "Seed item id to sow on empty farmland, like minecraft:carrot")
+                                .string(
+                                        "crop",
+                                        "Seed or crop to sow on empty farmland, like minecraft:wheat_seeds, "
+                                                + "minecraft:carrot or wheat")
                                 .bool(
                                         "till",
                                         "Also plan tilling soil next to water; defaults to true when a crop is named")
@@ -213,9 +223,9 @@ public final class FarmingTools implements FeatureToolContributor {
 
     /** The plan a pass would follow, without touching the world. */
     private static ToolResult planFarm(CompanionEntity c, JsonObject args) {
-        Item crop = crop(args);
-        int radius = Math.max(1, Math.min(16, radius(args, 8)));
         TaskContext context = new TaskContext(c, (ServerLevel) c.level());
+        Item crop = crop(args, context.level());
+        int radius = Math.max(1, Math.min(16, radius(args, 8)));
         BlockPos centre = center(c, args);
         FarmPlan plan = FarmPlanner.plan(
                 FarmSnapshotBuilder.build(context, centre, radius, Set.of()),
@@ -235,15 +245,46 @@ public final class FarmingTools implements FeatureToolContributor {
         return ToolResult.ok(described);
     }
 
-    private static @Nullable Item crop(JsonObject args) {
+    private static @Nullable Item crop(JsonObject args, ServerLevel level) {
         if (!args.has("crop") || args.get("crop").isJsonNull()) {
             return null;
         }
-        Item item = item(args.get("crop").getAsString());
-        if (!Crops.isPlantableSeed(item)) {
-            throw new IllegalArgumentException(BuiltInRegistries.ITEM.getKey(item) + " is not something I can plant");
+        String text = args.get("crop").getAsString().strip();
+        Identifier id = Identifier.tryParse(text);
+        if (id == null) {
+            throw new IllegalArgumentException("unknown crop: " + text);
         }
-        return item;
+        String key = id.toString();
+        Item item = BuiltInRegistries.ITEM.containsKey(id) ? BuiltInRegistries.ITEM.getValue(id) : null;
+        if (item != null && Crops.isPlantableSeed(item)) {
+            return item;
+        }
+        // Accept an ordinary crop or produce name ("wheat", "carrot", "minecraft:carrots") and resolve it through
+        // the same registry-backed crop facts the planner uses, instead of rejecting the owner's word for the seed.
+        String seedId = switch (key) {
+            case "minecraft:wheat" -> "minecraft:wheat_seeds";
+            case "minecraft:beetroot" -> "minecraft:beetroot_seeds";
+            case "minecraft:carrots", "minecraft:carrot" -> "minecraft:carrot";
+            case "minecraft:potatoes", "minecraft:potato" -> "minecraft:potato";
+            case "minecraft:nether_wart" -> "minecraft:nether_wart";
+            default -> null;
+        };
+        if (seedId != null) {
+            Item resolved = item(seedId);
+            if (Crops.isPlantableSeed(resolved)) return resolved;
+        }
+        var book = CropIndex.of(level);
+        var info = book.byCrop(key)
+                .or(() -> book.bySeed(key))
+                .or(() -> book.plantable().stream()
+                        .filter(row -> row.produce().equals(key))
+                        .findFirst());
+        if (info.isPresent()) {
+            Item resolved = item(info.get().seed());
+            if (Crops.isPlantableSeed(resolved)) return resolved;
+        }
+        throw new IllegalArgumentException(
+                key + " is not something I can plant; give a seed item id such as minecraft:wheat_seeds");
     }
 
     private static BonemealTask bonemeal(CompanionEntity c, JsonObject args) {

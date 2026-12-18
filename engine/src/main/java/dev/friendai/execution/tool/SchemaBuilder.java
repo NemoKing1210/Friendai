@@ -27,6 +27,13 @@ public final class SchemaBuilder {
         return this;
     }
 
+    /** A string with a published maximum length that matches the runtime's own validation. */
+    public SchemaBuilder string(String name, String description, int maxLength) {
+        JsonObject p = property(name, "string", description);
+        p.addProperty("maxLength", maxLength);
+        return this;
+    }
+
     public SchemaBuilder integer(String name, String description, int min, int max) {
         JsonObject p = property(name, "integer", description);
         p.addProperty("minimum", min);
