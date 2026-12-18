@@ -7,6 +7,7 @@ import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.DropCollector;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
+import dev.friendai.world.movement.Approach;
 import java.util.Comparator;
 import java.util.List;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
@@ -19,6 +20,7 @@ public final class DefeatWitherTask implements Task {
             ItemMatcher.parse("minecraft:nether_star").orElseThrow();
     private WitherBoss target;
     private DropCollector collector;
+    private Approach approach;
     private int ticks;
     private String summary = "";
     private boolean failed;
@@ -49,6 +51,22 @@ public final class DefeatWitherTask implements Task {
             if (target == null) return fail("I don't see a Wither nearby");
         }
         if (target.isAlive() && !target.isRemoved()) {
+            if (approach == null
+                    && companion.distanceTo(target) > 3.0
+                    && companion.combatController().target().orElse(null) != target) {
+                approach = new Approach(target.blockPosition());
+            }
+            if (approach != null) {
+                switch (approach.tick(c)) {
+                    case UNREACHABLE -> {
+                        return fail("I can't reach the Wither");
+                    }
+                    case MOVING -> {
+                        return TaskStatus.RUNNING;
+                    }
+                    case IN_REACH -> approach = null;
+                }
+            }
             if (companion.combatController().target().orElse(null) != target) {
                 companion.combatController().fight(target, true);
             }
@@ -75,6 +93,7 @@ public final class DefeatWitherTask implements Task {
     @Override
     public void stop(TaskContext c) {
         if (collector != null) collector.stop(c);
+        if (approach != null) approach.stop(c);
         if (target != null && c.companion().combatController().target().orElse(null) == target) {
             c.companion().combatController().stopFight();
         }

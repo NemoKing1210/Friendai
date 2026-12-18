@@ -70,6 +70,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - `build_special` now supports the `wither` soul-sand-and-skulls structure to summon the boss at an approved site.
 - Companions can now configure a built beacon with `configure_beacon`, choosing a primary effect through the real beacon menu and paying one carried payment item.
 - Companions can hunt a nearby Wither with `defeat_wither` and collect the real Nether Star it drops.
+- The Wither expedition task now walks into reach before handing the fight to the combat controller.
 
 ## [0.254.0] - 2026-12-18
 
