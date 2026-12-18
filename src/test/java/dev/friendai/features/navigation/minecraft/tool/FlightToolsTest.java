@@ -49,8 +49,9 @@ class FlightToolsTest {
         assertTrue(definition.restorable());
         assertTrue(definition.creativeSensitive());
         assertEquals(ToolCatalog.defaults().meta("fly_to").orElseThrow(), definition.catalogMeta());
-        assertEquals(1, contributions.taskDefinitions().size());
-        assertEquals(1, contributions.catalogMetadata().size());
+        assertEquals(2, contributions.taskDefinitions().size());
+        assertEquals(2, contributions.catalogMetadata().size());
+        assertNotNull(contributions.taskDefinitions().get("glide_to"), "glide_to is contributed beside fly_to");
         assertEquals(definition.catalogMeta(), contributions.catalogMetadata().getFirst());
         assertEquals("fly_to", tools.specs().getFirst().name());
         assertTrue(tools.specs(AccessLevel.OWNER).stream()
