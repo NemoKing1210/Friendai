@@ -810,6 +810,27 @@ public class StorageTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void craftsEyesOfEnderFromRealBlazeRodAndPearls(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.setOwner(UUID.randomUUID());
+        c.inventory().addItem(new ItemStack(Items.BLAZE_ROD, 1));
+        c.inventory().addItem(new ItemStack(Items.ENDER_PEARL, 2));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new ObtainTask("minecraft:ender_eye", 2, true, false, new MinecraftObtainSubtaskFactory()),
+                "obtain_item");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.ENDER_EYE), 2, "two eyes crafted");
+            h.assertValueEqual(c.inventory().countItem(Items.BLAZE_ROD), 0, "the rod was consumed");
+            h.assertValueEqual(c.inventory().countItem(Items.ENDER_PEARL), 0, "the pearls were consumed");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200, environment = "friendai-gametest:storage_tour")
     public void obtainChecksChestBeforeCrafting(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
