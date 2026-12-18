@@ -438,6 +438,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] "Look after the farm": the companion harvests and replants for 10 minutes and fills the chest next to the field.
 - [ ] Mixed farm with partial seeds: the `plan_farm` text matches what `farm` then does.
+- [ ] Put a ripe cave vine and an unripe cave vine beside a ripe sweet berry bush and ask to look after the farm: the companion picks the ripe glow berries and sweet berries by using the plants, leaves both vines and the bush whole, and reports the collected items.
 - [ ] "Tame that wolf for me": the wolf becomes your pet and follows you, not the companion.
 - [ ] "Bring the cows into the pen": cows are led on leads and tied to the fence.
 - [ ] "Go fishing" by a river: catches arrive, the rod wears out.

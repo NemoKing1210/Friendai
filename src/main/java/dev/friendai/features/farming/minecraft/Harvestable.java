@@ -11,6 +11,7 @@ public record Harvestable(BlockPos pos, Kind kind, @Nullable Item replant) {
         NETHER_WART,
         FRUIT,
         CANE,
-        BERRIES
+        BERRIES,
+        GLOW_BERRIES
     }
 }

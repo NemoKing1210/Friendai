@@ -298,7 +298,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** A moving chest boat or chest minecart can exchange exact item quantities with a normal chest without choosing a nearby substitute. Restart and full-destination tests preserve the accounting. Player-scoped storage cannot open for a different owner.
 
-- [ ] **265. Expand farming to crops harvested by use.**
+- [x] **265. Expand farming to crops harvested by use.**
 
   **Files and steps.** `src/main/java/dev/friendai/features/farming/minecraft/Crops.java:25` handles a limited set of harvest facts. `src/main/java/dev/friendai/features/farming/minecraft/FarmPass.java` owns the live pass. Add bounded harvest-by-use actions for sweet and glow berries before expanding other crop families. Verify that the adapter records actual harvested drops and only cares for the intended plant. Leave replanting logic with the existing farm.
 

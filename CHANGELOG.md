@@ -38,6 +38,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Crew orders can now split mining work as well as tree felling: "everyone mine stone" or "everyone mine 8 iron" divides the named blocks around you between your companions, each mines its own exact blocks, and the result is logged with verified counts.
 - The companion menu's Tasks tab now shows your crew order: each worker and assignment state, verified receipts with counts, and a **Stop crew** button that cancels only that order's work.
 - A teammate now answers a task assignment in its own short words, in chat and aloud; when no provider is available it still gives the one localized acknowledgement.
+- Farm passes now pick ripe glow berries from cave vines the same way they pick sweet berries, using the plant without breaking it and leaving unripe vines alone.
 
 ## [0.254.0] - 2026-12-18
 

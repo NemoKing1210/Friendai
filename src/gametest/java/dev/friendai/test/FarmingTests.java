@@ -292,6 +292,79 @@ public class FarmingTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void harvestsGlowBerriesWithoutBreakingTheVine(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos vine = new BlockPos(4, 2, 4);
+        h.setBlock(
+                vine,
+                Blocks.CAVE_VINES
+                        .defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.CaveVines.BERRIES, true));
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 4);
+        FarmPass pass = pass(h, 4, 2, 4, false);
+        TaskContext ctx = new TaskContext(c, h.getLevel());
+        h.succeedWhen(() -> {
+            h.assertTrue(pass.tick(ctx), "pass not done yet");
+            int berries = c.inventory().countItem(Items.GLOW_BERRIES);
+            h.assertTrue(
+                    berries > 0,
+                    "the glow berries the vine dropped must be collected: "
+                            + pass.report().harvested());
+            h.assertValueEqual(
+                    pass.report().harvested().get("minecraft:glow_berries"),
+                    berries,
+                    "the report counts the glow berries the companion took "
+                            + pass.report().harvested());
+            h.assertTrue(h.getBlockState(vine).is(Blocks.CAVE_VINES), "the vine itself is not broken");
+            h.assertFalse(
+                    h.getBlockState(vine).getValue(net.minecraft.world.level.block.CaveVines.BERRIES),
+                    "the picked vine has no berries left");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void aMixedBerryFieldPicksOnlyMaturePlants(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos ripeVine = new BlockPos(4, 2, 4);
+        BlockPos unripeVine = new BlockPos(5, 2, 4);
+        BlockPos ripeBush = new BlockPos(6, 2, 4);
+        h.setBlock(
+                ripeVine,
+                Blocks.CAVE_VINES
+                        .defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.CaveVines.BERRIES, true));
+        h.setBlock(
+                unripeVine,
+                Blocks.CAVE_VINES
+                        .defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.CaveVines.BERRIES, false));
+        h.setBlock(6, 1, 4, Blocks.DIRT);
+        h.setBlock(
+                ripeBush,
+                Blocks.SWEET_BERRY_BUSH
+                        .defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.SweetBerryBushBlock.AGE, 3));
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 4);
+        FarmPass pass = pass(h, 5, 2, 4, false);
+        TaskContext ctx = new TaskContext(c, h.getLevel());
+        h.succeedWhen(() -> {
+            h.assertTrue(pass.tick(ctx), "pass not done yet");
+            h.assertTrue(c.inventory().countItem(Items.GLOW_BERRIES) > 0, "ripe glow berries were picked");
+            h.assertTrue(c.inventory().countItem(Items.SWEET_BERRIES) > 0, "ripe sweet berries were picked");
+            h.assertFalse(
+                    h.getBlockState(ripeVine).getValue(net.minecraft.world.level.block.CaveVines.BERRIES),
+                    "the ripe vine was picked");
+            h.assertTrue(
+                    h.getBlockState(unripeVine).is(Blocks.CAVE_VINES)
+                            && !h.getBlockState(unripeVine).getValue(net.minecraft.world.level.block.CaveVines.BERRIES),
+                    "the unripe vine is left intact");
+            h.assertTrue(
+                    h.getBlockState(ripeBush).getValue(net.minecraft.world.level.block.SweetBerryBushBlock.AGE) < 3,
+                    "the sweet berry bush was picked without breaking it");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800, environment = "friendai-gametest:farming_plant_crop")
     public void plantsGivenCrop(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

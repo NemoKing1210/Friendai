@@ -65,6 +65,8 @@ public final class FarmPass {
 
     private static final ItemMatcher BERRIES =
             ItemMatcher.parse("minecraft:sweet_berries").orElseThrow();
+    private static final ItemMatcher GLOW_BERRIES =
+            ItemMatcher.parse("minecraft:glow_berries").orElseThrow();
 
     private final BlockPos center;
     private final int radius;
@@ -103,6 +105,10 @@ public final class FarmPass {
     private DropSettle settle;
     /** What the companion carried before picking berries, and where, to count the gain when the berries land. */
     private int berryBefore;
+    /** Which berry item the current pick drops (sweet or glow); cleared into the report after it settles. */
+    private Item berryItem = Items.SWEET_BERRIES;
+
+    private ItemMatcher berryMatcher = BERRIES;
 
     private BlockPos berrySettling;
 
@@ -365,9 +371,9 @@ public final class FarmPass {
             }
             settle = null;
             if (berrySettling != null) {
-                int gained = c.companion().inventory().countItem(Items.SWEET_BERRIES) - berryBefore;
+                int gained = c.companion().inventory().countItem(berryItem) - berryBefore;
                 if (gained > 0) {
-                    harvested.merge(itemId(Items.SWEET_BERRIES), gained, Integer::sum);
+                    harvested.merge(itemId(berryItem), gained, Integer::sum);
                 }
                 attempted.add(berrySettling);
                 berrySettling = null;
@@ -403,11 +409,11 @@ public final class FarmPass {
             berryPos = null;
             berryApproach = null;
             if (state == Approach.State.IN_REACH && c.companion().hands().canInteract(berries)) {
-                berryBefore = c.companion().inventory().countItem(Items.SWEET_BERRIES);
+                berryBefore = c.companion().inventory().countItem(berryItem);
                 berrySettling = berries;
                 harvestsDone++;
                 c.companion().hands().use(berries);
-                settle = new DropSettle(SETTLE_TICKS, DropSettle.INTERACT_RADIUS, BERRIES);
+                settle = new DropSettle(SETTLE_TICKS, DropSettle.INTERACT_RADIUS, berryMatcher);
                 return Step.BUSY;
             }
             fail(berries);
@@ -423,7 +429,9 @@ public final class FarmPass {
             fail(pos);
             return Step.IDLE;
         }
-        if (found.get().kind() == Harvestable.Kind.BERRIES) {
+        if (found.get().kind() == Harvestable.Kind.BERRIES || found.get().kind() == Harvestable.Kind.GLOW_BERRIES) {
+            berryItem = found.get().kind() == Harvestable.Kind.GLOW_BERRIES ? Items.GLOW_BERRIES : Items.SWEET_BERRIES;
+            berryMatcher = berryItem == Items.GLOW_BERRIES ? GLOW_BERRIES : BERRIES;
             berryPos = pos;
             berryApproach = new Approach(pos);
             return Step.BUSY;

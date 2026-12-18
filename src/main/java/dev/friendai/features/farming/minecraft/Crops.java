@@ -9,6 +9,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.AttachedStemBlock;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CaveVines;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.NetherWartBlock;
 import net.minecraft.world.level.block.SugarCaneBlock;
@@ -38,6 +39,9 @@ public final class Crops {
         }
         if (state.getBlock() instanceof SweetBerryBushBlock && state.getValue(SweetBerryBushBlock.AGE) >= 2) {
             return Optional.of(new Harvestable(pos.immutable(), Harvestable.Kind.BERRIES, null));
+        }
+        if (state.getBlock() instanceof CaveVines && CaveVines.hasGlowBerries(state)) {
+            return Optional.of(new Harvestable(pos.immutable(), Harvestable.Kind.GLOW_BERRIES, null));
         }
         return Optional.empty();
     }
