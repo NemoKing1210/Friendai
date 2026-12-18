@@ -334,7 +334,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** A real fixture starts an approved encounter, produces and obtains the matching key, opens the intended vault and verifies its loot. Wrong key, another actor's reward and an already used/unavailable vault each settle safely.
 
-- [ ] **269. Keep a vanilla gameplay coverage matrix tied to released tools.**
+- [x] **269. Keep a vanilla gameplay coverage matrix tied to released tools.**
 
   **Files and steps.** `src/test/java/dev/friendai/server/agent/tools/ToolInventoryTest.java:41` distinguishes world assertions from registry checks. Use its emitted tool classifications and `site/app.js` capability entries as existing views. Add a gameplay-family matrix with existing owner/trusted/admin access, direct/queued availability, persistence and actual fixture evidence. Build world scenarios for missing families before adding fine-grained variants. Use the bundled story, Nether, End, adventure and husbandry advancements as an inventory of candidate scenarios and record the world condition separately from the player's own achievements.
 
