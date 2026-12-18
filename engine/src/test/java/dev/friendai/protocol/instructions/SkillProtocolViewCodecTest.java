@@ -75,4 +75,23 @@ final class SkillProtocolViewCodecTest {
                 json.replace("\"turnKinds\":[6]", "\"turnKinds\":[9]").getBytes(StandardCharsets.UTF_8));
         assertInstanceOf(DecodeResult.Malformed.class, SkillProtocolViewCodec.decode(invalidKind));
     }
+
+    @Test
+    void descriptionSummaryCarries2048Characters() {
+        SkillView view = new SkillView(
+                true,
+                1,
+                0,
+                0,
+                List.of(),
+                null,
+                new CompanionDescription("é".repeat(2_048), "details"),
+                OwnerProfile.EMPTY,
+                "",
+                true,
+                "");
+        DecodeResult.Valid<ProtocolView<SkillView>> decoded = assertInstanceOf(
+                DecodeResult.Valid.class, SkillProtocolViewCodec.decode(SkillProtocolViewCodec.encode(view)));
+        assertEquals(view, decoded.value().value());
+    }
 }

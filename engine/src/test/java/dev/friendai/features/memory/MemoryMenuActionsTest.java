@@ -3,7 +3,10 @@ package dev.friendai.features.memory;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.text.UserMessage;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -83,6 +86,64 @@ class MemoryMenuActionsTest {
         assertEquals("Calm guide", profile.description().summary());
         assertTrue(actions(true).persona("Line one\nline two").ok());
         assertEquals("Line one line two", profile.description().summary());
+    }
+
+    @Test
+    void companionPersonaUsesItsOwnDescriptionAndLeavesTheLegacyOwnerProfileAlone() {
+        CompanionId companion = CompanionId.create();
+        Map<CompanionId, CompanionDescription> byCompanion = new HashMap<>();
+        var ownerProfile = new CompanionProfile(
+                "Mira", new CompanionDescription("Legacy text", "Owner details"), OwnerProfile.EMPTY);
+        CompanionProfileRepository repo = new CompanionProfileRepository() {
+            @Override
+            public CompanionProfile profile(UUID owner) {
+                return ownerProfile;
+            }
+
+            @Override
+            public void save(UUID owner, CompanionProfile value) {
+                throw new AssertionError("a companion persona must not overwrite the owner profile");
+            }
+
+            @Override
+            public long revision(UUID owner) {
+                return 0;
+            }
+
+            @Override
+            public CompanionDescription description(CompanionId id, UUID owner) {
+                return byCompanion.getOrDefault(id, ownerProfile.description());
+            }
+
+            @Override
+            public void saveDescription(CompanionId id, UUID owner, CompanionDescription description) {
+                byCompanion.put(id, description);
+            }
+        };
+        MemoryMenuActions actions = new MemoryMenuActions(book, repo, O, "Steve", true, L, 5, this::online);
+
+        var saved = actions.persona(companion, "  Calm  companion ");
+        assertTrue(saved.ok());
+        assertEquals("friendai.menu.description.saved", saved.message().key());
+        assertEquals("Calm companion", byCompanion.get(companion).summary());
+        assertEquals("Owner details", byCompanion.get(companion).details(), "details are preserved");
+        assertEquals("Legacy text", ownerProfile.description().summary());
+
+        var cleared = actions.persona(companion, "   ");
+        assertTrue(cleared.ok());
+        assertEquals(CompanionDescription.EMPTY, byCompanion.get(companion));
+        assertEquals("Legacy text", ownerProfile.description().summary());
+    }
+
+    @Test
+    void personaAccepts2048CharactersAndRefuses2049() {
+        String max = "x".repeat(2_048);
+        assertTrue(actions(true).persona(max).ok());
+        assertEquals(max, profile.description().summary());
+        var tooLong = actions(true).persona("x".repeat(2_049));
+        assertEquals(false, tooLong.ok());
+        assertEquals("friendai.menu.description.invalid", tooLong.message().key());
+        assertEquals(max, profile.description().summary());
     }
 
     @Test

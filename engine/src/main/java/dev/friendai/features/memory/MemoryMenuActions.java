@@ -3,6 +3,7 @@ package dev.friendai.features.memory;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -172,27 +173,28 @@ public final class MemoryMenuActions {
     }
 
     /**
-     * Sets the owner's companion personality, or returns to the server default when {@code text} is blank. It does
-     * not depend on {@code memory.enabled}: the personality is not a stored fact.
+     * Sets the legacy owner-wide companion personality, or returns to the server default when {@code text} is blank.
+     * It does not depend on {@code memory.enabled}: the personality is not a stored fact.
      */
     public MenuStatus persona(String text) {
-        if (text == null || text.isBlank()) {
-            CompanionProfile profile = profiles.profile(owner);
-            profiles.save(
-                    owner, new CompanionProfile(profile.name(), CompanionDescription.EMPTY, profile.ownerProfile()));
-            return ok("friendai.menu.description.cleared");
-        }
+        return persona(null, text);
+    }
+
+    /**
+     * Sets one companion's personality ({@code companion} null means the legacy owner-wide profile), or resets it to
+     * the server default when {@code text} is blank. The server's default is not stored, so an explicit blank resets
+     * that companion instead of falling back to an older owner description.
+     */
+    public MenuStatus persona(CompanionId companion, String text) {
         try {
+            if (text == null || text.isBlank()) {
+                profiles.saveDescription(companion, owner, CompanionDescription.EMPTY);
+                return ok("friendai.menu.description.cleared");
+            }
             String normalized =
                     PersonaText.parse(text).orElseThrow(() -> new IllegalArgumentException("invalid persona"));
-            CompanionProfile profile = profiles.profile(owner);
-            profiles.save(
-                    owner,
-                    new CompanionProfile(
-                            profile.name(),
-                            new CompanionDescription(
-                                    normalized, profile.description().details()),
-                            profile.ownerProfile()));
+            CompanionDescription current = profiles.description(companion, owner);
+            profiles.saveDescription(companion, owner, new CompanionDescription(normalized, current.details()));
             return ok("friendai.menu.description.saved");
         } catch (IllegalArgumentException e) {
             return error("friendai.menu.description.invalid");

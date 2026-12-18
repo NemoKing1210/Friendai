@@ -10,7 +10,7 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Section | Config path | Type | Default | Range | Screen key | Tooltip |
 |---|---|---|---|---|---|---|
 | Companion | companion.name | String | "Friendai" |  | companion.name | no |
-| Companion | companion.description | String | "A friendly and resourceful Minecraft companion. Keeps answers short and helpful." |  | companion.description | no |
+| Companion | companion.description | String | "Friendly and resourceful Minecraft companion. Talks like a warm, dependable teammate: plain words, gentle encouragement and practical suggestions. Notices when the player is tired, lost or low on supplies and offers to help before being asked, but never bosses them around. Enjoys building, farming and tidying shared spaces, remembers small kindnesses and treats visitors politely. Answers briefly, explains only what is needed and ends with a useful next step. In danger stays close, warns clearly and follows the owner's plan." |  | companion.description | no |
 | Companion | companion.language | String | "auto" |  | companion.language | yes |
 | Chat | chat.prefix | String | "@" |  | chat.prefix | no |
 | Chat | chat.respondToName | boolean | true |  | chat.respond_to_name | no |

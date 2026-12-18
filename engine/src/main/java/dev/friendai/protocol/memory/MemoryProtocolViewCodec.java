@@ -25,7 +25,7 @@ public final class MemoryProtocolViewCodec {
     private static final int MAX_NAME_BYTES = 128;
     private static final int MAX_FACT_TEXT_BYTES = 2_000;
     private static final int MAX_AUTHOR_BYTES = 128;
-    private static final int MAX_PERSONA_BYTES = 1_200;
+    private static final int MAX_PERSONA_BYTES = 8_192;
     private static final int MAX_TRANSCRIPT_TEXT_BYTES = 2_000;
 
     private MemoryProtocolViewCodec() {}

@@ -2,6 +2,7 @@ package dev.friendai.protocol.memory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.friendai.features.memory.Category;
 import dev.friendai.features.memory.MemoryLimits;
@@ -9,6 +10,7 @@ import dev.friendai.features.memory.MemoryView;
 import dev.friendai.features.memory.MenuStatus;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.protocol.DecodeResult;
+import dev.friendai.protocol.ProtocolDataException;
 import dev.friendai.protocol.ProtocolView;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +34,29 @@ final class MemoryProtocolViewCodecTest {
                 assertInstanceOf(DecodeResult.Valid.class, MemoryProtocolViewCodec.decode(encoded));
         assertEquals(19, decoded.value().requestId());
         assertEquals(view, decoded.value().value());
+    }
+
+    @Test
+    void personaCarriesUpTo2048Characters() {
+        MemoryView view = new MemoryView(
+                true,
+                new MemoryLimits(160, 20, 30),
+                List.of(),
+                List.of(),
+                Optional.empty(),
+                new MemoryView.PersonaView("é".repeat(2_048), true));
+        DecodeResult.Valid<ProtocolView<MemoryView>> decoded = assertInstanceOf(
+                DecodeResult.Valid.class, MemoryProtocolViewCodec.decode(MemoryProtocolViewCodec.encode(view, 1)));
+        assertEquals(view, decoded.value().value());
+
+        MemoryView over = new MemoryView(
+                true,
+                new MemoryLimits(160, 20, 30),
+                List.of(),
+                List.of(),
+                Optional.empty(),
+                new MemoryView.PersonaView("é".repeat(4_097), true));
+        assertThrows(ProtocolDataException.class, () -> MemoryProtocolViewCodec.encode(over, 1));
     }
 
     @Test

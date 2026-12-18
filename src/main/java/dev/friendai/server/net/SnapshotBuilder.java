@@ -47,6 +47,16 @@ public final class SnapshotBuilder {
         return buildForTarget(runtime, player, shown, afterLogId);
     }
 
+    /**
+     * The companion the owner's menu currently acts on: the explicit selection while it still resolves, otherwise
+     * the owner's primary. Request handlers use the same resolution as the snapshot, so an edit lands on the body
+     * whose description the tab showed.
+     */
+    public static Optional<CompanionId> selectedCompanion(ServerRuntime runtime, UUID owner) {
+        return menuTarget(
+                runtime, owner, runtime.debugStream().viewedCompanion(owner).orElse(null));
+    }
+
     static Optional<CompanionId> menuTarget(ServerRuntime runtime, UUID owner, CompanionId requested) {
         var manager = runtime.companions();
         if (requested != null

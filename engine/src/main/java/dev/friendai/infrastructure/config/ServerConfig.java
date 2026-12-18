@@ -109,7 +109,8 @@ public class ServerConfig {
         public int maxPerOwner = 10;
 
         public String name = "Friendai";
-        public String description = "A friendly and resourceful Minecraft companion. Keeps answers short and helpful.";
+        public String description =
+                "Friendly and resourceful Minecraft companion. Talks like a warm, dependable teammate: plain words, gentle encouragement and practical suggestions. Notices when the player is tired, lost or low on supplies and offers to help before being asked, but never bosses them around. Enjoys building, farming and tidying shared spaces, remembers small kindnesses and treats visitors politely. Answers briefly, explains only what is needed and ends with a useful next step. In danger stays close, warns clearly and follows the owner's plan.";
         public String language = "auto";
         /** concise, balanced or expressive: how the companion talks, never what it may say or do. */
         public String interactionStyle = InteractionStyle.BALANCED.configValue();

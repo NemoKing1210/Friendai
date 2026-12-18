@@ -132,13 +132,26 @@ final class PlannerFacade {
      */
     CompletableFuture<PlanProposal> propose(
             UUID owner, PlannerInput input, boolean autonomous, BooleanSupplier cancelled, Caller consultAs) {
-        var companion = CompanionManager.get(server).find(owner);
-        String task =
-                companion.map(c -> c.executionCoordinator().currentToolName()).orElse("");
-        boolean combat = companion
-                .map(c -> c.combatController().state()
-                        != dev.friendai.features.combat.minecraft.CombatController.State.IDLE)
-                .orElse(false);
+        return propose(
+                owner,
+                input,
+                autonomous,
+                cancelled,
+                consultAs,
+                CompanionManager.get(server).find(owner).orElse(null));
+    }
+
+    private CompletableFuture<PlanProposal> propose(
+            UUID owner,
+            PlannerInput input,
+            boolean autonomous,
+            BooleanSupplier cancelled,
+            Caller consultAs,
+            CompanionEntity companion) {
+        String task = companion == null ? "" : companion.executionCoordinator().currentToolName();
+        boolean combat = companion != null
+                && companion.combatController().state()
+                        != dev.friendai.features.combat.minecraft.CombatController.State.IDLE;
         Caller identity = consultAs == null ? new Caller(owner, "", AccessLevel.OWNER) : consultAs;
         var skillSession = skills.begin(
                 owner,
@@ -148,7 +161,8 @@ final class PlannerFacade {
                 task,
                 autonomous,
                 true,
-                combat);
+                combat,
+                companion == null ? null : companion.companionId().orElse(null));
         java.util.List<dev.friendai.agent.prompt.PromptSection> sections =
                 new java.util.ArrayList<>(skillSession.sections());
         if (autonomous) {
@@ -369,7 +383,7 @@ final class PlannerFacade {
             var goalSnapshot = goals.board(owner).find(input.goal().id()).orElse(null);
             // Instructions, profile and description are assembled as the requester this input was built for; the
             // provider settings still come from the companion owner through the planner adapter.
-            var request = PlannerFacade.this.propose(owner, input, false, cancelled, consultedAs);
+            var request = PlannerFacade.this.propose(owner, input, false, cancelled, consultedAs, companion);
             var tagged = request.thenApply(proposal -> new PlanProposal(
                     proposal.plan(),
                     proposal.stepsJson(),

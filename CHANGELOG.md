@@ -8,6 +8,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Companion descriptions now hold up to 2,048 characters, and the six character presets are full personalities that give companions distinct voices, habits and reactions in play.
+- A newly created companion starts with a random character preset, preferring one no other companion of yours uses yet.
+- Each companion now keeps its own description, so siblings under the same owner can have different personalities.
 - The companion can now fight the live Ender Dragon in the End: it destroys the healing crystals first, breaks cage bars in its way, uses a real bow and melee attacks, and reports victory only after the fight settles and the exit portal opens.
 - The leader of your companion crew now has a star before its name above its head, so you can tell at a glance which companion leads.
 - A plan shown for approval now carries a short preview generated from the validated proposal: the chosen build site, parts included or excluded, the source chest and item counts, so the owner can review or correct one detail before work starts.
@@ -19,6 +22,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
+- The Memory tab's Description page now picks a character preset from one dropdown instead of six buttons, keeping the page compact; the list works with the mouse, wheel, arrow keys, Enter and Escape.
 - The companion can now make player-style melee attacks through its fake-player hands, so vanilla Player-only damage rules such as the dragon hurt filter are satisfied when the companion fights such a target.
 - Order admission now falls back to the typed item, site and dimension criteria the model recorded when the owner line is outside the English word lists, so translated and paraphrased orders receive the same quantity, material and location checks.
 - Owner-level settings now apply to every loaded companion of the owner: toggling Companion outline or creative mode updates all siblings, and creative mode can be changed while any sibling is selected.

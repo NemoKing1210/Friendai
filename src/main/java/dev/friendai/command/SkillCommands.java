@@ -80,9 +80,9 @@ final class SkillCommands {
         var node = Commands.literal("description");
         node.then(Commands.literal("show").executes(ctx -> {
             var p = ctx.getSource().getPlayerOrException();
-            var profile = runtime(p).profiles().profile(p.getUUID());
+            var description = SkillRequestHandler.description(runtime(p), p);
             p.sendSystemMessage(
-                    Component.translatable("friendai.command.skills.result", new Gson().toJson(profile.description())));
+                    Component.translatable("friendai.command.skills.result", new Gson().toJson(description)));
             return 1;
         }));
         for (String op : new String[] {"set", "language", "address"}) {
@@ -92,9 +92,10 @@ final class SkillCommands {
                                 var p = ctx.getSource().getPlayerOrException();
                                 String value = StringArgumentType.getString(ctx, "value");
                                 var profile = runtime(p).profiles().profile(p.getUUID());
+                                var description = SkillRequestHandler.description(runtime(p), p);
                                 JsonObject o = new JsonObject();
-                                o.addProperty("summary", profile.description().summary());
-                                o.addProperty("details", profile.description().details());
+                                o.addProperty("summary", description.summary());
+                                o.addProperty("details", description.details());
                                 o.addProperty("language", profile.ownerProfile().language());
                                 o.addProperty("address", profile.ownerProfile().address());
                                 try {

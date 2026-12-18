@@ -17,6 +17,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.MultiLineEditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
@@ -64,7 +65,7 @@ final class MemoryTab extends StatefulMenuTab {
     private int clearX;
     private boolean wasEditing;
     private boolean wasPersona;
-    private final List<FlatButton> presetButtons = new ArrayList<>();
+    private DropdownSelect presetSelect;
     private Host host;
     private Font font;
     /** One real widget per clickable row, so Tab reaches every row and the narrator reads it. */
@@ -188,23 +189,18 @@ final class MemoryTab extends StatefulMenuTab {
                     sync();
                 }));
 
-        presetButtons.clear();
-        int presetWidth = (headWidth - GAP * 2) / 3;
-        List<PersonaPresets.Preset> presets = PersonaPresets.all();
-        for (int i = 0; i < presets.size(); i++) {
-            PersonaPresets.Preset preset = presets.get(i);
-            int px = headLeft + (i % 3) * (presetWidth + GAP);
-            int py = listTop + PERSONA_PRESETS_Y + (i / 3) * (ROW + GAP);
-            presetButtons.add(host.add(new FlatButton(
-                    px,
-                    py,
-                    presetWidth,
-                    ROW,
-                    Component.translatable(preset.labelKey()),
-                    Ui.ACCENT,
-                    () -> personaBox.setValue(preset.text()))));
+        List<DropdownSelect.Option> presetOptions = new ArrayList<>();
+        for (PersonaPresets.Preset preset : PersonaPresets.all()) {
+            presetOptions.add(new DropdownSelect.Option(Component.translatable(preset.labelKey()), () -> {
+                personaBox.setValue(preset.text());
+                syncPresetSelection();
+            }));
         }
-        int boxTop = listTop + PERSONA_PRESETS_Y + 2 * (ROW + GAP) + LINE + GAP;
+        presetSelect =
+                host.add(new DropdownSelect(headLeft, listTop + PERSONA_PRESETS_Y, headWidth, ROW, presetOptions));
+        presetSelect.setTooltip(Tooltip.create(Component.translatable("friendai.menu.description.preset_hint")));
+        presetSelect.setBottomLimit(listTop + listHeight);
+        int boxTop = listTop + PERSONA_PRESETS_Y + ROW + LINE + 2 * GAP;
         personaBox = host.add(MultiLineEditBox.builder()
                 .setX(headLeft)
                 .setY(boxTop)
@@ -228,6 +224,7 @@ final class MemoryTab extends StatefulMenuTab {
         refreshRows();
         ensureRows();
         sync();
+        host.add(new DropdownSelect.Painter(presetSelect));
     }
 
     private void cycleCategory() {
@@ -279,7 +276,36 @@ final class MemoryTab extends StatefulMenuTab {
     /** Applies the model to every control and then to the row widgets the page shows. */
     private void sync() {
         syncControls();
+        syncPresetSelection();
         updateRows();
+    }
+
+    /** Keeps the dropdown label and marked option in step with the description box. */
+    private void syncPresetSelection() {
+        if (presetSelect == null || personaBox == null) {
+            return;
+        }
+        String text = personaBox.getValue().strip();
+        List<PersonaPresets.Preset> presets = PersonaPresets.all();
+        int matching = -1;
+        for (int i = 0; i < presets.size(); i++) {
+            if (presets.get(i).text().equals(text)) {
+                matching = i;
+                break;
+            }
+        }
+        presetSelect.setSelected(matching);
+        Component label;
+        if (matching >= 0) {
+            label = Component.translatable(presets.get(matching).labelKey());
+        } else if (text.isEmpty()) {
+            label = Component.translatable("friendai.menu.description.preset");
+        } else {
+            label = Component.translatable("friendai.menu.description.custom");
+        }
+        if (!label.equals(presetSelect.getMessage())) {
+            presetSelect.setMessage(label);
+        }
     }
 
     private void syncControls() {
@@ -289,9 +315,8 @@ final class MemoryTab extends StatefulMenuTab {
             leavePersona();
         }
         if (model.transcriptSelected()) {
-            for (FlatButton preset : presetButtons) {
-                preset.visible = false;
-            }
+            presetSelect.visible = false;
+            presetSelect.close();
             personaBox.visible = false;
             trust.visible = false;
             edit.visible = false;
@@ -315,8 +340,10 @@ final class MemoryTab extends StatefulMenuTab {
             setCategory(Category.PROFILE);
         }
         wasEditing = nowEditing;
-        for (FlatButton preset : presetButtons) {
-            preset.visible = persona;
+        presetSelect.visible = persona;
+        presetSelect.active = persona;
+        if (!persona) {
+            presetSelect.close();
         }
         personaBox.visible = persona;
         if (persona) {
@@ -642,12 +669,8 @@ final class MemoryTab extends StatefulMenuTab {
             Component custom = Component.translatable("friendai.menu.description.custom");
             Ui.badge(g, font, custom.getString(), headLeft + font.width(title) + 6, sideTop + 4, Ui.PURPLE);
         }
-        String current = personaBox.getValue().strip();
-        for (int i = 0; i < presetButtons.size(); i++) {
-            presetButtons.get(i).setStatus(PersonaPresets.all().get(i).text().equals(current) ? Ui.GOOD : Ui.ACCENT);
-        }
         String counter = personaBox.getValue().length() + "/" + PersonaText.MAX_LENGTH;
-        int counterY = listTop + PERSONA_PRESETS_Y + 2 * (ROW + GAP) + 2;
+        int counterY = listTop + PERSONA_PRESETS_Y + ROW + 6;
         Ui.text(g, font, counter, headLeft + headWidth - font.width(counter), counterY, Ui.DIM);
     }
 
@@ -961,7 +984,22 @@ final class MemoryTab extends StatefulMenuTab {
     }
 
     @Override
+    public boolean closeOverlay() {
+        return presetSelect != null && presetSelect.closeIfOpen();
+    }
+
+    @Override
+    public void dismissOverlay(double x, double y) {
+        if (presetSelect != null && presetSelect.isOpen() && !presetSelect.ownsPointer(x, y)) {
+            presetSelect.close();
+        }
+    }
+
+    @Override
     public boolean scroll(double x, double y, double amount) {
+        if (presetSelect != null && presetSelect.scroll(x, y, amount)) {
+            return true;
+        }
         if (groupsView.contains(x, y)) {
             return groupsView.scroll(amount);
         }

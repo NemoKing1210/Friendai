@@ -68,6 +68,20 @@ final class MemoryPlaceRequestCodecTest {
     }
 
     @Test
+    void personaSetCarries2048CharactersAndRefusesOversizedBytes() {
+        MemoryRequest.PersonaSet max = new MemoryRequest.PersonaSet("é".repeat(2_048));
+        DecodeResult<DecodedClientRequest> decoded = ClientRequestCodec.decode(ClientRequestCodec.encode(1, max));
+
+        assertInstanceOf(DecodeResult.Valid.class, decoded);
+        assertEquals(
+                max,
+                ((DecodeResult.Valid<DecodedClientRequest>) decoded).value().request());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> ClientRequestCodec.encode(2, new MemoryRequest.PersonaSet("é".repeat(4_097))));
+    }
+
+    @Test
     void encodesPlaceRenameWithPerFieldUtf8Bounds() {
         PlaceRequest.Rename max = new PlaceRequest.Rename("é".repeat(64), "ö".repeat(64));
         byte[] encoded = ClientRequestCodec.encode(1, max);

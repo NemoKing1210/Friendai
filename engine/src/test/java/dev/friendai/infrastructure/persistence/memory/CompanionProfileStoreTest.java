@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.friendai.features.memory.CompanionDescription;
 import dev.friendai.features.memory.CompanionProfile;
 import dev.friendai.features.memory.OwnerProfile;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.io.IOException;
@@ -79,7 +80,7 @@ class CompanionProfileStoreTest {
         Files.createDirectories(dir);
         Path original = dir.resolve(A + ".json");
         String invalid = "{\"formatVersion\":1,\"revision\":3,\"name\":null,\"summary\":\""
-                + "x".repeat(301)
+                + "x".repeat(2_049)
                 + "\",\"details\":\"\",\"language\":\"auto\",\"address\":\"\"}";
         byte[] originalBytes = invalid.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         Files.write(original, originalBytes);
@@ -99,6 +100,106 @@ class CompanionProfileStoreTest {
         }
 
         assertTrue(java.util.Arrays.equals(originalBytes, Files.readAllBytes(original)));
+    }
+
+    @Test
+    void companionDescriptionsRoundTripAndFallBackToTheOwnerProfile() throws Exception {
+        CompanionId companion = CompanionId.create();
+        CompanionId other = CompanionId.create();
+        try (var writer = new OwnerStoreWriter();
+                var store = new CompanionProfileStore(dir, writer)) {
+            store.save(A, profile("Mira", "Legacy owner personality", "ru", "Alex"));
+            assertEquals(
+                    new CompanionDescription("Legacy owner personality", "details"), store.description(companion, A));
+            assertEquals(new CompanionDescription("Legacy owner personality", "details"), store.description(null, A));
+            assertEquals(0, store.descriptionRevision(companion, A));
+
+            store.saveDescription(companion, A, new CompanionDescription("Warm and curious", "Wears a red scarf"));
+            assertEquals(
+                    new CompanionDescription("Warm and curious", "Wears a red scarf"), store.description(companion, A));
+            assertEquals(1, store.descriptionRevision(companion, A));
+            assertEquals(
+                    new CompanionDescription("Legacy owner personality", "details"),
+                    store.description(other, A),
+                    "a sibling without its own record keeps the legacy fallback");
+            assertEquals(
+                    "Legacy owner personality",
+                    store.profile(A).description().summary(),
+                    "saving a companion description leaves the owner profile alone");
+            store.flushAll();
+        }
+        assertTrue(Files.exists(dir.resolve("companions").resolve(companion.value() + ".json")));
+        try (var writer = new OwnerStoreWriter();
+                var reopened = new CompanionProfileStore(dir, writer)) {
+            assertEquals(
+                    new CompanionDescription("Warm and curious", "Wears a red scarf"),
+                    reopened.description(companion, A));
+            assertEquals(1, reopened.descriptionRevision(companion, A));
+            assertEquals(
+                    new CompanionDescription("Legacy owner personality", "details"), reopened.description(other, A));
+        }
+    }
+
+    @Test
+    void explicitBlankCompanionDescriptionStaysBlankAfterReopen() throws Exception {
+        CompanionId companion = CompanionId.create();
+        try (var writer = new OwnerStoreWriter();
+                var store = new CompanionProfileStore(dir, writer)) {
+            store.save(A, profile("Mira", "Legacy owner personality", "ru", "Alex"));
+            store.saveDescription(companion, A, new CompanionDescription("Temporary", ""));
+            store.saveDescription(companion, A, CompanionDescription.EMPTY);
+            assertEquals(CompanionDescription.EMPTY, store.description(companion, A));
+            assertEquals(2, store.descriptionRevision(companion, A));
+            store.flushAll();
+        }
+        assertTrue(Files.exists(dir.resolve("companions").resolve(companion.value() + ".json")));
+        try (var writer = new OwnerStoreWriter();
+                var reopened = new CompanionProfileStore(dir, writer)) {
+            assertEquals(
+                    CompanionDescription.EMPTY,
+                    reopened.description(companion, A),
+                    "an explicit clear must not resurrect the legacy description");
+        }
+    }
+
+    @Test
+    void companionDescriptionsAreIsolatedByOwner() throws Exception {
+        CompanionId companion = CompanionId.create();
+        try (var writer = new OwnerStoreWriter();
+                var store = new CompanionProfileStore(dir, writer)) {
+            store.saveDescription(companion, A, new CompanionDescription("A's companion", ""));
+            store.save(B, profile("Pip", "B's legacy", "auto", ""));
+            assertEquals(new CompanionDescription("A's companion", ""), store.description(companion, A));
+            assertEquals(
+                    new CompanionDescription("B's legacy", "details"),
+                    store.description(companion, B),
+                    "another owner never reads A's record");
+            assertEquals(0, store.descriptionRevision(companion, B));
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> store.saveDescription(companion, B, new CompanionDescription("Hijacked", "")));
+            assertEquals(new CompanionDescription("A's companion", ""), store.description(companion, A));
+        }
+    }
+
+    @Test
+    void corruptAndFutureCompanionDescriptionFilesStaySafe() throws Exception {
+        CompanionId corruptId = CompanionId.create();
+        CompanionId futureId = CompanionId.create();
+        Path companions = Files.createDirectories(dir.resolve("companions"));
+        Path corrupt = companions.resolve(corruptId.value() + ".json");
+        Files.writeString(corrupt, "{broken");
+        Path future = companions.resolve(futureId.value() + ".json");
+        String futureJson = "{\"formatVersion\":99,\"revision\":4}";
+        Files.writeString(future, futureJson);
+        try (var writer = new OwnerStoreWriter();
+                var store = new CompanionProfileStore(dir, writer)) {
+            store.save(A, profile("Mira", "Legacy fallback", "auto", ""));
+            assertEquals(new CompanionDescription("Legacy fallback", "details"), store.description(corruptId, A));
+            assertTrue(Files.exists(corrupt.resolveSibling(corrupt.getFileName() + ".bak")));
+            assertThrows(UnsupportedStoreVersionException.class, () -> store.description(futureId, A));
+            assertEquals(futureJson, Files.readString(future));
+        }
     }
 
     private static CompanionProfile profile(String name, String summary, String language, String address) {

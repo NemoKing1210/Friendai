@@ -2,11 +2,13 @@ package dev.friendai.features.memory;
 
 /** Owner-authored public summary and on-demand private detail. */
 public record CompanionDescription(String summary, String details) {
+    public static final int MAX_SUMMARY = 2_048;
+    public static final int MAX_DETAILS = 4_000;
     public static final CompanionDescription EMPTY = new CompanionDescription("", "");
 
     public CompanionDescription {
-        summary = plain(summary, 300, false);
-        details = plain(details, 4000, true);
+        summary = plain(summary, MAX_SUMMARY, false);
+        details = plain(details, MAX_DETAILS, true);
     }
 
     public static String plain(String raw, int max, boolean multiline) {

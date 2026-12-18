@@ -1448,13 +1448,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         // empties the affected vectors at the mutation instead of on that principal's next prompt.
         RetrievalCache retrievalCache = session.retrievalCache();
         CompanionBrain brain = new CompanionBrain(
-                () -> new Persona(
-                        companion.getName().getString(),
-                        profiles.profile(owner).description().summary().isEmpty()
-                                ? config.companion.description
-                                : profiles.profile(owner).description().summary(),
-                        config.companion.language,
-                        memory.book(owner).ownerLanguage(owner).orElse(null)),
+                () -> {
+                    String summary = profiles.description(
+                                    companion.companionId().orElse(null), owner)
+                            .summary();
+                    return new Persona(
+                            companion.getName().getString(),
+                            summary.isEmpty() ? config.companion.description : summary,
+                            config.companion.language,
+                            memory.book(owner).ownerLanguage(owner).orElse(null));
+                },
                 () -> new BrainSettings(
                         config.brain.maxToolStepsPerTurn,
                         config.brain.historyMessages,
@@ -1618,7 +1621,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 brain.isSkillFreeTimeTurn(),
                 false,
                 companion.combatController().state()
-                        != dev.friendai.features.combat.minecraft.CombatController.State.IDLE));
+                        != dev.friendai.features.combat.minecraft.CombatController.State.IDLE,
+                companion.companionId().orElse(null)));
         brain.setObserver(BrainObservers.of(
                 debugObserver,
                 new dev.friendai.agent.turn.BrainObserver() {

@@ -325,10 +325,11 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Trust toggle on an online stranger; the trust shows up in `/friendai trusted`.
 - [ ] Memory turned off on the server: the tab shows the notice and the trust toggle still works.
 - [ ] On a dedicated server, a non-operator sees the Memory tab and only their own memory.
-- [ ] Memory tab → Personality: pick each preset, press Save, and the next reply changes tone; the tab shows the **Custom** badge.
-- [ ] Type your own text (up to 300 characters) and Save; reopen the world: it is still there. Reset brings back the server default and removes the badge.
-- [ ] Personality pane at GUI scales 1–4 in English and Russian: presets, box and buttons do not overlap.
-- [ ] Two players with their own companions set different personalities: each companion keeps its own.
+- [ ] Memory tab → Description: open the preset dropdown, pick each preset, press Save, and the next reply changes tone; the tab shows the **Custom** badge.
+- [ ] The preset dropdown opens under the field with all six choices, marks the matching preset, closes on a click or Escape, and a click outside or focus loss also closes it; with the keyboard, arrows walk the choices and Enter picks one.
+- [ ] Type your own text (up to 2048 characters) and Save; reopen the world: it is still there. Clearing it brings back the server default and removes the badge.
+- [ ] Description pane at GUI scales 1–4 in English and Russian: the dropdown, its open list, box, counter and buttons do not overlap; a short window keeps the list scrollable inside the menu.
+- [ ] Two companions of the same owner and companions of different owners keep their own descriptions; a newly created companion starts with a random preset, preferring one none of your companions uses, and a seventh companion still starts with a preset.
 - [ ] Places tab: remembered places appear as cards with the kind badge, name, label, dimension and position, visit count and, in the same dimension, the distance; the newest change is first and the list scrolls.
 - [ ] Places tab: select a row, type a new name and press Rename; the row and the status line update and the new name works in chat. A name another place already uses shows the error in the status line and changes nothing; the field refuses an empty or over-long name before the request is sent.
 - [ ] Places tab: Delete asks "Sure?" and removes the place only on the second click; the row disappears and the status line names what was forgotten.

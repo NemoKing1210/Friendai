@@ -457,7 +457,11 @@ public final class CompanionRequestHandler {
             if (status != null && status.ok()) runtime.sessions().authorityChanged(owner);
             return status;
         }
-        if (request instanceof MemoryRequest.PersonaSet persona) return actions.persona(persona.text());
+        if (request instanceof MemoryRequest.PersonaSet persona) {
+            CompanionId target =
+                    SnapshotBuilder.selectedCompanion(runtime, owner).orElse(null);
+            return actions.persona(target, persona.text());
+        }
         if (request instanceof MemoryRequest.TranscriptClear) {
             MenuStatus status =
                     TranscriptMenuActions.clear(runtime.transcripts().book(owner));

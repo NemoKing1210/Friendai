@@ -4,6 +4,7 @@ import dev.friendai.agent.turn.*;
 import dev.friendai.execution.tool.*;
 import dev.friendai.features.instructions.*;
 import dev.friendai.features.memory.*;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.diagnostics.SecretRedactor;
 import dev.friendai.foundation.teaching.TeachingContext;
 import dev.friendai.infrastructure.config.*;
@@ -122,6 +123,20 @@ public final class SkillService implements AutoCloseable {
             boolean freeTime,
             boolean planning,
             boolean combat) {
+        return begin(owner, caller, message, turn, taskId, freeTime, planning, combat, null);
+    }
+
+    /** As above, with the description and details of the named companion; null keeps the legacy owner profile. */
+    public SkillPromptSession begin(
+            UUID owner,
+            Caller caller,
+            String message,
+            TurnKind turn,
+            String taskId,
+            boolean freeTime,
+            boolean planning,
+            boolean combat,
+            CompanionId companion) {
         try {
             Set<InstructionSkill.Kind> kinds =
                     EnumSet.of(turn == TurnKind.PLAYER ? InstructionSkill.Kind.CHAT : InstructionSkill.Kind.EVENT);
@@ -131,7 +146,8 @@ public final class SkillService implements AutoCloseable {
             boolean owns = caller != null && caller.access() == AccessLevel.OWNER && owner.equals(caller.uuid());
             CompanionProfile stored = owns ? profiles.profile(owner) : CompanionProfile.EMPTY;
             OwnerProfile profile = stored.ownerProfile();
-            CompanionDescription description = stored.description();
+            CompanionDescription description =
+                    owns ? profiles.description(companion, owner) : CompanionDescription.EMPTY;
             SkillContext context = new SkillContext(
                     caller, message, taskId, kinds, owns && profile.language().equals("auto"), description, profile);
             return new SkillPromptSession(

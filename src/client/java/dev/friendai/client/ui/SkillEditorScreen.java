@@ -2,6 +2,7 @@ package dev.friendai.client.ui;
 
 import com.google.gson.*;
 import dev.friendai.features.instructions.*;
+import dev.friendai.features.memory.CompanionDescription;
 import dev.friendai.presentation.companion.CompanionViewState;
 import dev.friendai.protocol.control.ControlRequest;
 import java.util.*;
@@ -202,7 +203,7 @@ final class SkillEditorScreen extends Screen {
         } else if (mode == Mode.DESCRIPTION) {
             var v = viewState.skillsView();
             String summary = v.map(s -> s.description().summary()).orElse("");
-            name = field("friendai.menu.description.summary", left, 34, w, 300, summary);
+            name = field("friendai.menu.description.summary", left, 34, w, CompanionDescription.MAX_SUMMARY, summary);
             language = field(
                     "friendai.menu.description.language",
                     left,

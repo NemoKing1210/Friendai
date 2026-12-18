@@ -39,4 +39,12 @@ interface MenuTab {
     default boolean scroll(double x, double y, double amount) {
         return false;
     }
+
+    /** Closes a transient overlay such as an open dropdown list; true when one was open. */
+    default boolean closeOverlay() {
+        return false;
+    }
+
+    /** Closes a transient overlay the click landed outside of; the click itself still goes through. */
+    default void dismissOverlay(double x, double y) {}
 }

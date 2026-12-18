@@ -2,9 +2,9 @@ package dev.friendai.features.memory;
 
 import java.util.Optional;
 
-/** The personality the owner gives the companion: a short line of plain text that goes into the prompt. */
+/** The personality the owner gives the companion: a plain line of text that goes into the prompt. */
 public final class PersonaText {
-    public static final int MAX_LENGTH = 300;
+    public static final int MAX_LENGTH = 2_048;
 
     private PersonaText() {}
 

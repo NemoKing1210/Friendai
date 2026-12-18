@@ -1,5 +1,7 @@
 package dev.friendai.server.net;
 
+import dev.friendai.features.memory.CompanionDescription;
+import dev.friendai.features.memory.CompanionProfile;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.memory.MemoryView;
 import dev.friendai.features.memory.MemoryViewBuilder;
@@ -7,6 +9,7 @@ import dev.friendai.features.memory.MenuStatus;
 import dev.friendai.features.memory.PlayerRef;
 import dev.friendai.features.memory.transcript.Speaker;
 import dev.friendai.features.memory.transcript.TranscriptEntry;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.memory.MemoryProtocolViewCodec;
 import dev.friendai.server.runtime.ServerRuntime;
@@ -109,6 +112,9 @@ public final class MemoryViewStream {
         for (ServerPlayer other : player.level().getServer().getPlayerList().getPlayers()) {
             online.add(new PlayerRef(other.getUUID(), other.getName().getString()));
         }
+        CompanionId target = SnapshotBuilder.selectedCompanion(runtime, uuid).orElse(null);
+        CompanionProfile ownerProfile = runtime.profiles().profile(uuid);
+        CompanionDescription description = runtime.profiles().description(target, uuid);
         MemoryView view = MemoryViewBuilder.build(
                 book,
                 uuid,
@@ -117,7 +123,7 @@ public final class MemoryViewStream {
                 runtime.config().memory.enabled,
                 runtime.config().memory.limits(),
                 status,
-                runtime.profiles().profile(uuid),
+                new CompanionProfile(ownerProfile.name(), description, ownerProfile.ownerProfile()),
                 runtime.config().companion.description,
                 transcriptRows(runtime, uuid));
         runtime.protocolConnections()
@@ -125,11 +131,19 @@ public final class MemoryViewStream {
         runtime.memoryViewers().markSent(uuid, revisionOf(runtime, uuid), viewEpoch);
     }
 
-    /** Everything the view shows that changes independently: facts, profile and the conversation transcript. */
+    /** Everything the view shows that changes independently: facts, profile, selected companion and transcript. */
     private static long revisionOf(ServerRuntime runtime, UUID uuid) {
-        return runtime.memory().book(uuid).revision()
+        CompanionId target = SnapshotBuilder.selectedCompanion(runtime, uuid).orElse(null);
+        long revision = runtime.memory().book(uuid).revision()
                 + runtime.profiles().revision(uuid)
+                + runtime.profiles().descriptionRevision(target, uuid)
                 + runtime.transcripts().book(uuid).revision();
+        // The selection itself changes which description is shown even when both revisions are zero.
+        long selection = target == null
+                ? 0
+                : target.value().getMostSignificantBits()
+                        ^ Long.rotateLeft(target.value().getLeastSignificantBits(), 32);
+        return revision * 31 + selection;
     }
 
     /**

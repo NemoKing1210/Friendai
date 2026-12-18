@@ -127,7 +127,7 @@ public final class SkillProtocolViewCodec {
         }
         ProtocolJsonViewCodec.requireUtf8(view.statusKey(), 100);
         ProtocolJsonViewCodec.requireUtf8(view.exportText(), 32_768);
-        ProtocolJsonViewCodec.requireUtf8(view.description().summary(), 1_200);
+        ProtocolJsonViewCodec.requireUtf8(view.description().summary(), 8_192);
         ProtocolJsonViewCodec.requireUtf8(view.description().details(), 16_000);
         ProtocolJsonViewCodec.requireUtf8(view.ownerProfile().language(), 35);
         ProtocolJsonViewCodec.requireUtf8(view.ownerProfile().address(), 320);

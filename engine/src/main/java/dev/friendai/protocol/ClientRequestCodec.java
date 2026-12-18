@@ -79,7 +79,7 @@ public final class ClientRequestCodec {
         else if (request instanceof MemoryRequest.TrustSet trust) {
             out.writeUuid(trust.target());
             out.writeBoolean(trust.trusted());
-        } else if (request instanceof MemoryRequest.PersonaSet persona) out.writeString(persona.text(), 1_200);
+        } else if (request instanceof MemoryRequest.PersonaSet persona) out.writeString(persona.text(), 8_192);
         else if (!(request instanceof MemoryRequest.Open
                 || request instanceof MemoryRequest.Close
                 || request instanceof MemoryRequest.TranscriptClear))
@@ -97,7 +97,7 @@ public final class ClientRequestCodec {
             case 5 -> new MemoryRequest.FactForget(readPositiveInt(in));
             case 6 -> new MemoryRequest.FactClear(in.readString(36));
             case 7 -> new MemoryRequest.TrustSet(in.readUuid(), in.readBoolean());
-            case 8 -> new MemoryRequest.PersonaSet(in.readString(1_200));
+            case 8 -> new MemoryRequest.PersonaSet(in.readString(8_192));
             case 9 -> new MemoryRequest.TranscriptClear();
             default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         };
@@ -159,7 +159,7 @@ public final class ClientRequestCodec {
             writeDraft(out, imported.draft());
             out.writeBoolean(imported.serverScope());
         } else if (request instanceof InstructionRequest.DescriptionSet description) {
-            writeText(out, description.summary(), 300, 1_200);
+            writeText(out, description.summary(), 2_048, 8_192);
             writeText(out, description.details(), 4_000, 16_000);
             writeText(out, description.languageTag(), 35, 140);
             writeText(out, description.address(), 80, 320);
@@ -188,7 +188,7 @@ public final class ClientRequestCodec {
             case 25 -> new InstructionRequest.Import(readDraft(in), in.readBoolean());
             case 26 ->
                 new InstructionRequest.DescriptionSet(
-                        readText(in, 300, 1_200),
+                        readText(in, 2_048, 8_192),
                         readText(in, 4_000, 16_000),
                         readText(in, 35, 140),
                         readText(in, 80, 320));

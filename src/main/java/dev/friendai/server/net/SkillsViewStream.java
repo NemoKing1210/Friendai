@@ -79,9 +79,11 @@ public final class SkillsViewStream {
         try {
             var local = service.store().book(p.getUUID());
             var profile = runtime.profiles().profile(p.getUUID());
+            var target = SnapshotBuilder.selectedCompanion(runtime, p.getUUID()).orElse(null);
             long revision = local.revision()
                     + service.store().global().revision()
-                    + runtime.profiles().revision(p.getUUID());
+                    + runtime.profiles().revision(p.getUUID())
+                    + runtime.profiles().descriptionRevision(target, p.getUUID());
             var view = SkillViewBuilder.build(
                     runtime.config().skills.enabled,
                     revision,
@@ -89,7 +91,7 @@ public final class SkillsViewStream {
                     local.disabledIds(),
                     query.page(),
                     query.selected(),
-                    profile.description(),
+                    runtime.profiles().description(target, p.getUUID()),
                     profile.ownerProfile(),
                     result);
             runtime.protocolConnections()

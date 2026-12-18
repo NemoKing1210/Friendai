@@ -1,5 +1,7 @@
 package dev.friendai.entity;
 
+import dev.friendai.features.memory.CompanionDescription;
+import dev.friendai.features.memory.PersonaPresets;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
@@ -683,11 +685,30 @@ public final class CompanionManager {
         // cannot publish the slot first.
         store.publishExpected(id, companion.getUUID());
         applyLeaderFlag(companion, ownerId);
+        assignCreationDescription(ownerId, id);
         runtime().sessions().onEntityReplaced(ownerId, id);
         if (CompanionCarryData.get(server).carry(id).isPresent()) {
             restoreCarry(companion, ownerId);
         }
         return new CompanionCreateResult.Created(id, companion, name);
+    }
+
+    /**
+     * Gives a newly created companion a random preset personality, preferring one no other active companion of the
+     * same owner uses. The description is stored before the session is announced, so its first prompt already has
+     * it; a restored or respawned body keeps the description it had.
+     */
+    private void assignCreationDescription(UUID ownerId, CompanionId id) {
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (CompanionRoster.Entry entry : roster().roster().all()) {
+            if (!entry.owner().equals(ownerId)
+                    || entry.state() == CompanionRoster.State.RETIRED
+                    || entry.id().equals(id)) continue;
+            used.add(runtime().profiles().description(entry.id(), ownerId).summary());
+        }
+        long seed = id.value().getMostSignificantBits() ^ id.value().getLeastSignificantBits();
+        PersonaPresets.Preset preset = PersonaPresets.random(new java.util.Random(seed), used);
+        runtime().profiles().saveDescription(id, ownerId, new CompanionDescription(preset.text(), ""));
     }
 
     /**

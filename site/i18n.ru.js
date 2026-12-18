@@ -736,7 +736,7 @@ const RU = {
     "Память, профиль, цели и свободное время пишет один ограниченный по работе компонент: он сбрасывает снимки последней ревизии раз в 5 секунд по тикам сервера, по одному хранилищу за тик и не более 64 записей за сброс. Неподдерживаемые версии никогда не перезаписываются.",
   "Facts about players, trust, learned language, food rules.": "Факты об игроках, доверие, выученный язык, правила питания.",
   "Companion profile": "Профиль компаньона",
-  "Name, description, language and address.": "Имя, описание, язык и обращение.",
+  "Name, language and address per owner, plus a description per companion (up to 2048 characters) that falls back to the owner's legacy description until the companion saves its own.": "Имя, язык и обращение владельца, а также описание для каждого компаньона (до 2048 символов), которое до первой собственной записи использует старое описание владельца.",
   "Goals": "Цели",
   "One primary and three background goals, lessons, replan budget.": "Одна главная и три фоновые цели, уроки, бюджет перепланирования.",
   "Free time": "Свободное время",

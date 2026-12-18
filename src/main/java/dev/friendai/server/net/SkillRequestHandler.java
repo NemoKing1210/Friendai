@@ -4,6 +4,7 @@ import com.google.gson.*;
 import dev.friendai.execution.tool.*;
 import dev.friendai.features.instructions.*;
 import dev.friendai.features.memory.*;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.protocol.instructions.InstructionActions;
 import dev.friendai.protocol.instructions.InstructionRequest;
 import dev.friendai.server.runtime.ServerRuntime;
@@ -31,8 +32,7 @@ public final class SkillRequestHandler {
                         o.get("summary").getAsString(), o.get("details").getAsString());
                 var profile = new OwnerProfile(
                         o.get("language").getAsString(), o.get("address").getAsString());
-                var current = runtime.profiles().profile(p.getUUID());
-                runtime.profiles().save(p.getUUID(), new CompanionProfile(current.name(), description, profile));
+                saveDescription(runtime, p, description, profile);
                 return SkillActionResult.ok(null);
             }
             if (!runtime.config().skills.enabled
@@ -103,9 +103,23 @@ public final class SkillRequestHandler {
                 || operation == SkillAction.Operation.REJECT;
     }
 
+    /** The effective description of the companion the sender's menu acts on. */
+    public static CompanionDescription description(ServerRuntime runtime, ServerPlayer p) {
+        CompanionId target =
+                SnapshotBuilder.selectedCompanion(runtime, p.getUUID()).orElse(null);
+        return runtime.profiles().description(target, p.getUUID());
+    }
+
     private static void saveDescription(
             ServerRuntime runtime, ServerPlayer p, CompanionDescription description, OwnerProfile profile) {
-        var current = runtime.profiles().profile(p.getUUID());
-        runtime.profiles().save(p.getUUID(), new CompanionProfile(current.name(), description, profile));
+        UUID owner = p.getUUID();
+        CompanionId target = SnapshotBuilder.selectedCompanion(runtime, owner).orElse(null);
+        var current = runtime.profiles().profile(owner);
+        if (target == null) {
+            runtime.profiles().save(owner, new CompanionProfile(current.name(), description, profile));
+            return;
+        }
+        runtime.profiles().saveDescription(target, owner, description);
+        runtime.profiles().save(owner, new CompanionProfile(current.name(), current.description(), profile));
     }
 }

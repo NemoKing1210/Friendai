@@ -68,7 +68,7 @@ final class InstructionsRequestCodecTest {
     @Test
     void boundsProfileDescriptionByEncodedUtf8Bytes() {
         InstructionRequest.DescriptionSet max =
-                new InstructionRequest.DescriptionSet("é".repeat(300), "ö".repeat(4_000), "ru-RU", "address");
+                new InstructionRequest.DescriptionSet("é".repeat(2_048), "ö".repeat(4_000), "ru-RU", "address");
         DecodeResult<DecodedClientRequest> decoded = ClientRequestCodec.decode(ClientRequestCodec.encode(1, max));
 
         assertEquals(
@@ -79,7 +79,7 @@ final class InstructionsRequestCodecTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> ClientRequestCodec.encode(
-                        2, new InstructionRequest.DescriptionSet("é".repeat(301), "details", "ru", "home")));
+                        2, new InstructionRequest.DescriptionSet("é".repeat(2_049), "details", "ru", "home")));
     }
 
     private static SkillDraft draft(String body, List<String> triggers, Set<InstructionSkill.Kind> kinds) {
