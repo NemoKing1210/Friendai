@@ -38,6 +38,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Tree felling now records real progress as logs are cut and confirmed in the bag instead of counting the whole task as stalled, and its pickup diagnostics report delayed, left-behind and collected items separately.
 - When several companions talk nearby, every direct line to a teammate now begins with the teammate's name in both chat and voice, so the owner can tell who is speaking to whom.
 - A tree search that runs out of eligible trees now records how many candidates were observed, already tried or rejected, and a failed fallback says why tree search stopped before count mining began, so the menu log and session record keep the real blocker.
 - Advancement happenings now store the canonical English title and the advancement id instead of text in the client locale, so durable owner memory and prompts no longer mix languages; the player-facing title can be localized again from the id when shown.

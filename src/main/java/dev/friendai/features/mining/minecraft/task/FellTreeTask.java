@@ -162,6 +162,8 @@ public final class FellTreeTask implements Task {
     private int stockAtStart;
     /** Logs this felling moved into the inventory itself; the only verified quantity it reports. */
     private int verifiedPickup;
+    /** Monotonic verified-progress counter: incremented for each log cut and each confirmed pickup. */
+    private long verifiedProgress;
 
     private String summary = "";
     private String refusal = "";
@@ -187,6 +189,12 @@ public final class FellTreeTask implements Task {
     @Override
     public String type() {
         return "fell_tree";
+    }
+
+    /** Changes when a log is actually cut or a log is verified in the bag; waits and refusals do not move it. */
+    @Override
+    public long progressStamp() {
+        return verifiedProgress;
     }
 
     /** Resume constructor used only by the checkpoint decoder. */
@@ -328,6 +336,7 @@ public final class FellTreeTask implements Task {
         productMatcher = ItemMatcher.parse(matcher.label()).orElse(null);
         stockAtStart = carriedLogs(c);
         verifiedPickup = 0;
+        verifiedProgress = 0;
         prepare(c);
     }
 
@@ -688,6 +697,7 @@ public final class FellTreeTask implements Task {
                     taken.add(aimed);
                     remaining.remove(aimed);
                     cutCount++;
+                    verifiedProgress++;
                     recordDrops(c, aimed);
                     adopt(c, aimed);
                     if (aimed.equals(target)) {
@@ -778,6 +788,7 @@ public final class FellTreeTask implements Task {
                     taken.add(aimed);
                     remaining.remove(aimed);
                     cutCount++;
+                    verifiedProgress++;
                     recordDrops(c, aimed);
                     adopt(c, aimed);
                 }
@@ -927,7 +938,10 @@ public final class FellTreeTask implements Task {
     private void measurePickup(TaskContext c) {
         int gained = Math.max(0, carriedLogs(c) - stockAtStart);
         int evidence = Math.min(gained, cutCount);
-        if (evidence > verifiedPickup) verifiedPickup = evidence;
+        if (evidence > verifiedPickup) {
+            verifiedPickup = evidence;
+            verifiedProgress++;
+        }
     }
 
     /** How many of this felling's product the companion carries right now; zero before the product is known. */

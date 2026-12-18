@@ -122,6 +122,17 @@ public class DropPickupTests {
         both.discard();
         h.assertValueEqual(collector.debugStatus(), cached, "status must not rescan removed entities");
         collector.stop(context);
+        ItemEntity late = drop(h, 6.5, 2, 2.5, new ItemStack(Items.OAK_LOG));
+        late.setOnGround(true);
+        late.setDefaultPickUpDelay();
+        DropCollector timed = new DropCollector(c.position(), 8);
+        DropCollector.State state = DropCollector.State.COLLECTING;
+        for (int i = 0; i < 125 && state != DropCollector.State.DONE; i++) state = timed.tick(context);
+        h.assertValueEqual(state, DropCollector.State.DONE, "a permanently delayed drop ends the round on its budget");
+        TaskLogEvent lateRound = events.reason("pickup_round").getLast();
+        h.assertValueEqual(lateRound.facts().get("collected"), "0", "nothing was collected");
+        h.assertValueEqual(lateRound.facts().get("left"), "0", "the delayed drop is not counted as a leftover");
+        h.assertValueEqual(lateRound.facts().get("delayed_left"), "1", "the delayed drop is named separately");
         runner.stopWithoutCleanup("test complete");
         h.succeed();
     }
@@ -156,6 +167,9 @@ public class DropPickupTests {
         h.assertValueEqual(state, DropCollector.State.DONE, "round retains its tick budget");
         TaskLogEvent event = events.reason("pickup_round").getFirst();
         h.assertValueEqual(event.facts().get("left"), "5", "all leftovers counted");
+        h.assertValueEqual(
+                event.facts().get("observed"), "8", "drop-side receipts match the inventory-confirmed count");
+        h.assertValueEqual(event.facts().get("delayed_left"), "0", "no delayed drop was left behind");
         String packed = event.facts().get("leftovers");
         h.assertValueEqual(packed.split("; ").length, 4, "only four leftover cells published");
         h.assertFalse(packed.contains(left.get(4).blockPosition().toShortString()), "fifth cell omitted");

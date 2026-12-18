@@ -857,6 +857,7 @@ public class TreeFellingTests {
             h.assertValueEqual(
                     line.verified(), 5, "only this tree's five logs count; carried stock and nearby drops do not");
             h.assertValueEqual(line.requested(), 5, "the whole tree was asked for");
+            h.assertTrue(task.progressStamp() >= 5L, "every cut and verified pickup advances the progress stamp");
         });
     }
 

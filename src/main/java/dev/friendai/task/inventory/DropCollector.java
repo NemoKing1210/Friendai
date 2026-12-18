@@ -87,7 +87,13 @@ public final class DropCollector {
 
     private int ticks;
     private int arrivedTicks;
+    /** Inventory-confirmed items moved by this collector. */
     private int collected;
+    /** Drop-side items this round saw leave the ground (the receipt side of the same pickups). */
+    private int observed;
+    /** Eligible drops still waiting out their pickup delay when the round stopped. */
+    private int delayedLeft;
+
     private boolean waitingReported;
     private boolean reportedRound;
     private boolean rescanNow;
@@ -190,6 +196,8 @@ public final class DropCollector {
             cells.append(leftovers.get(i).cell().toShortString());
         }
         facts.put("leftovers", cells.toString());
+        facts.put("delayed_left", Integer.toString(delayedLeft));
+        facts.put("observed", Integer.toString(observed));
         Map<String, Integer> counts = new java.util.LinkedHashMap<>();
         for (ItemStack stack : receipts) {
             String id = net.minecraft.core.registries.BuiltInRegistries.ITEM
@@ -236,6 +244,7 @@ public final class DropCollector {
         }
         goalPoints = List.of();
         leftovers = scanLeftovers(c);
+        delayedLeft = scanDelayed(c);
     }
 
     /**
@@ -277,7 +286,10 @@ public final class DropCollector {
             int taken = entity == null
                     ? entry.getValue().getCount()
                     : Math.max(0, entry.getValue().getCount() - entity.getItem().getCount());
-            if (taken > 0) receipts.add(entry.getValue().copyWithCount(taken));
+            if (taken > 0) {
+                receipts.add(entry.getValue().copyWithCount(taken));
+                observed += taken;
+            }
         }
         return moved;
     }
@@ -360,6 +372,17 @@ public final class DropCollector {
             left.add(new Leftover(e.blockPosition(), e.getItem()));
         }
         return List.copyOf(left);
+    }
+
+    /** Eligible drops still inside the vanilla pickup delay when the round ends. */
+    private int scanDelayed(TaskContext c) {
+        CompanionEntity companion = c.companion();
+        return c.level()
+                .getEntitiesOfClass(
+                        ItemEntity.class,
+                        new AABB(origin, origin).inflate(radius),
+                        item -> intended(item, companion) && item.hasPickUpDelay())
+                .size();
     }
 
     private boolean stale() {
