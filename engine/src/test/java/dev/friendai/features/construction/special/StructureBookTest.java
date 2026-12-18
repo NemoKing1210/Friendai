@@ -27,7 +27,7 @@ class StructureBookTest {
     @Test
     void builtinsAreIronGolemSnowGolemAndNetherPortal() {
         assertEquals(
-                List.of("iron_golem", "nether_portal", "snow_golem"),
+                List.of("iron_golem", "nether_portal", "snow_golem", "wither"),
                 StructureBook.withBuiltins().ids());
     }
 
@@ -68,6 +68,18 @@ class StructureBookTest {
         assertEquals(new Outcome.BlocksPresent("minecraft:nether_portal", 6), s.outcome());
         assertEquals(List.of("minecraft:flint_and_steel"), s.requiredItems());
         assertFalse(s.allowedInEnd());
+    }
+
+    @Test
+    void witherIsASoulSandTWithASkullLast() {
+        SpecialStructure s = get("wither");
+        assertEquals(Set.of("0,0,0", "1,0,0", "2,0,0", "1,1,0"), positions(s, "minecraft:soul_sand"));
+        assertEquals(Set.of("0,1,0", "2,1,0"), positions(s, "minecraft:wither_skeleton_skull"));
+        Trigger.LastBlock trigger = assertInstanceOf(Trigger.LastBlock.class, s.trigger());
+        assertEquals("minecraft:wither_skeleton_skull", trigger.state());
+        assertEquals(new Offset(1, 2, 0), trigger.at());
+        assertEquals(new Outcome.EntitySpawned("minecraft:wither", 3), s.outcome());
+        assertEquals(new Footprint(3, 3, 1, 1), s.footprint());
     }
 
     @Test

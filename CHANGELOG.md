@@ -67,6 +67,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Companions can now activate a real End portal ring with `activate_end_portal`, filling only the missing frame eyes through vanilla interactions and resuming safely after interruption.
 - Companions can now equip a durable elytra and use `glide_to` to glide to a loaded Survival destination with one real carried firework rocket, landing safely or refusing an unsafe launch.
 - Companions can now open an active trial-chamber vault with `open_vault` using the matching carried trial key and a normal block interaction.
+- `build_special` now supports the `wither` soul-sand-and-skulls structure to summon the boss at an approved site.
 
 ## [0.254.0] - 2026-12-18
 

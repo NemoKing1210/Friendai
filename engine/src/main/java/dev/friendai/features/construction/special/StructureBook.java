@@ -14,7 +14,11 @@ public final class StructureBook {
     private final TreeMap<String, SpecialStructure> structures = new TreeMap<>();
 
     public static StructureBook withBuiltins() {
-        return new StructureBook().register(snowGolem()).register(ironGolem()).register(netherPortal());
+        return new StructureBook()
+                .register(snowGolem())
+                .register(ironGolem())
+                .register(netherPortal())
+                .register(wither());
     }
 
     public StructureBook register(SpecialStructure structure) {
@@ -71,6 +75,29 @@ public final class StructureBook {
                 new Footprint(3, 3, 1, 1),
                 List.of(),
                 true);
+    }
+
+    private static SpecialStructure wither() {
+        Blueprint body = new Blueprint(
+                "wither",
+                3,
+                3,
+                1,
+                List.of(
+                        new BlockSpec(0, 0, 0, "minecraft:soul_sand"),
+                        new BlockSpec(1, 0, 0, "minecraft:soul_sand"),
+                        new BlockSpec(2, 0, 0, "minecraft:soul_sand"),
+                        new BlockSpec(1, 1, 0, "minecraft:soul_sand"),
+                        new BlockSpec(0, 1, 0, "minecraft:wither_skeleton_skull"),
+                        new BlockSpec(2, 1, 0, "minecraft:wither_skeleton_skull")));
+        return new SpecialStructure(
+                "wither",
+                body,
+                new Trigger.LastBlock("minecraft:wither_skeleton_skull", new Offset(1, 2, 0)),
+                new Outcome.EntitySpawned("minecraft:wither", 3),
+                new Footprint(3, 3, 1, 1),
+                List.of(),
+                false);
     }
 
     private static SpecialStructure netherPortal() {
