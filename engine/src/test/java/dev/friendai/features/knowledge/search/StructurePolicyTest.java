@@ -132,6 +132,18 @@ class StructurePolicyTest {
     }
 
     @Test
+    void oceanMonumentMarkersStaySpecificToTheMonument() {
+        var monument = StructureMarkers.get("minecraft:ocean_monument").orElseThrow();
+        assertTrue(monument.markers().contains("minecraft:prismarine"));
+        assertTrue(monument.markers().contains("minecraft:sea_lantern"));
+        assertEquals(
+                StructurePolicy.Strategy.OCEAN,
+                StructurePolicy.get("minecraft:ocean_monument").orElseThrow().strategy());
+        assertTrue(StructurePolicy.eligible("minecraft:ocean_monument", StructurePolicy.OVERWORLD));
+        assertFalse(StructurePolicy.eligible("minecraft:ocean_monument", StructurePolicy.NETHER));
+    }
+
+    @Test
     void normalizeAddsTheDefaultNamespace() {
         assertEquals("minecraft:village", StructurePolicy.normalize("Village"));
         assertEquals("minecraft:village", StructurePolicy.normalize("minecraft:village"));
