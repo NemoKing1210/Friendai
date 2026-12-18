@@ -867,6 +867,39 @@ public class StorageTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void movesItemsOnlyFromTheIndicatedChest(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        h.setBlock(10, 2, 6, Blocks.CHEST);
+        h.setBlock(6, 2, 10, Blocks.CHEST);
+        Container source = containerAt(h, 6, 2, 6);
+        Container other = containerAt(h, 10, 2, 6);
+        Container target = containerAt(h, 6, 2, 10);
+        source.setItem(0, new ItemStack(Items.IRON_INGOT, 8));
+        other.setItem(0, new ItemStack(Items.IRON_INGOT, 8));
+        source.setChanged();
+        other.setChanged();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.setOwner(UUID.randomUUID());
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new MoveItemsTask(
+                        matcher("minecraft:iron_ingot"),
+                        3,
+                        h.absolutePos(new BlockPos(6, 2, 6)),
+                        h.absolutePos(new BlockPos(6, 2, 10))),
+                "move_items");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            h.assertValueEqual(source.countItem(Items.IRON_INGOT), 5, "indicated source lost exactly three");
+            h.assertValueEqual(target.countItem(Items.IRON_INGOT), 3, "indicated target gained exactly three");
+            h.assertValueEqual(other.countItem(Items.IRON_INGOT), 8, "the nearby other chest was untouched");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200, environment = "friendai-gametest:storage_tour")
     public void obtainChecksChestBeforeCrafting(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
