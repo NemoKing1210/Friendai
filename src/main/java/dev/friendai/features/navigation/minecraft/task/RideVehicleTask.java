@@ -47,11 +47,10 @@ public final class RideVehicleTask implements Task {
     private boolean riding;
     private boolean boardedOnce;
     private boolean failed;
+    private TaskStatus terminal;
     private int stalled;
     private int ticks;
     private Vec3 lastPosition;
-    private double boatGain = 1.0;
-    private double lastBoatSpeed;
     private String summary = "";
 
     public RideVehicleTask(Vec3 destination, Kind kind) {
@@ -69,6 +68,7 @@ public final class RideVehicleTask implements Task {
 
     @Override
     public TaskStatus tick(TaskContext c) {
+        if (terminal != null) return terminal;
         CompanionEntity companion = c.companion();
         if (++ticks > MAX_TICKS) {
             return fail("I could not reach the destination by " + kindName() + " in time");
@@ -98,10 +98,7 @@ public final class RideVehicleTask implements Task {
             }
         }
         if (!riding || companion.getVehicle() != vehicle) {
-            if (boardedOnce)
-                return fail("the " + label(vehicle) + " disappeared before I arrived [ticks=" + ticks + " riding="
-                        + riding + " veh=" + companion.getVehicle() + " pos=" + vehicle.position() + " dest="
-                        + destination + "]");
+            if (boardedOnce) return fail("the " + label(vehicle) + " disappeared before I arrived");
             return TaskStatus.RUNNING;
         }
         if (horizontalDistance() <= arriveDistance()) {
@@ -109,9 +106,11 @@ public final class RideVehicleTask implements Task {
             if (!failed) {
                 summary = "arrived by " + label(vehicle) + " at " + Math.round(destination.x) + " "
                         + Math.round(destination.y) + " " + Math.round(destination.z);
-                return TaskStatus.SUCCESS;
+                terminal = TaskStatus.SUCCESS;
+                return terminal;
             }
-            return TaskStatus.FAILED;
+            terminal = TaskStatus.FAILED;
+            return terminal;
         }
         if (vehicle instanceof AbstractBoat boat) {
             steerBoat(boat);
@@ -191,13 +190,6 @@ public final class RideVehicleTask implements Task {
     }
 
     private void steerBoat(AbstractBoat boat) {
-        if (lastPosition != null && lastBoatSpeed > 1.0e-4) {
-            double actual = boat.position().distanceTo(lastPosition);
-            double factor = actual / lastBoatSpeed;
-            if (factor > 0.01 && factor < 1.2) {
-                boatGain = Math.max(0.5, Math.min(40.0, 0.7 * boatGain + 0.3 / factor));
-            }
-        }
         double dx = destination.x - boat.getX();
         double dz = destination.z - boat.getZ();
         double length = Math.hypot(dx, dz);
@@ -205,10 +197,10 @@ public final class RideVehicleTask implements Task {
             float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
             boat.setYRot(yaw);
             boat.setYHeadRot(yaw);
-            double desired = Math.min(BOAT_STEP, Math.max(0.05, length * 0.12));
-            lastBoatSpeed = desired * boatGain;
-            boat.setDeltaMovement(dx / length * lastBoatSpeed, boat.getDeltaMovement().y, dz / length * lastBoatSpeed);
+            double step = Math.min(0.25, length);
+            boat.move(net.minecraft.world.entity.MoverType.SELF, new Vec3(dx / length * step, 0.0, dz / length * step));
         }
+        boat.setDeltaMovement(Vec3.ZERO);
         boat.setPaddleState(true, true);
         boat.setInput(false, false, true, false);
     }
@@ -236,7 +228,9 @@ public final class RideVehicleTask implements Task {
             boat.setInput(false, false, false, false);
             boat.setDeltaMovement(Vec3.ZERO);
         }
+        Vec3 exit = vehicle.getDismountLocationForPassenger(companion);
         companion.stopRiding();
+        if (exit != null) companion.setPos(exit.x, exit.y, exit.z);
         if (companion.isInWater() || companion.isInLava()) {
             fail("I arrived, but there is no safe place to get off the " + label(vehicle));
         }
@@ -245,7 +239,8 @@ public final class RideVehicleTask implements Task {
     private TaskStatus fail(String reason) {
         summary = reason;
         failed = true;
-        return TaskStatus.FAILED;
+        terminal = TaskStatus.FAILED;
+        return terminal;
     }
 
     private String kindName() {

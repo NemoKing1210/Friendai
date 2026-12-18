@@ -314,7 +314,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** After a real fight, travel through an available gateway to the outer islands, locate a verified End city or ship, retrieve specific loot from the actual source and return. An accessible city and an accessible ship are distinct checks. Verify behavior after reload and when an approach crosses a void or is blocked.
 
-- [ ] **267. Glide and land in Survival with elytra.**
+- [x] **267. Glide and land in Survival with elytra.**
 
   **Problem and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/tool/FlightTools.java:45` gates flight on creative mode. `src/main/java/dev/friendai/world/movement/FlightNavigator.java` supplies movement integration, and `src/main/java/dev/friendai/world/equipment/Equipment.java` owns equipment evaluation.
 

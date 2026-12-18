@@ -821,6 +821,11 @@ public class CompanionEntity extends PathfinderMob {
         };
     }
 
+    /** Starts Survival elytra gliding when airborne with a durable glider; the vanilla flag then drives movement. */
+    public void startGliding() {
+        setSharedFlag(7, true);
+    }
+
     @Override
     public void jumpFromGround() {
         boolean sprinting = isSprinting();

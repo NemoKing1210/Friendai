@@ -10,6 +10,7 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.features.navigation.minecraft.task.FlyToTask;
+import dev.friendai.features.navigation.minecraft.task.GlideToTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
@@ -41,6 +42,38 @@ public final class FlightTools implements FeatureToolContributor {
                         metadata("fly_to"))
                 // Flying moves the companion and nothing else, so a repeat re-resolves the route from its position.
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(new TaskToolDefinition(
+                        "glide_to",
+                        "Equip a durable elytra, launch with one carried firework rocket and glide to the given safe landing coordinates in Survival.",
+                        SchemaBuilder.object()
+                                .number("x", "Destination X coordinate")
+                                .number("y", "Destination Y coordinate")
+                                .number("z", "Destination Z coordinate")
+                                .required("x", "y", "z")
+                                .build(),
+                        FlightTools::glideTask,
+                        FlightTools::glideTask,
+                        true,
+                        AccessLevel.TRUSTED,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("glide_to"))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+    }
+
+    private static GlideToTask glideTask(CompanionEntity companion, Caller caller, JsonObject args) {
+        double x = coordinate(args, "x");
+        double y = coordinate(args, "y");
+        double z = coordinate(args, "z");
+        if (y < companion.level().getMinY() || y > companion.level().getMaxY()) {
+            throw new IllegalArgumentException("target y must be within the current dimension height");
+        }
+        return new GlideToTask(new Vec3(x, y, z));
+    }
+
+    private static GlideToTask glideTask(CompanionEntity companion, JsonObject args) {
+        return glideTask(companion, null, args);
     }
 
     private static FlyToTask flyTask(CompanionEntity companion, Caller caller, JsonObject args) {

@@ -91,16 +91,29 @@ public class InteractTests {
         boat.setPos(h.absoluteVec(new Vec3(2.5, 4.0, 4.5)));
         TaskContext context = new TaskContext(c, h.getLevel());
         var task = new dev.friendai.features.navigation.minecraft.task.RideVehicleTask(
-                h.absoluteVec(new Vec3(10.5, 3.0, 4.5)),
+                h.absoluteVec(new Vec3(11.5, 3.0, 4.5)),
                 dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.BOAT);
         task.start(context);
+        TaskStatus[] finalStatus = {null};
+        boolean[] finalDismounted = {false};
+        int[] finalX = {0};
+        boolean[] finalWater = {true};
+        String[] finalSummary = {""};
         h.succeedWhen(() -> {
-            TaskStatus status = task.tick(context);
-            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
-            h.assertTrue(c.getVehicle() == null, "companion dismounted");
-            h.assertTrue(c.getX() > 8.0, "companion reached the shore at x=" + c.getX());
-            h.assertTrue(!c.isInWater(), "companion landed on ground");
-            h.assertTrue(task.resultSummary().contains("arrived by"), task.resultSummary());
+            if (finalStatus[0] == null) {
+                TaskStatus status = task.tick(context);
+                if (status == TaskStatus.RUNNING) return;
+                finalStatus[0] = status;
+                finalDismounted[0] = c.getVehicle() == null;
+                finalX[0] = h.relativePos(c.blockPosition()).getX();
+                finalWater[0] = c.isInWater();
+                finalSummary[0] = task.resultSummary();
+            }
+            h.assertTrue(finalStatus[0] == TaskStatus.SUCCESS, "status " + finalStatus[0] + ": " + finalSummary[0]);
+            h.assertTrue(finalDismounted[0], "companion did not dismount");
+            h.assertTrue(finalX[0] > 8, "companion reached the shore at x=" + finalX[0]);
+            h.assertTrue(!finalWater[0], "companion landed on ground");
+            h.assertTrue(finalSummary[0].contains("arrived by"), finalSummary[0]);
         });
     }
 
@@ -140,7 +153,7 @@ public class InteractTests {
         boat.setPos(h.absoluteVec(new Vec3(2.5, 4.0, 4.5)));
         TaskContext context = new TaskContext(c, h.getLevel());
         var task = new dev.friendai.features.navigation.minecraft.task.RideVehicleTask(
-                h.absoluteVec(new Vec3(10.5, 3.0, 4.5)),
+                h.absoluteVec(new Vec3(11.5, 3.0, 4.5)),
                 dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.BOAT);
         task.start(context);
         for (int i = 0; i < 5; i++) task.tick(context);
@@ -154,21 +167,33 @@ public class InteractTests {
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void companionRidesAMinecartToARealStop(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
-        for (int z = 2; z <= 6; z++) h.setBlock(new BlockPos(4, 2, z), Blocks.RAIL);
+        for (int z = 2; z <= 9; z++) h.setBlock(new BlockPos(4, 2, z), Blocks.RAIL);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 2);
         c.setPos(h.absoluteVec(new Vec3(3.5, 2.0, 2.5)));
         var cart = h.spawn(EntityTypes.MINECART, 4, 2, 2);
         cart.setPos(h.absoluteVec(new Vec3(4.5, 2.0, 2.5)));
         TaskContext context = new TaskContext(c, h.getLevel());
+        Vec3 stop = h.absoluteVec(new Vec3(4.5, 2.0, 8.5));
         var task = new dev.friendai.features.navigation.minecraft.task.RideVehicleTask(
-                h.absoluteVec(new Vec3(4.5, 2.0, 4.5)),
-                dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.MINECART);
+                stop, dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.MINECART);
         task.start(context);
+        TaskStatus[] done = {null};
+        boolean[] offCart = {false};
+        double[] stopDistance = {99};
+        String[] summary = {""};
         h.succeedWhen(() -> {
-            TaskStatus status = task.tick(context);
-            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
-            h.assertTrue(c.getVehicle() == null, "companion dismounted the minecart");
-            h.assertTrue(c.getZ() > 3.5, "companion reached the stop at z=" + c.getZ());
+            if (done[0] == null) {
+                TaskStatus status = task.tick(context);
+                if (status == TaskStatus.RUNNING) return;
+                done[0] = status;
+                offCart[0] = c.getVehicle() == null;
+                stopDistance[0] = Math.hypot(c.getX() - stop.x, c.getZ() - stop.z);
+                summary[0] = task.resultSummary();
+            }
+            h.assertTrue(done[0] == TaskStatus.SUCCESS, "status " + done[0] + ": " + summary[0]);
+            h.assertTrue(offCart[0], "companion did not leave the minecart");
+            h.assertTrue(stopDistance[0] <= 6.0, "companion reached the stop, distance=" + stopDistance[0]);
+            h.assertTrue(summary[0].contains("arrived by minecart"), summary[0]);
         });
     }
 
@@ -361,6 +386,65 @@ public class InteractTests {
                                 .orElseThrow()),
                 12,
                 "an incomplete ring consumes nothing");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void equipsElytraBoostsWithOneRocketAndLandsSafely(GameTestHelper h) {
+        int floor = 40;
+        GameTestSupport.platformAt(h, floor, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, floor + 6, 4);
+        c.setPos(h.absoluteVec(new Vec3(4.5, floor + 6, 4.5)));
+        c.inventory().addItem(new ItemStack(Items.ELYTRA));
+        c.inventory().addItem(new ItemStack(Items.FIREWORK_ROCKET));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.navigation.minecraft.task.GlideToTask(
+                h.absoluteVec(new Vec3(10.5, floor + 1, 4.5)));
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(
+                    c.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST)
+                            .is(Items.ELYTRA),
+                    "the durable elytra stays worn");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(
+                            c.inventory(),
+                            dev.friendai.task.inventory.ItemMatcher.parse("minecraft:firework_rocket")
+                                    .orElseThrow()),
+                    0,
+                    "exactly one carried rocket was spent");
+            h.assertTrue(c.onGround(), "landed safely on the ground");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void glideRefusesWithoutRocketOrUnloadedDestination(GameTestHelper h) {
+        int floor = 30;
+        GameTestSupport.platformAt(h, floor, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, floor + 1, 4);
+        c.inventory().addItem(new ItemStack(Items.ELYTRA));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var noRocket = new dev.friendai.features.navigation.minecraft.task.GlideToTask(
+                h.absoluteVec(new Vec3(10.5, floor + 1, 4.5)));
+        noRocket.start(context);
+        h.assertTrue(noRocket.tick(context) == TaskStatus.FAILED, "no rocket must refuse");
+        h.assertTrue(noRocket.resultSummary().contains("firework rocket"), noRocket.resultSummary());
+        h.assertTrue(c.getVehicle() == null && !c.isFallFlying(), "refused launch stayed grounded");
+        c.inventory().addItem(new ItemStack(Items.FIREWORK_ROCKET));
+        var unloaded = new dev.friendai.features.navigation.minecraft.task.GlideToTask(
+                h.absoluteVec(new Vec3(10_000.5, floor + 1, 10_000.5)));
+        unloaded.start(context);
+        h.assertTrue(unloaded.tick(context) == TaskStatus.FAILED, "unloaded destination must refuse");
+        h.assertTrue(unloaded.resultSummary().contains("not loaded"), unloaded.resultSummary());
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(
+                        c.inventory(),
+                        dev.friendai.task.inventory.ItemMatcher.parse("minecraft:firework_rocket")
+                                .orElseThrow()),
+                1,
+                "a refused launch spends no rocket");
         h.succeed();
     }
 
