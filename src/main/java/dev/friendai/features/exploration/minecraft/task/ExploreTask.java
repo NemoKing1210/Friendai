@@ -203,13 +203,14 @@ public final class ExploreTask implements Task {
             return finishFailure(c);
         }
         if (waypoint == null) {
-            waypoint = nextWaypoint();
+            waypoint = nextWaypoint(c);
             if (waypoint == null) {
                 return finishFailure(c);
             }
         }
         switch (mover.tick(c, waypoint)) {
             case ARRIVED -> {
+                recordVisited(c);
                 waypoint = null;
                 mover.reset(c);
                 if (found(c)) {
@@ -225,9 +226,40 @@ public final class ExploreTask implements Task {
         return TaskStatus.RUNNING;
     }
 
-    private @Nullable Vec3 nextWaypoint() {
-        var next = spiral.next();
-        return next.map(point -> new Vec3(point[0], origin.y, point[1])).orElse(null);
+    private @Nullable Vec3 nextWaypoint(TaskContext c) {
+        for (int attempts = 0; attempts < 256; attempts++) {
+            var next = spiral.next();
+            if (next.isEmpty()) return null;
+            double[] point = next.get();
+            if (alreadyCovered(c, point[0], point[1])) continue;
+            return new Vec3(point[0], origin.y, point[1]);
+        }
+        return null;
+    }
+
+    private boolean alreadyCovered(TaskContext c, double x, double z) {
+        if (c.companion().ownerUuid() == null) return false;
+        return c.ownerKnowledge()
+                .searchCoverage()
+                .coveredAcrossFamilies(
+                        c.level().dimension().identifier().toString(),
+                        new Pos((int) Math.floor(x), (int) Math.floor(origin.y), (int) Math.floor(z)),
+                        dev.friendai.features.knowledge.search.ResourceSearchProfile.Strategy.SURFACE,
+                        c.level().getGameTime(),
+                        6_000);
+    }
+
+    private void recordVisited(TaskContext c) {
+        if (c.companion().ownerUuid() == null) return;
+        BlockPos at = c.companion().blockPosition();
+        c.ownerKnowledge()
+                .recordCoverage(
+                        c.level().dimension().identifier().toString(),
+                        new Pos(at.getX(), at.getY(), at.getZ()),
+                        "explore",
+                        dev.friendai.features.knowledge.search.ResourceSearchProfile.Strategy.SURFACE,
+                        dev.friendai.features.knowledge.search.SearchCoverage.Outcome.INSPECTED,
+                        c.level().getGameTime());
     }
 
     private TaskStatus digTick(TaskContext c) {
