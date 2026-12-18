@@ -64,6 +64,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Task history records now keep a bounded reference to the owner request transcript line that started the work.
 - Task history rows now offer an "Open request" action that jumps to the original owner message in the memory transcript, or says when that line is no longer available.
 - Standing owner agreements (remembered as PROMISE facts) stay active across reloads until withdrawn, while a NOTE naming one job applies only to that job; withdrawn agreements are not revived from older conversation.
+- Companions can now activate a real End portal ring with `activate_end_portal`, filling only the missing frame eyes through vanilla interactions and resuming safely after interruption.
 
 ## [0.254.0] - 2026-12-18
 

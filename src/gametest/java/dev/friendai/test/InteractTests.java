@@ -172,6 +172,132 @@ public class InteractTests {
         });
     }
 
+    private static void endPortalFrame(GameTestHelper h, int x, int y, int z, boolean eye, Direction facing) {
+        h.setBlock(
+                new BlockPos(x, y, z),
+                Blocks.END_PORTAL_FRAME
+                        .defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE, eye)
+                        .setValue(net.minecraft.world.level.block.EndPortalFrameBlock.FACING, facing));
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void fillsMissingEndPortalEyesAndOpensTheRealPortal(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        int cx = 8;
+        int cy = 2;
+        int cz = 8;
+        for (int d = -1; d <= 1; d++) {
+            endPortalFrame(h, cx + d, cy, cz - 2, d == 0, Direction.SOUTH);
+            endPortalFrame(h, cx + d, cy, cz + 2, false, Direction.NORTH);
+            endPortalFrame(h, cx - 2, cy, cz + d, d == 0, Direction.EAST);
+            endPortalFrame(h, cx + 2, cy, cz + d, false, Direction.WEST);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, cx, cy, 4);
+        c.inventory().addItem(new ItemStack(Items.ENDER_EYE, 10));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.ActivateEndPortalTask(
+                h.absolutePos(new BlockPos(cx, cy, cz)));
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(task.resultSummary().contains("activated the End portal"), task.resultSummary());
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(
+                            c.inventory(),
+                            dev.friendai.task.inventory.ItemMatcher.parse("minecraft:ender_eye")
+                                    .orElseThrow()),
+                    0,
+                    "exactly the missing ten eyes were consumed");
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    h.assertTrue(
+                            h.getBlockState(new BlockPos(cx + dx, cy, cz + dz)).is(Blocks.END_PORTAL),
+                            "portal block missing at " + dx + " " + dz);
+                }
+            }
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void resumesEndPortalActivationWithoutDoubleSpending(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        int cx = 8;
+        int cy = 2;
+        int cz = 8;
+        for (int d = -1; d <= 1; d++) {
+            endPortalFrame(h, cx + d, cy, cz - 2, false, Direction.SOUTH);
+            endPortalFrame(h, cx + d, cy, cz + 2, false, Direction.NORTH);
+            endPortalFrame(h, cx - 2, cy, cz + d, false, Direction.EAST);
+            endPortalFrame(h, cx + 2, cy, cz + d, false, Direction.WEST);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, cx, cy, 4);
+        var eyes = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:ender_eye")
+                .orElseThrow();
+        c.inventory().addItem(new ItemStack(Items.ENDER_EYE, 12));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var first = new dev.friendai.features.interaction.minecraft.task.ActivateEndPortalTask(
+                h.absolutePos(new BlockPos(cx, cy, cz)));
+        first.start(context);
+        boolean[] placed = {false};
+        h.succeedWhen(() -> {
+            if (!placed[0]) {
+                first.tick(context);
+                if (dev.friendai.task.inventory.InventoryOps.count(c.inventory(), eyes) < 12) {
+                    first.stop(context);
+                    placed[0] = true;
+                    h.assertTrue(
+                            dev.friendai.task.inventory.InventoryOps.count(c.inventory(), eyes) >= 11,
+                            "only the eye already placed was spent");
+                    var resumed = new dev.friendai.features.interaction.minecraft.task.ActivateEndPortalTask(
+                            h.absolutePos(new BlockPos(cx, cy, cz)));
+                    resumed.start(context);
+                    for (int i = 0; i < 200 && resumed.tick(context) == TaskStatus.RUNNING; i++) {}
+                    h.assertTrue(resumed.resultSummary().contains("activated the End portal"), resumed.resultSummary());
+                    h.assertValueEqual(
+                            dev.friendai.task.inventory.InventoryOps.count(c.inventory(), eyes),
+                            0,
+                            "all twelve spent once");
+                    h.assertTrue(
+                            h.getBlockState(new BlockPos(cx, cy, cz)).is(Blocks.END_PORTAL),
+                            "the resumed activation opened the real portal");
+                }
+            }
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anIncompleteEndPortalRingConsumesNoEyes(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        int cx = 8;
+        int cy = 2;
+        int cz = 8;
+        for (int d = -1; d <= 1; d++) {
+            endPortalFrame(h, cx + d, cy, cz - 2, false, Direction.SOUTH);
+            if (d < 1) endPortalFrame(h, cx + d, cy, cz + 2, false, Direction.NORTH);
+            endPortalFrame(h, cx - 2, cy, cz + d, false, Direction.EAST);
+            endPortalFrame(h, cx + 2, cy, cz + d, false, Direction.WEST);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, cx, cy, 4);
+        c.inventory().addItem(new ItemStack(Items.ENDER_EYE, 12));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.ActivateEndPortalTask(
+                h.absolutePos(new BlockPos(cx, cy, cz)));
+        task.start(context);
+        TaskStatus status = task.tick(context);
+        h.assertTrue(status == TaskStatus.FAILED, "status " + status);
+        h.assertTrue(task.resultSummary().contains("incomplete"), task.resultSummary());
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(
+                        c.inventory(),
+                        dev.friendai.task.inventory.ItemMatcher.parse("minecraft:ender_eye")
+                                .orElseThrow()),
+                12,
+                "an incomplete ring consumes nothing");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

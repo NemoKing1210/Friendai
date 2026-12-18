@@ -222,7 +222,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** In a real world fixture, the companion gets rods and pearls through gameplay and crafts eyes without preloaded ingredients. Include a poor drop roll, a failed hunt and a budgeted barter alternative. Losing a drop does not count toward the recipe.
 
-- [ ] **256. Activate a real End portal.**
+- [x] **256. Activate a real End portal.**
 
   **Evidence and entry points.** `src/main/java/dev/friendai/features/interaction/minecraft/task/UseBlockTask.java:194` restricts generic block use to selected mechanisms. `src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java:42` requires a block item. `src/main/java/dev/friendai/task/interact/CompanionHands.java` owns permission-checked item interactions. Vanilla `net/minecraft/world/item/EnderEyeItem.java:36` applies eyes and validates the frame pattern.
 

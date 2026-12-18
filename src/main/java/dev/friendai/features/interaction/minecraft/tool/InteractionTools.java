@@ -8,6 +8,7 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.interaction.minecraft.task.ActivateEndPortalTask;
 import dev.friendai.features.interaction.minecraft.task.BucketTask;
 import dev.friendai.features.interaction.minecraft.task.InteractEntityTask;
 import dev.friendai.features.interaction.minecraft.task.MountTask;
@@ -32,6 +33,19 @@ public final class InteractionTools implements FeatureToolContributor {
 
     @Override
     public void register(FeatureToolRegistry registry) {
+        registerTask(
+                registry,
+                "activate_end_portal",
+                "Fill the missing eyes of a real End portal ring around the given portal center (the middle of the 3x3 portal) using carried Eyes of Ender and vanilla frame interactions.",
+                SchemaBuilder.object()
+                        .integer("x", "Portal center X coordinate")
+                        .integer("y", "Portal center Y coordinate")
+                        .integer("z", "Portal center Z coordinate")
+                        .required("x", "y", "z")
+                        .build(),
+                InteractionTools::activateEndPortal,
+                false,
+                TaskToolDefinition.RestartPolicy.REPEATABLE);
         registerTask(
                 registry,
                 "interact_entity",
@@ -122,6 +136,11 @@ public final class InteractionTools implements FeatureToolContributor {
                         .build(),
                 InteractionTools::useBlock,
                 true);
+    }
+
+    private static Task activateEndPortal(CompanionEntity companion, JsonObject a) {
+        return new ActivateEndPortalTask(new BlockPos(
+                a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt()));
     }
 
     private static Task useBlock(CompanionEntity companion, JsonObject a) {

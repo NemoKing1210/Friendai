@@ -186,6 +186,24 @@ public final class CompanionHands {
         }
     }
 
+    /** Right-clicks pos with {@code stack} in the fake player's main hand; the remainder returns to the companion. */
+    public InteractionResult useOnBlock(BlockPos pos, ItemStack stack) {
+        ServerLevel level = level();
+        FakePlayer hands = handsPlayer();
+        BlockState state = level.getBlockState(pos);
+        Direction face = faceToward(pos, hands);
+        Vec3 hitPoint = Vec3.atCenterOf(pos).relative(face, 0.5);
+        sync(hands, hitPoint);
+        ItemStack held = stack.copy();
+        hands.setItemInHand(InteractionHand.MAIN_HAND, held);
+        BlockHitResult hit = new BlockHitResult(hitPoint, face, pos, false);
+        try {
+            return hands.gameMode.useItemOn(hands, level, held, InteractionHand.MAIN_HAND, hit);
+        } finally {
+            returnItems(hands);
+        }
+    }
+
     /** Right-clicks pos with an empty hand. */
     public InteractionResult use(BlockPos pos) {
         ServerLevel level = level();
