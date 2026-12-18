@@ -52,3 +52,9 @@ correction_mid_task_de.json
 correction_mid_task_fi.json
 clarifying_question_de.json
 clarifying_question_fi.json
+negation_request_en.json
+negation_request_de.json
+negation_request_fi.json
+quoted_request_en.json
+quoted_request_de.json
+quoted_request_fi.json

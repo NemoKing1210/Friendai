@@ -63,7 +63,13 @@ class ScenarioBaselineTest {
             "correction_mid_task_de",
             "correction_mid_task_fi",
             "clarifying_question_de",
-            "clarifying_question_fi");
+            "clarifying_question_fi",
+            "negation_request_en",
+            "negation_request_de",
+            "negation_request_fi",
+            "quoted_request_en",
+            "quoted_request_de",
+            "quoted_request_fi");
 
     private static final Duration RUN_BOUND = Duration.ofSeconds(30);
 

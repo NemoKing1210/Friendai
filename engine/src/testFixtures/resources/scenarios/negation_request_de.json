@@ -1,0 +1,22 @@
+{
+  "name": "negation_request_de",
+  "access": "owner",
+  "language": "de",
+  "playerSays": "Baue nichts ab; sag mir nur, wo wir sind.",
+  "replies": [
+    {
+      "text": "Wir stehen auf der Wiese; ich habe nichts abgebaut.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 1,
+    "toolsNotCalled": [
+      "mine_blocks",
+      "queue_add",
+      "build_structure"
+    ],
+    "maxClarifications": 0,
+    "maxFalseConfirmations": 0
+  }
+}

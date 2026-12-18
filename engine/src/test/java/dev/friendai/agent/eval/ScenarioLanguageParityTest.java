@@ -11,8 +11,12 @@ import org.junit.jupiter.api.Test;
 
 /** Equivalent scripted requests in every language must make the same requests and reach the same actions. */
 class ScenarioLanguageParityTest {
-    private static final List<String> GROUPS =
-            List.of("brief_acknowledgement", "correction_mid_task", "clarifying_question");
+    private static final List<String> GROUPS = List.of(
+            "brief_acknowledgement",
+            "correction_mid_task",
+            "clarifying_question",
+            "negation_request",
+            "quoted_request");
 
     private record Shape(int requests, List<String> toolsCalled, int clarifications, List<String> outcomes) {
         static Shape of(ScenarioRunner.Result result) {
