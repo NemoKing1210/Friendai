@@ -100,7 +100,8 @@ class PlanPatchPolicyTest {
         queue.updatePlanCursor(plan, queue.plan(plan).orElseThrow().cursor().withPendingJob(failed.id()));
         queue.fail(failed.id(), "no route");
 
-        assertTrue(PlanPatchPolicy.replaceableStartedAction(queue.plan(plan).orElseThrow(), failed));
+        assertTrue(PlanPatchPolicy.replaceableStartedAction(
+                queue.plan(plan).orElseThrow(), queue.job(failed.id()).orElseThrow()));
         assertTrue(
                 PlanPatchPolicy.reject(queue, failed.id()).isEmpty(),
                 "the failed current action of a started flat plan is repairable");
