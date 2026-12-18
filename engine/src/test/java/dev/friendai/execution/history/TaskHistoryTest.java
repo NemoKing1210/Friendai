@@ -55,4 +55,12 @@ class TaskHistoryTest {
                 "owner is too far away",
                 new TaskRecord(9, "give_items", TaskDisposition.FAILED, "owner is too far away", null).summary());
     }
+
+    @Test
+    void taskRecordKeepsABoundedSourceRequestReference() {
+        TaskRecord linked = new TaskRecord(12, "mine_blocks", TaskDisposition.SUCCESS, "done", 42L);
+        assertEquals(42L, linked.sourceRequestId());
+        assertEquals(0L, new TaskRecord(13, "mine_blocks", "SUCCESS", "done").sourceRequestId());
+        assertEquals(0L, new TaskRecord(14, "mine_blocks", TaskDisposition.SUCCESS, "done", -5L).sourceRequestId());
+    }
 }
