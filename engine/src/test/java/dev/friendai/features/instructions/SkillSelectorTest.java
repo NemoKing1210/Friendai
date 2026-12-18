@@ -327,6 +327,30 @@ class SkillSelectorTest {
     }
 
     @Test
+    void aBlockedPlanningStageWithOnlyFailureWordsStillSelectsRecoveryAndStatesTheStageRule() {
+        var builtins = BuiltinSkills.load(getClass().getClassLoader());
+        var selected = SkillSelector.select(
+                builtins,
+                context(
+                        AccessLevel.OWNER,
+                        "reach the portal\nstage: light the portal\nproblem: failed: the flint and steel is missing",
+                        Set.of(InstructionSkill.Kind.PLANNING)),
+                Set.of(),
+                24000,
+                4096);
+        var planningIds = ids(selected);
+        assertTrue(
+                planningIds.contains("builtin:planning-recovery"),
+                "a failure word only in the failure line must still select recovery: " + planningIds);
+        var smart = selected.skills().stream()
+                .filter(skill -> skill.id().equals("builtin:smart-planning"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(smart.body().contains("recheck the world"), smart.body());
+        assertTrue(smart.body().contains("inventing a result"), smart.body());
+    }
+
+    @Test
     void anOwnerProcedureOutranksABuiltinInTheSameTier() {
         var snapshot = new ArrayList<>(BuiltinSkills.load(getClass().getClassLoader()));
         snapshot.add(new InstructionSkill(

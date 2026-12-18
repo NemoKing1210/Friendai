@@ -28,9 +28,9 @@ public final class SkillSelector {
         if (explicit.contains(s.id())) return 0;
         if (s.alwaysOn()) return 1;
         if (s.id().equals("builtin:first-contact") && c.profileIncomplete()) return 2;
-        if (s.turnKinds().stream().anyMatch(c.kinds()::contains)) return 2;
         String text = normalize(c.message() + " " + c.taskId());
-        return s.triggers().stream().anyMatch(t -> text.contains(normalize(t))) ? 3 : 4;
+        if (s.triggers().stream().anyMatch(t -> text.contains(normalize(t)))) return 2;
+        return s.turnKinds().stream().anyMatch(c.kinds()::contains) ? 3 : 4;
     }
 
     public static SkillSelection select(

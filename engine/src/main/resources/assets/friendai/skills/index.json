@@ -120,9 +120,7 @@
     "id": "skill-authoring",
     "name": "Writing skills",
     "description": "Turn a finished goal or a failed shift into one reusable procedure.",
-    "turnKinds": [
-      "planning"
-    ],
+    "turnKinds": [],
     "triggers": [
       "skill",
       "lesson",

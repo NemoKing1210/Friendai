@@ -446,7 +446,7 @@ The expedition systems follow-up starts at item 275. Items 275–277 set the can
 
   **Done when.** A blocked route or depleted supplies cannot release the same dangerous stage to run again. The companion reaches a genuinely supported refuge and resumes only after replenishing under the existing policy. A fixture covers a missing owner nearby, a blocked refuge and a successful recover-and-resume.
 
-- [ ] **280. Give the planner the instructions for the work it is deciding.**
+- [x] **280. Give the planner the instructions for the work it is deciding.**
 
   **Problem and files.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java:138` selects instructions as an EVENT using only the goal text. `src/main/java/dev/friendai/server/instructions/SkillService.java:126` distinguishes CHAT, EVENT and other kinds. `engine/src/main/resources/assets/friendai/skills/index.json:137` triggers planning-recovery on failure vocabulary, which may exist only in the blocker. `engine/src/main/java/dev/friendai/agent/plan/PlannerPrompt.java:20` asks for the whole objective in one plan. The same policy is echoed in `engine/src/main/resources/assets/friendai/skills/smart-planning.txt`.
 

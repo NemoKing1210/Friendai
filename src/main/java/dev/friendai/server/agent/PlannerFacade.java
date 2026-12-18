@@ -143,7 +143,7 @@ final class PlannerFacade {
         var skillSession = skills.begin(
                 owner,
                 identity,
-                input.goal().text(),
+                dev.friendai.agent.plan.PlannerInstructionTrigger.text(input),
                 dev.friendai.agent.turn.TurnKind.EVENT,
                 task,
                 autonomous,
