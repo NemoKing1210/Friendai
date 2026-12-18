@@ -206,6 +206,15 @@ public final class DiagnosticService implements AutoCloseable {
         JsonObject manifest = new JsonObject();
         manifest.addProperty("schema", LogJson.SCHEMA);
         manifest.addProperty("created", System.currentTimeMillis());
+        java.util.Map<String, String> fingerprintFacts = new java.util.LinkedHashMap<>(snapshot.runtimeFacts());
+        fingerprintFacts.put("boot", snapshot.boot());
+        fingerprintFacts.put("world", snapshot.world());
+        fingerprintFacts.put("mod", snapshot.mod());
+        fingerprintFacts.put("minecraft", snapshot.minecraft());
+        fingerprintFacts.put("level", snapshot.level());
+        fingerprintFacts.put("categories", String.join(",", snapshot.categories()));
+        manifest.addProperty(
+                "fingerprint", dev.friendai.foundation.diagnostics.DiagnosticFingerprint.compute(fingerprintFacts));
         manifest.addProperty("subject", snapshot.subject());
         manifest.addProperty(
                 "owner", snapshot.owner() == null ? "" : snapshot.owner().toString());

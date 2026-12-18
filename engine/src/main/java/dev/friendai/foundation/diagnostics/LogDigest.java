@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * A bounded Markdown summary of one log file: what was asked, what was done, every error with its cause chain, the
@@ -54,6 +55,8 @@ public final class LogDigest {
         text.append("categories: ")
                 .append(String.join(", ", header.categories()))
                 .append("\n\n");
+
+        appendOverview(text, ordered);
 
         text.append("## What was asked\n");
         for (LogRecord record : ordered) {
@@ -122,6 +125,104 @@ public final class LogDigest {
         text.append("skipped lines: ").append(skippedLine ? 1 : 0).append('\n');
 
         return bound(text.toString(), maxChars);
+    }
+
+    /**
+     * The compact session overview: which bodies appeared, what verified work succeeded, the most repeated typed
+     * blockers and any activation that never reached a terminal. It summarizes the same records the detailed sections
+     * below carry, so a multi-companion session can be triaged before reading every line.
+     */
+    private static void appendOverview(StringBuilder text, List<LogRecord> ordered) {
+        text.append("## Overview\n");
+        Map<UUID, int[]> bodies = new HashMap<>();
+        int successes = 0;
+        int failures = 0;
+        Map<String, int[]> blockers = new HashMap<>();
+        Map<String, String> blockerText = new HashMap<>();
+        Map<String, Long> started = new java.util.LinkedHashMap<>();
+        Map<String, String> startedTool = new HashMap<>();
+        java.util.Set<String> finished = new java.util.HashSet<>();
+        for (LogRecord record : ordered) {
+            if (record.companion() != null) {
+                int[] row = bodies.computeIfAbsent(record.companion(), ignored -> new int[2]);
+                row[0]++;
+                row[1] = (int) Math.max(row[1], record.seq());
+            }
+            if (LogEvents.TASK_FINISH.equals(record.event())) {
+                boolean ok = "INFO".equals(record.level().name())
+                        || "success".equalsIgnoreCase(record.data().getOrDefault("status", ""));
+                if (ok) successes++;
+                else failures++;
+            }
+            if (record.level() == LogLevel.WARN || record.level() == LogLevel.ERROR) {
+                String key = dev.friendai.agent.autonomy.ShiftBlocker.key(record.message());
+                if (!key.isEmpty()) {
+                    int[] row = blockers.computeIfAbsent(key, ignored -> new int[2]);
+                    row[0] = (int) Math.min(Integer.MAX_VALUE, row[0] + 1L);
+                    row[1] = (int) Math.max(row[1], record.seq());
+                    blockerText.put(key, record.message());
+                }
+            }
+            String execution = record.data().get("execution");
+            String scope = record.boot() + "|" + (execution == null || execution.isBlank() ? "seq" : execution);
+            if (LogEvents.TASK_START.equals(record.event())) {
+                started.putIfAbsent(scope, record.seq());
+                startedTool.putIfAbsent(scope, record.toolCall());
+            } else if (LogEvents.TASK_FINISH.equals(record.event())
+                    || LogEvents.TASK_CANCEL.equals(record.event())
+                    || LogEvents.TASK_REJECT.equals(record.event())) {
+                finished.add(scope);
+            }
+        }
+        text.append("- companions: ").append(bodies.size()).append("\n");
+        for (Map.Entry<UUID, int[]> row : bodies.entrySet()) {
+            text.append("  - ")
+                    .append(row.getKey())
+                    .append(": records=")
+                    .append(row.getValue()[0])
+                    .append(", lastSeq=")
+                    .append(row.getValue()[1])
+                    .append('\n');
+        }
+        text.append("- verified task successes: ").append(successes).append("\n");
+        text.append("- failed task terminals: ").append(failures).append("\n");
+        List<Map.Entry<String, int[]>> repeated = new ArrayList<>();
+        for (Map.Entry<String, int[]> entry : blockers.entrySet()) {
+            if (entry.getValue()[0] >= 2) repeated.add(entry);
+        }
+        repeated.sort((left, right) -> {
+            int byCount = Integer.compare(right.getValue()[0], left.getValue()[0]);
+            return byCount != 0 ? byCount : Integer.compare(right.getValue()[1], left.getValue()[1]);
+        });
+        text.append("- repeated blockers: ").append(repeated.size()).append("\n");
+        for (int i = 0; i < Math.min(8, repeated.size()); i++) {
+            var entry = repeated.get(i);
+            text.append("  - ")
+                    .append(entry.getValue()[0])
+                    .append("× ")
+                    .append(truncate(blockerText.getOrDefault(entry.getKey(), entry.getKey()), 120))
+                    .append(" (last seq ")
+                    .append(entry.getValue()[1])
+                    .append(")\n");
+        }
+        int open = 0;
+        for (Map.Entry<String, Long> entry : started.entrySet()) {
+            if (finished.contains(entry.getKey())) continue;
+            open++;
+            if (open <= 8) {
+                text.append("  - unfinished task ")
+                        .append(startedTool.getOrDefault(entry.getKey(), "?"))
+                        .append(" at seq ")
+                        .append(entry.getValue())
+                        .append('\n');
+            }
+        }
+        text.append("- unfinished activations: ").append(open).append("\n\n");
+    }
+
+    private static String truncate(String text, int max) {
+        String value = text == null ? "" : text.replaceAll("[\\r\\n]+", " ").strip();
+        return value.length() <= max ? value : value.substring(0, max - 1) + "…";
     }
 
     private static List<LogRecord> chain(LogRecord error, Map<String, LogRecord> bySeq) {

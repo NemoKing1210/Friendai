@@ -270,7 +270,28 @@ public final class DiagnosticCollector {
         files.put("summary.txt", summary.toString());
 
         String configJson = PRETTY.toJson(JsonParser.parseString(new Gson().toJson(config)));
-        files.put("config.json", PRETTY.toJson(DiagnosticRedaction.maskConfig(JsonParser.parseString(configJson))));
+        String maskedConfig = PRETTY.toJson(DiagnosticRedaction.maskConfig(JsonParser.parseString(configJson)));
+        files.put("config.json", maskedConfig);
+        Map<String, String> fingerprintFacts = new LinkedHashMap<>();
+        fingerprintFacts.put("mod", version("friendai"));
+        fingerprintFacts.put("minecraft", version("minecraft"));
+        fingerprintFacts.put("fabricloader", version("fabricloader"));
+        fingerprintFacts.put("java", System.getProperty("java.version"));
+        fingerprintFacts.put("profile", config.activeProfile);
+        if (profile != null) {
+            fingerprintFacts.put("provider", String.valueOf(profile.provider));
+            fingerprintFacts.put("model", String.valueOf(profile.model));
+        }
+        fingerprintFacts.put("rosterCount", Integer.toString(ownerView.counted()));
+        fingerprintFacts.put(
+                "configHash",
+                dev.friendai.foundation.diagnostics.DiagnosticFingerprint.compute(Map.of("config", maskedConfig)));
+        Map<String, Object> fingerprint = new LinkedHashMap<>();
+        fingerprint.put("schema", 1);
+        fingerprint.put(
+                "fingerprint", dev.friendai.foundation.diagnostics.DiagnosticFingerprint.compute(fingerprintFacts));
+        fingerprint.put("facts", dev.friendai.foundation.diagnostics.DiagnosticFingerprint.canonical(fingerprintFacts));
+        files.put("fingerprint.json", PRETTY.toJson(fingerprint));
 
         if (!queueText.isEmpty()) {
             files.put("queue.txt", queueText.toString());

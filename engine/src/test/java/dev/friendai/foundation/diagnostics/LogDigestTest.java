@@ -92,6 +92,51 @@ class LogDigestTest {
     }
 
     @Test
+    void overviewListsRepeatedBlockersAndUnfinishedActivations() {
+        LogRecord started = new LogRecord(
+                1L,
+                1_700_000_000_001L,
+                LogLevel.INFO,
+                LogCategory.TASK,
+                LogKind.TASK,
+                LogEvents.TASK_START,
+                OWNER,
+                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                "abc",
+                1L,
+                0L,
+                0L,
+                0L,
+                "build_structure",
+                0L,
+                -1L,
+                "started",
+                Map.of("execution", "7"),
+                null);
+        LogRecord warn1 = record(
+                2,
+                LogLevel.WARN,
+                LogCategory.TASK,
+                LogKind.ERROR,
+                LogEvents.QUEUE_BLOCK,
+                0,
+                "the site isn't clear: minecraft:chest at 10 20 30");
+        LogRecord warn2 = record(
+                3,
+                LogLevel.WARN,
+                LogCategory.TASK,
+                LogKind.ERROR,
+                LogEvents.QUEUE_BLOCK,
+                0,
+                "the site isn't clear: minecraft:chest at 11 21 31");
+        String text = LogDigest.render(header(), List.of(started, warn1, warn2), 100_000);
+        assertTrue(text.contains("## Overview"), text);
+        assertTrue(text.contains("2×"), "repeated blocker is grouped: " + text);
+        assertTrue(text.contains("unfinished task build_structure at seq 1"), text);
+        assertTrue(text.contains("unfinished activations: 1"), text);
+    }
+
+    @Test
     void anEmptySessionStillRendersEveryHeading() {
         String text = LogDigest.render(header(), List.of(), 100_000);
         for (String heading :

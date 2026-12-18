@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Session digests now open with a compact overview of participating companions, verified successes, failed terminals, repeated blockers and unfinished activations, and diagnostic bundles carry a stable redacted fingerprint of the effective versions, profile and settings.
+
 - Owner pickup evidence now follows the actual delivered drop: picking up unrelated matching stock or a bystander grabbing the item no longer proves receipt, and a confirmed partial pickup credits exactly the quantity the owner took.
 
 - The log now records plan admission, plan step, plan finish, queue add and queue activation events, and nested acquisition spans carry the child task’s measured result and the parent’s verified-or-unchanged verdict instead of a generic success marker.
