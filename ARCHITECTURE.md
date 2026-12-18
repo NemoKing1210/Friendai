@@ -371,8 +371,13 @@ presented as something the companion witnessed. `TopicCandidates` picks the firs
 raised that `BannedTopics` allows and the cadence's question policy permits; the ring stores a stable `fact:<id>` for a
 record and the opener text for the bank. When no grounded candidate passes it falls back to `TopicBank`, whose openers
 are neutral questions about plans, preferences or work and assert no past event or unseen place. An empty result is
-silence: no event, no remembered key and no cadence charge. Ordinary topic openers are suppressed while free-time
-autonomy is on, so small talk does not compete with the activity director; journaled facts remain eligible. The chosen
+silence: no event, no remembered key and no cadence charge. Ordinary owner-facing topic openers are suppressed while
+free-time autonomy is on, so small talk does not compete with the activity director; journaled facts remain eligible.
+While an owner job, free-time shift, distant owner or permitted offline absence keeps owner-facing small talk quiet,
+two safe idle companions of the same owner may still exchange one short local teammate opening under the same
+cadence: a working, hungry, hurt, held, sleeping, travelling or threatened body is never chosen, and offline exchange
+still requires `autonomy.whileOffline` and routine speech. Speakers and teammate partners rotate by least recent
+participation with distance and stable identity breaking ties. The chosen
 identity is committed only when the event is actually posted. Both the ring and the taste learned from answers live in
 the owner's versioned `SocialMemorySave` record (`infrastructure/persistence/social/SocialMemoryStore`), loaded on first
 use and saved whenever they change, so a restart neither repeats a subject nor forgets a preference.
