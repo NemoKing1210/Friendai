@@ -24,6 +24,7 @@ public final class PlannerPrompt {
                 + "- Goal criteria cover each requested item, quantity, recipient and retained count. A handover drop is not proof that the owner picked it up.\n"
                 + "- Prefer obtain_item over hand-written gathering chains.\n"
                 + "- For a standing tree, plan one fell_tree with the tree's log type; never plan mine_blocks or mine_block_at per log.\n"
+                + "- For a stock of wood, omit fell_tree limit so whole trees are felled; never repeat a one-log fell_tree climb. Set a repeat's until on the measured carried count (has_item) and give it enough max_iterations for the remaining logs.\n"
                 + "- fell_tree near is only me or place:<remembered name>; omit it to search around the companion. Never use a block or item id for near.\n"
                 + "- Stone and ores need the right pickaxe; obtain_item plans that tool chain. Never plan mine_blocks for a hard block before the companion has a suitable pickaxe.\n"
                 + "- Use a conditional for a world-checkable branch and repeat/until for bounded retry work; the server chooses branches deterministically.\n"

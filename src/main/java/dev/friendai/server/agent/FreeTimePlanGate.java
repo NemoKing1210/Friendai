@@ -140,6 +140,7 @@ final class FreeTimePlanGate {
         if (steps == null || steps.isEmpty()) return Outcome.allow(steps);
         JsonArray normalized = steps.deepCopy();
         normalizeExplore(normalized, config);
+        normalizeFelling(normalized, 0);
         if (!(companion.level() instanceof ServerLevel level)) return Outcome.allow(normalized);
         List<JsonObject> actions = new ArrayList<>();
         collectActions(normalized, actions);
@@ -276,6 +277,86 @@ final class FreeTimePlanGate {
                 }
             }
         }
+    }
+
+    /**
+     * Sizes free-time wood gathering by the logs that are actually needed: a {@code fell_tree} that is repeated (or
+     * sits beside another felling step) never caps itself to a few logs, because every capped climb leaves the trunk
+     * standing and forces another climb for one log. A repeat body that fells trees gets room for measured stock.
+     */
+    private static void normalizeFelling(JsonArray nodes, int total) {
+        int count = total > 0 ? total : countFellTrees(nodes);
+        boolean many = count > 1;
+        for (JsonElement element : nodes) {
+            if (!element.isJsonObject()) continue;
+            JsonObject node = element.getAsJsonObject();
+            if (toolOf(node) != null) {
+                if ("fell_tree".equals(node.get("tool").getAsString()) && many) {
+                    removeFellingLimit(node);
+                }
+                continue;
+            }
+            if (node.has("then") && node.get("then").isJsonArray()) {
+                normalizeFelling(node.getAsJsonArray("then"), count);
+            }
+            if (node.has("else") && node.get("else").isJsonArray()) {
+                normalizeFelling(node.getAsJsonArray("else"), count);
+            }
+            if (node.has("repeat") && node.get("repeat").isJsonObject()) {
+                JsonObject repeat = node.getAsJsonObject("repeat");
+                if (repeat.has("steps") && repeat.get("steps").isJsonArray()) {
+                    JsonArray body = repeat.getAsJsonArray("steps");
+                    int fells = Math.max(1, countFellTrees(body));
+                    for (JsonElement inner : body) {
+                        if (inner.isJsonObject()) {
+                            JsonObject action = inner.getAsJsonObject();
+                            if ("fell_tree".equals(toolOf(action))) {
+                                removeFellingLimit(action);
+                            }
+                        }
+                    }
+                    normalizeFelling(body, count);
+                    if (fells > 0
+                            && repeat.has("max_iterations")
+                            && repeat.get("max_iterations").isJsonPrimitive()) {
+                        int cap = repeat.get("max_iterations").getAsInt();
+                        if (cap < 8) repeat.addProperty("max_iterations", 8);
+                    }
+                }
+            }
+        }
+    }
+
+    private static int countFellTrees(JsonArray nodes) {
+        int total = 0;
+        for (JsonElement element : nodes) {
+            if (!element.isJsonObject()) continue;
+            JsonObject node = element.getAsJsonObject();
+            if ("fell_tree".equals(toolOf(node))) total++;
+            if (node.has("then") && node.get("then").isJsonArray()) {
+                total += countFellTrees(node.getAsJsonArray("then"));
+            }
+            if (node.has("else") && node.get("else").isJsonArray()) {
+                total += countFellTrees(node.getAsJsonArray("else"));
+            }
+            if (node.has("repeat") && node.get("repeat").isJsonObject()) {
+                JsonObject repeat = node.getAsJsonObject("repeat");
+                if (repeat.has("steps") && repeat.get("steps").isJsonArray()) {
+                    total += countFellTrees(repeat.getAsJsonArray("steps"));
+                }
+            }
+        }
+        return total;
+    }
+
+    private static void removeFellingLimit(JsonObject node) {
+        JsonObject args = args(node);
+        if (args == null || !args.has("limit")) return;
+        args.remove("limit");
+        boolean stringArgs = node.has("args")
+                && node.get("args").isJsonPrimitive()
+                && node.get("args").getAsJsonPrimitive().isString();
+        writeArgs(node, args, stringArgs);
     }
 
     private static void collectActions(JsonArray nodes, List<JsonObject> actions) {

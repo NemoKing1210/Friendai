@@ -185,6 +185,13 @@ public final class RecoveryAdvisor {
                     List.of("go_to a closer open spot first", "try a different target"),
                     false),
             new Rule(
+                    Pattern.compile("repeat limit reached at (\\d+)/(\\d+)"),
+                    FailureKind.RESOURCE_NOT_FOUND,
+                    0,
+                    "the repeat used all its attempts: ",
+                    List.of("plan_obtain for the remaining amount", "obtain_item for the remaining amount"),
+                    false),
+            new Rule(
                     Pattern.compile("repeat of [a-z0-9_:./ -]+ changed nothing"),
                     FailureKind.RESOURCE_NOT_FOUND,
                     0,

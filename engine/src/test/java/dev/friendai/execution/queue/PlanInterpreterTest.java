@@ -59,6 +59,7 @@ class PlanInterpreterTest {
                 plan, second.cursor(), facts("minecraft:plains", false), new PlanInterpreter.ActionResult.Succeeded());
         var failure = assertInstanceOf(PlanInterpreter.Event.Failed.class, failed.event());
         assertEquals("step 1 → repeat → until", failure.path());
+        assertTrue(failure.reason().contains("repeat limit reached at 2/2 before"), failure.reason());
     }
 
     @Test

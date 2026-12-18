@@ -151,7 +151,8 @@ public final class PlanInterpreter {
                         return failed(
                                 state,
                                 frame.ownerPath() + " → repeat → until",
-                                "repeat limit reached at " + iteration + "/" + repeat.maxIterations());
+                                "repeat limit reached at " + iteration + "/" + repeat.maxIterations() + " before "
+                                        + repeat.until().describe());
                     }
                     state.repeatIterations.put(frame.ownerPath(), iteration + 1);
                     state.stack.add(repeatFrame(frame.route(), frame.ownerPath(), repeat));

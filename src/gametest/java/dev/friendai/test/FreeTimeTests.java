@@ -1073,6 +1073,46 @@ public class FreeTimeTests {
         });
     }
 
+    /** A wood-stock plan that repeats a one-log fell_tree climb until the carried count reaches the target. */
+    private static dev.friendai.agent.plan.PlanProposal fellingLoopProposal(int limit, int iterations, int target) {
+        com.google.gson.JsonObject fell = new com.google.gson.JsonObject();
+        fell.addProperty("type", "minecraft:oak_log");
+        if (limit > 0) fell.addProperty("limit", limit);
+        var step = new dev.friendai.execution.queue.QueuedStep(
+                "fell_tree",
+                fell.deepCopy(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                List.of());
+        com.google.gson.JsonObject untilJson = com.google.gson.JsonParser.parseString(
+                        "{\"type\":\"has_item\",\"item\":\"minecraft:oak_log\",\"count\":" + target + "}")
+                .getAsJsonObject();
+        var until = dev.friendai.execution.queue.Guard.parse(untilJson).orElseThrow();
+        com.google.gson.JsonObject node = new com.google.gson.JsonObject();
+        node.addProperty("tool", "fell_tree");
+        node.add("args", fell.deepCopy());
+        com.google.gson.JsonArray body = new com.google.gson.JsonArray();
+        body.add(node);
+        com.google.gson.JsonObject repeat = new com.google.gson.JsonObject();
+        repeat.add("steps", body);
+        repeat.add("until", untilJson);
+        repeat.addProperty("max_iterations", iterations);
+        com.google.gson.JsonObject wrapped = new com.google.gson.JsonObject();
+        wrapped.add("repeat", repeat);
+        com.google.gson.JsonArray steps = new com.google.gson.JsonArray();
+        steps.add(wrapped);
+        return new dev.friendai.agent.plan.PlanProposal(
+                new dev.friendai.execution.queue.PlanDefinition(
+                        List.of(new dev.friendai.execution.queue.PlanNode.Repeat(
+                                List.of(new dev.friendai.execution.queue.PlanNode.Action(step)), until, iterations))),
+                steps,
+                "",
+                "");
+    }
+
     /** A scouting plan whose bounded search precedes an acquisition that the pre-scout facts cannot confirm. */
     private static dev.friendai.agent.plan.PlanProposal scoutThenObtainProposal() {
         com.google.gson.JsonObject find = new com.google.gson.JsonObject();
@@ -1141,6 +1181,102 @@ public class FreeTimeTests {
                 steps,
                 "",
                 "");
+    }
+
+    /** A free-time felling loop is sized by measured stock: no one-log cap and room for the remaining logs. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", maxTicks = 200)
+    public void fellingLoopIsNormalizedToWholeTreesAndEnoughIterations(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setPlannerOverride(owner, input -> CompletableFuture.completedFuture(fellingLoopProposal(1, 4, 16)));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] chosen = {false};
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            if (!chosen[0]) {
+                h.assertTrue(state.awaitingChoice(), "the director is asked to choose");
+                var result = driver(h).choose(c, "stock up on wood", List.of(), "", 5, "STOCK");
+                h.assertTrue(!result.error(), result.content());
+                chosen[0] = true;
+                h.assertTrue(false, "wait for the queued plan");
+            }
+            if (state.shift() == null || state.shift().planId() == 0) return;
+            var plan = c.executionCoordinator()
+                    .queue()
+                    .plan(state.shift().planId())
+                    .orElseThrow();
+            var repeat = (dev.friendai.execution.queue.PlanNode.Repeat)
+                    plan.definition().nodes().getFirst();
+            h.assertTrue(
+                    repeat.maxIterations() >= 8,
+                    "the repeat gets room for the remaining logs: " + repeat.maxIterations());
+            var step = ((dev.friendai.execution.queue.PlanNode.Action)
+                            repeat.body().getFirst())
+                    .step();
+            h.assertFalse(
+                    step.args().has("limit"),
+                    "a repeated free-time felling step is not capped to one log: " + step.args());
+            driver(h).stop(owner, "test over");
+        });
+    }
+
+    /** An eight-log deficit is closed by felling two ordinary trees of different heights, not by capped climbs. */
+    @GameTest(
+            environment = "friendai-gametest:free_time_daylight",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 2400)
+    public void woodStockLoopReachesItsTargetFromOrdinaryTrees(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        int[][] trees = {{5, 11, 4}, {11, 12, 5}};
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        for (int[] tree : trees) {
+            int x = tree[0];
+            int z = tree[1];
+            int height = tree[2];
+            for (int y = 2; y < 2 + height; y++) {
+                h.setBlock(new BlockPos(x, y, z), Blocks.OAK_LOG);
+            }
+            int top = 2 + height - 1;
+            h.setBlock(
+                    new BlockPos(x - 1, top, z),
+                    Blocks.OAK_LEAVES
+                            .defaultBlockState()
+                            .setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT, true));
+            BlockPos absoluteTop = h.absolutePos(new BlockPos(x, top, z));
+            c.teleportTo(absoluteTop.getX() + 1.5, absoluteTop.getY(), absoluteTop.getZ() + 0.5);
+            h.assertTrue(
+                    GameTestSupport.observeVisible(h, c, absoluteTop), "tree top should be visible at " + absoluteTop);
+        }
+        var start = h.absoluteVec(new Vec3(2.5, 2.0, 2.5));
+        c.teleportTo(start.x, start.y, start.z);
+        c.inventory().addItem(new ItemStack(Items.OAK_LOG, 8));
+        c.inventory().addItem(new ItemStack(Items.IRON_AXE));
+        c.inventory().addItem(new ItemStack(Items.DIRT, 32));
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setPlannerOverride(owner, input -> CompletableFuture.completedFuture(fellingLoopProposal(1, 4, 16)));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] chosen = {false};
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            if (!chosen[0]) {
+                h.assertTrue(state.awaitingChoice(), "the director is asked to choose");
+                var result = driver(h).choose(c, "stock up on wood", List.of(), "", 5, "STOCK");
+                h.assertTrue(!result.error(), result.content());
+                chosen[0] = true;
+                h.assertTrue(false, "wait for the felling plan");
+            }
+            c.executionCoordinator().tick();
+            if (state.history().isEmpty()) return;
+            var record = state.history().getFirst();
+            h.assertTrue(record.success(), "the wood stock shift succeeds: " + record);
+            h.assertTrue(
+                    bag(c, "minecraft:oak_log") >= 16,
+                    "the eight-log deficit is closed: " + bag(c, "minecraft:oak_log"));
+            driver(h).stop(owner, "test over");
+        });
     }
 
     /** A scouting stage is admitted despite no nearby leather; the impossible acquisition is not judged early. */

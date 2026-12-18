@@ -48,6 +48,18 @@ class RecoveryAdvisorTest {
     }
 
     @Test
+    void anExhaustedRepeatNamesItsRemainingWorkRemedy() {
+        Diagnosis d = advisor.diagnose("plan", "repeat limit reached at 4/4 before 16 minecraft:oak_log", Set.of());
+
+        assertEquals(FailureKind.RESOURCE_NOT_FOUND, d.kind());
+        assertTrue(d.detail().contains("repeat"), d.detail());
+        assertTrue(
+                d.remedies().stream().anyMatch(r -> r.contains("remaining")),
+                d.remedies().toString());
+        assertFalse(d.needsPlayer());
+    }
+
+    @Test
     void noPathIsUnreachable() {
         Diagnosis d = advisor.diagnose("go_to", "can't reach 10 64 -3", Set.of());
         assertEquals(FailureKind.UNREACHABLE, d.kind());
