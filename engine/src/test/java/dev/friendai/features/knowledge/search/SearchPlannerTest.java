@@ -196,6 +196,42 @@ class SearchPlannerTest {
     }
 
     @Test
+    void matchingBiomeBeatsAnEquallyValuableMismatchedFrontier() {
+        var birchForest = new SearchPlanner.Frontier(
+                new Pos(16, 64, 0),
+                new Pos(16, 64, 0),
+                ResourceSearchProfile.Strategy.SURFACE,
+                1,
+                20,
+                new SearchPlanner.Terrain(false, 0, 0, false, "minecraft:birch_forest"));
+        var desert = new SearchPlanner.Frontier(
+                new Pos(-16, 64, 0),
+                new Pos(-16, 64, 0),
+                ResourceSearchProfile.Strategy.SURFACE,
+                1,
+                20,
+                new SearchPlanner.Terrain(false, 0, 0, false, "minecraft:desert"));
+        var birchProfile = new ResourceSearchProfile(
+                "minecraft:birch_log",
+                Set.of("minecraft:overworld"),
+                OptionalInt.empty(),
+                Set.of(ResourceSearchProfile.Strategy.SURFACE));
+        var request = new SearchPlanner.Request(
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                List.of(birchForest, desert),
+                birchProfile,
+                new SearchCoverage(),
+                1_000,
+                0,
+                SearchPlanner.Heading.NORTH);
+        assertEquals(birchForest, new SearchPlanner().choose(request).orElseThrow());
+        assertTrue(ResourcePlacePolicy.affinity("minecraft:birch_log", "minecraft:birch_forest") > 0);
+        assertTrue(ResourcePlacePolicy.affinity("minecraft:birch_log", "minecraft:desert") < 0);
+        assertTrue(ResourcePlacePolicy.affinity("minecraft:coal", "minecraft:desert") == 0);
+    }
+
+    @Test
     void knownTrailGetsTheDiscount() {
         var trail = withTerrain(16, 1, new SearchPlanner.Terrain(false, 0, 0, true, ""));
         assertEquals(

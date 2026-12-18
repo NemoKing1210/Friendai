@@ -166,6 +166,8 @@ public final class SearchPlanner {
         return 8.0 * f.expectedNewViewpoints()
                 - f.estimatedTravelTicks() / 20.0
                 + (f.terrain().biomeTransition() ? 6.0 : 0.0)
+                + ResourcePlacePolicy.affinity(
+                        request.profile().family(), f.terrain().biomeId())
                 - 20.0 * f.terrain().waterFraction()
                 - 30.0 * f.terrain().hazardFraction()
                 + (f.terrain().onTrail() ? 4.0 : 0.0)
