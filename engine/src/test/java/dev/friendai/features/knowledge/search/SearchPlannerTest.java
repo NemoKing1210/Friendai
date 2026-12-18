@@ -42,6 +42,34 @@ class SearchPlannerTest {
     }
 
     @Test
+    void exploredSectorIsSharedAcrossResourceFamilies() {
+        var coverage = new SearchCoverage();
+        coverage.record(
+                "minecraft:overworld",
+                new Pos(16, 64, 0),
+                "minecraft:iron_ore",
+                ResourceSearchProfile.Strategy.SURFACE,
+                SearchCoverage.Outcome.INSPECTED,
+                100);
+        var frontier = new SearchPlanner.Frontier(
+                new Pos(16, 64, 0), new Pos(16, 64, 0), ResourceSearchProfile.Strategy.SURFACE, 10, 1);
+        var request = new SearchPlanner.Request(
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                List.of(frontier),
+                profile(Set.of(ResourceSearchProfile.Strategy.SURFACE)),
+                coverage,
+                100,
+                200,
+                SearchPlanner.Heading.EAST);
+        assertTrue(new SearchPlanner().choose(request).isEmpty());
+        assertTrue(coverage.coveredAcrossFamilies(
+                "minecraft:overworld", new Pos(16, 64, 0), ResourceSearchProfile.Strategy.SURFACE, 200, 6_000));
+        assertTrue(!coverage.coveredAcrossFamilies(
+                "minecraft:overworld", new Pos(16, 64, 0), ResourceSearchProfile.Strategy.CAVE, 200, 6_000));
+    }
+
+    @Test
     void blockedFrontierRetriesAfterCooldown() {
         var coverage = new SearchCoverage();
         Pos point = new Pos(16, 64, 0);

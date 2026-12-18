@@ -71,6 +71,24 @@ public final class SearchCoverage {
         return now < last.tick() || now - last.tick() < blockedCooldown;
     }
 
+    /**
+     * Whether this viewpoint was already covered by any resource family under the same dimension, strategy and
+     * depth sector. Exploration effort is shared, so a fresh resource order does not re-walk thoroughly checked
+     * ground unless its strategy or depth is new.
+     */
+    public boolean coveredAcrossFamilies(
+            String dimension, Pos viewpoint, ResourceSearchProfile.Strategy strategy, long now, long blockedCooldown) {
+        String sector = spatialSector(dimension, viewpoint, strategy);
+        Visit last = visits.stream()
+                .filter(v -> spatialSector(v.dimension(), v.viewpoint(), v.strategy())
+                        .equals(sector))
+                .max(java.util.Comparator.comparingLong(Visit::tick))
+                .orElse(null);
+        if (last == null) return false;
+        if (last.outcome() != Outcome.BLOCKED) return true;
+        return now < last.tick() || now - last.tick() < blockedCooldown;
+    }
+
     public long recentVisits(
             String dimension,
             Pos viewpoint,
@@ -148,6 +166,10 @@ public final class SearchCoverage {
     }
 
     private static String sector(String dimension, Pos p, String family, ResourceSearchProfile.Strategy strategy) {
-        return dimension + '|' + (p.x() >> 4) + '|' + (p.y() >> 4) + '|' + (p.z() >> 4) + '|' + family + '|' + strategy;
+        return spatialSector(dimension, p, strategy) + '|' + family;
+    }
+
+    private static String spatialSector(String dimension, Pos p, ResourceSearchProfile.Strategy strategy) {
+        return dimension + '|' + (p.x() >> 4) + '|' + (p.y() >> 4) + '|' + (p.z() >> 4) + '|' + strategy;
     }
 }

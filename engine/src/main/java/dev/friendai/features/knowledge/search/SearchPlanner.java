@@ -138,6 +138,9 @@ public final class SearchPlanner {
                                 frontier.strategy(),
                                 request.tick(),
                                 6_000))
+                .filter(frontier -> !request.coverage()
+                        .coveredAcrossFamilies(
+                                request.dimension(), frontier.approach(), frontier.strategy(), request.tick(), 6_000))
                 .filter(frontier -> !blockedCooldown(request, frontier))
                 .map(frontier -> new Ranked(frontier, score(request, frontier)))
                 .sorted(order)
