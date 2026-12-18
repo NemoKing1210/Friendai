@@ -3,6 +3,7 @@ package dev.friendai.protocol.control;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.friendai.execution.history.TaskRecord;
+import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.protocol.DecodeResult;
@@ -125,6 +126,7 @@ public final class CompanionSnapshotProtocolCodec {
                 snapshot.routine() == null ? "" : snapshot.routine(),
                 snapshot.outline(),
                 snapshot.holdReason() == null ? "" : snapshot.holdReason(),
+                snapshot.turnPhase() == null ? "" : snapshot.turnPhase(),
                 snapshot.target());
     }
 
@@ -199,6 +201,9 @@ public final class CompanionSnapshotProtocolCodec {
             throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
         text(snapshot.currentPhase(), 16);
         text(snapshot.routine() == null ? "" : snapshot.routine(), 2_400);
+        if (!TurnPhase.isToken(snapshot.turnPhase()))
+            throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+        text(snapshot.turnPhase(), 16);
     }
 
     private static void text(String value, int maxBytes) {

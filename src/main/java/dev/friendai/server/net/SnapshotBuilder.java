@@ -4,10 +4,12 @@ import dev.friendai.FriendaiMod;
 import dev.friendai.agent.goal.Criterion;
 import dev.friendai.agent.goal.Goal;
 import dev.friendai.agent.goal.GoalBoard;
+import dev.friendai.agent.turn.CompanionBrain;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.companion.CompanionRoster;
+import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.CompanionVitals;
@@ -116,9 +118,12 @@ public final class SnapshotBuilder {
                     "",
                     "",
                     outline,
-                    "");
+                    "",
+                    TurnPhase.IDLE);
         }
         CompanionEntity c = companion.get();
+        TurnPhase turnPhase =
+                shownId.flatMap(brains::brainOf).map(CompanionBrain::turnPhase).orElse(TurnPhase.IDLE);
         Feeling feeling = feelingOf(runtime, owner, c);
         return new CompanionSnapshot(
                 true,
@@ -164,7 +169,8 @@ public final class SnapshotBuilder {
                 phaseOf(c),
                 runtime.sessions().routines().status(owner),
                 outline,
-                c.executionCoordinator().holdReason());
+                c.executionCoordinator().holdReason(),
+                turnPhase);
     }
 
     /**

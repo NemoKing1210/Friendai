@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- The companion menu now says what a long wait is waiting for: preparing a plan, or waiting for the model's reply. Local work still shows as thinking, and a companion with nothing to do shows no wait at all.
 - Long orders are now planned in bounded stages: the planner works on one stage at a time, names the world condition that proves it done, and moves on to the next stage only after that condition is true. If something it needs is missing, it says so and stops instead of guessing; a stopped order also stops the next stage from being planned.
 
 ### Changed

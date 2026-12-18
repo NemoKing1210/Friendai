@@ -3,6 +3,7 @@ package dev.friendai.transport.protocol;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.friendai.execution.history.TaskRecord;
+import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.presentation.companion.CompanionSnapshot;
@@ -44,7 +45,14 @@ final class CompanionSnapshotProtocolAdapterTest {
                 List.of("rescue", "shared work"),
                 "build a shelter",
                 List.of("gather wood", "put the roof on"),
-                List.of("put the roof on"));
+                List.of("put the roof on"),
+                false,
+                0,
+                "",
+                "",
+                false,
+                "",
+                TurnPhase.PLANNING);
 
         assertEquals(
                 snapshot,
@@ -56,5 +64,6 @@ final class CompanionSnapshotProtocolAdapterTest {
         assertEquals("build a shelter", back.goalText());
         assertEquals(List.of("gather wood", "put the roof on"), back.goalCriteria());
         assertEquals(List.of("put the roof on"), back.goalUnmet());
+        assertEquals(TurnPhase.PLANNING, back.turnPhase(), "the wait the owner is shown survives the wire");
     }
 }

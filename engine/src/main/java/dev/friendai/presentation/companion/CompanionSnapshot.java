@@ -1,6 +1,7 @@
 package dev.friendai.presentation.companion;
 
 import dev.friendai.execution.history.TaskRecord;
+import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +27,7 @@ import java.util.List;
  * @param routine the owner's routine: name, next due and last outcome, empty when there is none
  * @param outline the owner's outline switch for this world's companion
  * @param holdReason why no work runs, as a stable token the menu translates, empty while work may run
+ * @param turnPhase what the running turn waits on; {@link TurnPhase#IDLE} when no turn runs
  */
 public record CompanionSnapshot(
         boolean present,
@@ -63,7 +65,8 @@ public record CompanionSnapshot(
         String currentPhase,
         String routine,
         boolean outline,
-        String holdReason) {
+        String holdReason,
+        TurnPhase turnPhase) {
     public static final int MAX_ACTIVITY = 200;
     public static final int MAX_NEXT = 160;
     public static final int MAX_BUDGET = 80;
@@ -361,7 +364,86 @@ public record CompanionSnapshot(
                 currentPhase,
                 routine,
                 outline,
-                "");
+                "",
+                TurnPhase.IDLE);
+    }
+
+    /** The shape before the turn phase, so a caller that does not report one stays unchanged. */
+    public CompanionSnapshot(
+            boolean present,
+            boolean operator,
+            String companionName,
+            String provider,
+            String model,
+            boolean thinking,
+            String currentTask,
+            List<TaskRecord> history,
+            List<LogEntry> newLog,
+            String perception,
+            List<String> toolNames,
+            CompanionVitals vitals,
+            List<QueueRow> queue,
+            boolean autoRespawn,
+            boolean autoRespawnAvailable,
+            boolean creativeMode,
+            boolean creativeModeAvailable,
+            boolean freeTimeOn,
+            String freeTimeActivity,
+            boolean freeTimeWaiting,
+            boolean followMode,
+            String freeTimeNext,
+            String freeTimeBudget,
+            String freeTimeLast,
+            String freeTimePlannerModel,
+            String bondTier,
+            List<String> bondReasons,
+            String goalText,
+            List<String> goalCriteria,
+            List<String> goalUnmet,
+            boolean workPaused,
+            long goalId,
+            String currentPhase,
+            String routine,
+            boolean outline,
+            String holdReason) {
+        this(
+                present,
+                operator,
+                companionName,
+                provider,
+                model,
+                thinking,
+                currentTask,
+                history,
+                newLog,
+                perception,
+                toolNames,
+                vitals,
+                queue,
+                autoRespawn,
+                autoRespawnAvailable,
+                creativeMode,
+                creativeModeAvailable,
+                freeTimeOn,
+                freeTimeActivity,
+                freeTimeWaiting,
+                followMode,
+                freeTimeNext,
+                freeTimeBudget,
+                freeTimeLast,
+                freeTimePlannerModel,
+                bondTier,
+                bondReasons,
+                goalText,
+                goalCriteria,
+                goalUnmet,
+                workPaused,
+                goalId,
+                currentPhase,
+                routine,
+                outline,
+                holdReason,
+                TurnPhase.IDLE);
     }
 
     public CompanionSnapshot {
@@ -378,6 +460,7 @@ public record CompanionSnapshot(
         currentPhase = cut(currentPhase, MAX_PHASE);
         routine = cut(routine, MAX_ROUTINE);
         holdReason = cut(holdReason, MAX_HOLD_REASON);
+        turnPhase = turnPhase == null ? TurnPhase.IDLE : turnPhase;
     }
 
     /** Every shorter constructor ends here, so a caller that knows nothing about the feelings block stays unchanged. */

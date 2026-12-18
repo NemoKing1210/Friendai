@@ -1,5 +1,6 @@
 package dev.friendai.transport.protocol;
 
+import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.CompanionVitals;
 import dev.friendai.presentation.companion.QueueRow;
@@ -80,6 +81,7 @@ public final class CompanionSnapshotProtocolAdapter {
                 snapshot.routine(),
                 snapshot.outline(),
                 snapshot.holdReason(),
+                snapshot.turnPhase().token(),
                 target);
     }
 
@@ -148,6 +150,7 @@ public final class CompanionSnapshotProtocolAdapter {
                 view.currentPhase(),
                 view.routine(),
                 view.outline(),
-                view.holdReason());
+                view.holdReason(),
+                TurnPhase.fromToken(view.turnPhase()));
     }
 }
