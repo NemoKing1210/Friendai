@@ -12,6 +12,7 @@ import dev.friendai.features.interaction.minecraft.task.ActivateEndPortalTask;
 import dev.friendai.features.interaction.minecraft.task.BucketTask;
 import dev.friendai.features.interaction.minecraft.task.InteractEntityTask;
 import dev.friendai.features.interaction.minecraft.task.MountTask;
+import dev.friendai.features.interaction.minecraft.task.OpenVaultTask;
 import dev.friendai.features.interaction.minecraft.task.UseBlockTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
@@ -44,6 +45,19 @@ public final class InteractionTools implements FeatureToolContributor {
                         .required("x", "y", "z")
                         .build(),
                 InteractionTools::activateEndPortal,
+                false,
+                TaskToolDefinition.RestartPolicy.REPEATABLE);
+        registerTask(
+                registry,
+                "open_vault",
+                "Open an active trial-chamber vault at the given coordinates with the matching carried trial key.",
+                SchemaBuilder.object()
+                        .integer("x", "Vault X coordinate")
+                        .integer("y", "Vault Y coordinate")
+                        .integer("z", "Vault Z coordinate")
+                        .required("x", "y", "z")
+                        .build(),
+                InteractionTools::openVault,
                 false,
                 TaskToolDefinition.RestartPolicy.REPEATABLE);
         registerTask(
@@ -140,6 +154,11 @@ public final class InteractionTools implements FeatureToolContributor {
 
     private static Task activateEndPortal(CompanionEntity companion, JsonObject a) {
         return new ActivateEndPortalTask(new BlockPos(
+                a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt()));
+    }
+
+    private static Task openVault(CompanionEntity companion, JsonObject a) {
+        return new OpenVaultTask(new BlockPos(
                 a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt()));
     }
 
