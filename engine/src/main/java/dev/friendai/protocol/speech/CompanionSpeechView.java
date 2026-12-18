@@ -4,7 +4,12 @@ import java.util.Objects;
 import java.util.UUID;
 
 /** A bounded speech event addressed to one authenticated client. */
-public record CompanionSpeechView(String companion, String text, UUID addressee, UUID companionId, int audibleRange) {
+public record CompanionSpeechView(
+        String companion, String text, UUID addressee, UUID companionId, int audibleRange, int voiceSlot) {
+    public CompanionSpeechView(String companion, String text, UUID addressee, UUID companionId, int audibleRange) {
+        this(companion, text, addressee, companionId, audibleRange, 0);
+    }
+
     public CompanionSpeechView {
         Objects.requireNonNull(companion);
         Objects.requireNonNull(text);
@@ -12,5 +17,7 @@ public record CompanionSpeechView(String companion, String text, UUID addressee,
         Objects.requireNonNull(companionId);
         if (audibleRange < 0 || audibleRange > CompanionSpeechProtocolViewCodec.MAX_AUDIBLE_RANGE)
             throw new IllegalArgumentException("audible range out of protocol bounds");
+        if (voiceSlot < 0 || voiceSlot >= CompanionSpeechProtocolViewCodec.MAX_VOICE_SLOTS)
+            throw new IllegalArgumentException("voice slot out of protocol bounds");
     }
 }

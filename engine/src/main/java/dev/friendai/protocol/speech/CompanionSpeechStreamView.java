@@ -17,7 +17,21 @@ public record CompanionSpeechStreamView(
         long streamId,
         long sessionId,
         long sequence,
-        boolean last) {
+        boolean last,
+        int voiceSlot) {
+    public CompanionSpeechStreamView(
+            String companion,
+            String text,
+            UUID addressee,
+            UUID companionId,
+            int audibleRange,
+            long streamId,
+            long sessionId,
+            long sequence,
+            boolean last) {
+        this(companion, text, addressee, companionId, audibleRange, streamId, sessionId, sequence, last, 0);
+    }
+
     public CompanionSpeechStreamView {
         Objects.requireNonNull(companion);
         Objects.requireNonNull(text);
@@ -26,5 +40,7 @@ public record CompanionSpeechStreamView(
         if (audibleRange < 0 || audibleRange > CompanionSpeechProtocolViewCodec.MAX_AUDIBLE_RANGE)
             throw new IllegalArgumentException("audible range out of protocol bounds");
         if (streamId < 1 || sessionId < 1 || sequence < 0) throw new IllegalArgumentException("stream identity");
+        if (voiceSlot < 0 || voiceSlot >= CompanionSpeechProtocolViewCodec.MAX_VOICE_SLOTS)
+            throw new IllegalArgumentException("voice slot out of protocol bounds");
     }
 }

@@ -3,9 +3,12 @@ package dev.friendai.server.agent.chat;
 import dev.friendai.agent.turn.Speaker;
 import dev.friendai.common.Components;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
 import dev.friendai.features.conversation.AudienceOrigin;
 import dev.friendai.features.conversation.AudiencePolicy;
 import dev.friendai.features.conversation.ReplySplitter;
+import dev.friendai.features.speech.tts.VoiceVariation;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.protocol.ProtocolCapabilities;
@@ -81,7 +84,8 @@ public final class CompanionSpeaker implements Speaker {
             return;
         }
         noteSpoken(addressee, text.length());
-        CompanionSpeechView view = speechView(name.get(), text, addressee, companionId.get(), audibleRange.getAsInt());
+        CompanionSpeechView view =
+                speechView(name.get(), text, addressee, companionId.get(), audibleRange.getAsInt(), voiceSlot());
         for (ServerPlayer player : recipients(AudienceOrigin.speechFor(audience), addressee)) {
             ServerRuntimeRegistry.getOrCreate(server)
                     .protocolConnections()
@@ -111,10 +115,11 @@ public final class CompanionSpeaker implements Speaker {
         MinecraftServer server = speaker.level().getServer();
         if (server == null) return;
         var connections = ServerRuntimeRegistry.getOrCreate(server).protocolConnections();
+        int slot = voiceSlotFor(speaker);
         for (ServerPlayer player : nearbyPlayers(speaker, hearingRadius)) {
             player.sendSystemMessage(chatLine(name, text), false);
             if (addressee == null) continue;
-            var view = speechView(name, text, addressee, speaker.getUUID(), hearingRadius);
+            var view = speechView(name, text, addressee, speaker.getUUID(), hearingRadius, slot);
             connections.sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encode(view));
         }
     }
@@ -135,7 +140,8 @@ public final class CompanionSpeaker implements Speaker {
         for (ServerPlayer player : nearbyPlayers(speaker, hearingRadius)) {
             player.sendSystemMessage(chatLine(name, "").copy().append(Components.of(line)), false);
             if (addressee == null || !connections.supports(player, ProtocolCapabilities.SPEECH_LOCALIZED)) continue;
-            var view = new CompanionTextSpeechView(name, line, addressee, speaker.getUUID(), hearingRadius);
+            var view = new CompanionTextSpeechView(
+                    name, line, addressee, speaker.getUUID(), hearingRadius, voiceSlotFor(speaker));
             connections.sendView(player, ProtocolFamily.SPEECH, CompanionTextSpeechProtocolViewCodec.encode(view));
         }
     }
@@ -160,7 +166,8 @@ public final class CompanionSpeaker implements Speaker {
         for (ServerPlayer player : recipients) {
             player.sendSystemMessage(chatLine(name, "").copy().append(Components.of(line)), false);
             if (addressee == null || !connections.supports(player, ProtocolCapabilities.SPEECH_LOCALIZED)) continue;
-            var view = new CompanionTextSpeechView(name, line, addressee, speaker.getUUID(), hearingRadius);
+            var view = new CompanionTextSpeechView(
+                    name, line, addressee, speaker.getUUID(), hearingRadius, voiceSlotFor(speaker));
             connections.sendView(player, ProtocolFamily.SPEECH, CompanionTextSpeechProtocolViewCodec.encode(view));
         }
     }
@@ -185,13 +192,46 @@ public final class CompanionSpeaker implements Speaker {
     }
 
     private static CompanionSpeechView speechView(
-            String name, String text, UUID addressee, UUID speaker, int hearingRadius) {
+            String name, String text, UUID addressee, UUID speaker, int hearingRadius, int voiceSlot) {
         return new CompanionSpeechView(
                 clampUtf8(name, CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
                 clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
                 addressee,
                 speaker,
-                hearingRadius);
+                hearingRadius,
+                voiceSlot);
+    }
+
+    /**
+     * The stable automatic voice variation for this companion: its roster creation order when known, else its
+     * permanent identity. Rename, body replacement and reload keep the same slot.
+     */
+    public static int voiceSlotFor(CompanionEntity companion) {
+        if (companion == null) {
+            return 0;
+        }
+        CompanionId id = companion.companionId().orElse(null);
+        long order = -1L;
+        MinecraftServer owner =
+                companion.level() == null ? null : companion.level().getServer();
+        if (owner != null && id != null) {
+            try {
+                order = CompanionManager.get(owner)
+                        .roster()
+                        .roster()
+                        .entry(id)
+                        .map(entry -> entry.creationOrder())
+                        .orElse(-1L);
+            } catch (RuntimeException ignored) {
+                // A fixture without a manager still gets a stable identity-derived slot.
+            }
+        }
+        return VoiceVariation.slotFor(id != null ? id : new CompanionId(companion.getUUID()), order);
+    }
+
+    private int voiceSlot() {
+        Entity source = companion();
+        return source instanceof CompanionEntity body ? voiceSlotFor(body) : 0;
     }
 
     /** The public chat line: only the name carries the derived colour, the reply keeps the default chat colour. */
@@ -265,7 +305,8 @@ public final class CompanionSpeaker implements Speaker {
                 streamId,
                 sessionId,
                 sequence,
-                last);
+                last,
+                voiceSlot());
         for (ServerPlayer player : recipients) {
             ServerRuntimeRegistry.getOrCreate(server)
                     .protocolConnections()

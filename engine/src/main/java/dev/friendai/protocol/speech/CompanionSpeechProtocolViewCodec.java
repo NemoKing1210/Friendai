@@ -14,6 +14,8 @@ public final class CompanionSpeechProtocolViewCodec {
     public static final int MAX_COMPANION_BYTES = 64;
     public static final int MAX_TEXT_BYTES = 2_000;
     public static final int MAX_AUDIBLE_RANGE = 128;
+    /** Voice variation slots, kept in step with {@code VoiceVariation.SLOT_COUNT}. */
+    public static final int MAX_VOICE_SLOTS = 12;
     /** The operation id of a streamed speech sentence, distinct from the complete view's 128. */
     public static final int STREAM_OPERATION = 129;
 
@@ -31,6 +33,7 @@ public final class CompanionSpeechProtocolViewCodec {
         body.writeUuid(view.addressee());
         body.writeUuid(view.companionId());
         body.writeInt(view.audibleRange());
+        body.writeUnsignedByte(view.voiceSlot());
         return ProtocolViewBodies.encode(ProtocolFamily.SPEECH, 128, requestId, body.toByteArray());
     }
 
@@ -50,6 +53,7 @@ public final class CompanionSpeechProtocolViewCodec {
         body.writeLong(view.sessionId());
         body.writeLong(view.sequence());
         body.writeBoolean(view.last());
+        body.writeUnsignedByte(view.voiceSlot());
         return ProtocolViewBodies.encode(ProtocolFamily.SPEECH, STREAM_OPERATION, requestId, body.toByteArray());
     }
 
@@ -74,8 +78,9 @@ public final class CompanionSpeechProtocolViewCodec {
         long sessionId = body.readLong();
         long sequence = body.readLong();
         boolean last = body.readBoolean();
+        int voiceSlot = readVoiceSlot(body);
         return new CompanionSpeechStreamView(
-                companion, text, addressee, companionId, range, streamId, sessionId, sequence, last);
+                companion, text, addressee, companionId, range, streamId, sessionId, sequence, last, voiceSlot);
     }
 
     private static CompanionSpeechView decodeBody(ProtocolBodyReader body) {
@@ -85,6 +90,13 @@ public final class CompanionSpeechProtocolViewCodec {
         var companionId = body.readUuid();
         int range = body.readInt();
         if (range < 0 || range > MAX_AUDIBLE_RANGE) throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
-        return new CompanionSpeechView(companion, text, addressee, companionId, range);
+        int voiceSlot = readVoiceSlot(body);
+        return new CompanionSpeechView(companion, text, addressee, companionId, range, voiceSlot);
+    }
+
+    private static int readVoiceSlot(ProtocolBodyReader body) {
+        int slot = body.readUnsignedByte();
+        if (slot >= MAX_VOICE_SLOTS) throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+        return slot;
     }
 }

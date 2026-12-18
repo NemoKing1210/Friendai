@@ -7,7 +7,9 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.CompanionRosterData;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.speech.tts.VoiceVariation;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.net.CompanionRosterRequests;
 import java.util.List;
 import java.util.Optional;
@@ -376,6 +378,36 @@ public class CompanionRosterTests {
                         .name()
                         .equals("Ada"),
                 "the stranger must not answer to a name another companion holds");
+        h.succeed();
+    }
+
+    /** Newly created siblings get distinct automatic voice slots that survive rename and body re-registration. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void createdSiblingsGetDistinctStableVoiceSlots(GameTestHelper h) {
+        int floor = 150;
+        GameTestSupport.platformAt(h, floor, 16);
+        var online = GameTestSupport.onlinePlayer(h, "roster-voices", 2, floor + 1, 2, true);
+        ServerPlayer owner = online.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = created(manager, owner, "VoiceAda").body().orElseThrow();
+        CompanionEntity second = created(manager, owner, "VoiceBeck").body().orElseThrow();
+        CompanionEntity third = created(manager, owner, "VoiceCyd").body().orElseThrow();
+        int a = CompanionSpeaker.voiceSlotFor(first);
+        int b = CompanionSpeaker.voiceSlotFor(second);
+        int c = CompanionSpeaker.voiceSlotFor(third);
+        h.assertTrue(
+                a != b && b != c && a != c, "three siblings speak with distinct variations: " + a + "," + b + "," + c);
+        for (int slot : new int[] {a, b, c}) {
+            h.assertTrue(slot >= 0 && slot < VoiceVariation.SLOT_COUNT, "bounded slot: " + slot);
+        }
+        h.assertTrue(
+                manager.rename(owner.getUUID(), first.companionId().orElseThrow(), "RenamedVoice")
+                        instanceof CompanionControlResult.Ok,
+                "the first companion can be renamed");
+        h.assertValueEqual(CompanionSpeaker.voiceSlotFor(first), a, "rename keeps the same voice slot");
+        manager.unregister(second);
+        manager.register(second);
+        h.assertValueEqual(CompanionSpeaker.voiceSlotFor(second), b, "reloading the body keeps the same voice slot");
         h.succeed();
     }
 

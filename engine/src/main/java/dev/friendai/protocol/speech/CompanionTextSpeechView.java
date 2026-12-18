@@ -10,7 +10,12 @@ import java.util.UUID;
  * language before speaking it. It carries the same audibility fields as {@link CompanionSpeechView}.
  */
 public record CompanionTextSpeechView(
-        String companion, UserMessage message, UUID addressee, UUID companionId, int audibleRange) {
+        String companion, UserMessage message, UUID addressee, UUID companionId, int audibleRange, int voiceSlot) {
+    public CompanionTextSpeechView(
+            String companion, UserMessage message, UUID addressee, UUID companionId, int audibleRange) {
+        this(companion, message, addressee, companionId, audibleRange, 0);
+    }
+
     public CompanionTextSpeechView {
         Objects.requireNonNull(companion);
         Objects.requireNonNull(message);
@@ -18,6 +23,8 @@ public record CompanionTextSpeechView(
         Objects.requireNonNull(companionId);
         if (audibleRange < 0 || audibleRange > CompanionSpeechProtocolViewCodec.MAX_AUDIBLE_RANGE)
             throw new IllegalArgumentException("audible range out of protocol bounds");
+        if (voiceSlot < 0 || voiceSlot >= CompanionSpeechProtocolViewCodec.MAX_VOICE_SLOTS)
+            throw new IllegalArgumentException("voice slot out of protocol bounds");
         if (message.args().size() > CompanionTextSpeechProtocolViewCodec.MAX_ARGS)
             throw new IllegalArgumentException("too many speech message arguments");
         message.args().forEach(Objects::requireNonNull);

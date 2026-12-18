@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Each companion now gets its own stable automatic voice variation, so several companions talking nearby sound like different speakers after creation, rename, respawn and reload. It keeps the language, provider and credentials you configured and works even with a single local voice model.
 - An owner can now approve an End expedition from outside the End: the companion fights and defeats the real Ender Dragon with no player present in the End and returns through the opened exit portal; stopping the task, dying, an owner logout or a world shutdown revokes its temporary fight presence.
 - Companion descriptions now hold up to 2,048 characters, and the six character presets are full personalities that give companions distinct voices, habits and reactions in play.
 - A newly created companion starts with a random character preset, preferring one no other companion of yours uses yet.

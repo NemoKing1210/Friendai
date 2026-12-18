@@ -14,7 +14,7 @@ final class CompanionSpeechStreamCodecTest {
     @Test
     void aStreamSentenceRoundTripsWithItsIdentity() {
         CompanionSpeechStreamView view = new CompanionSpeechStreamView(
-                "Ada", "Привет.", UUID.randomUUID(), UUID.randomUUID(), 16, 7, 9, 3, true);
+                "Ada", "Привет.", UUID.randomUUID(), UUID.randomUUID(), 16, 7, 9, 3, true, 3);
         byte[] encoded = CompanionSpeechProtocolViewCodec.encodeStream(view, 31);
 
         DecodeResult.Valid<ProtocolView<CompanionSpeechStreamView>> decoded =
@@ -24,6 +24,7 @@ final class CompanionSpeechStreamCodecTest {
         assertEquals(7, decoded.value().value().streamId());
         assertEquals(9, decoded.value().value().sessionId());
         assertEquals(3, decoded.value().value().sequence());
+        assertEquals(3, decoded.value().value().voiceSlot(), "the stable voice slot round-trips");
     }
 
     @Test

@@ -39,6 +39,7 @@ public final class CompanionTextSpeechProtocolViewCodec {
         body.writeUuid(view.addressee());
         body.writeUuid(view.companionId());
         body.writeInt(view.audibleRange());
+        body.writeUnsignedByte(view.voiceSlot());
         return ProtocolViewBodies.encode(ProtocolFamily.SPEECH, OPERATION, requestId, body.toByteArray());
     }
 
@@ -61,7 +62,10 @@ public final class CompanionTextSpeechProtocolViewCodec {
         int range = body.readInt();
         if (range < 0 || range > CompanionSpeechProtocolViewCodec.MAX_AUDIBLE_RANGE)
             throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+        int voiceSlot = body.readUnsignedByte();
+        if (voiceSlot >= CompanionSpeechProtocolViewCodec.MAX_VOICE_SLOTS)
+            throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
         return new CompanionTextSpeechView(
-                companion, new UserMessage(key, List.copyOf(args)), addressee, companionId, range);
+                companion, new UserMessage(key, List.copyOf(args)), addressee, companionId, range, voiceSlot);
     }
 }

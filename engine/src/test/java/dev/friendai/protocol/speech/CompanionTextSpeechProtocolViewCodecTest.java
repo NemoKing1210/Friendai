@@ -23,7 +23,7 @@ final class CompanionTextSpeechProtocolViewCodecTest {
     @Test
     void roundTripsAKeyAndItsArgumentsWithTheRequestId() {
         CompanionTextSpeechView view = new CompanionTextSpeechView(
-                "Nova", UserMessage.of("friendai.team.assignment_request", "Second"), ADDRESSEE, COMPANION, 16);
+                "Nova", UserMessage.of("friendai.team.assignment_request", "Second"), ADDRESSEE, COMPANION, 16, 4);
 
         DecodeResult<ProtocolView<CompanionTextSpeechView>> decoded =
                 CompanionTextSpeechProtocolViewCodec.decode(CompanionTextSpeechProtocolViewCodec.encode(view, 7));
@@ -39,6 +39,7 @@ final class CompanionTextSpeechProtocolViewCodecTest {
         assertEquals(ADDRESSEE, value.value().addressee());
         assertEquals(COMPANION, value.value().companionId());
         assertEquals(16, value.value().audibleRange());
+        assertEquals(4, value.value().voiceSlot(), "the stable voice slot round-trips");
     }
 
     @Test

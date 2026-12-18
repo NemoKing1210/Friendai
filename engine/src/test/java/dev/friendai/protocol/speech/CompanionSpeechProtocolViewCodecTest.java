@@ -12,7 +12,7 @@ final class CompanionSpeechProtocolViewCodecTest {
     @Test
     void framesAddressedSpeechAndRejectsNegativeRange() {
         CompanionSpeechView view =
-                new CompanionSpeechView("Ada", "Здравствуйте", UUID.randomUUID(), UUID.randomUUID(), 16);
+                new CompanionSpeechView("Ada", "Здравствуйте", UUID.randomUUID(), UUID.randomUUID(), 16, 5);
         byte[] encoded = CompanionSpeechProtocolViewCodec.encode(view, 29);
 
         DecodeResult.Valid<ProtocolView<CompanionSpeechView>> decoded =
@@ -29,5 +29,15 @@ final class CompanionSpeechProtocolViewCodecTest {
                 + 4 * Long.BYTES;
         java.util.Arrays.fill(negativeRange, rangeStart, rangeStart + Integer.BYTES, (byte) 0xff);
         assertInstanceOf(DecodeResult.Malformed.class, CompanionSpeechProtocolViewCodec.decode(negativeRange));
+        assertEquals(5, decoded.value().value().voiceSlot(), "the stable voice slot round-trips");
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> new CompanionSpeechView(
+                        "Ada",
+                        "hi",
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        16,
+                        CompanionSpeechProtocolViewCodec.MAX_VOICE_SLOTS));
     }
 }

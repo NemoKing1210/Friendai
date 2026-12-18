@@ -11,6 +11,7 @@ import dev.friendai.common.Components;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.SpatialAudio;
+import dev.friendai.features.speech.VoicePreset;
 import dev.friendai.features.speech.VoiceReadiness;
 import dev.friendai.features.speech.tts.PlaybackGate;
 import dev.friendai.features.speech.tts.SpeechEngine;
@@ -18,8 +19,10 @@ import dev.friendai.features.speech.tts.SpeechGate;
 import dev.friendai.features.speech.tts.SpeechQueue;
 import dev.friendai.features.speech.tts.SpeechText;
 import dev.friendai.features.speech.tts.TtsClip;
+import dev.friendai.features.speech.tts.TtsPresets;
 import dev.friendai.features.speech.tts.VoiceModel;
 import dev.friendai.features.speech.tts.VoiceModels;
+import dev.friendai.features.speech.tts.VoiceVariation;
 import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.session.ClientSessionId;
@@ -98,7 +101,7 @@ public final class SpeechRuntime {
     private static boolean closed;
     private static final SpeechStreamBuffer STREAM = new SpeechStreamBuffer();
     /** Metadata of one streamed reply, kept per stream so two companions cannot repoint each other's sentences. */
-    private record StreamMeta(String companion, UUID addressee, UUID companionId, int range) {}
+    private record StreamMeta(String companion, UUID addressee, UUID companionId, int range, int voiceSlot) {}
 
     /** Sentences held back while {@code streamReplies} is off, waiting for their own stream's last sentence. */
     private static final class PendingReply {
@@ -127,7 +130,8 @@ public final class SpeechRuntime {
             String backend,
             boolean spatial,
             UUID companionId,
-            int range) {}
+            int range,
+            int voiceSlot) {}
 
     /** One queued utterance; the plan travels with it so a newer reply cannot repoint older chunks. */
     private record Chunk(String text, Plan plan, ClientSessionId sessionId) {}
@@ -147,7 +151,7 @@ public final class SpeechRuntime {
         if (chunks.isEmpty()) {
             return;
         }
-        enqueue(chunks, resolve(cfg, false, null, 0), currentSession());
+        enqueue(chunks, resolve(cfg, false, null, 0, 0), currentSession());
     }
 
     /** Speaks the localized sample sentence, whether or not speech is enabled, and reports the outcome. */
@@ -162,7 +166,7 @@ public final class SpeechRuntime {
     /** Tests unsaved settings without publishing them to the running client. */
     public static void test(ClientConfig.TtsSection cfg) {
         stop();
-        Plan plan = resolve(cfg, false, null, 0);
+        Plan plan = resolve(cfg, false, null, 0, 0);
         String sample = Component.translatable("friendai.voice.tts.sample").getString();
         int gen;
         ClientSessionId expectedSession;
@@ -311,6 +315,7 @@ public final class SpeechRuntime {
                 payload.addressee(),
                 payload.companionId(),
                 payload.audibleRange(),
+                payload.voiceSlot(),
                 expectedSession);
     }
 
@@ -332,6 +337,7 @@ public final class SpeechRuntime {
                 payload.addressee(),
                 payload.companionId(),
                 payload.audibleRange(),
+                payload.voiceSlot(),
                 expectedSession);
     }
 
@@ -387,7 +393,8 @@ public final class SpeechRuntime {
                 payload.companion(),
                 payload.addressee(),
                 payload.companionId(),
-                Math.max(1, Math.min(128, payload.audibleRange())));
+                Math.max(1, Math.min(128, payload.audibleRange())),
+                payload.voiceSlot());
         boolean completed = false;
         for (SpeechStreamBuffer.Sentence sentence : result.ready()) {
             if (!sentence.text().isBlank()) {
@@ -398,6 +405,7 @@ public final class SpeechRuntime {
                             meta.addressee(),
                             meta.companionId(),
                             meta.range(),
+                            meta.voiceSlot(),
                             expectedSession);
                 } else {
                     deferredReplies
@@ -418,6 +426,7 @@ public final class SpeechRuntime {
                             pending.meta.addressee(),
                             pending.meta.companionId(),
                             pending.meta.range(),
+                            pending.meta.voiceSlot(),
                             expectedSession);
                 }
             }
@@ -438,6 +447,7 @@ public final class SpeechRuntime {
             UUID addressee,
             UUID companionId,
             int audibleRange,
+            int voiceSlot,
             ClientSessionId expectedSession) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) {
@@ -472,7 +482,7 @@ public final class SpeechRuntime {
         } else {
             mix = SpatialAudio.CENTER;
         }
-        enqueue(chunks, resolve(cfg, source != null, companionId, range), expectedSession);
+        enqueue(chunks, resolve(cfg, source != null, companionId, range, voiceSlot), expectedSession);
         FriendaiClient.logSpeech(
                 LogLevel.INFO,
                 LogEvents.SPEECH_PLAY,
@@ -650,9 +660,10 @@ public final class SpeechRuntime {
         }
         markSpeaking(plan.companionId());
         playingPlan = plan;
+        TtsClip varied = VoiceVariation.apply(clip, VoiceVariation.forSlot(plan.voiceSlot()));
         try {
             OUTPUT.play(
-                    clip,
+                    varied,
                     plan.backend(),
                     new SpeechBackend.Request(
                             plan.volume(),
@@ -779,15 +790,37 @@ public final class SpeechRuntime {
         logSpeech(LogLevel.WARN, LogEvents.SPEECH_ERROR, "speech failed", companionId, Map.of("error", error));
     }
 
-    private static Plan resolve(ClientConfig.TtsSection cfg, boolean spatial, UUID companionId, int range) {
+    private static Plan resolve(
+            ClientConfig.TtsSection cfg, boolean spatial, UUID companionId, int range, int voiceSlot) {
+        ResolvedTts base = VoiceConfig.resolveTts(
+                cfg, Minecraft.getInstance().getLanguageManager().getSelected(), System::getenv);
+        VoiceVariation.Variation variation = VoiceVariation.forSlot(voiceSlot);
+        String voice = base.voice();
+        if (!base.local()) {
+            VoicePreset preset = TtsPresets.require(base.providerId());
+            String language = base.language() == null ? "" : base.language().toLowerCase(java.util.Locale.ROOT);
+            List<String> matching = preset.voices().stream()
+                    .filter(candidate -> language.isBlank()
+                            || candidate.toLowerCase(java.util.Locale.ROOT).contains(language)
+                            || (language.length() > 2
+                                    && candidate
+                                            .toLowerCase(java.util.Locale.ROOT)
+                                            .contains(language.substring(0, 2) + "-")))
+                    .toList();
+            List<String> compatible = matching.isEmpty() ? preset.voices() : matching;
+            voice = VoiceVariation.selectVoice(base.voice(), compatible, variation.slot());
+        }
+        ResolvedTts settings = new ResolvedTts(
+                base.providerId(),
+                base.protocol(),
+                base.baseUrl(),
+                base.apiKey(),
+                base.model(),
+                voice,
+                base.language(),
+                base.folderId(),
+                base.speed());
         return new Plan(
-                VoiceConfig.resolveTts(
-                        cfg, Minecraft.getInstance().getLanguageManager().getSelected(), System::getenv),
-                cfg.volume,
-                cfg.outputDevice,
-                cfg.playback,
-                spatial,
-                companionId,
-                range);
+                settings, cfg.volume, cfg.outputDevice, cfg.playback, spatial, companionId, range, variation.slot());
     }
 }
