@@ -816,6 +816,39 @@ public class InteractTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void stoppingATrialChamberTaskEndsTheFight(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.getLevel().getServer().setDifficulty(net.minecraft.world.Difficulty.NORMAL, false);
+        BlockPos spawnerPos = new BlockPos(8, 2, 8);
+        h.setBlock(spawnerPos, Blocks.TRIAL_SPAWNER);
+        var spawner = h.getLevel().getBlockEntity(h.absolutePos(spawnerPos));
+        h.assertTrue(
+                spawner instanceof net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity, "trial spawner");
+        ((net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity) spawner)
+                .setEntityId(net.minecraft.world.entity.EntityTypes.ZOMBIE, net.minecraft.util.RandomSource.create());
+        var owner = GameTestSupport.onlinePlayer(h, "trial-stop-owner", 6, 2, 8, true);
+        owner.player().setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_SWORD));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.combat.minecraft.task.CompleteTrialChamberTask(h.absolutePos(spawnerPos));
+        task.start(context);
+        boolean[] stopped = {false};
+        h.succeedWhen(() -> {
+            if (!stopped[0]) {
+                task.tick(context);
+                if (c.combatController().target().isEmpty()) return;
+                task.stop(context);
+                stopped[0] = true;
+            }
+            h.assertTrue(
+                    c.combatController().state() == dev.friendai.features.combat.minecraft.CombatController.State.IDLE,
+                    "stopping the trial chamber must end the fight: "
+                            + c.combatController().state());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
