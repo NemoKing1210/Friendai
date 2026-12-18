@@ -236,7 +236,7 @@ public final class MiningSession {
             return lastState;
         }
         if (++ticks > maxTicks) {
-            return exhaust(context);
+            return exhaust(context, "ticks");
         }
         if (executor != null) {
             walkTicks++;
@@ -1060,7 +1060,7 @@ public final class MiningSession {
         remainingSteps = List.copyOf(steps.subList(consumed, steps.size()));
         if (chain.isEmpty()) {
             remainingSteps = List.of();
-            return exhaust(context);
+            return exhaust(context, "blocks");
         }
         Path route = new Path(chain, cost, (int) breaks, 0, false);
         PathingConfig config = context.pathingConfig().withActions(true, false);
@@ -1192,37 +1192,106 @@ public final class MiningSession {
         // A missing tool is the actionable cause; retries after excluding that target only see "no candidates"
         // and would otherwise report the vague "unreachable" instead.
         failure = toolFailure != null ? toolFailure : primaryFailure != null ? primaryFailure : reason;
-        logFailure(context, failure);
+        logFailure(context, failure, "");
         lastState = State.FAILED;
         return lastState;
     }
 
-    private State exhaust(TaskContext context) {
+    private State exhaust(TaskContext context, String budget) {
         failure = UserMessage.of("friendai.mining.search_limit");
-        logFailure(context, failure);
+        logFailure(context, failure, budget);
         lastState = State.EXHAUSTED;
         stop(context);
         return lastState;
     }
 
     /** Records why mining stopped in the task log and the game log instead of a screen message. */
-    private void logFailure(TaskContext context, UserMessage reason) {
-        Map<String, String> facts = new LinkedHashMap<>();
-        facts.put("failure", reason.key());
-        facts.put("diagnostic", diagnostic.isEmpty() ? "none" : diagnostic);
-        facts.put("target", target == null ? "none" : coords(target));
-        facts.put("candidates", Integer.toString(targets.size()));
-        facts.put("excludedTargets", Integer.toString(excludedTargets.size()));
-        facts.put("excludedStances", Integer.toString(excludedStances.size()));
-        facts.put("broken", Integer.toString(brokenBlocks));
+    private void logFailure(TaskContext context, UserMessage reason, String budget) {
+        String targetText = failureTarget();
+        int broken = brokenBlocks();
+        Map<String, String> facts = exhaustionFacts(
+                reason.key(),
+                diagnostic,
+                targetText,
+                targets.size(),
+                excludedTargets.size(),
+                excludedStances.size(),
+                broken,
+                maxBlocks,
+                ticks,
+                maxTicks,
+                budget);
         context.decision(LogEvents.RESOURCE_DECISION, "mining_failed", facts);
-        FriendaiMod.LOGGER.warn(
-                "Mining stopped for {}: {} (diagnostic={}, target={}, candidates={})",
+        FriendaiMod.LOGGER.warn(exhaustionWarning(
                 companion.getName().getString(),
                 reason.key(),
-                diagnostic.isEmpty() ? "none" : diagnostic,
-                target == null ? "none" : coords(target),
-                targets.size());
+                diagnostic,
+                targetText,
+                targets.size(),
+                broken,
+                maxBlocks,
+                ticks,
+                maxTicks,
+                budget));
+    }
+
+    /** The block this session was working on, or the depth it was exploring when no single target is active. */
+    private String failureTarget() {
+        if (target != null) return coords(target);
+        if (!targets.isEmpty()) return coords(targets.getFirst());
+        if (mode == Mode.EXPLORE) return "explore y=" + targetY + " heading=" + heading;
+        return "none";
+    }
+
+    private static String resolvedDiagnostic(String diagnostic, String budget) {
+        if (diagnostic != null && !diagnostic.isBlank()) return diagnostic;
+        if (budget != null && !budget.isBlank()) return "budget-" + budget;
+        return "none";
+    }
+
+    static Map<String, String> exhaustionFacts(
+            String failureKey,
+            String diagnostic,
+            String target,
+            int candidates,
+            int excludedTargets,
+            int excludedStances,
+            int broken,
+            int maxBlocks,
+            int ticks,
+            int maxTicks,
+            String budget) {
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put("failure", failureKey);
+        facts.put("diagnostic", resolvedDiagnostic(diagnostic, budget));
+        facts.put("target", target == null || target.isBlank() ? "none" : target);
+        facts.put("candidates", Integer.toString(candidates));
+        facts.put("excludedTargets", Integer.toString(excludedTargets));
+        facts.put("excludedStances", Integer.toString(excludedStances));
+        facts.put("broken", Integer.toString(broken));
+        facts.put("max_blocks", Integer.toString(maxBlocks));
+        facts.put("ticks", Integer.toString(ticks));
+        facts.put("max_ticks", Integer.toString(maxTicks));
+        if (budget != null && !budget.isBlank()) facts.put("budget", budget);
+        return facts;
+    }
+
+    static String exhaustionWarning(
+            String companionName,
+            String failureKey,
+            String diagnostic,
+            String target,
+            int candidates,
+            int broken,
+            int maxBlocks,
+            int ticks,
+            int maxTicks,
+            String budget) {
+        return "Mining stopped for " + companionName + ": " + failureKey + " (diagnostic="
+                + resolvedDiagnostic(diagnostic, budget) + ", target="
+                + (target == null || target.isBlank() ? "none" : target) + ", candidates=" + candidates
+                + ", broken=" + broken + "/" + maxBlocks + ", ticks=" + ticks + "/" + maxTicks
+                + ", budget=" + (budget == null || budget.isBlank() ? "none" : budget) + ")";
     }
 
     private void setPhase(String next) {

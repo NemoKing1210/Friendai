@@ -174,9 +174,13 @@ public class ExcavationTests {
         final List<String> retryStates = new ArrayList<>();
 
         MiningProbe(CompanionEntity companion, BlockPos target) {
+            this(companion, target, 1, 200);
+        }
+
+        MiningProbe(CompanionEntity companion, BlockPos target, int maxBlocks, int maxTicks) {
             BlockPos at = companion.blockPosition();
             session = new MiningSession(
-                    companion, new MiningBounds(new Node(at.getX(), at.getY(), at.getZ()), 8), 1, 200);
+                    companion, new MiningBounds(new Node(at.getX(), at.getY(), at.getZ()), 8), maxBlocks, maxTicks);
             session.setTargets(List.of(target), state -> state.is(Blocks.STONE));
         }
 
@@ -258,6 +262,86 @@ public class ExcavationTests {
                     "friendai.mining.no_tool".equals(task.session.failure().key()),
                     "later unreachable retries replaced the typed refusal: " + result.summary);
             h.assertTrue(h.getBlockState(cell).is(Blocks.STONE), "a refused target was broken");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 80)
+    public void exhaustingMiningSessionAtTheTickLimitRecordsBudgetTargetAndCounts(GameTestHelper h) {
+        CompanionEntity c = companion(h);
+        BlockPos cell = new BlockPos(4, 2, 2);
+        h.setBlock(cell, Blocks.STONE);
+        BlockPos target = h.absolutePos(cell);
+        MiningProbe task = new MiningProbe(c, target, 1, 1);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(task, "mine_block_at");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "the tick-limited session should exhaust");
+            TaskLogEvent decision = result.diagnostics.stream()
+                    .filter(event -> event.event().equals(LogEvents.RESOURCE_DECISION)
+                            && "mining_failed".equals(event.facts().get("reason")))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("no mining_failed decision recorded: " + result.diagnostics));
+            h.assertTrue(
+                    "friendai.mining.search_limit".equals(decision.facts().get("failure")),
+                    "wrong failure: " + decision);
+            h.assertTrue(
+                    "budget-ticks".equals(decision.facts().get("diagnostic")), "missing budget marker: " + decision);
+            h.assertTrue(
+                    (target.getX() + " " + target.getY() + " " + target.getZ())
+                            .equals(decision.facts().get("target")),
+                    "missing target: " + decision);
+            h.assertTrue("1".equals(decision.facts().get("candidates")), "missing candidates: " + decision);
+            h.assertTrue("2".equals(decision.facts().get("ticks")), "wrong tick count: " + decision);
+            h.assertTrue("1".equals(decision.facts().get("max_ticks")), "missing tick cap: " + decision);
+            h.assertTrue("1".equals(decision.facts().get("max_blocks")), "missing block cap: " + decision);
+            h.assertTrue(decision.facts().containsKey("broken"), "missing broken count: " + decision);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 300)
+    public void exhaustingMiningSessionAtTheBlockLimitRecordsBudgetTargetAndCounts(GameTestHelper h) {
+        CompanionEntity c = companion(h);
+        BlockPos cell = new BlockPos(4, 2, 2);
+        h.setBlock(cell, Blocks.STONE);
+        // Bury the target in solid stone so reaching any stance that sees it needs a break, which the zero block
+        // budget refuses at once.
+        for (int x = 3; x <= 5; x++) {
+            for (int y = 2; y <= 3; y++) {
+                for (int z = 1; z <= 3; z++) h.setBlock(x, y, z, Blocks.STONE);
+            }
+        }
+        BlockPos target = h.absolutePos(cell);
+        MiningProbe task = new MiningProbe(c, target, 0, 200);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(task, "mine_block_at");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "the block-limited session should exhaust");
+            TaskLogEvent decision = result.diagnostics.stream()
+                    .filter(event -> event.event().equals(LogEvents.RESOURCE_DECISION)
+                            && "mining_failed".equals(event.facts().get("reason")))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("no mining_failed decision recorded: " + result.diagnostics));
+            h.assertTrue(
+                    "friendai.mining.search_limit".equals(decision.facts().get("failure")),
+                    "wrong failure: " + decision);
+            h.assertTrue("blocks".equals(decision.facts().get("budget")), "missing budget marker: " + decision);
+            h.assertTrue(
+                    decision.facts().get("diagnostic") != null
+                            && !"none".equals(decision.facts().get("diagnostic")),
+                    "missing diagnostic or budget reason: " + decision);
+            h.assertTrue(
+                    (target.getX() + " " + target.getY() + " " + target.getZ())
+                            .equals(decision.facts().get("target")),
+                    "missing target: " + decision);
+            h.assertTrue("1".equals(decision.facts().get("candidates")), "missing candidates: " + decision);
+            h.assertTrue("0".equals(decision.facts().get("broken")), "wrong broken count: " + decision);
+            h.assertTrue("0".equals(decision.facts().get("max_blocks")), "missing block cap: " + decision);
         });
     }
 
