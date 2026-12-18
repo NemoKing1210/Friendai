@@ -632,6 +632,59 @@ public class CompanionSiblingTests {
         });
     }
 
+    /** An owner line to one sibling neither withdraws another's pending free-time choice nor blocks its selection. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aLineToASiblingKeepsTheOtherCompanionsPendingChoice(GameTestHelper h) {
+        int floor = 105;
+        Pair pair = twoCompanions(h, floor);
+        arm(h, pair, "[silent]");
+        var sessions = runtime(h).sessions();
+        var driver = sessions.freeTime();
+        var held = new CompletableFuture<dev.friendai.agent.plan.PlanProposal>();
+        sessions.setPlannerOverride(pair.owner().getUUID(), input -> held);
+        long start = System.currentTimeMillis() + 60_000;
+        driver.start(pair.first(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        dev.friendai.server.agent.FreeTimeTickTestAccess.tick(driver, pair.first(), start);
+        h.assertTrue(driver.state(pair.owner().getUUID()).awaitingChoice(), "the first companion awaits a choice");
+
+        // The owner talks to the sibling, not to the companion holding the pending choice.
+        sessions.post(
+                pair.owner().getUUID(),
+                pair.secondId(),
+                new BrainEvent.PlayerSaid(
+                        pair.owner().getUUID(),
+                        pair.owner().getName().getString(),
+                        "hello there",
+                        BrainEvent.Source.CHAT));
+        h.assertTrue(
+                driver.state(pair.owner().getUUID()).awaitingChoice(),
+                "the sibling's line does not cancel the first companion's choice");
+        ToolResult chosen = driver.choose(pair.first(), "look around", List.of(), "", 5, "EXPLORE");
+        h.assertFalse(
+                chosen.error(), "the delayed choice of the addressed companion still starts: " + chosen.content());
+        driver.stop(pair.owner().getUUID(), "test over");
+
+        // A line addressed to the companion that owns the choice is a real interruption.
+        driver.start(pair.first(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        dev.friendai.server.agent.FreeTimeTickTestAccess.tick(driver, pair.first(), start + 120_000);
+        h.assertTrue(driver.state(pair.owner().getUUID()).awaitingChoice(), "the next choice is pending");
+        sessions.post(
+                pair.owner().getUUID(),
+                pair.firstId(),
+                new BrainEvent.PlayerSaid(
+                        pair.owner().getUUID(),
+                        pair.owner().getName().getString(),
+                        "come here",
+                        BrainEvent.Source.CHAT));
+        h.assertFalse(
+                driver.state(pair.owner().getUUID()).awaitingChoice(),
+                "the addressed companion's own owner line withdraws its pending choice");
+        ToolResult late = driver.choose(pair.first(), "look around", List.of(), "", 5, "EXPLORE");
+        h.assertTrue(late.error(), "a late choice after the owner took over is refused: " + late.content());
+        driver.stop(pair.owner().getUUID(), "test over");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aFollowerStepsAsideFromAWorkingSibling(GameTestHelper h) {
         int floor = 110;

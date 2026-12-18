@@ -38,6 +38,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Speaking to one companion no longer cancels another sibling's pending free-time decision; a late decision after a real interruption now settles quietly without an extra model request.
 - Free-time wood gathering now fells whole trees for a measured stock instead of repeating one-log climbs, gives the loop enough bounded attempts, and reports an exhausted repeat with the remaining-work remedy.
 - A free-time scouting plan is no longer refused because an item it might want later is not nearby: the bounded search runs first, and dependent gathering is judged against the world it actually found.
 - Free time no longer starts a food activity with nothing to eat nearby only to fail a tick later: it turns the order into a bounded search for a safe food or refuses it up front with a cooldown, while a real nearby source still runs normally.

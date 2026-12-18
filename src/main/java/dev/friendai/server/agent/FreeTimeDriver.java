@@ -115,6 +115,8 @@ public final class FreeTimeDriver {
     private final Map<UUID, ShiftPlanRequester.Request> planRequests = new HashMap<>();
     /** Bumped whenever an owner's pending planner reply stops being welcome. */
     private final Map<UUID, Integer> planEpoch = new HashMap<>();
+    /** Which companion's director turn owns the pending activity choice; absent for a legacy restored choice. */
+    private final Map<UUID, CompanionId> pendingChoices = new HashMap<>();
 
     private final AutonomyFactsBuilder facts = new AutonomyFactsBuilder();
     private final Map<UUID, ShiftBudget> budgets = new HashMap<>();
@@ -309,10 +311,32 @@ public final class FreeTimeDriver {
 
     /** The owner spoke or gave an order: new shifts wait for a quiet spell, and a spent backoff may try again. */
     public void ownerActivity(UUID owner, long nowMillis) {
+        ownerActivity(owner, null, nowMillis);
+    }
+
+    /**
+     * The owner spoke to one companion: the quiet spell and spent backoff stay owner-wide, but only that companion's
+     * pending activity choice is withdrawn. A line to a sibling leaves the addressed companion's choice intact.
+     *
+     * @param addressed the companion the line reached, or null for an owner-wide event
+     */
+    public void ownerActivity(UUID owner, CompanionId addressed, long nowMillis) {
         lastOwnerActivity.put(owner, nowMillis);
         budget(owner).ownerSpoke();
+        if (!service().state(owner).awaitingChoice()) {
+            return;
+        }
+        CompanionId pending = pendingChoices.get(owner);
+        if (addressed == null || pending == null || pending.equals(addressed)) {
+            clearPendingChoice(owner); // the owner takes over the conversation; their orders are not limited
+        }
+    }
+
+    private void clearPendingChoice(UUID owner) {
+        pendingChoices.remove(owner);
+        awaitingSince.remove(owner);
         if (service().state(owner).awaitingChoice()) {
-            service().clearChoice(owner); // the owner takes over the conversation; their orders are not limited
+            service().clearChoice(owner);
         }
     }
 
@@ -429,6 +453,8 @@ public final class FreeTimeDriver {
         }
         Shift shift = state.shift();
         Optional<CompanionEntity> worker = shift == null ? Optional.empty() : shiftBody(owner, shift);
+        pendingChoices.remove(owner);
+        awaitingSince.remove(owner);
         service().stop(owner, reason, now(), stopWhen);
         worker.ifPresent(companion -> release(companion, shift, reason));
     }
@@ -713,8 +739,8 @@ public final class FreeTimeDriver {
         }
         IdleWatchdog.Choice choice = choiceState(owner, state, brainThinking, nowMillis);
         if (choice == IdleWatchdog.Choice.UNANSWERED) {
-            state = service.clearChoice(owner);
-            awaitingSince.remove(owner);
+            clearPendingChoice(owner);
+            state = service.state(owner);
             budget(owner).failed();
         }
         boolean planExists = shiftPlan != 0;
@@ -914,6 +940,7 @@ public final class FreeTimeDriver {
                 .map(need -> "- " + need.kind().name() + ": " + need.text() + " (urgency " + need.urgency() + ")")
                 .toList();
         service().awaitChoice(owner);
+        pendingChoices.put(owner, companion.companionId().orElseThrow());
         awaitingSince.put(owner, nowMillis);
         budget(owner).record(nowMillis);
         brains.post(
@@ -959,6 +986,11 @@ public final class FreeTimeDriver {
         if (!drives(owner, companion, now)) {
             return ToolResult.error("this companion has no free-time activity waiting for a choice");
         }
+        CompanionId requester = companion.companionId().orElse(null);
+        CompanionId pending = pendingChoices.get(owner);
+        if (pending != null && !pending.equals(requester)) {
+            return ToolResult.error("this companion has no free-time activity waiting for a choice");
+        }
         if (choiceState(owner, state, true, now) == IdleWatchdog.Choice.STALE_IN_FLIGHT) {
             return ToolResult.error("that free-time choice has expired");
         }
@@ -986,6 +1018,7 @@ public final class FreeTimeDriver {
                         now,
                         now + length * 60_000L)
                 .shift();
+        pendingChoices.remove(owner);
         awaitingSince.remove(owner);
         requestPlan(owner, companion, shift.id(), length, false);
         return ToolResult.ok("activity chosen; planning a plan for \"" + goal + "\"");

@@ -2227,6 +2227,12 @@ public final class CompanionBrain {
                 crewCorrections++;
             }
         }
+        if (turnFreeTimeChoice && !activityChosen && !plannerPort.freeTimeChoicePending()) {
+            // The owner took over and withdrew the pending choice while the director's answer was in flight: the
+            // old decision is harmless, and another provider round trip would only re-read a settled state.
+            endTurn();
+            return;
+        }
         boolean planRequested = requestedPlan != null;
         // Every call was admitted, so the held text describes work that really started; a refusal or a pending plan
         // request is never narrated by the response that produced it, because the next step has the real result.

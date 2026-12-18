@@ -728,7 +728,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         if (event instanceof BrainEvent.PlayerSaid said) {
             session(owner).resetNudgeStreak();
             if (owner.equals(said.playerUuid())) {
-                freeTime.ownerActivity(owner, FreeTimeDriver.now());
+                CompanionId addressed =
+                        target != null ? target : primaryId(owner).orElse(null);
+                freeTime.ownerActivity(owner, addressed, FreeTimeDriver.now());
                 session(owner)
                         .profileObserver()
                         .observe(

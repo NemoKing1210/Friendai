@@ -24,6 +24,7 @@ import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;
 import dev.friendai.testutil.ManualScheduler;
 import dev.friendai.testutil.RecordingSpeaker;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -204,6 +205,55 @@ class FreeTimeShiftEventTest {
                 .filter(message -> message.role() == Role.TOOL)
                 .findFirst()
                 .orElseThrow();
+    }
+
+    @Test
+    void aChoiceWithdrawnWhileTheDirectorAnswerIsInFlightEndsWithoutAnotherRequest() {
+        FakeGateway gateway = new FakeGateway();
+        FakeToolExecutor tools = new FakeToolExecutor().offers("choose_activity");
+        tools.results.put(
+                "choose_activity",
+                new ArrayDeque<>(List.of(ToolResult.error("no free-time activity is waiting to be chosen"))));
+        ManualScheduler scheduler = new ManualScheduler();
+        int[] checks = {0};
+        CompanionBrain brain = new CompanionBrain(
+                () -> new Persona("Friendai", "friendly", "auto"),
+                () -> new BrainSettings(8, 30, 0, 5_000),
+                () -> gateway,
+                tools,
+                () -> "state",
+                new RecordingSpeaker(),
+                scheduler,
+                AccessResolver.of(OWNER, p -> false));
+        brain.setPlannerPort(new PlannerPort() {
+            @Override
+            public boolean freeTimeChoicePending() {
+                // Pending when the director turn starts; the owner withdrew it while the answer was in flight.
+                return checks[0]++ == 0;
+            }
+
+            @Override
+            public Optional<PlannerInput> inputFor(PlanSubject subject, Caller caller, String failure) {
+                return Optional.empty();
+            }
+
+            @Override
+            public CompletableFuture<PlanProposal> propose(PlannerInput input) {
+                return CompletableFuture.failedFuture(new IllegalStateException("no planner"));
+            }
+
+            @Override
+            public ToolResult apply(Caller caller, PlanSubject subject, PlanProposal proposal) {
+                return ToolResult.error("no planner");
+            }
+        });
+        gateway.enqueue(calls("", call("c1", "choose_activity")));
+        gateway.enqueue(text("must not be requested"));
+
+        brain.post(event());
+
+        assertEquals(List.of("choose_activity"), tools.executed, "the stale choice ran once and failed");
+        assertEquals(1, gateway.requests.size(), "no paid retry after the pending choice was withdrawn");
     }
 
     @Test
