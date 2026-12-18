@@ -855,6 +855,18 @@ public class StorageTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void dropIndexKnowsRealEyeOfEnderMobSources(GameTestHelper h) {
+        var index = dev.friendai.features.acquisition.minecraft.search.DropIndex.of(h.getLevel());
+        h.assertTrue(
+                index.mobDrops("minecraft:enderman").contains("minecraft:ender_pearl"),
+                "enderman drops should include ender pearl: " + index.mobDrops("minecraft:enderman"));
+        h.assertTrue(
+                index.mobDrops("minecraft:blaze").contains("minecraft:blaze_rod"),
+                "blaze drops should include blaze rod: " + index.mobDrops("minecraft:blaze"));
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200, environment = "friendai-gametest:storage_tour")
     public void obtainChecksChestBeforeCrafting(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
