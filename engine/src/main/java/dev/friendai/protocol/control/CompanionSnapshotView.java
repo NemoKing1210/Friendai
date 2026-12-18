@@ -43,6 +43,7 @@ public record CompanionSnapshotView(
         String routine,
         boolean outline,
         String holdReason,
+        String turnPhase,
         Target target) {
 
     /** The snapshot shape used by peers without the target capability. */
@@ -120,6 +121,7 @@ public record CompanionSnapshotView(
                 routine,
                 outline,
                 holdReason,
+                "",
                 null);
     }
 
@@ -335,7 +337,13 @@ public record CompanionSnapshotView(
                 goalCriteria,
                 goalUnmet,
                 workPaused,
-                0);
+                0,
+                "",
+                "",
+                false,
+                "",
+                "",
+                null);
     }
 
     /** The shape before the phase, so a payload reader that predates it keeps compiling. */
@@ -407,7 +415,10 @@ public record CompanionSnapshotView(
                 goalId,
                 "",
                 "",
-                false);
+                false,
+                "",
+                "",
+                null);
     }
 
     public CompanionSnapshotView {
@@ -418,6 +429,7 @@ public record CompanionSnapshotView(
         goalUnmet = goalUnmet == null ? List.of() : List.copyOf(goalUnmet);
         currentPhase = currentPhase == null ? "" : currentPhase;
         routine = routine == null ? "" : routine;
+        turnPhase = turnPhase == null ? "" : turnPhase;
     }
 
     /** The shown roster identity, and the request that selected it for this connection. */

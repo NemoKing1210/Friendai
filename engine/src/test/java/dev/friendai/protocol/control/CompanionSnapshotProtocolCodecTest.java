@@ -239,6 +239,38 @@ final class CompanionSnapshotProtocolCodecTest {
     }
 
     @Test
+    void aTurnPhaseSurvivesTheSnapshotRoundTripAndAnOldPayloadHasNone() {
+        CompanionSnapshotView producer = snapshotWithPhase("planning");
+
+        byte[] encoded = CompanionSnapshotProtocolCodec.encodeForRecipient(producer, false, 8);
+        DecodeResult.Valid<ProtocolView<CompanionSnapshotView>> decoded =
+                assertInstanceOf(DecodeResult.Valid.class, CompanionSnapshotProtocolCodec.decode(encoded));
+
+        assertEquals("planning", decoded.value().value().turnPhase());
+        assertEquals("", snapshot().turnPhase(), "a payload written before the phase existed carries none");
+    }
+
+    @Test
+    void anInventedTurnPhaseIsRefused() {
+        String json = "{\"present\":true,\"operator\":false,\"companionName\":\"Friend\",\"provider\":\"p\","
+                + "\"model\":\"m\",\"thinking\":true,\"currentTask\":\"\",\"history\":[],\"newLog\":[],"
+                + "\"perception\":\"\",\"toolNames\":[],\"vitals\":{\"health\":0,\"maxHealth\":0,\"food\":0,"
+                + "\"inventoryUsed\":0,\"inventorySlots\":0,\"protection\":\"\",\"style\":\"\",\"action\":\"\","
+                + "\"reason\":\"\",\"paceMode\":\"\",\"xpLevel\":0,\"xpProgress\":0},\"queue\":[],"
+                + "\"autoRespawn\":false,\"autoRespawnAvailable\":false,\"creativeMode\":false,"
+                + "\"creativeModeAvailable\":false,\"freeTimeOn\":false,\"freeTimeActivity\":\"\","
+                + "\"freeTimeWaiting\":false,\"followMode\":false,\"freeTimeNext\":\"\","
+                + "\"freeTimeBudget\":\"\",\"freeTimeLast\":\"\",\"freeTimePlannerModel\":\"\","
+                + "\"bondTier\":\"\",\"bondReasons\":[],\"goalText\":\"\",\"goalCriteria\":[],\"goalUnmet\":[],"
+                + "\"workPaused\":false,\"goalId\":0,\"currentPhase\":\"\",\"routine\":\"\",\"outline\":false,"
+                + "\"holdReason\":\"\",\"turnPhase\":\"polishing_shoes\"}";
+        byte[] encoded =
+                ProtocolViewCodec.encode(ProtocolFamily.CONTROL, 128, 9, json.getBytes(StandardCharsets.UTF_8));
+
+        assertInstanceOf(DecodeResult.Malformed.class, CompanionSnapshotProtocolCodec.decode(encoded));
+    }
+
+    @Test
     void anOldSnapshotWithoutARoutineDecodesEmpty() {
         DecodeResult.Valid<ProtocolView<CompanionSnapshotView>> decoded = assertInstanceOf(
                 DecodeResult.Valid.class,
@@ -253,6 +285,49 @@ final class CompanionSnapshotProtocolCodecTest {
 
     private static CompanionSnapshotView snapshotWithLog(List<LogEntry> log) {
         return snapshotWithLog(log, null);
+    }
+
+    private static CompanionSnapshotView snapshotWithPhase(String phase) {
+        CompanionSnapshotView base = snapshotWithLog(List.of());
+        return new CompanionSnapshotView(
+                base.present(),
+                base.operator(),
+                base.companionName(),
+                base.provider(),
+                base.model(),
+                true,
+                base.currentTask(),
+                base.history(),
+                base.newLog(),
+                base.perception(),
+                base.toolNames(),
+                base.vitals(),
+                base.queue(),
+                base.autoRespawn(),
+                base.autoRespawnAvailable(),
+                base.creativeMode(),
+                base.creativeModeAvailable(),
+                base.freeTimeOn(),
+                base.freeTimeActivity(),
+                base.freeTimeWaiting(),
+                base.followMode(),
+                base.freeTimeNext(),
+                base.freeTimeBudget(),
+                base.freeTimeLast(),
+                base.freeTimePlannerModel(),
+                base.bondTier(),
+                base.bondReasons(),
+                base.goalText(),
+                base.goalCriteria(),
+                base.goalUnmet(),
+                base.workPaused(),
+                base.goalId(),
+                base.currentPhase(),
+                base.routine(),
+                base.outline(),
+                base.holdReason(),
+                phase,
+                null);
     }
 
     private static CompanionSnapshotView snapshotWithLog(List<LogEntry> log, CompanionSnapshotView.Target target) {
@@ -292,6 +367,7 @@ final class CompanionSnapshotProtocolCodecTest {
                 "",
                 "",
                 false,
+                "",
                 "",
                 target);
     }

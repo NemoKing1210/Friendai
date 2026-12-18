@@ -630,7 +630,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** With twelve iron verified in a barrel and eight last seen in a distant chest, the result reports twelve verified and eight remembered. Removing those eight before an authorized inspection updates the result without promising them as available. Extend the storage tests to cover a recent observation without live verification and ensure the read-only query still has no trapped-chest side effect.
 
-- [ ] **302. Show the current turn phase during a long wait.**
+- [x] **302. Show the current turn phase during a long wait.**
 
   **Existing behavior and gap.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java` exposes `isThinking()`, which `src/main/java/dev/friendai/server/net/SnapshotBuilder.java` sends to `src/client/java/dev/friendai/client/ui/ControlTab.java`. There is also an in-world thinking animation. `CompanionBrainPlannerTest` confirms the same flag is active while the planner waits. The menu gives the owner the same status for preparing a plan and waiting for the companion model to reply.
 

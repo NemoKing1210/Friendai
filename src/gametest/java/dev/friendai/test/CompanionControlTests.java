@@ -19,6 +19,7 @@ import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.limits.RateLimiter;
@@ -228,25 +229,33 @@ public class CompanionControlTests {
 
     /** Answers from a queue; an exhausted script fails the request. */
     static final class Script implements LlmGateway {
-        final Queue<LlmResponse> responses = new ArrayDeque<>();
+        final Queue<CompletableFuture<LlmResponse>> responses = new ArrayDeque<>();
 
         @Override
         public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
-            LlmResponse next = responses.poll();
-            return next == null
-                    ? CompletableFuture.failedFuture(new IllegalStateException("script exhausted"))
-                    : CompletableFuture.completedFuture(next);
+            CompletableFuture<LlmResponse> next = responses.poll();
+            return next == null ? CompletableFuture.failedFuture(new IllegalStateException("script exhausted")) : next;
         }
 
         Script text(String text) {
-            responses.add(new LlmResponse(text, List.of(), StopReason.END, new Usage(0, 0)));
+            responses.add(CompletableFuture.completedFuture(
+                    new LlmResponse(text, List.of(), StopReason.END, new Usage(0, 0))));
             return this;
         }
 
         Script call(String name, String json) {
             JsonObject args = JsonParser.parseString(json).getAsJsonObject();
-            responses.add(new LlmResponse(
-                    "", List.of(new ToolCall("call_1", name, args, json, null)), StopReason.TOOL_USE, new Usage(0, 0)));
+            responses.add(CompletableFuture.completedFuture(new LlmResponse(
+                    "",
+                    List.of(new ToolCall("call_1", name, args, json, null)),
+                    StopReason.TOOL_USE,
+                    new Usage(0, 0))));
+            return this;
+        }
+
+        /** A reply the test answers later, so the turn stays at the provider while the test looks at it. */
+        Script held() {
+            responses.add(new CompletableFuture<>());
             return this;
         }
     }
@@ -320,6 +329,28 @@ public class CompanionControlTests {
                             .anyMatch(r -> r.toolName().equals("mine_blocks")
                                     && r.status().equals("SUCCESS")),
                     "history so far: " + recent);
+        });
+    }
+
+    @GameTest(maxTicks = 100)
+    public void snapshotNamesTheProviderTheTurnWaitsOn(GameTestHelper h) {
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        var server = h.getLevel().getServer();
+        CompanionSessions brains = GameTestSupport.runtime(server).sessions();
+        brains.setGatewayOverride(player.getUUID(), new Script().held());
+        CompanionManager.get(server).summon(player);
+        h.assertTrue(
+                SnapshotBuilder.build(runtime(player), player, 0).turnPhase() == TurnPhase.IDLE,
+                "an idle companion waits on nothing");
+        brains.post(
+                player.getUUID(),
+                new BrainEvent.PlayerSaid(player.getUUID(), "Steve", "hello", BrainEvent.Source.CHAT));
+        h.succeedWhen(() -> {
+            CompanionSnapshot waiting = SnapshotBuilder.build(runtime(player), player, 0);
+            h.assertTrue(waiting.thinking(), "the turn is still waiting for the scripted reply");
+            h.assertTrue(
+                    waiting.turnPhase() == TurnPhase.WAITING_REPLY,
+                    "the menu names the provider wait, not a bare flag: " + waiting.turnPhase());
         });
     }
 

@@ -30,6 +30,7 @@ import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;
 import dev.friendai.testutil.ManualScheduler;
@@ -191,6 +192,59 @@ class CompanionBrainPlannerTest {
 
         assertEquals(1, port.proposed.size(), "always plans an actionable order, however simple");
         assertTrue(port.subjects.get(0) instanceof PlanSubject.OwnerOrder, "the order is the subject");
+    }
+
+    @Test
+    void aTurnMovesFromPlanningToWaitingForTheReplyAndBackToIdle() {
+        port.answer = new CompletableFuture<>();
+        var reply = gateway.enqueuePending();
+        brain.post(said(BUILD_AND_BRING));
+
+        assertEquals(TurnPhase.PLANNING, brain.turnPhase(), "the turn waits for the planner");
+
+        port.answer.complete(proposal());
+        assertEquals(TurnPhase.WAITING_REPLY, brain.turnPhase(), "the queued plan is handed to the model");
+
+        reply.complete(text("Running it."));
+        assertEquals(TurnPhase.IDLE, brain.turnPhase(), "a delivered reply ends the turn");
+    }
+
+    @Test
+    void aStoppedPlannerWaitLeavesNoPhaseBehind() {
+        port.answer = new CompletableFuture<>();
+        brain.post(said(BUILD_AND_BRING));
+        assertEquals(TurnPhase.PLANNING, brain.turnPhase());
+
+        brain.cancel();
+        // A late proposal must not restore a phase the owner already stopped.
+        port.answer.complete(proposal());
+
+        assertEquals(TurnPhase.IDLE, brain.turnPhase());
+        assertTrue(port.appliedFor.isEmpty());
+    }
+
+    @Test
+    void aPlannerFallbackWaitsForTheReplyToo() {
+        port.answer = CompletableFuture.failedFuture(new IllegalStateException("no plan"));
+        var reply = gateway.enqueuePending();
+        brain.post(said(BUILD_AND_BRING));
+
+        assertEquals(TurnPhase.WAITING_REPLY, brain.turnPhase(), "a fallback asks the model rather than the planner");
+
+        reply.complete(text("I will do it myself."));
+        assertEquals(TurnPhase.IDLE, brain.turnPhase());
+    }
+
+    @Test
+    void aHeldModelRequestIsTheReplyWaitAndAFinishedTurnIsIdle() {
+        var reply = gateway.enqueuePending();
+        brain.post(said("mine some stone"));
+
+        assertEquals(TurnPhase.WAITING_REPLY, brain.turnPhase(), "the turn waits for the model");
+
+        reply.complete(text("Done."));
+        assertEquals(TurnPhase.IDLE, brain.turnPhase(), "a delivered reply ends the turn");
+        assertEquals(List.of("Done."), speaker.said);
     }
 
     @Test

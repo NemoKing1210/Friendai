@@ -4,6 +4,7 @@ import dev.friendai.agent.goal.GoalBoard;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.execution.queue.RetryPolicy;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.CompanionVitals;
 import dev.friendai.presentation.companion.TaskArgs;
@@ -551,6 +552,13 @@ final class ControlTab extends StatefulMenuTab {
                                     "friendai.menu.combat.active", actionName(v.action()), reasonName(v.reason()))
                             .getString()));
         }
+        String phaseKey = turnPhaseKey(s.turnPhase());
+        if (phaseKey != null) {
+            rows.add(new Row(
+                    "friendai.menu.turn_phase",
+                    Ui.ACCENT,
+                    Component.translatable(phaseKey).getString()));
+        }
         if (s.freeTimeOn()) {
             addFreeTime(rows, s);
         }
@@ -601,6 +609,18 @@ final class ControlTab extends StatefulMenuTab {
     }
 
     private record Row(String key, int color, String text) {}
+
+    /**
+     * The translation key for a long wait, or null when the turn has nothing to say about it. Only the two provider
+     * waits earn a line: local work already shows as "Thinking…" in the header, and an idle companion has no turn.
+     */
+    static String turnPhaseKey(TurnPhase phase) {
+        return switch (phase) {
+            case PLANNING -> "friendai.menu.turn_phase.planning";
+            case WAITING_REPLY -> "friendai.menu.turn_phase.waiting_reply";
+            case IDLE, WORKING -> null;
+        };
+    }
 
     private static void addFreeTime(List<Row> rows, CompanionSnapshot s) {
         String status = s.freeTimeActivity().isBlank()
