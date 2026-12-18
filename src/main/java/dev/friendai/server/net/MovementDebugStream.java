@@ -209,6 +209,7 @@ public final class MovementDebugStream {
             if (!nav.lastSearch().isEmpty()) {
                 lines.add(nav.lastSearch());
             }
+            lines.add("navigation telemetry: " + nav.routeTelemetry());
             nav.goalCells().forEach(p -> goalCells.add(new MovementDebug.Cell(p.x(), p.y(), p.z())));
         }
         Vec3 v = c.getDeltaMovement();

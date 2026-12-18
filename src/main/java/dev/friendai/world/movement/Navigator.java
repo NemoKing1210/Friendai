@@ -87,6 +87,15 @@ public final class Navigator {
     private int gatherRounds;
     /** The last search's summary, for the movement debug overlay. */
     private String lastSearch = "";
+    /** Bounded route-attempt telemetry: attempts, replans, measured horizontal travel and remaining distance. */
+    private int routeAttempts;
+
+    private int routeReplans;
+    private double routeTravelled;
+    private double lastHorizontalX = Double.NaN;
+    private double lastHorizontalZ = Double.NaN;
+    private boolean wasWalkingRoute;
+    private String lastRouteOutcome = "";
     /** The context of the last tick, so a goal change can stop the gatherer with the task's own settings. */
     private @Nullable TaskContext lastContext;
     /** A stopped navigator stays parked until a new goal arrives; it never restarts a search on its own. */
@@ -192,6 +201,34 @@ public final class Navigator {
         return lastSearch;
     }
 
+    /** Number of completed route searches for the current goal. */
+    public int routeAttempts() {
+        return routeAttempts;
+    }
+
+    /** Number of failed-plan replans issued for the current goal. */
+    public int routeReplans() {
+        return routeReplans;
+    }
+
+    /** Measured horizontal blocks walked while a planned route was active for the current goal. */
+    public double routeTravelled() {
+        return routeTravelled;
+    }
+
+    /** Last search outcome token: found, no_path, partial or running. */
+    public String lastRouteOutcome() {
+        return lastRouteOutcome;
+    }
+
+    /** A compact diagnostic fragment shared by the debug overlay and task decisions. */
+    public String routeTelemetry() {
+        return "attempts=" + routeAttempts + " replans=" + routeReplans + " outcome="
+                + (lastRouteOutcome.isEmpty() ? "none" : lastRouteOutcome) + " moved="
+                + String.format(java.util.Locale.ROOT, "%.1f", routeTravelled) + " left="
+                + String.format(java.util.Locale.ROOT, "%.1f", remainingDistance());
+    }
+
     /** The cells the goal asks for, for the movement debug overlay. The goal bounds its own list. */
     public List<Pos> goalCells() {
         return goal == null ? List.of() : goal.cells();
@@ -231,6 +268,13 @@ public final class Navigator {
         this.goal = goal;
         searchNanos = 0;
         failedPlans = 0;
+        routeAttempts = 0;
+        routeReplans = 0;
+        routeTravelled = 0.0;
+        lastHorizontalX = companion.getX();
+        lastHorizontalZ = companion.getZ();
+        wasWalkingRoute = false;
+        lastRouteOutcome = "";
         bestHeuristic = goal.heuristic(node(), CostModel.DEFAULTS);
         probing = false;
         gatherRounds = 0;
@@ -243,6 +287,15 @@ public final class Navigator {
     public State tick(TaskContext c) {
         lastContext = c;
         companion.noteNavigator(this);
+        double x = companion.getX();
+        double z = companion.getZ();
+        if (wasWalkingRoute && !Double.isNaN(lastHorizontalX)) {
+            double step = Math.hypot(x - lastHorizontalX, z - lastHorizontalZ);
+            if (step < 32.0 && Double.isFinite(step)) routeTravelled += step;
+        }
+        lastHorizontalX = x;
+        lastHorizontalZ = z;
+        wasWalkingRoute = executor != null || state == State.MOVING;
         if (stopped || state == State.ARRIVED || state == State.UNREACHABLE) {
             return state;
         }
@@ -414,7 +467,35 @@ public final class Navigator {
         if (probed) {
             line.append(", material probe");
         }
+        routeAttempts++;
+        lastRouteOutcome = result.status().name().toLowerCase(java.util.Locale.ROOT);
+        line.append(", attempt ")
+                .append(routeAttempts)
+                .append(", replans ")
+                .append(routeReplans)
+                .append(", ")
+                .append(routeTelemetry());
         c.debug(line.toString());
+        var routeFacts = new java.util.LinkedHashMap<String, String>();
+        routeFacts.put("goal", goal == null ? "" : goal.label());
+        routeFacts.put("attempt", Integer.toString(routeAttempts));
+        routeFacts.put("outcome", result.status().name().toLowerCase(java.util.Locale.ROOT));
+        routeFacts.put("nodes", Integer.toString(search == null ? 0 : search.expanded()));
+        routeFacts.put("replans", Integer.toString(routeReplans));
+        routeFacts.put("moved", String.format(java.util.Locale.ROOT, "%.1f", routeTravelled));
+        routeFacts.put(
+                "remaining",
+                path == null
+                        ? String.format(java.util.Locale.ROOT, "%.1f", remainingDistance())
+                        : String.format(
+                                java.util.Locale.ROOT, "%.1f", path.steps().size() == 0 ? 0.0 : remainingDistance()));
+        if (path != null) {
+            routeFacts.put("partial", Boolean.toString(path.partial()));
+            routeFacts.put("cost", Long.toString(Math.round(path.cost())));
+            routeFacts.put("breaks", Integer.toString(path.breaks()));
+            routeFacts.put("places", Integer.toString(path.places()));
+        }
+        c.decision(dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION, "navigation_route", routeFacts);
         lastSearch = line.toString();
         search = null;
         if (result.status() == SearchResult.Status.FOUND
@@ -547,6 +628,7 @@ public final class Navigator {
     }
 
     private void notePlanFailure() {
+        routeReplans++;
         double heuristic = goal.heuristic(node(), CostModel.DEFAULTS);
         if (heuristic < bestHeuristic - PROGRESS) {
             bestHeuristic = heuristic;
