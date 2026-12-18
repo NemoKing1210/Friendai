@@ -16,6 +16,14 @@ class MonumentExpeditionPolicyTest {
     }
 
     @Test
+    void missingFactsAreTreatedAsNoExit() {
+        assertEquals(MonumentExpeditionPolicy.Decision.RETREAT_NO_EXIT, MonumentExpeditionPolicy.decide(null));
+        assertEquals(
+                MonumentExpeditionPolicy.Decision.RETREAT_NO_EXIT,
+                MonumentExpeditionPolicy.decide(new MonumentExpeditionPolicy.Facts(false, true, 100, false)));
+    }
+
+    @Test
     void retreatsWhenBreathingIsDepletedOrUnavailable() {
         assertEquals(
                 MonumentExpeditionPolicy.Decision.RETREAT_DEPLETED,
