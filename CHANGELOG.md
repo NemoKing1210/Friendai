@@ -43,6 +43,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - The companion can now tame a wild horse for you and equip one carried saddle, leaving occupied or other-owned horses alone.
 - Crafting now supports plain firework rockets with flight duration 1 and smithing armor trims that keep the base piece's enchantment and wear.
 - An unengaged companion can now warn you once about a hostile mob standing very close, without repeating the same warning while it stays there.
+- Pointing at a block now accepts the expected block id and refuses a target that was replaced or removed instead of pointing at empty space; for a target outside your view the companion is guided to offer a direction or an escort.
 
 ## [0.254.0] - 2026-12-18
 

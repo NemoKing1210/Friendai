@@ -22,6 +22,10 @@ import dev.friendai.world.movement.EntityTargets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -45,12 +49,14 @@ public final class BodyTools implements FeatureToolContributor {
                 "look_at",
                 "Turn your head toward something and keep looking at it for a while, without stopping what you are doing. "
                         + "Name the target (owner, a player's name, or an animal/mob type such as cow), give x, y, z, "
-                        + "or give only pitch to look up (negative) or down (positive).",
+                        + "or give only pitch to look up (negative) or down (positive). For a block the player"
+                        + " pointed at, pass expect with its block id so a replaced or missing block is refused.",
                 SchemaBuilder.object()
                         .string("target", "owner, a player name, or an entity type such as cow or minecraft:zombie")
                         .number("x", "Look at this X coordinate")
                         .number("y", "Look at this Y coordinate")
                         .number("z", "Look at this Z coordinate")
+                        .string("expect", "Optional block id that must still be at x, y, z")
                         .number("pitch", "Head pitch in degrees: -90 straight up, 0 level, 90 straight down")
                         .integer(
                                 "ticks",
@@ -69,12 +75,16 @@ public final class BodyTools implements FeatureToolContributor {
                 registry,
                 "point_at",
                 "Point something out to the player: look at it and swing your arm toward it. "
-                        + "Name the target (owner, a player's name, an animal/mob type) or give x, y, z.",
+                        + "Name the target (owner, a player's name, an animal/mob type) or give x, y, z. "
+                        + "For a block the player pointed at, pass expect with its block id so a replaced or missing "
+                        + "block is refused instead of pointing at empty space. If the target is outside the player's "
+                        + "view, offer a verified direction or to guide them instead of pointing.",
                 SchemaBuilder.object()
                         .string("target", "owner, a player name, or an entity type such as cow")
                         .number("x", "X coordinate to point at")
                         .number("y", "Y coordinate to point at")
                         .number("z", "Z coordinate to point at")
+                        .string("expect", "Optional block id that must still be at x, y, z")
                         .build(),
                 guarded((c, a) -> {
                     if (!a.has("target") && !a.has("x")) {
@@ -237,6 +247,37 @@ public final class BodyTools implements FeatureToolContributor {
                     a.get("x").getAsDouble(),
                     a.get("y").getAsDouble(),
                     a.get("z").getAsDouble());
+            BlockPos at = new BlockPos((int) Math.floor(fixed.x), (int) Math.floor(fixed.y), (int) Math.floor(fixed.z));
+            String expect = a.has("expect") && !a.get("expect").isJsonNull()
+                    ? a.get("expect").getAsString().strip()
+                    : "";
+            if (!expect.isEmpty()) {
+                Identifier wanted = Identifier.tryParse(expect.contains(":") ? expect : "minecraft:" + expect);
+                if (wanted == null || !BuiltInRegistries.BLOCK.containsKey(wanted)) {
+                    throw new IllegalArgumentException("expect is not a block id: " + expect);
+                }
+                String label =
+                        (int) Math.floor(fixed.x) + " " + (int) Math.floor(fixed.y) + " " + (int) Math.floor(fixed.z);
+                ServerLevel level = (ServerLevel) c.level();
+                String current = BuiltInRegistries.BLOCK
+                        .getKey(level.getBlockState(at).getBlock())
+                        .toString();
+                if (!current.equals(wanted.toString())) {
+                    throw new IllegalArgumentException("the block at " + label + " is now " + current + ", not "
+                            + wanted + "; I did not point at it");
+                }
+                return new Gaze(
+                        () -> {
+                            if (!level.hasChunkAt(at)
+                                    || !BuiltInRegistries.BLOCK
+                                            .getKey(level.getBlockState(at).getBlock())
+                                            .equals(wanted)) {
+                                return null;
+                            }
+                            return fixed;
+                        },
+                        label);
+            }
             return new Gaze(
                     () -> fixed,
                     (int) Math.floor(fixed.x) + " " + (int) Math.floor(fixed.y) + " " + (int) Math.floor(fixed.z));

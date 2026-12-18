@@ -606,7 +606,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** In a GameTest the owner lights the first part of a tunnel after the plan starts. The companion completes the unlit part without replacing valid torches or spending duplicates. An item the owner acquired elsewhere does not count as a companion handover.
 
-- [ ] **299. Show the player the exact object or direction the companion means.**
+- [x] **299. Show the player the exact object or direction the companion means.**
 
   **Problem and files.** `src/main/java/dev/friendai/features/interaction/minecraft/tool/BodyTools.java` provides `look_at` and `point_at`. `src/main/java/dev/friendai/server/agent/perception/OwnerFocusBuilder.java` captures the player's referent, and items 281 and 286 cover its interpretation. Spoken directions can still leave the owner choosing among nearby objects that look alike.
 
