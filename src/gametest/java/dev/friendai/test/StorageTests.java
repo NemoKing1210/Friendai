@@ -832,6 +832,30 @@ public class StorageTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200, environment = "friendai-gametest:storage_tour")
+    public void obtainsEyesOfEnderFromChestIngredients(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        Container chest = containerAt(h, 6, 2, 6);
+        chest.setItem(0, new ItemStack(Items.BLAZE_ROD, 1));
+        chest.setItem(1, new ItemStack(Items.ENDER_PEARL, 2));
+        chest.setChanged();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 6);
+        c.setOwner(UUID.randomUUID());
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new ObtainTask("minecraft:ender_eye", 2, true, false, new MinecraftObtainSubtaskFactory()),
+                "obtain_item");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.ENDER_EYE), 2, "two eyes crafted");
+            h.assertValueEqual(chest.countItem(Items.BLAZE_ROD), 0, "rod left the chest");
+            h.assertValueEqual(chest.countItem(Items.ENDER_PEARL), 0, "pearls left the chest");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200, environment = "friendai-gametest:storage_tour")
     public void obtainChecksChestBeforeCrafting(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         h.setBlock(6, 2, 6, Blocks.CHEST);
