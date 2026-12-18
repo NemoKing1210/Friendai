@@ -148,6 +148,30 @@ public class StorageTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aProtectedStorageContainerIsNotOpenedOrConsumed(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Container chest = mergedAt(h, 6, 2, 6);
+        chest.setItem(0, new ItemStack(Items.IRON_INGOT, 5));
+        chest.setChanged();
+        BlockPos target = h.absolutePos(new BlockPos(6, 2, 6));
+        c.hands().overrideProtection(target::equals);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new TakeItemsTask(matcher("minecraft:iron_ingot"), 3, target), "take_items");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status + " " + result.summary);
+            h.assertTrue(
+                    result.summary.contains("protected") || result.summary.contains("locked"),
+                    "refusal must name protection: " + result.summary);
+            h.assertValueEqual(chest.countItem(Items.IRON_INGOT), 5, "protected chest contents stay untouched");
+            h.assertValueEqual(c.inventory().countItem(Items.IRON_INGOT), 0, "nothing is taken from a protected chest");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void mobileCartAndBoatExchangeExactCountsWithAChest(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

@@ -574,7 +574,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** A standing instruction to set aside half the iron survives a reload. An exception for the current job affects only that job. After the owner withdraws the standing instruction and reloads, neither old memory nor conversation history makes it apply again. Verify the resulting inventory and include an equivalent request in another language.
 
-- [ ] **295. Adapt reversible work within the owner's approved bounds.**
+- [x] **295. Adapt reversible work within the owner's approved bounds.**
 
   **Problem and files.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java` handles recovery planning. `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java` and `engine/src/main/java/dev/friendai/execution/queue/PlanPatchPolicy.java` own activation and plan repair. The companion should recover when a mundane source disappears and should involve the owner when a replacement changes the agreed result or authorization.
 
