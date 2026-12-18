@@ -73,8 +73,8 @@ class StructureBookTest {
     @Test
     void witherIsASoulSandTWithASkullLast() {
         SpecialStructure s = get("wither");
-        assertEquals(Set.of("0,0,0", "1,0,0", "2,0,0", "1,1,0"), positions(s, "minecraft:soul_sand"));
-        assertEquals(Set.of("0,1,0", "2,1,0"), positions(s, "minecraft:wither_skeleton_skull"));
+        assertEquals(Set.of("0,1,0", "1,0,0", "1,1,0", "2,1,0"), positions(s, "minecraft:soul_sand"));
+        assertEquals(Set.of("0,2,0", "2,2,0"), positions(s, "minecraft:wither_skeleton_skull"));
         Trigger.LastBlock trigger = assertInstanceOf(Trigger.LastBlock.class, s.trigger());
         assertEquals("minecraft:wither_skeleton_skull", trigger.state());
         assertEquals(new Offset(1, 2, 0), trigger.at());

@@ -328,6 +328,27 @@ public class StructureTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void wither_spawns(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 10);
+        c.inventory().addItem(new ItemStack(Items.SOUL_SAND, 4));
+        c.inventory().addItem(new ItemStack(Items.WITHER_SKELETON_SKULL, 3));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(task(h, "wither", 3, 2, 3), "build_special");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + ": " + result.summary);
+            var withers = h.getLevel()
+                    .getEntitiesOfClass(
+                            net.minecraft.world.entity.boss.wither.WitherBoss.class,
+                            new net.minecraft.world.phys.AABB(h.absolutePos(new BlockPos(2, 2, 2))).inflate(12));
+            h.assertTrue(!withers.isEmpty(), "a Wither should exist");
+            withers.forEach(wither -> wither.kill(h.getLevel()));
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 4000)
     public void nether_portal_lights(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

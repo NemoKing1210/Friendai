@@ -84,12 +84,12 @@ public final class StructureBook {
                 3,
                 1,
                 List.of(
-                        new BlockSpec(0, 0, 0, "minecraft:soul_sand"),
-                        new BlockSpec(1, 0, 0, "minecraft:soul_sand"),
-                        new BlockSpec(2, 0, 0, "minecraft:soul_sand"),
+                        new BlockSpec(0, 1, 0, "minecraft:soul_sand"),
                         new BlockSpec(1, 1, 0, "minecraft:soul_sand"),
-                        new BlockSpec(0, 1, 0, "minecraft:wither_skeleton_skull"),
-                        new BlockSpec(2, 1, 0, "minecraft:wither_skeleton_skull")));
+                        new BlockSpec(2, 1, 0, "minecraft:soul_sand"),
+                        new BlockSpec(1, 0, 0, "minecraft:soul_sand"),
+                        new BlockSpec(0, 2, 0, "minecraft:wither_skeleton_skull"),
+                        new BlockSpec(2, 2, 0, "minecraft:wither_skeleton_skull")));
         return new SpecialStructure(
                 "wither",
                 body,
