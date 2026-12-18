@@ -187,7 +187,8 @@ public final class FreeTimeDriver {
                 },
                 freeTimeService,
                 brains,
-                taskTools);
+                taskTools,
+                (companion, need, steps) -> FreeTimePlanGate.reviewSteps(config.get(), companion, need, steps));
         this.planRequester = new ShiftPlanRequester(
                 brains,
                 freeTimeService,
@@ -241,6 +242,11 @@ public final class FreeTimeDriver {
                 planTools,
                 (companion, ownerGoalActive, steps) -> refusalToStart(companion, ownerGoalActive, steps),
                 (companion, shift, steps) -> FreeTimePlanGate.review(config.get(), companion, shift, steps),
+                (owner, companion, need, nowMillis) -> coolDownNeed(
+                        owner,
+                        need,
+                        facts.build(companion, owner, nowMillis, placeService),
+                        ShiftOutcome.retryAt(nowMillis, config.get().autonomy.toSettings())),
                 new ShiftPlanRequester.Queuer() {
                     @Override
                     public Optional<Long> queueJson(

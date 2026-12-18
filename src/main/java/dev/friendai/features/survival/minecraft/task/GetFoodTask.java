@@ -221,10 +221,7 @@ public final class GetFoodTask implements Task {
         java.util.Map<String, String> facts = new java.util.LinkedHashMap<>();
         facts.put("ticks", Integer.toString(ticks));
         facts.put("have", readyCount(c.companion()) + "/" + count);
-        facts.put(
-                "options",
-                "cooking=carried, chest=" + CONTAINER_RADIUS + ", baking=" + WHEAT_PER_BREAD + "wheat, harvesting="
-                        + CROP_RADIUS + ", hunting=" + HUNT_RADIUS + ", fishing rod=" + WATER_RADIUS);
+        facts.put("options", localScanSummary());
         if (!skipped.isEmpty()) {
             facts.put(
                     "skipped",
@@ -235,6 +232,42 @@ public final class GetFoodTask implements Task {
                             .orElse(""));
         }
         return facts;
+    }
+
+    /**
+     * Whether any local option this quest can run is actually available now: carried cooking or baking, a known
+     * container holding ready food, a mature crop, a huntable animal or open water with a fishing rod. Admission uses
+     * this to refuse a doomed one-tick {@code get_food} before it starts.
+     */
+    public static boolean localSourceAvailable(TaskContext c) {
+        for (Option option : Option.values()) {
+            if (available(c, option, false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The radii and options the local scan checks, for admission diagnostics. */
+    public static String localScanSummary() {
+        return "cooking=carried, chest=" + CONTAINER_RADIUS + ", baking=" + WHEAT_PER_BREAD + "wheat, harvesting="
+                + CROP_RADIUS + ", hunting=" + HUNT_RADIUS + ", fishing rod=" + WATER_RADIUS;
+    }
+
+    /** The nearest known storage container that actually holds ready-to-eat food the quest may take. */
+    private static Optional<BlockPos> nearestFoodContainer(TaskContext c) {
+        for (BlockPos pos : ContainerAccess.known(c, CONTAINER_RADIUS)) {
+            Optional<Container> container = ContainerAccess.at(c.level(), pos);
+            if (container.isEmpty()) {
+                continue;
+            }
+            for (int slot = 0; slot < container.get().getContainerSize(); slot++) {
+                if (isReadyFood(c.companion(), container.get().getItem(slot))) {
+                    return Optional.of(pos);
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     private Option chooseOption(TaskContext c) {
@@ -263,11 +296,11 @@ public final class GetFoodTask implements Task {
         return null;
     }
 
-    private boolean available(TaskContext c, Option option, boolean respectCommitments) {
+    private static boolean available(TaskContext c, Option option, boolean respectCommitments) {
         CompanionEntity companion = c.companion();
         return switch (option) {
             case COOKING -> hasRawFood(c, respectCommitments) && hasAllowedFuel(c);
-            case CHEST -> ContainerAccess.nearest(c, CONTAINER_RADIUS).isPresent();
+            case CHEST -> nearestFoodContainer(c).isPresent();
             case BAKING -> (respectCommitments ? wheatAvailable(c) : wheatCount(companion)) >= WHEAT_PER_BREAD;
             case HARVESTING -> nearestMatureCrop(c).isPresent();
             case HUNTING -> nearestHuntable(c.level(), companion) != null;
@@ -342,7 +375,7 @@ public final class GetFoodTask implements Task {
         return false;
     }
     /** Whether the inventory holds a fuel the companion may burn without being told to (coal, planks, sticks). */
-    private boolean hasAllowedFuel(TaskContext c) {
+    private static boolean hasAllowedFuel(TaskContext c) {
         CompanionEntity companion = c.companion();
         return !FuelPolicy.pick(companion, c.level(), companion.blockPosition(), FUEL_CHECK_TICKS, null)
                 .stacks()
@@ -358,7 +391,7 @@ public final class GetFoodTask implements Task {
             this.wanted = wanted;
             this.session = new ContainerSession(
                     null,
-                    context -> ContainerAccess.nearest(context, CONTAINER_RADIUS),
+                    GetFoodTask::nearestFoodContainer,
                     false,
                     () -> "no known storage container within " + CONTAINER_RADIUS + " blocks",
                     position -> "the storage container is no longer there");

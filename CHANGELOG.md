@@ -38,6 +38,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Free time no longer starts a food activity with nothing to eat nearby only to fail a tick later: it turns the order into a bounded search for a safe food or refuses it up front with a cooldown, while a real nearby source still runs normally.
 - Task log cause chains now stay with the companion that ran each task, so several companions working at once no longer link their records to another companion's task.
 - Tree felling now records real progress as logs are cut and confirmed in the bag instead of counting the whole task as stalled, and its pickup diagnostics report delayed, left-behind and collected items separately.
 - When several companions talk nearby, every direct line to a teammate now begins with the teammate's name in both chat and voice, so the owner can tell who is speaking to whom.

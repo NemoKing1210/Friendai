@@ -1,6 +1,7 @@
 package dev.friendai.server.agent;
 
 import com.google.gson.JsonObject;
+import dev.friendai.FriendaiMod;
 import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.Executor;
@@ -28,6 +29,11 @@ import net.minecraft.world.level.levelgen.Heightmap;
 
 /** Queues the deterministic free-time templates: one named need, or the first agenda entry that has one. */
 final class ReflexQueue {
+    /** Reviews deterministic template steps with the same admission gate a planned proposal passes. */
+    interface StepGate {
+        FreeTimePlanGate.Outcome review(CompanionEntity companion, NeedKind need, List<ReflexStep> steps);
+    }
+
     /** What the queue needs from the driver: the duplicate guard, the plan queue and the shift bookkeeping. */
     interface Host {
         Optional<String> refusalToStart(CompanionEntity companion, boolean ownerGoalActive, List<ReflexStep> steps);
@@ -48,13 +54,19 @@ final class ReflexQueue {
     private final FreeTimeService service;
     private final CompanionSessions brains;
     private final Map<String, TaskToolDefinition> taskTools;
+    private final StepGate stepGate;
 
     ReflexQueue(
-            Host host, FreeTimeService service, CompanionSessions brains, Map<String, TaskToolDefinition> taskTools) {
+            Host host,
+            FreeTimeService service,
+            CompanionSessions brains,
+            Map<String, TaskToolDefinition> taskTools,
+            StepGate stepGate) {
         this.host = host;
         this.service = service;
         this.brains = brains;
         this.taskTools = taskTools;
+        this.stepGate = stepGate;
     }
 
     boolean template(
@@ -73,6 +85,15 @@ final class ReflexQueue {
         if (steps.isEmpty()) {
             service.cooldown(owner, need.kind(), nowMillis + s.failCooldownMin() * 60_000L);
             return false;
+        }
+        if (stepGate != null) {
+            FreeTimePlanGate.Outcome gate = stepGate.review(companion, need.kind(), steps.get());
+            if (!gate.allowed()) {
+                FriendaiMod.LOGGER.debug("Free-time template refused for {}: {}", owner, gate.reason());
+                service.cooldown(owner, need.kind(), nowMillis + s.failCooldownMin() * 60_000L);
+                return false;
+            }
+            steps = Optional.of(FreeTimePlanGate.stepsOf(gate.steps()));
         }
         if (host.refusalToStart(companion, ownerGoalActive, steps.get()).isPresent()) {
             return false; // the queue already has this work, or the owner's work comes first

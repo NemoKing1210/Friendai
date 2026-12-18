@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.autonomy.NeedKind;
+import dev.friendai.agent.autonomy.ReflexStep;
 import dev.friendai.agent.autonomy.Shift;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.acquisition.ObtainPlan;
@@ -17,6 +18,7 @@ import dev.friendai.features.acquisition.minecraft.search.DropIndex;
 import dev.friendai.features.acquisition.minecraft.search.WorldScan;
 import dev.friendai.features.crafting.Recipe;
 import dev.friendai.features.crafting.minecraft.RecipeIndex;
+import dev.friendai.features.survival.minecraft.task.GetFoodTask;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.task.TaskContext;
 import dev.friendai.world.food.Food;
@@ -85,12 +87,61 @@ final class FreeTimePlanGate {
     private record Target(String item, int count) {}
 
     static Outcome review(ServerConfig config, CompanionEntity companion, Shift shift, JsonArray steps) {
+        return review(config, companion, shift == null ? null : shift.need(), steps);
+    }
+
+    /** Reviews deterministic template steps with the same admission rules as a planned proposal. */
+    static Outcome reviewSteps(ServerConfig config, CompanionEntity companion, NeedKind need, List<ReflexStep> steps) {
+        if (steps == null || steps.isEmpty()) return Outcome.allow(new JsonArray());
+        JsonArray nodes = new JsonArray();
+        for (ReflexStep step : steps) {
+            if (step == null) continue;
+            JsonObject node = new JsonObject();
+            node.addProperty("tool", step.tool());
+            node.add(
+                    "args", step.args() == null ? new JsonObject() : step.args().deepCopy());
+            nodes.add(node);
+        }
+        return review(config, companion, need, nodes);
+    }
+
+    /** Turns a reviewed plan tree back into the flat step list a deterministic template is queued from. */
+    static List<ReflexStep> stepsOf(JsonArray nodes) {
+        List<ReflexStep> out = new ArrayList<>();
+        if (nodes == null) return out;
+        for (JsonElement element : nodes) {
+            if (!element.isJsonObject()) continue;
+            JsonObject node = element.getAsJsonObject();
+            if (!node.has("tool") || !node.get("tool").isJsonPrimitive()) continue;
+            out.add(new ReflexStep(node.get("tool").getAsString(), args(node)));
+        }
+        return List.copyOf(out);
+    }
+
+    private static Outcome review(ServerConfig config, CompanionEntity companion, NeedKind need, JsonArray steps) {
         if (steps == null || steps.isEmpty()) return Outcome.allow(steps);
         JsonArray normalized = steps.deepCopy();
         normalizeExplore(normalized, config);
         if (!(companion.level() instanceof ServerLevel level)) return Outcome.allow(normalized);
         List<JsonObject> actions = new ArrayList<>();
         collectActions(normalized, actions);
+        List<JsonObject> foodActions = actions.stream()
+                .filter(node -> node.has("tool") && node.get("tool").isJsonPrimitive())
+                .filter(node -> "get_food".equals(node.get("tool").getAsString()))
+                .toList();
+        if (!foodActions.isEmpty()) {
+            TaskContext context = new TaskContext(companion, level);
+            if (!GetFoodTask.localSourceAvailable(context)) {
+                for (JsonObject food : foodActions) {
+                    if (!rewriteGetFoodToSearch(companion, level, food)) {
+                        return Outcome.refuse(
+                                "no-food-source",
+                                "no local food source (" + GetFoodTask.localScanSummary()
+                                        + ") and no safe food can be obtained from here");
+                    }
+                }
+            }
+        }
         JsonObject action = actions.stream()
                 .filter(node -> node.has("tool") && node.get("tool").isJsonPrimitive())
                 .filter(node -> OBTAIN_TOOLS.contains(node.get("tool").getAsString()))
@@ -117,13 +168,44 @@ final class FreeTimePlanGate {
             ObtainPlan plan =
                     ObtainPlanner.plan(target.item, target.count, inventory, book, drops, facts, null, allowance);
             if (feasible(plan)) continue;
-            if (fallBackToFood(companion, shift, action, args, target, inventory, book, drops, facts, allowance)) {
+            if (fallBackToFood(companion, need, action, args, target, inventory, book, drops, facts, allowance)) {
                 return Outcome.allow(normalized);
             }
             String reason = refusalReason(plan, target, facts, book, drops, !explore);
             return Outcome.refuse(codeFor(reason), reason);
         }
         return Outcome.allow(normalized);
+    }
+
+    /**
+     * When no local option can run, turns {@code get_food} into a bounded obtain of a safe food alternative with
+     * exploration on, so the shift searches for a source instead of failing on its first active tick. False when no
+     * safe food can be planned from here; admission then refuses with the typed {@code no-food-source} reason.
+     */
+    private static boolean rewriteGetFoodToSearch(CompanionEntity companion, ServerLevel level, JsonObject action) {
+        JsonObject oldArgs = args(action);
+        int count = Math.max(1, Math.min(16, intValue(oldArgs, "count", 4)));
+        WorldFacts facts = WorldScan.scan(new TaskContext(companion, level), FEASIBILITY_RADIUS, true, true);
+        Map<String, Integer> inventory = inventory(companion);
+        RecipeIndex book = RecipeIndex.of(level);
+        DropIndex drops = DropIndex.of(level);
+        WorkAllowance allowance = WorkAllowance.of(4_000, 8_000);
+        boolean stringArgs = action.has("args")
+                && action.get("args").isJsonPrimitive()
+                && action.get("args").getAsJsonPrimitive().isString();
+        for (String candidate : FOOD_FALLBACKS) {
+            if (!isSafeFood(companion, candidate)) continue;
+            ObtainPlan plan = ObtainPlanner.plan(candidate, count, inventory, book, drops, facts, null, allowance);
+            if (!feasible(plan)) continue;
+            JsonObject replacement = new JsonObject();
+            replacement.addProperty("item", candidate);
+            replacement.addProperty("count", count);
+            replacement.addProperty("explore", true);
+            action.addProperty("tool", "obtain_item");
+            writeArgs(action, replacement, stringArgs);
+            return true;
+        }
+        return false;
     }
 
     private static boolean feasible(ObtainPlan plan) {
@@ -193,7 +275,7 @@ final class FreeTimePlanGate {
 
     private static boolean fallBackToFood(
             CompanionEntity companion,
-            Shift shift,
+            NeedKind need,
             JsonObject action,
             JsonObject args,
             Target target,
@@ -203,7 +285,7 @@ final class FreeTimePlanGate {
             WorldFacts facts,
             WorkAllowance allowance) {
         if (!"obtain_item".equals(action.get("tool").getAsString())) return false;
-        if (shift != null && shift.need() != null && shift.need() != NeedKind.FOOD && shift.need() != NeedKind.HUNGER) {
+        if (need != null && need != NeedKind.FOOD && need != NeedKind.HUNGER) {
             return false;
         }
         if (!isSafeFood(companion, target.item)) return false;

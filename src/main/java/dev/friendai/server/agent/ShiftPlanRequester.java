@@ -5,6 +5,7 @@ import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeLogEvents;
 import dev.friendai.agent.autonomy.FreeTimeService;
+import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.autonomy.PlanAdmission;
 import dev.friendai.agent.autonomy.ReflexStep;
 import dev.friendai.agent.autonomy.Shift;
@@ -74,6 +75,11 @@ final class ShiftPlanRequester {
      */
     interface PlanGate {
         FreeTimePlanGate.Outcome review(CompanionEntity companion, Shift shift, JsonArray steps);
+    }
+
+    /** Records the cooldown a refused admission leaves on its need, so the same doomed shift is not retried. */
+    interface Cooldown {
+        void apply(UUID owner, CompanionEntity companion, NeedKind need, long nowMillis);
     }
 
     /** Closing the shift the driver owns. */
@@ -151,6 +157,7 @@ final class ShiftPlanRequester {
     private final Map<String, TaskToolDefinition> planTools;
     private final Refusal refusal;
     private final PlanGate planGate;
+    private final Cooldown cooldown;
     private final Queuer queuer;
     private final PlanningPolicy planningPolicy;
     private final Supplier<PlannerMode> plannerMode;
@@ -171,6 +178,7 @@ final class ShiftPlanRequester {
             Map<String, TaskToolDefinition> planTools,
             Refusal refusal,
             PlanGate planGate,
+            Cooldown cooldown,
             Queuer queuer,
             PlanningPolicy planningPolicy,
             Supplier<PlannerMode> plannerMode,
@@ -190,6 +198,7 @@ final class ShiftPlanRequester {
         this.refusal = refusal;
         this.planGate =
                 planGate == null ? (companion, shift, steps) -> FreeTimePlanGate.Outcome.allow(steps) : planGate;
+        this.cooldown = cooldown;
         this.queuer = queuer;
         this.planningPolicy = planningPolicy;
         this.plannerMode = plannerMode;
@@ -290,6 +299,7 @@ final class ShiftPlanRequester {
                         FreeTimePlanGate.Outcome gate = planGate.review(companion, state.shift(), steps);
                         if (!gate.allowed()) {
                             long now = FreeTimeDriver.now();
+                            NeedKind need = state.shift().need();
                             brains.plannerDebug(owner, "planner disposition=refused: " + gate.reason());
                             logPlanner(owner, companion, subject, "failed", gate.code(), durationMs, 0L);
                             end.finish(
@@ -302,6 +312,9 @@ final class ShiftPlanRequester {
                                     now,
                                     true);
                             budgets.apply(owner).failed();
+                            if (cooldown != null) {
+                                cooldown.apply(owner, companion, need, now);
+                            }
                             return;
                         }
                         steps = gate.steps();

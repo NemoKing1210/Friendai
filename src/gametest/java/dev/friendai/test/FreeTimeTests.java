@@ -13,6 +13,7 @@ import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.features.inventory.minecraft.task.DepositTask;
 import dev.friendai.features.places.PlaceCandidate;
 import dev.friendai.foundation.diagnostics.LogEvents;
@@ -1072,6 +1073,32 @@ public class FreeTimeTests {
         });
     }
 
+    /** A planner proposal with one get_food step, the budget path that used to fail on its first tick. */
+    private static dev.friendai.agent.plan.PlanProposal getFoodProposal(int count) {
+        com.google.gson.JsonObject args = new com.google.gson.JsonObject();
+        args.addProperty("count", count);
+        var step = new dev.friendai.execution.queue.QueuedStep(
+                "get_food",
+                args.deepCopy(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                List.of());
+        com.google.gson.JsonArray steps = new com.google.gson.JsonArray();
+        com.google.gson.JsonObject node = new com.google.gson.JsonObject();
+        node.addProperty("tool", "get_food");
+        node.add("args", args.deepCopy());
+        steps.add(node);
+        return new dev.friendai.agent.plan.PlanProposal(
+                new dev.friendai.execution.queue.PlanDefinition(
+                        List.of(new dev.friendai.execution.queue.PlanNode.Action(step))),
+                steps,
+                "",
+                "");
+    }
+
     /** A planner proposal with one obtain_item step, the shape a free-time director receives. */
     private static dev.friendai.agent.plan.PlanProposal obtainProposal(String item, int count, boolean explore) {
         com.google.gson.JsonObject args = new com.google.gson.JsonObject();
@@ -1170,6 +1197,93 @@ public class FreeTimeTests {
             h.assertFalse(
                     record.summary().contains("cooked_beef"),
                     "the impossible food was not attempted: " + record.summary());
+            driver(h).stop(owner, "test over");
+        });
+    }
+
+    /** A get_food activity with nothing local either searches sensibly or is refused and cooled down. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void getFoodWithoutALocalSourceNeverStartsADoomedOneTickShift(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setPlannerOverride(owner, input -> CompletableFuture.completedFuture(getFoodProposal(4)));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] chosen = {false};
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            if (!chosen[0]) {
+                h.assertTrue(state.awaitingChoice(), "the director is asked to choose");
+                var result = driver(h).choose(c, "get food", List.of(), "", 5, "FOOD");
+                h.assertTrue(!result.error(), result.content());
+                chosen[0] = true;
+                h.assertTrue(false, "wait for the admission decision");
+            }
+            if (state.shift() != null && state.shift().planId() != 0) {
+                // Rewritten to a bounded search: never the one-tick get_food action.
+                h.assertTrue(
+                        c.executionCoordinator().queue().jobs().stream()
+                                .anyMatch(job -> !JobQueue.terminal(job) && !"get_food".equals(job.tool())),
+                        "a food search plan is queued instead of get_food");
+                driver(h).stop(owner, "test over");
+                h.succeed();
+                return;
+            }
+            if (state.history().isEmpty()) return;
+            var record = state.history().getFirst();
+            h.assertFalse(record.success(), "the impossible food activity is refused: " + record);
+            h.assertTrue(
+                    record.summary().startsWith("no plan: no local food source"),
+                    "the refusal names the missing local source: " + record.summary());
+            h.assertValueEqual(c.executionCoordinator().queue().planCount(), 0, "no doomed plan is queued");
+            Long until = state.cooldownUntil().get(NeedKind.FOOD);
+            h.assertTrue(
+                    until != null && until > System.currentTimeMillis(), "the refused need is cooled down: " + state);
+            var again = driver(h).choose(c, "get food", List.of(), "", 5, "FOOD");
+            h.assertTrue(
+                    again.error() && again.content().contains("cooling down"),
+                    "a retry is refused: " + again.content());
+            driver(h).stop(owner, "test over");
+        });
+    }
+
+    /** A get_food activity with a real local source is still admitted and takes the food. */
+    @GameTest(
+            environment = "friendai-gametest:free_time_daylight",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 1200)
+    public void getFoodWithALocalSourceRunsNormally(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        Container chest = chest(h, 6, 2, 6);
+        chest.setItem(0, new ItemStack(Items.BREAD, 4));
+        chest.setChanged();
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, c, h.absolutePos(new BlockPos(6, 2, 6))),
+                "the bread chest should be directly visible");
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setPlannerOverride(owner, input -> CompletableFuture.completedFuture(getFoodProposal(2)));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] chosen = {false};
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            if (!chosen[0]) {
+                h.assertTrue(state.awaitingChoice(), "the director is asked to choose");
+                var result = driver(h).choose(c, "take bread", List.of(), "", 5, "FOOD");
+                h.assertTrue(!result.error(), result.content());
+                chosen[0] = true;
+                h.assertTrue(false, "wait for the plan");
+            }
+            if (state.history().isEmpty()) {
+                c.executionCoordinator().tick();
+                return;
+            }
+            var record = state.history().getFirst();
+            h.assertTrue(record.success(), "the viable food activity succeeds: " + record);
+            h.assertTrue(c.inventory().countItem(Items.BREAD) >= 2, "bread was taken");
             driver(h).stop(owner, "test over");
         });
     }
