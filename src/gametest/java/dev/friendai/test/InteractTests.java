@@ -562,6 +562,34 @@ public class InteractTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aProtectedVaultIsRefusedWithoutSpendingAKey(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos vault = new BlockPos(8, 2, 8);
+        h.setBlock(vault, Blocks.VAULT);
+        GameTestSupport.onlinePlayer(h, "vault-protect-owner", 6, 2, 8, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 8, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.TRIAL_KEY, 1));
+        BlockPos target = h.absolutePos(vault);
+        c.hands().overrideProtection(target::equals);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.OpenVaultTask(target);
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            if (status == TaskStatus.RUNNING) return;
+            h.assertTrue(status == TaskStatus.FAILED, "status " + status);
+            h.assertTrue(task.resultSummary().contains("protected"), task.resultSummary());
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(
+                            c.inventory(),
+                            dev.friendai.task.inventory.ItemMatcher.parse("minecraft:trial_key")
+                                    .orElseThrow()),
+                    1,
+                    "a protected vault consumes no key");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
