@@ -193,6 +193,37 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                         require(showsButton(menu, "friendai.menu.tab.log"), "operator rail is missing Log");
                         require(showsButton(menu, "friendai.menu.tab.debug"), "operator rail is missing Debug");
                     });
+                    require(c.tryClickScreenButton("friendai.menu.tab.log"), "Log tab did not respond");
+                    c.waitTicks(3);
+                    c.runOnClient(mc -> {
+                        Screen menu = mc.gui.screen();
+                        require(
+                                showsButtonLabel(
+                                        menu,
+                                        Component.translatable(
+                                                        "friendai.menu.log.severity",
+                                                        Component.translatable("friendai.menu.log.all"))
+                                                .getString()),
+                                "Log severity filter is missing");
+                        require(
+                                showsButtonLabel(
+                                        menu,
+                                        Component.translatable(
+                                                        "friendai.menu.log.body",
+                                                        Component.translatable("friendai.menu.log.all"))
+                                                .getString()),
+                                "Log body filter is missing");
+                        require(
+                                showsButtonLabel(
+                                        menu,
+                                        Component.translatable(
+                                                        "friendai.menu.log.event",
+                                                        Component.translatable("friendai.menu.log.all"))
+                                                .getString()),
+                                "Log event filter is missing");
+                        require(showsButton(menu, "friendai.menu.log.copy"), "Log copy button is missing");
+                    });
+                    capture(c, "companion_log_tab");
                     // A LAN guest is not in the ops list and is not the singleplayer owner, so the
                     // server must answer with a snapshot that hides the operator group.
                     server.runOnServer(s -> {

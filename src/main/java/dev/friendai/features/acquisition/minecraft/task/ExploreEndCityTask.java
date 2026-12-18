@@ -48,7 +48,9 @@ public final class ExploreEndCityTask implements Task {
     private BlockPos exit;
     private BlockPos gateway;
     private MoveHelper mover;
+    private MoveHelper approach;
     private ContainerTakeRun take;
+    private boolean reached;
     private boolean usedGateway;
     private boolean gatewayEntered;
     private int ticks;
@@ -91,6 +93,8 @@ public final class ExploreEndCityTask implements Task {
         gateway = null;
         take = null;
         mover = null;
+        approach = null;
+        reached = false;
         exit = c.companion().blockPosition().immutable();
         if (!c.level().dimension().identifier().toString().equals(END)) {
             fail("the End city expedition must start in the End; use travel_through_portal first");
@@ -112,6 +116,18 @@ public final class ExploreEndCityTask implements Task {
             if (anchor == null) return TaskStatus.RUNNING;
         }
         if (returningWithLoot) return tickReturn(c);
+        if (!reached) {
+            Vec3 target = new Vec3(anchor.getX() + 0.5, anchor.getY(), anchor.getZ() + 0.5);
+            if (c.companion().position().distanceTo(target) <= 3.0) {
+                reached = true;
+            } else {
+                if (approach == null) approach = new MoveHelper(1.0, 3.0, false);
+                MoveHelper.State state = approach.tick(c, target);
+                if (state == MoveHelper.State.STUCK) return fail("cannot reach the remembered " + shortName());
+                if (state == MoveHelper.State.MOVING) return TaskStatus.RUNNING;
+                reached = true;
+            }
+        }
         if (!hasMarkers(c.level(), anchor)) {
             return fail("the remembered " + shortName() + " has no confirming markers");
         }
@@ -140,7 +156,7 @@ public final class ExploreEndCityTask implements Task {
 
     private boolean findPlace(TaskContext c) {
         String dimension = c.level().dimension().identifier().toString();
-        String wantedName = "structure " + shortName();
+        String wantedName = "structure " + structureId.substring(structureId.indexOf(':') + 1);
         Place best = null;
         double bestDistance = Double.MAX_VALUE;
         for (Place place : c.placeLookup().all(c.companion())) {
@@ -299,6 +315,7 @@ public final class ExploreEndCityTask implements Task {
     public void stop(TaskContext c) {
         stopChild(c);
         if (mover != null) mover.stop(c);
+        if (approach != null) approach.stop(c);
         c.companion().getNavigation().stop();
     }
 

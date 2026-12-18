@@ -129,6 +129,13 @@ public final class CoordinationToolAccess implements CoordinationAccess {
     }
 
     @Override
+    public ToolResult requestTeamItem(CompanionEntity requester, String targetName, String item, int count) {
+        return runtime()
+                .map(runtime -> runtime.coordination().requestTeamItem(requester, targetName, item, count))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
     public ToolResult teamStatus(CompanionEntity sender) {
         if (sender == null || sender.ownerUuid() == null) {
             return ToolResult.error("that companion has no owner");

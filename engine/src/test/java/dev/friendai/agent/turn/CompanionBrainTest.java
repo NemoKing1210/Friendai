@@ -751,6 +751,46 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aPlayerOrderAtTheStepCeilingKeepsOneBoundedContinuation() {
+        maxSteps = 2;
+        routedToolbox(false);
+        tools.available.add(spec("obtain_item"));
+        gateway.enqueue(calls("", call("c1", "obtain_item")));
+        gateway.enqueue(calls("", call("c2", "obtain_item")));
+        gateway.enqueue(text("All done."));
+
+        brain.post(said("build a house, make a farm and gather iron"));
+
+        assertEquals(3, gateway.requests.size(), "the unfinished order continues once after the ceiling");
+        assertTrue(speaker.said.contains("All done."), speaker.said.toString());
+        assertFalse(brain.isThinking(), "the continuation ended normally");
+    }
+
+    @Test
+    void aVerifiedPlanCompletionUsesACompactTerminalTurn() {
+        gateway.enqueue(text("The farm is finished."));
+        brain.post(new BrainEvent.PlanFinished(4, "make a farm", true, "planted four wheat"));
+
+        assertEquals(1, gateway.requests.size());
+        assertTrue(gateway.requests.getFirst().tools().isEmpty(), "routine verified completion needs no tool schemas");
+        assertEquals(List.of("The farm is finished."), speaker.said);
+    }
+
+    @Test
+    void aLearningOutcomeKeepsOnlyTheSkillTool() {
+        routedToolbox(false);
+        tools.available.add(spec("manage_skill"));
+        gateway.enqueue(text("Noted."));
+        brain.post(new BrainEvent.SkillOutcome(
+                "farm-wheat",
+                dev.friendai.foundation.teaching.TeachingContext.OutcomeKind.GOAL_SUCCESS,
+                "planted four wheat"));
+
+        assertEquals(1, gateway.requests.size());
+        assertEquals(List.of("manage_skill"), toolNames(gateway.requests.getFirst()));
+    }
+
+    @Test
     void aNamelessCallIsRefusedAndTheValidCallOfTheSameBatchStillRuns() {
         routedToolbox(true);
         gateway.enqueue(calls("", call("u1", null), call("b2", "stop")));

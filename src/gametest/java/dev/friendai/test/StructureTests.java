@@ -8,6 +8,7 @@ import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.acquisition.minecraft.task.ExploreEndCityTask;
 import dev.friendai.features.acquisition.minecraft.task.ExploreOceanMonumentTask;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.construction.minecraft.task.SpecialStructureTask;
@@ -673,6 +674,168 @@ public class StructureTests {
                     "arrived in " + arrived.level().dimension().identifier());
             h.assertValueEqual(
                     arrived.inventory().countItem(Items.OBSIDIAN), 0, "the portal was lit from the ruined frame");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 3000)
+    public void lootsAVerifiedEndCityAndReturnsToTheOuterIslandLanding(GameTestHelper h) {
+        ServerLevel end = h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.END);
+        h.assertTrue(end != null, "the test server has an End level");
+        int x = 200;
+        int z = 200;
+        int y = 65;
+        int chunkX = Math.floorDiv(x, 16);
+        int chunkZ = Math.floorDiv(z, 16);
+        end.setChunkForced(chunkX, chunkZ, true);
+        end.getChunk(chunkX, chunkZ);
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                end.setBlock(new BlockPos(x + dx, y - 1, z + dz), Blocks.END_STONE.defaultBlockState(), 3);
+                for (int dy = 0; dy <= 4; dy++) {
+                    end.setBlock(new BlockPos(x + dx, y + dy, z + dz), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+        end.setBlock(new BlockPos(x + 3, y, z + 2), Blocks.PURPUR_BLOCK.defaultBlockState(), 3);
+        end.setBlock(new BlockPos(x + 3, y, z + 3), Blocks.PURPUR_PILLAR.defaultBlockState(), 3);
+        BlockPos cityChest = new BlockPos(x + 2, y, z + 2);
+        end.setBlock(cityChest, Blocks.CHEST.defaultBlockState(), 3);
+        if (end.getBlockEntity(cityChest) instanceof net.minecraft.world.Container chest) {
+            chest.setItem(0, new ItemStack(Items.GOLD_BLOCK, 1));
+            chest.setChanged();
+        }
+        var ownerPlayer = GameTestSupport.onlinePlayer(h, "end-city", 1, 3, 1, true);
+        UUID ownerId = ownerPlayer.id();
+        CompanionEntity c =
+                FriendaiEntities.COMPANION.create(end, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+        c.setOwner(ownerId);
+        c.snapTo(x + 0.5, y, z + 0.5, 0, 0);
+        end.addFreshEntity(c);
+        CompanionManager.get(h.getLevel().getServer()).register(c);
+        c.executionCoordinator().setPaused(true);
+        if (end.getBlockEntity(cityChest) instanceof net.minecraft.world.Container chest) {
+            dev.friendai.task.interact.ContainerAccess.recordContents(
+                    new dev.friendai.task.TaskContext(c, end), cityChest, chest);
+        }
+        var book = GameTestSupport.runtime(h).places().book(ownerId);
+        book.remember(
+                new PlaceValues(
+                        "structure end_city",
+                        PlaceKind.LANDMARK,
+                        "",
+                        "minecraft:the_end",
+                        new Pos(x, y, z),
+                        8,
+                        java.util.Set.of(),
+                        PlaceSource.STRUCTURE,
+                        ownerId,
+                        "seen by its purpur markers",
+                        1,
+                        4),
+                end.getGameTime());
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result, 900);
+        runner.start(new ExploreEndCityTask("end_city", "minecraft:gold_block", 1), "explore_end_city");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null || result.status == TaskStatus.RUNNING) return;
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.GOLD_BLOCK), 1, "brought back the real city loot");
+            h.assertTrue(
+                    c.level().dimension().identifier().toString().equals("minecraft:the_end"), "remained in the End");
+            h.assertTrue(c.isAlive(), "returned alive to the outer-island landing");
+        });
+    }
+
+    @GameTest(maxTicks = 900)
+    public void gatewayReachesAVerifiedOuterIslandCityAndReturns(GameTestHelper h) {
+        ServerLevel end = h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.END);
+        h.assertTrue(end != null, "the test server has an End level");
+        int sourceX = -600;
+        int sourceZ = 600;
+        int outerX = -700;
+        int outerZ = 600;
+        int y = 65;
+        int outerY = 70;
+        for (int[] chunk : new int[][] {
+            {Math.floorDiv(sourceX, 16), Math.floorDiv(sourceZ, 16)},
+            {Math.floorDiv(outerX, 16), Math.floorDiv(outerZ, 16)}
+        }) {
+            end.setChunkForced(chunk[0], chunk[1], true);
+            end.getChunk(chunk[0], chunk[1]);
+        }
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                end.setBlock(new BlockPos(sourceX + dx, y - 1, sourceZ + dz), Blocks.END_STONE.defaultBlockState(), 3);
+                for (int dy = 0; dy <= 4; dy++) {
+                    end.setBlock(new BlockPos(sourceX + dx, y + dy, sourceZ + dz), Blocks.AIR.defaultBlockState(), 3);
+                }
+                end.setBlock(
+                        new BlockPos(outerX + dx, outerY - 1, outerZ + dz), Blocks.END_STONE.defaultBlockState(), 3);
+                for (int dy = 0; dy <= 4; dy++) {
+                    end.setBlock(
+                            new BlockPos(outerX + dx, outerY + dy, outerZ + dz), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+        BlockPos gatewayPos = new BlockPos(sourceX + 4, y, sourceZ);
+        end.setBlock(gatewayPos, Blocks.END_GATEWAY.defaultBlockState(), 3);
+        BlockPos landing = new BlockPos(outerX, outerY, outerZ);
+        if (end.getBlockEntity(gatewayPos)
+                instanceof net.minecraft.world.level.block.entity.TheEndGatewayBlockEntity gateway) {
+            gateway.setExitPosition(landing, true);
+        } else {
+            throw new AssertionError("the_end gateway fixture has no block entity");
+        }
+        end.setBlock(new BlockPos(outerX + 3, outerY, outerZ), Blocks.PURPUR_BLOCK.defaultBlockState(), 3);
+        end.setBlock(new BlockPos(outerX + 3, outerY, outerZ + 1), Blocks.PURPUR_PILLAR.defaultBlockState(), 3);
+        BlockPos cityChest = new BlockPos(outerX + 2, outerY, outerZ);
+        end.setBlock(cityChest, Blocks.CHEST.defaultBlockState(), 3);
+        if (end.getBlockEntity(cityChest) instanceof net.minecraft.world.Container chest) {
+            chest.setItem(0, new ItemStack(Items.GOLD_BLOCK, 1));
+            chest.setChanged();
+        }
+        var ownerPlayer = GameTestSupport.onlinePlayer(h, "end-gateway", 1, 3, 1, true);
+        UUID ownerId = ownerPlayer.id();
+        CompanionEntity c =
+                FriendaiEntities.COMPANION.create(end, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+        c.setOwner(ownerId);
+        c.snapTo(sourceX + 0.5, y, sourceZ + 0.5, 0, 0);
+        end.addFreshEntity(c);
+        CompanionManager.get(h.getLevel().getServer()).register(c);
+        c.executionCoordinator().setPaused(true);
+        if (end.getBlockEntity(cityChest) instanceof net.minecraft.world.Container chest) {
+            dev.friendai.task.interact.ContainerAccess.recordContents(
+                    new dev.friendai.task.TaskContext(c, end), cityChest, chest);
+        }
+        var book = GameTestSupport.runtime(h).places().book(ownerId);
+        book.remember(
+                new PlaceValues(
+                        "structure end_city",
+                        PlaceKind.LANDMARK,
+                        "",
+                        "minecraft:the_end",
+                        new Pos(outerX + 2, outerY, outerZ),
+                        8,
+                        java.util.Set.of(),
+                        PlaceSource.STRUCTURE,
+                        ownerId,
+                        "outer island city seen through the gateway",
+                        1,
+                        4),
+                end.getGameTime());
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result, 900);
+        runner.start(new ExploreEndCityTask("end_city", "minecraft:gold_block", 1), "explore_end_city");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null || result.status == TaskStatus.RUNNING) return;
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.GOLD_BLOCK), 1, "brought back the outer-island loot");
+            h.assertTrue(
+                    c.position().distanceTo(Vec3.atBottomCenterOf(landing)) <= 4.0,
+                    "returned to the gateway landing at " + c.blockPosition());
+            h.assertTrue(c.isAlive(), "survived the gateway crossing");
         });
     }
 

@@ -39,6 +39,7 @@ public class BrainServiceTests {
     private static final class Script implements LlmGateway {
         final Queue<LlmResponse> responses = new ArrayDeque<>();
         final List<List<Message>> requests = Collections.synchronizedList(new ArrayList<>());
+        final List<List<ToolSpec>> offeredTools = Collections.synchronizedList(new ArrayList<>());
         boolean hang;
         /** The future a hanging request returned, so a test can answer it late. */
         volatile CompletableFuture<LlmResponse> held;
@@ -46,6 +47,7 @@ public class BrainServiceTests {
         @Override
         public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
             requests.add(new ArrayList<>(messages));
+            offeredTools.add(new ArrayList<>(tools));
             if (hang) {
                 held = new CompletableFuture<>();
                 return held;
@@ -107,6 +109,65 @@ public class BrainServiceTests {
         CompanionManager.get(server).summon(player);
         ChatRouter.onChat(ServerRuntimeRegistry.getOrCreate(server), player, "Friendai, hi");
         h.succeedWhen(() -> h.assertTrue(said.said.contains("Hi"), "said " + said.said));
+    }
+
+    @GameTest(maxTicks = 200)
+    public void aStepCeilingKeepsOneBoundedContinuationForTheOwnerOrder(GameTestHelper h) {
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        var server = h.getLevel().getServer();
+        CompanionSessions brains = GameTestSupport.runtime(server).sessions();
+        Script script = new Script();
+        script.call("request_tools", "{\"group\":\"crafting\"}");
+        for (int i = 0; i < 7; i++) {
+            script.call("craft_item", "{\"item\":\"minecraft:stick\",\"count\":1}");
+        }
+        script.text("All parts of the order are handled.");
+        Said said = new Said();
+        brains.setGatewayOverride(player.getUUID(), script);
+        brains.setSpeakerWrapper(player.getUUID(), real -> said);
+        CompanionEntity companion = CompanionManager.get(server).summon(player);
+        h.assertTrue(companion != null, "a companion is summoned");
+        ChatRouter.onChat(ServerRuntimeRegistry.getOrCreate(server), player, "Friendai, prepare logs and tools");
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    script.requests.size() >= 9,
+                    "the continuation made one more bounded request after the ceiling: " + script.requests.size()
+                            + " last="
+                            + (script.requests.isEmpty()
+                                    ? "none"
+                                    : script.requests.getLast().stream()
+                                            .filter(m -> m.role() == Role.TOOL)
+                                            .map(Message::text)
+                                            .toList()));
+            h.assertTrue(
+                    said.said.contains("All parts of the order are handled."),
+                    "the owner hears the continuation result: " + said.said);
+        });
+    }
+
+    @GameTest(maxTicks = 100)
+    public void aVerifiedPlanCompletionUsesACompactTerminalTurn(GameTestHelper h) {
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        var server = h.getLevel().getServer();
+        CompanionSessions brains = GameTestSupport.runtime(server).sessions();
+        Script script = new Script().text("The platform is finished.");
+        Said said = new Said();
+        brains.setGatewayOverride(player.getUUID(), script);
+        brains.setSpeakerWrapper(player.getUUID(), real -> said);
+        CompanionEntity companion = CompanionManager.get(server).summon(player);
+        h.assertTrue(companion != null, "a companion is summoned");
+        brains.post(
+                player.getUUID(),
+                new BrainEvent.PlanFinished(
+                        7, "build a platform", dev.friendai.execution.TaskDisposition.SUCCESS, "four blocks placed"));
+        h.succeedWhen(() -> {
+            h.assertTrue(!script.requests.isEmpty(), "the completion turn reached the model");
+            h.assertTrue(
+                    script.offeredTools.getFirst().isEmpty(),
+                    "routine verified completion sends no tool schemas: " + script.offeredTools.getFirst());
+            h.assertTrue(
+                    said.said.contains("The platform is finished."), "the owner hears the completion: " + said.said);
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)

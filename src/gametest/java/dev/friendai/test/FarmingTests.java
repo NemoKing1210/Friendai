@@ -1039,6 +1039,39 @@ public class FarmingTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void establishFarmWithoutWaterKeepsAConcreteBlocker(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 4; x <= 6; x++) {
+            for (int z = 4; z <= 6; z++) {
+                h.setBlock(x, 1, z, Blocks.GRASS_BLOCK);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.WHEAT_SEEDS, 4));
+        c.inventory().addItem(new ItemStack(Items.WOODEN_HOE));
+        TaskContext ctx = new TaskContext(c, h.getLevel());
+        EstablishFarmTask task = new EstablishFarmTask(
+                h.absolutePos(new BlockPos(5, 2, 5)),
+                4,
+                Items.WHEAT_SEEDS,
+                false,
+                (item, count) -> new dev.friendai.features.acquisition.minecraft.task.ObtainTask(
+                        item, count, true, true, new MinecraftObtainSubtaskFactory()));
+        task.start(ctx);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(ctx);
+            if (status == TaskStatus.RUNNING) return;
+            h.assertTrue(status == TaskStatus.FAILED, "a plot without water cannot be planted: " + status);
+            h.assertTrue(
+                    !task.resultSummary().isBlank()
+                            && (task.resultSummary().contains("nothing to harvest or plant")
+                                    || task.resultSummary().contains("soil")),
+                    "the blocker names the missing viable plot: " + task.resultSummary());
+            h.assertValueEqual(c.inventory().countItem(Items.WHEAT_SEEDS), 4, "no seed was wasted on a dry plot");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16)
     public void planFarmIsReadOnly(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
@@ -1078,7 +1111,7 @@ public class FarmingTests {
         for (int x = 4; x <= 6; x++) {
             for (int z = 4; z <= 6; z++) {
                 if (x == 5 && z == 5) continue;
-                h.setBlock(x, 1, z, Blocks.FARMLAND);
+                h.setBlock(x, 1, z, Blocks.GRASS_BLOCK);
             }
         }
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 4);

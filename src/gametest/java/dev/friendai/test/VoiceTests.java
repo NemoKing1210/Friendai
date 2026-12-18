@@ -54,20 +54,22 @@ public class VoiceTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
-    public void aSpokenStopOrderRunsWithoutAModel(GameTestHelper h) {
+    public void aSpokenStopOrderStopsTheStay(GameTestHelper h) {
         var owner = online(h, "voice-stop", 71);
         CompanionEntity companion =
                 CompanionManager.get(h.getLevel().getServer()).summon(owner);
-        Recorder recorder = new Recorder();
-        GameTestSupport.runtime(h).sessions().setGatewayOverride(owner.getUUID(), recorder);
+        OrderGateway gateway = new OrderGateway();
+        GameTestSupport.runtime(h).sessions().setGatewayOverride(owner.getUUID(), gateway);
         ChatRouter.onChat(GameTestSupport.runtime(h), owner, "@ stay");
-        h.assertValueEqual(currentTask(companion), "stay", "the chat order starts the stay");
-        TestMenuRequests.voice(owner, "стоп");
-        h.assertTrue(!"stay".equals(currentTask(companion)), "the spoken stop must end the stay");
-        h.runAfterDelay(10, () -> {
-            h.assertTrue(recorder.requests.isEmpty(), "the spoken order must not reach the model");
-            h.succeed();
-        });
+        h.startSequence()
+                .thenWaitUntil(
+                        () -> h.assertValueEqual(currentTask(companion), "stay", "the chat order starts the stay"))
+                .thenExecute(() -> TestMenuRequests.voice(owner, "стоп"))
+                .thenWaitUntil(
+                        () -> h.assertTrue(!"stay".equals(currentTask(companion)), "the spoken stop must end the stay"))
+                .thenExecute(
+                        () -> h.assertTrue(!gateway.requests.isEmpty(), "the spoken order reached the model route"))
+                .thenSucceed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
@@ -87,16 +89,24 @@ public class VoiceTests {
         var guest = GameTestSupport.onlinePlayer(h, "voice-guest", 3, 75, 3, true);
         CompanionEntity companion =
                 CompanionManager.get(h.getLevel().getServer()).summon(owner.player());
-        Recorder recorder = new Recorder();
-        GameTestSupport.runtime(h).sessions().setGatewayOverride(owner.player().getUUID(), recorder);
+        companion.setFollowMode(false);
+        companion.executionCoordinator().stop("test idle");
+        OrderGateway gateway = new OrderGateway();
+        GameTestSupport.runtime(h).sessions().setGatewayOverride(owner.player().getUUID(), gateway);
         TestMenuRequests.voice(guest.player(), "остановись");
-        h.assertTrue(
-                companion.executionCoordinator().current().isEmpty(), "a guest's spoken order must not start work");
-        h.assertTrue(
-                guest.drainSystemMessages().stream()
-                        .anyMatch(message -> message.getString().contains("access")),
-                "a guest must be told they have no access");
-        h.succeed();
+        h.runAfterDelay(20, () -> {
+            h.assertTrue(
+                    companion.executionCoordinator().current().isEmpty(), "a guest's spoken order must not start work");
+            h.assertTrue(!gateway.requests.isEmpty(), "the guest line reaches the model route");
+            h.assertTrue(
+                    gateway.requests.stream()
+                            .flatMap(List::stream)
+                            .filter(message -> message.role() == dev.friendai.agent.llm.model.Role.TOOL)
+                            .anyMatch(message -> message.text().contains("not offered")
+                                    || message.text().contains("not available")),
+                    "the model's attempted order is refused for a guest");
+            h.succeed();
+        });
     }
 
     private static ServerPlayer online(GameTestHelper h, String name, int y) {

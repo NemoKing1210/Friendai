@@ -125,6 +125,11 @@ public interface CoordinationAccess {
     /** Starts a physical handoff of the giver's own carried items to a live sibling. */
     ToolResult shareItems(CompanionEntity sender, String targetName, String item, int count);
 
+    /** Asks a named teammate to hand over carried surplus to the speaking companion through the normal handoff path. */
+    default ToolResult requestTeamItem(CompanionEntity requester, String targetName, String item, int count) {
+        return ToolResult.error("the server runtime is not available");
+    }
+
     /** The roster plus the active or most recent team plan, as the model reads it. */
     ToolResult teamStatus(CompanionEntity sender);
 

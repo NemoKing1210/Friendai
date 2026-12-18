@@ -74,8 +74,8 @@ public final class CompanionBrain {
     private static final String TELL_TEAMMATE = "tell_teammate";
     private static final Set<String> CREW_READ_TOOLS = Set.of("get_inventory", "queue_show", "team_status");
     private static final long CREW_CONTEXT_MILLIS = 60_000L;
-    private static final Set<String> TURN_SCHEDULES_WORK =
-            Set.of("queue_add", "queue_plan", "assign_task", "obtain_item", "obtain_items", "start_free_time");
+    private static final Set<String> TURN_SCHEDULES_WORK = Set.of(
+            "queue_add", "queue_plan", "assign_task", "obtain_item", "obtain_items", "craft_item", "start_free_time");
     private static final Set<String> DIAGNOSTIC_TOOLS = Set.of("read_log", "logs_search");
     /** Live and durable logs share one small page budget, including pages requested together. */
     private static final int MAX_DIAGNOSTIC_PAGES = 2;

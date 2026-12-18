@@ -142,6 +142,37 @@ public class AcquisitionPlanningBudgetTests {
         });
     }
 
+    @GameTest(maxTicks = 200)
+    public void aColdDropIndexIsBuiltInBoundedSlices(GameTestHelper h) {
+        var index = dev.friendai.features.acquisition.minecraft.search.DropIndex.of(h.getLevel());
+        h.assertTrue(index.sourcesOf("minecraft:cobblestone").size() > 0, "warm index knows cobblestone");
+        dev.friendai.features.acquisition.minecraft.search.DropIndex.invalidateForTest(h.getLevel());
+        h.assertFalse(
+                dev.friendai.features.acquisition.minecraft.search.DropIndex.isReady(h.getLevel()),
+                "fixture starts from an empty cache");
+        h.assertFalse(
+                dev.friendai.features.acquisition.minecraft.search.DropIndex.prime(h.getLevel(), 50_000L),
+                "a tiny slice must not finish the whole monolithic build");
+        h.assertTrue(
+                dev.friendai.features.acquisition.minecraft.search.DropIndex.pendingProbes(h.getLevel()) > 0,
+                "the unfinished build remains resumable");
+        int slices = 1;
+        while (!dev.friendai.features.acquisition.minecraft.search.DropIndex.prime(h.getLevel(), 2_000_000L)
+                && slices < 4000) {
+            slices++;
+        }
+        h.assertTrue(
+                dev.friendai.features.acquisition.minecraft.search.DropIndex.isReady(h.getLevel()),
+                "repeated bounded slices finish the index");
+        h.assertTrue(slices > 1, "the cold build was spread across multiple server ticks, slices=" + slices);
+        var ready = dev.friendai.features.acquisition.minecraft.search.DropIndex.of(h.getLevel());
+        h.assertTrue(ready.sourcesOf("minecraft:cobblestone").size() > 0, "the finished index covers cobblestone");
+        h.assertTrue(
+                dev.friendai.features.acquisition.minecraft.search.DropIndex.prime(h.getLevel(), 50_000L),
+                "an already built index is a no-op");
+        h.succeed();
+    }
+
     /** The world scans taken after {@code scanned=}; -1 when the status does not name it. */
     private static int scans(String status) {
         int at = status.indexOf("scanned=");

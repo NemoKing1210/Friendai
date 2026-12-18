@@ -112,7 +112,7 @@ public final class DropIndex implements SourceBook {
             return cached;
         }
         Builder pending = PRIMING.remove(manager);
-        DropIndex built = pending == null ? new Builder(level).finish() : pending.finishFully();
+        DropIndex built = pending == null ? new Builder(level).finishFully() : pending.finishFully();
         CACHE.put(manager, built);
         return built;
     }
@@ -136,6 +136,13 @@ public final class DropIndex implements SourceBook {
             PRIMING.remove(manager);
         }
         return done;
+    }
+
+    /** Test hook: forget one recipe manager's cached and in-progress index so a cold build can be exercised. */
+    public static synchronized void invalidateForTest(ServerLevel level) {
+        RecipeManager manager = level.recipeAccess();
+        CACHE.remove(manager);
+        PRIMING.remove(manager);
     }
 
     /** True when the current data snapshot's index is complete; false while a bounded cold build is still running. */
@@ -253,7 +260,7 @@ public final class DropIndex implements SourceBook {
         }
 
         DropIndex finishFully() {
-            while (step(Long.MAX_VALUE / 4)) {}
+            while (!step(Long.MAX_VALUE / 4)) {}
             return finish();
         }
 

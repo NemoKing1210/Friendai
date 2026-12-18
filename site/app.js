@@ -124,6 +124,7 @@ const CATS = [
       "assign_task|As the leader, hand one queueable task to a named teammate's normal queue.", "team_status|Show the crew, the active team plan and each worker's verified receipts.",
       "tell_teammate|Talk to a named nearby teammate and ask a question when a reply is useful.",
       "share_items|Pass carried items to a nearby teammate through a real drop and pickup.",
+      "request_team_item|Ask a named teammate for carried surplus; the donor walks over and tosses the stack, and the requester must pick it up.",
       "set_companion_chatter|Ask the whole crew to stay quiet or chat again.",
       "read_log|Read your recent activity log (owner only).", "logs_search|Search the durable log files by level, category, event, turn, task, trace, execution or request (owner only).", "recent_chat|Read recent conversations with a player.", "memory_overview|See facts with ids and how full each book is.", "compress_memory|Merge duplicate facts safely, dry run first (owner only).", "reset_manner|Drop a manner the owner dislikes and never drift back into it (owner only).",
       "~Access levels|GUEST < TRUSTED < OWNER on every tool.", "~Language learning|Learns your language after a few samples.", "~Skills advise only|They never change permissions.",
@@ -361,6 +362,7 @@ const CODE = {
   "memory_overview": ["src/main/java/dev/friendai/features/memory/minecraft/tool/SelfTools.java"],
   "compress_memory": ["src/main/java/dev/friendai/features/memory/minecraft/tool/SelfTools.java"],
   "reset_manner": ["src/main/java/dev/friendai/features/memory/minecraft/tool/SelfTools.java"],
+  "request_team_item": ["src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java", "src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java"],
   "share_items": ["src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java", "src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java"],
   "set_companion_chatter": ["src/main/java/dev/friendai/features/memory/minecraft/tool/SelfTools.java"],
   "remember_place": ["src/main/java/dev/friendai/features/places/minecraft/tool/PlaceTools.java"],
@@ -525,7 +527,7 @@ const MEM_CARDS = [
     hub: { label: "Autonomy", icon: "🎯", color: COLORS.nether, desc: "Owner work, an active owner goal and the quiet period after you speak always come first." },
     color: COLORS.nether, items: [
       "~Primary goal|With criteria and a replan budget.", "~Background goals|Up to three more.", "~Goal evidence kept|A finished goal a waiting plan still names stays answered until that plan no longer needs it, so a held step never stalls on a forgotten goal.", "~Lessons|Up to five short notes.", "~Reflex shifts|Hunger, sleep, shelter, unload, farm.",
-      
+
       "~Director shifts|LLM chooses, budgeted per hour; an answer that arrives after free time was switched off, or after you left with offline work disabled, starts nothing.",
       "~Wish shifts|A shift you asked for does what your words name, or says in one line that it could not plan it; it never takes up unrelated work because another need was pressing.", "~Building switch|With allow-building off, a shift cannot place, build or clear — not while planning, queuing, re-emitting or restoring a plan — while your own orders still build.", "~Fallback ladder|Wood, stone, iron, diamond.", "~Draft released|A shift that ends while its plan is still being drafted — time ran out, you came back, you paused it — drops that draft, so the next shift is not held up by a reply that can no longer be used.", "~Idle watchdog|Expires unanswered choices. A quiet agenda can rest.", "~Away summary|Tells you what happened.",
       "~Routines|One owner-set timetable with a phase or interval, saved across restarts and reattached to a queued plan after a crash." ] }

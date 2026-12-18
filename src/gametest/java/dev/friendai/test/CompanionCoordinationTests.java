@@ -34,6 +34,7 @@ import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.server.net.CompanionRequestHandler;
 import dev.friendai.server.runtime.ServerRuntime;
+import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
@@ -106,6 +107,123 @@ public class CompanionCoordinationTests {
         h.succeedWhen(() -> h.assertTrue(
                 runtime.coordination().claimedBlockPositions(first).isEmpty(),
                 "a stopped sibling task releases its claimed position"));
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void crewStockKeepsSiblingBagsDistinctAndCountsObservedStorage(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "crew-stock", 2, 2, 2, true);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner.player());
+        CompanionEntity second =
+                manager.create(owner.player(), "Carrier").body().orElseThrow();
+        second.inventory().addItem(new ItemStack(Items.OAK_LOG, 5));
+        BlockPos chest = h.absolutePos(new BlockPos(6, 2, 6));
+        h.setBlock(new BlockPos(6, 2, 6), Blocks.CHEST);
+        var container = (net.minecraft.world.Container) h.getLevel().getBlockEntity(chest);
+        container.setItem(0, new ItemStack(Items.IRON_INGOT, 4));
+        container.setChanged();
+        dev.friendai.task.interact.ContainerAccess.recordContents(
+                new TaskContext(second, h.getLevel()), chest, container);
+
+        String stock = runtime.coordination()
+                .crewStockSummary(owner.player().getUUID(), first.companionId().orElseThrow());
+        h.assertTrue(stock.contains("Carrier") && stock.contains("5 minecraft:oak_log"), stock);
+        h.assertTrue(stock.contains("4 minecraft:iron_ingot"), stock);
+        h.assertTrue(stock.contains("distinct bags"), "stock is not folded into the observer's bag");
+        h.assertValueEqual(first.inventory().countItem(Items.OAK_LOG), 0, "observer bag is unchanged");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aLeasedStationIsReservedFromSiblingClaimsUntilReleased(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "crew-station", 2, 2, 2, true);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner.player());
+        CompanionEntity second = manager.create(owner.player(), "Cook").body().orElseThrow();
+        BlockPos table = h.absolutePos(new BlockPos(6, 2, 6));
+        second.stationLease()
+                .keep(
+                        dev.friendai.features.crafting.Station.CRAFTING_TABLE,
+                        table.asLong(),
+                        h.getLevel().getGameTime());
+        h.assertTrue(
+                runtime.coordination().claimedBlockPositions(first).contains(table),
+                "a sibling's leased station is reserved while the lease is live");
+        second.stationLease().release(dev.friendai.features.crafting.Station.CRAFTING_TABLE);
+        h.assertFalse(
+                runtime.coordination().claimedBlockPositions(first).contains(table),
+                "releasing the station removes the reservation");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void coordinatedScoutsReceiveDistinctSectorHeadings(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "scout-sectors", 2, 2, 2, true);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner.player());
+        CompanionEntity second =
+                manager.create(owner.player(), "ScoutTwo").body().orElseThrow();
+        int started = runtime.coordination().startScoutAssignments(owner.player(), "minecraft:oak_log", 1);
+        h.assertValueEqual(2, started, "both free scouts received a distinct sector search");
+        List<String> headings = new ArrayList<>();
+        for (CompanionEntity scout : List.of(first, second)) {
+            var job = scout.executionCoordinator().queue().jobs().stream()
+                    .filter(candidate -> "search_resource".equals(candidate.tool()) && !JobQueue.terminal(candidate))
+                    .findFirst()
+                    .orElse(null);
+            h.assertTrue(job != null, "each scout has a real search_resource job queued");
+            headings.add(job.args().get("heading").getAsString());
+        }
+        h.assertTrue(
+                headings.size() == 2 && !headings.get(0).equals(headings.get(1)), "headings are distinct: " + headings);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void sharedBaseAgendaNamesTheNextUnmetMilestoneFromRealFacilities(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "base-agenda", 2, 2, 2, true);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity companion = manager.summon(owner.player());
+        var ownerId = owner.player().getUUID();
+        String empty = runtime.coordination().baseAgendaSummary(ownerId);
+        h.assertTrue(empty.contains("Shared base next:") && empty.contains("shelter"), empty);
+        companion.inventory().addItem(new ItemStack(Items.BREAD, 4));
+        BlockPos anchor = h.absolutePos(new BlockPos(5, 2, 5));
+        h.setBlock(new BlockPos(5, 2, 5), Blocks.BED.white());
+        h.setBlock(new BlockPos(6, 2, 5), Blocks.TORCH);
+        h.setBlock(new BlockPos(4, 2, 5), Blocks.CRAFTING_TABLE);
+        h.setBlock(new BlockPos(4, 2, 6), Blocks.FURNACE);
+        var book = runtime.places().book(ownerId);
+        for (String name : List.of("hut", "pantry")) {
+            book.remember(
+                    new dev.friendai.foundation.places.PlaceValues(
+                            name,
+                            name.equals("hut")
+                                    ? dev.friendai.foundation.places.PlaceKind.HOUSE
+                                    : dev.friendai.foundation.places.PlaceKind.STORAGE,
+                            "",
+                            "minecraft:overworld",
+                            new dev.friendai.foundation.spatial.Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                            8,
+                            java.util.Set.of(),
+                            dev.friendai.foundation.places.PlaceSource.MANUAL,
+                            ownerId,
+                            "fixture",
+                            1,
+                            1),
+                    h.getLevel().getGameTime());
+        }
+        String complete = runtime.coordination().baseAgendaSummary(ownerId);
+        h.assertTrue(complete.contains("all core facilities are present"), complete);
+        h.succeed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)

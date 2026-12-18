@@ -42,6 +42,8 @@ import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.diagnostics.LogRecord;
+import dev.friendai.foundation.places.Place;
+import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.creative.CreativeModeService;
@@ -67,6 +69,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
@@ -244,6 +248,85 @@ public final class ServerCoordination {
         return shareBetween(sender, recipient, item, count);
     }
 
+    /**
+     * A worker asks a named same-owner teammate for carried surplus. The request policy refuses reserved stock,
+     * full bags, busy bodies, an offline owner or unauthorised access with a concrete reason; an accepted request
+     * reserves the donor's own stack and starts the ordinary physical handoff, never moving items by itself.
+     */
+    public ToolResult requestTeamItem(CompanionEntity requester, String targetName, String item, int count) {
+        UUID owner = requester == null ? null : requester.ownerUuid();
+        if (owner == null || !isLiveBody(requester, requester.companionId().orElse(null))) {
+            return ToolResult.error("the requesting companion is not available");
+        }
+        CompanionRoster.Entry entry = runtime.companions()
+                .roster()
+                .roster()
+                .findByName(owner, targetName == null ? "" : targetName.strip())
+                .orElse(null);
+        if (entry == null) {
+            return ToolResult.error("no companion of the owner is called " + safeName(targetName));
+        }
+        CompanionEntity donor = runtime.companions().findById(entry.id()).orElse(null);
+        if (donor == null
+                || donor == requester
+                || !donor.isAlive()
+                || donor.isRemoved()
+                || !owner.equals(donor.ownerUuid())) {
+            return ToolResult.error("that teammate is not available");
+        }
+        if (donor.level() != requester.level()) {
+            return ToolResult.error("the companions are in different dimensions");
+        }
+        var server = requester.level().getServer();
+        boolean ownerOnline = server != null && server.getPlayerList().getPlayer(owner) != null;
+        ItemMatcher matcher = item == null || item.length() > HandoffRequest.MAX_TEXT
+                ? null
+                : ItemMatcher.parse(item)
+                        .filter(found -> !found.label().startsWith("#"))
+                        .orElse(null);
+        if (matcher == null) return ToolResult.error("name one exact item, not an item tag");
+        int held = InventoryOps.count(donor.inventory(), matcher);
+        boolean room = HandoffValidation.hasRoom(requester.inventory(), donor.inventory(), matcher, count);
+        boolean donorBusy = !canShareNow(donor) || donor.executionCoordinator().hasWork();
+        boolean requesterBusy =
+                !canShareNow(requester) || requester.executionCoordinator().hasWork();
+        boolean allowed = count >= 1
+                && count <= HandoffRequest.MAX_COUNT
+                && CreativeModeService.mayStartWorldChangingTask(donor, owner)
+                && CreativeModeService.mayStartWorldChangingTask(requester, owner);
+        var request = new dev.friendai.agent.coordination.TeamResourceRequest.Request(
+                requester.companionId().orElseThrow(),
+                entry.id(),
+                matcher.label(),
+                Math.max(1, Math.min(count, HandoffRequest.MAX_COUNT)));
+        var decision = dev.friendai.agent.coordination.TeamResourceRequest.decide(
+                request,
+                new dev.friendai.agent.coordination.TeamResourceRequest.Facts(
+                        held, 0, donorBusy, requesterBusy, ownerOnline, room, allowed));
+        emitTeam(TeamLogEvents.handoff(
+                owner,
+                donor.getUUID(),
+                requester.getUUID(),
+                sessionOf(owner),
+                "",
+                decision == dev.friendai.agent.coordination.TeamResourceRequest.Decision.ACCEPT
+                        ? "requested"
+                        : "refused",
+                matcher.label(),
+                request.count(),
+                decision.name().toLowerCase(java.util.Locale.ROOT)));
+        if (decision != dev.friendai.agent.coordination.TeamResourceRequest.Decision.ACCEPT) {
+            return ToolResult.error("request refused: "
+                    + decision.name().toLowerCase(java.util.Locale.ROOT).replace("refuse_", ""));
+        }
+        startHandoff(
+                donor,
+                requester,
+                HandoffRun.forTeammates(owner, matcher.label(), request.count(), donor.getUUID(), requester.getUUID()));
+        return ToolResult.ok("asked " + donor.getName().getString() + " for " + request.count() + " " + matcher.label()
+                + "; pickup has not happened yet");
+    }
+
     /** Admits two physical tasks for an authorized same-owner share, without changing either bag. */
     private ToolResult shareBetween(CompanionEntity source, CompanionEntity target, String item, int count) {
         UUID owner = source.ownerUuid();
@@ -372,6 +455,44 @@ public final class ServerCoordination {
 
     private final Map<UUID, TeamRun> teamRuns = new LinkedHashMap<>();
     private final Map<UUID, TeamResult> lastTeamResults = new LinkedHashMap<>();
+
+    /** One complementary multi-worker objective; branches use the existing goal/task queues and verified receipts. */
+    public record ObjectiveBranch(
+            dev.friendai.agent.coordination.TeamObjective.Role role,
+            String description,
+            String workerName,
+            String tool,
+            JsonObject args,
+            int prerequisite,
+            int requested) {
+        public ObjectiveBranch {
+            if (role == null || tool == null || tool.isBlank()) {
+                throw new IllegalArgumentException("an objective branch needs a role and a task tool");
+            }
+            description = description == null ? "" : description;
+            workerName = workerName == null ? "" : workerName.strip();
+            args = args == null ? new JsonObject() : args.deepCopy();
+            prerequisite = prerequisite;
+            requested = Math.max(0, requested);
+        }
+    }
+
+    private static final class ObjectiveRun {
+        private final dev.friendai.agent.coordination.TeamObjective board;
+        private final List<ObjectiveBranch> branches;
+        private final Map<Integer, UUID> branchIds = new LinkedHashMap<>();
+        private final Map<JobKey, Integer> jobs = new LinkedHashMap<>();
+        private final String team;
+
+        private ObjectiveRun(
+                dev.friendai.agent.coordination.TeamObjective board, List<ObjectiveBranch> branches, String team) {
+            this.board = board;
+            this.branches = branches;
+            this.team = team;
+        }
+    }
+
+    private final Map<UUID, ObjectiveRun> sharedObjectives = new LinkedHashMap<>();
     /** One bounded owner-order forward per owner and text, so chat and voice relays cannot duplicate work. */
     private final Map<UUID, ForwardedOrder> forwardedOrders = new LinkedHashMap<>();
 
@@ -1109,7 +1230,7 @@ public final class ServerCoordination {
         if (owner == null) {
             return false;
         }
-        boolean stopped = false;
+        boolean stopped = stopSharedObjective(owner);
         TeamRun run = teamRuns.remove(owner);
         if (run != null) {
             run.pending.clear();
@@ -1465,6 +1586,9 @@ public final class ServerCoordination {
         if (owner == null || worker == null) return false;
         TeamRun run = teamRuns.get(owner);
         JobKey key = new JobKey(worker, jobId);
+        if (run == null && settleSharedObjective(owner, worker, jobId, disposition, workResult)) {
+            return true;
+        }
         TeamAssignment.AssignmentRef ref = run == null ? null : run.refs.remove(key);
         if (ref == null) {
             return disposition == TaskDisposition.SUCCESS && belongsToSavedTeam(owner, worker, jobId);
@@ -1973,6 +2097,7 @@ public final class ServerCoordination {
         if (owner == null) return "";
         java.util.List<dev.friendai.agent.coordination.CrewStock.BodyStock> bodies = new ArrayList<>();
         Map<String, Integer> observed = new LinkedHashMap<>();
+        java.util.Set<String> seenContainers = new java.util.HashSet<>();
         long now = runtime.server().getTickCount();
         for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
             CompanionId id = body.companionId().orElse(null);
@@ -1994,6 +2119,9 @@ public final class ServerCoordination {
             try {
                 for (var record : runtime.storage().records(body)) {
                     if (body.level().getGameTime() - record.lastSeenTick() > 2_400L) continue;
+                    String key = record.key().dimension() + "@" + record.key().x() + ","
+                            + record.key().y() + "," + record.key().z();
+                    if (!seenContainers.add(key)) continue;
                     record.counts().forEach((item, count) -> observed.merge(item, count, Integer::sum));
                 }
             } catch (RuntimeException unavailable) {
@@ -2025,6 +2153,356 @@ public final class ServerCoordination {
             text.append(String.join(", ", entries)).append(" (verified by inspection, not yet withdrawn);");
         }
         return text.length() <= 500 ? text.toString() : text.substring(0, 499) + ".";
+    }
+
+    /**
+     * Admits one shared objective whose branches are independent or prerequisite-linked normal tasks. Each branch is
+     * handed to one eligible worker through that worker's ordinary queue; a dependent branch is admitted only after
+     * its prerequisite branch has verified evidence, and a failed branch keeps the causal blocked remainder.
+     */
+    public boolean startSharedObjective(ServerPlayer sender, String objective, List<ObjectiveBranch> branches) {
+        if (sender == null || branches == null || branches.isEmpty() || branches.size() > 8) return false;
+        UUID owner = sender.getUUID();
+        if (sharedObjectives.containsKey(owner)) return false;
+        var board = new dev.friendai.agent.coordination.TeamObjective(owner, objective);
+        var run = new ObjectiveRun(board, List.copyOf(branches), teamToken());
+        for (int i = 0; i < branches.size(); i++) {
+            ObjectiveBranch spec = branches.get(i);
+            UUID prerequisite = null;
+            if (spec.prerequisite() >= 0) {
+                if (spec.prerequisite() >= i) return false;
+                prerequisite = run.branchIds.get(spec.prerequisite());
+            }
+            try {
+                var branch = board.add(spec.role(), spec.description(), prerequisite, spec.requested());
+                run.branchIds.put(i, branch.id());
+            } catch (IllegalArgumentException invalid) {
+                return false;
+            }
+        }
+        sharedObjectives.put(owner, run);
+        emitTeam(TeamLogEvents.objective(
+                owner, null, sessionOf(owner), run.team, "shared", objective, branches.size(), 0));
+        dispatchObjective(owner);
+        return true;
+    }
+
+    /** Snapshot of the shared objective's branches for the leader menu and tests. */
+    public List<dev.friendai.agent.coordination.TeamObjective.Branch> sharedObjectiveBranches(UUID owner) {
+        ObjectiveRun run = owner == null ? null : sharedObjectives.get(owner);
+        return run == null ? List.of() : run.board.branches();
+    }
+
+    public boolean sharedObjectiveComplete(UUID owner) {
+        ObjectiveRun run = owner == null ? null : sharedObjectives.get(owner);
+        return run != null && run.board.complete();
+    }
+
+    /** Cancels every shared-objective branch and its jobs; owner stop remains terminal. */
+    public boolean stopSharedObjective(UUID owner) {
+        ObjectiveRun run = owner == null ? null : sharedObjectives.remove(owner);
+        if (run == null) return false;
+        run.board.stop();
+        for (JobKey key : run.jobs.keySet()) {
+            runtime.companions()
+                    .findById(key.worker())
+                    .ifPresent(worker -> worker.executionCoordinator().cancelJob(key.jobId(), Job.TEAM_STOPPED));
+        }
+        return true;
+    }
+
+    private void dispatchObjective(UUID owner) {
+        ObjectiveRun run = sharedObjectives.get(owner);
+        if (run == null) return;
+        ServerPlayer sender = runtime.server().getPlayerList().getPlayer(owner);
+        if (sender == null) return;
+        for (var branch : run.board.ready()) {
+            int index = -1;
+            for (var entry : run.branchIds.entrySet()) {
+                if (entry.getValue().equals(branch.id())) {
+                    index = entry.getKey();
+                    break;
+                }
+            }
+            if (index < 0 || index >= run.branches.size()) continue;
+            ObjectiveBranch spec = run.branches.get(index);
+            CompanionEntity worker = objectiveWorker(owner, spec.workerName());
+            if (worker == null) {
+                run.board.block(branch.id(), "no eligible worker available");
+                emitTeam(TeamLogEvents.assignment(
+                        owner,
+                        null,
+                        sessionOf(owner),
+                        run.team,
+                        "refused",
+                        branch.id(),
+                        null,
+                        0L,
+                        spec.description(),
+                        "no_eligible_worker",
+                        spec.requested(),
+                        0));
+                continue;
+            }
+            CompanionId workerId = worker.companionId().orElseThrow();
+            ToolCall call = new ToolCall(
+                    "objective-" + branch.id(),
+                    spec.tool(),
+                    spec.args().deepCopy(),
+                    spec.args().toString(),
+                    null);
+            ToolResult started = runtime.sessions()
+                    .runTool(worker, call, new Caller(owner, sender.getName().getString(), AccessLevel.OWNER));
+            if (started.error()) {
+                run.board.block(branch.id(), started.content());
+                emitTeam(TeamLogEvents.assignment(
+                        owner,
+                        worker.getUUID(),
+                        sessionOf(owner),
+                        run.team,
+                        "refused",
+                        branch.id(),
+                        workerId,
+                        0L,
+                        spec.description(),
+                        "tool_rejected",
+                        spec.requested(),
+                        0));
+                continue;
+            }
+            Job job = null;
+            for (Job candidate : worker.executionCoordinator().queue().jobs()) {
+                if (!JobQueue.terminal(candidate) && candidate.tool().equals(spec.tool())) {
+                    job = candidate;
+                }
+            }
+            if (job == null) {
+                run.board.block(branch.id(), "the task did not queue a job");
+                continue;
+            }
+            worker.executionCoordinator().queue().tagTeam(job.id(), run.team);
+            var admitted = run.board.admit(branch.id(), workerId, job.id());
+            run.jobs.put(new JobKey(workerId, job.id()), index);
+            emitTeam(TeamLogEvents.assignment(
+                    owner,
+                    worker.getUUID(),
+                    sessionOf(owner),
+                    run.team,
+                    "admitted",
+                    admitted.id(),
+                    workerId,
+                    job.id(),
+                    spec.description(),
+                    "",
+                    spec.requested(),
+                    0));
+        }
+    }
+
+    private CompanionEntity objectiveWorker(UUID owner, String workerName) {
+        var roster = runtime.companions().roster().roster();
+        if (workerName != null && !workerName.isBlank()) {
+            var entry = roster.findByName(owner, workerName).orElse(null);
+            if (entry == null) return null;
+            CompanionEntity body = runtime.companions().findById(entry.id()).orElse(null);
+            return eligibleObjectiveWorker(body) ? body : null;
+        }
+        for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
+            if (eligibleObjectiveWorker(body)) return body;
+        }
+        return null;
+    }
+
+    private static boolean eligibleObjectiveWorker(CompanionEntity body) {
+        if (body == null || !body.isAlive() || body.isRemoved()) return false;
+        ExecutionCoordinator runner = body.executionCoordinator();
+        return !runner.paused() && !runner.suspended() && !runner.hasWork() && body.getTarget() == null;
+    }
+
+    private boolean settleSharedObjective(
+            UUID owner,
+            CompanionId worker,
+            long jobId,
+            TaskDisposition disposition,
+            Optional<TaskWorkResult> workResult) {
+        ObjectiveRun run = sharedObjectives.get(owner);
+        if (run == null) return false;
+        Integer index = run.jobs.remove(new JobKey(worker, jobId));
+        if (index == null) return false;
+        var branches = run.board.branches();
+        var branch = branches.stream()
+                .filter(row -> row.jobId() == jobId
+                        && row.worker() != null
+                        && row.worker().equals(worker))
+                .findFirst()
+                .orElse(null);
+        if (branch == null) return true;
+        boolean success = disposition == TaskDisposition.SUCCESS;
+        String blocker = "";
+        if (success) {
+            int requested = run.branches.get(index).requested();
+            int verified = Math.max(1, requested);
+            if (workResult.isPresent() && !workResult.get().lines().isEmpty()) {
+                int measured = workResult.get().lines().stream()
+                        .mapToInt(dev.friendai.execution.TaskWorkResult.Line::verified)
+                        .sum();
+                if (measured > 0) verified = measured;
+            }
+            run.board.verify(branch.id(), verified);
+        } else {
+            blocker = workResult
+                    .map(TaskWorkResult::blocker)
+                    .filter(text -> !text.isBlank())
+                    .orElse("task failed");
+            run.board.block(branch.id(), blocker);
+        }
+        emitTeam(TeamLogEvents.outcome(
+                owner,
+                runtime.companions()
+                        .findById(worker)
+                        .map(CompanionEntity::getUUID)
+                        .orElse(null),
+                sessionOf(owner),
+                run.team,
+                branch.id(),
+                worker,
+                jobId,
+                disposition == null ? "" : disposition.name().toLowerCase(java.util.Locale.ROOT),
+                branch.requested(),
+                run.board.branches().stream()
+                        .filter(row -> row.id().equals(branch.id()))
+                        .findFirst()
+                        .map(dev.friendai.agent.coordination.TeamObjective.Branch::verified)
+                        .orElse(0),
+                Math.max(0, branch.requested() - branch.verified()),
+                !success));
+        dispatchObjective(owner);
+        if (run.board.complete() || branches.stream().allMatch(row -> row.terminal())) {
+            emitTeam(TeamLogEvents.objective(
+                    owner, null, sessionOf(owner), run.team, "shared", run.board.objective(), branches.size(), 0));
+        }
+        return true;
+    }
+
+    /**
+     * Starts distinct scouting sectors for the owner's free companions: each gets an ordinary search task with a
+     * different compass heading, sharing the owner's existing resource knowledge and coverage. Covered or claimed
+     * sectors are skipped, so two scouts do not rescan the same ground.
+     */
+    public int startScoutAssignments(ServerPlayer sender, String resource, int rings) {
+        if (sender == null || resource == null || resource.isBlank()) return 0;
+        UUID owner = sender.getUUID();
+        List<CompanionEntity> crew = new ArrayList<>();
+        List<CompanionId> ids = new ArrayList<>();
+        for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
+            CompanionId id = body.companionId().orElse(null);
+            if (id != null && eligibleObjectiveWorker(body)) {
+                crew.add(body);
+                ids.add(id);
+            }
+        }
+        var assignments = dev.friendai.agent.coordination.ScoutSectors.plan(ids, rings, Set.of(), Set.of());
+        int started = 0;
+        for (var assignment : assignments) {
+            CompanionEntity body = crew.stream()
+                    .filter(candidate -> candidate.companionId().orElse(null) != null
+                            && candidate.companionId().orElse(null).equals(assignment.scout()))
+                    .findFirst()
+                    .orElse(null);
+            if (body == null) continue;
+            JsonObject args = new JsonObject();
+            args.addProperty("resource", resource.strip());
+            args.addProperty("strategy", "auto");
+            args.addProperty("scope", "expedition");
+            args.addProperty("heading", assignment.sector().direction().name().toLowerCase(java.util.Locale.ROOT));
+            ToolCall call = new ToolCall("scout-" + UUID.randomUUID(), "search_resource", args, args.toString(), null);
+            ToolResult result = runtime.sessions()
+                    .runTool(body, call, new Caller(owner, sender.getName().getString(), AccessLevel.OWNER));
+            if (!result.error()) started++;
+        }
+        return started;
+    }
+
+    /**
+     * Grounded shared base agenda: reads the owner's house/farm/storage places, actual beds, light and stations near
+     * the base, observed storage and the crew's food stock, then reports the next unmet shared milestone for the
+     * leader and free-time planners.
+     */
+    public String baseAgendaSummary(UUID owner) {
+        if (owner == null) return "";
+        List<CompanionEntity> crew = runtime.companions().loadedForOwner(owner);
+        if (crew.isEmpty()) return "Shared base: no loaded companion to inspect.";
+        var places = runtime.placeService().book(crew.getFirst());
+        boolean sheltered = false;
+        BlockPos base = null;
+        int farms = 0;
+        int storagePlaces = 0;
+        for (Place place : places.all()) {
+            if (place.kind() == PlaceKind.FARM) farms++;
+            if (place.kind() == PlaceKind.STORAGE) storagePlaces++;
+            if (place.kind() == PlaceKind.HOUSE) {
+                sheltered = true;
+                if (base == null
+                        && !crew.isEmpty()
+                        && place.dimension()
+                                .equals(crew.getFirst()
+                                        .level()
+                                        .dimension()
+                                        .identifier()
+                                        .toString())) {
+                    base = new BlockPos(
+                            place.anchor().x(),
+                            place.anchor().y(),
+                            place.anchor().z());
+                }
+            }
+        }
+        int beds = 0;
+        int lights = 0;
+        int stations = 0;
+        if (base != null && !crew.isEmpty()) {
+            ServerLevel level = (ServerLevel) crew.getFirst().level();
+            for (int dx = -6; dx <= 6; dx++) {
+                for (int dz = -6; dz <= 6; dz++) {
+                    for (int dy = -2; dy <= 4; dy++) {
+                        BlockPos at = base.offset(dx, dy, dz);
+                        if (!level.hasChunkAt(at)) continue;
+                        var state = level.getBlockState(at);
+                        if (state.is(BlockTags.BEDS)) beds++;
+                        if (state.getLightEmission() > 0) lights++;
+                        if (state.is(Blocks.CRAFTING_TABLE)
+                                || state.is(Blocks.FURNACE)
+                                || state.is(Blocks.SMOKER)
+                                || state.is(Blocks.BLAST_FURNACE)
+                                || state.is(Blocks.STONECUTTER)) stations++;
+                    }
+                }
+            }
+        }
+        int food = 0;
+        for (CompanionEntity body : crew) {
+            for (int slot = 0; slot < body.inventory().getContainerSize(); slot++) {
+                var stack = body.inventory().getItem(slot);
+                if (stack == null || stack.isEmpty()) continue;
+                if (stack.is(net.minecraft.world.item.Items.BREAD)
+                        || stack.is(net.minecraft.world.item.Items.COOKED_BEEF)
+                        || stack.is(net.minecraft.world.item.Items.COOKED_PORKCHOP)
+                        || stack.is(net.minecraft.world.item.Items.COOKED_CHICKEN)
+                        || stack.is(net.minecraft.world.item.Items.COOKED_MUTTON)
+                        || stack.is(net.minecraft.world.item.Items.BAKED_POTATO)
+                        || stack.is(net.minecraft.world.item.Items.CARROT)
+                        || stack.is(net.minecraft.world.item.Items.APPLE)) {
+                    food += stack.getCount();
+                }
+            }
+        }
+        int storageSlots = storagePlaces * 27;
+        var facilities = new dev.friendai.agent.autonomy.BaseAgenda.Facilities(
+                sheltered, beds, crew.size(), food, lights, storageSlots, stations);
+        var plan = dev.friendai.agent.autonomy.BaseAgenda.plan(facilities, crew.size());
+        if (plan.complete()) return "Shared base: all core facilities are present.";
+        var next = dev.friendai.agent.autonomy.BaseAgenda.next(plan);
+        return next == null ? "Shared base: no next step." : "Shared base next: " + next.work() + ".";
     }
 
     /** The active or most recent crew report, for the menu and tests. */

@@ -16,6 +16,7 @@ import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
@@ -401,6 +402,17 @@ public class TeamDelegationTests {
         h.assertTrue(
                 status.contains("Saved team plan") && status.contains("Second"),
                 "the saved assignment is still visible");
+        var restoredPlan = runtime.coordination().teamPlan(owner.getUUID());
+        h.assertTrue(
+                restoredPlan.present()
+                        && restoredPlan.active()
+                        && restoredPlan.rows().stream()
+                                .anyMatch(row -> row.worker().equals("Second")
+                                        || row.itemId().equals("obtain_item")),
+                "the team plan view is reconstructed from saved team-tagged jobs");
+        h.assertTrue(
+                runtime.coordination().teamSummary(owner.getUUID()).contains("restored from saved jobs"),
+                "the leader summary also reads the saved team objective");
         h.assertTrue(
                 runtime.coordination()
                         .onTeamJobFinished(
@@ -909,6 +921,233 @@ public class TeamDelegationTests {
         } finally {
             connections.setViewSenderForTest(null);
         }
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aNonDivisibleCrewOrderReachesTheLeaderAsOneOwnerLine(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "crew-handoff", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity sibling = manager.create(owner, "Second").body().orElseThrow();
+        List<List<Message>> prompts = java.util.Collections.synchronizedList(new ArrayList<>());
+        runtime.sessions().setGatewayOverride(leader.companionId().orElseThrow(), (system, messages, tools) -> {
+            prompts.add(new ArrayList<>(messages));
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        runtime.sessions()
+                .setGatewayOverride(
+                        sibling.companionId().orElseThrow(),
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+
+        ChatRouter.onChat(runtime, owner, "everyone craft stone tools");
+        ChatRouter.onChat(runtime, owner, "everyone craft stone tools");
+
+        h.succeedWhen(() -> {
+            synchronized (prompts) {
+                if (prompts.isEmpty()) return;
+                h.assertValueEqual(
+                        1, prompts.size(), "a repeated relay of the same owner order must not start two turns");
+                h.assertTrue(
+                        prompts.getFirst().stream()
+                                .anyMatch(message -> message.text().contains("craft stone tools")),
+                        "the leader reads the authenticated owner request verbatim");
+            }
+            ownerOnline.channel().flushOutbound();
+            List<net.minecraft.network.chat.Component> seen = new ArrayList<>(ownerOnline.drainSystemMessages());
+            h.assertTrue(
+                    seen.stream().anyMatch(message -> hasKey(message, "friendai.team.handed_off")),
+                    "the owner hears that the coordinator took the order: " + seen);
+            h.assertTrue(
+                    sibling.executionCoordinator().queue().jobs().isEmpty(),
+                    "no plain chat relay queues a duplicate task on a sibling");
+        });
+    }
+
+    /** A persistent site blocker is not blindly replayed by another body during delegated recovery. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void aPersistentDelegatedSiteBlockerIsNotReplayedOnASibling(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-persistent", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity first = manager.create(owner, "BuilderOne").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "BuilderTwo").body().orElseThrow();
+        BlockPos site = new BlockPos(5, 2, 5);
+        h.setBlock(site, Blocks.CHEST);
+        JsonObject inner = new JsonObject();
+        inner.addProperty("generator", "{\"type\":\"platform\",\"width\":3,\"depth\":3,\"block\":\"minecraft:stone\"}");
+        BlockPos absolute = h.absolutePos(site);
+        inner.addProperty("x", absolute.getX());
+        inner.addProperty("y", absolute.getY());
+        inner.addProperty("z", absolute.getZ());
+        inner.addProperty("clear_site", true);
+        ToolResult assigned =
+                run(runtime, leader, "assign_task", assignArgs("BuilderOne", "build_structure", inner), owner);
+        h.assertFalse(assigned.error(), "the delegated build starts: " + assigned.content());
+        h.succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            first.executionCoordinator().tick();
+            second.executionCoordinator().tick();
+            var report = runtime.coordination().teamReport(owner.getUUID()).orElse(null);
+            if (report == null || report.blocked() == 0) return;
+            h.assertTrue(h.getBlockState(site).is(Blocks.CHEST), "the obstructing player block is preserved");
+            h.assertTrue(
+                    second.executionCoordinator().queue().jobs().stream()
+                            .noneMatch(job -> "build_structure".equals(job.tool())),
+                    "the same persistent site blocker is not replayed on a sibling");
+            h.assertTrue(
+                    runtime.coordination().teamOutcomes(owner.getUUID()).stream()
+                            .anyMatch(outcome ->
+                                    outcome.blocked() && !outcome.blocker().isBlank()),
+                    "the blocked original branch keeps its concrete reason");
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void aTeammateRequestReceivesTheExactDroppedStackNormally(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-request", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity donor = manager.summon(owner);
+        CompanionEntity receiver = manager.create(owner, "Receiver").body().orElseThrow();
+        var donorSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(4.0, 2, 4.0));
+        donor.teleportTo(donorSpot.x, donorSpot.y, donorSpot.z);
+        var receiverSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(7.0, 2, 4.0));
+        receiver.teleportTo(receiverSpot.x, receiverSpot.y, receiverSpot.z);
+        donor.inventory().addItem(new ItemStack(Items.JUNGLE_LOG, 5));
+        JsonObject args = new JsonObject();
+        args.addProperty("name", donor.getName().getString());
+        args.addProperty("item", "minecraft:jungle_log");
+        args.addProperty("count", 3);
+        ToolResult requested = run(runtime, receiver, "request_team_item", args, owner);
+        h.assertFalse(requested.error(), requested.content());
+        var matcher = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                .orElseThrow();
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(receiver.inventory(), matcher),
+                0,
+                "a request does not move items immediately");
+        boolean[] sawDrop = {false};
+        TaskTrace.of(h, donor.executionCoordinator(), donor).succeedWhen(() -> {
+            donor.executionCoordinator().tick();
+            receiver.executionCoordinator().tick();
+            sawDrop[0] |= !h.getLevel()
+                    .getEntitiesOfClass(
+                            net.minecraft.world.entity.item.ItemEntity.class,
+                            donor.getBoundingBox().inflate(10),
+                            entity -> entity.getItem().is(Items.JUNGLE_LOG))
+                    .isEmpty();
+            h.assertTrue(sawDrop[0], "the donor physically tossed the stack");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(receiver.inventory(), matcher),
+                    3,
+                    "the requester picked up the exact amount");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(donor.inventory(), matcher),
+                    2,
+                    "the donor kept the remainder");
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void aSharedObjectiveAdmitsADependentBranchAfterVerifiedProgress(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-objective", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        manager.summon(owner);
+        CompanionEntity gatherer = manager.create(owner, "Gatherer").body().orElseThrow();
+        CompanionEntity crafter = manager.create(owner, "Crafter").body().orElseThrow();
+        CompanionEntity builder = manager.create(owner, "Builder").body().orElseThrow();
+        gatherer.inventory().addItem(new ItemStack(Items.OAK_LOG, 2));
+        crafter.inventory().addItem(new ItemStack(Items.OAK_PLANKS, 2));
+        builder.inventory().addItem(new ItemStack(Items.COBBLESTONE, 4));
+        var builderSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(7.0, 2, 8.0));
+        builder.teleportTo(builderSpot.x, builderSpot.y, builderSpot.z);
+        BlockPos site = h.absolutePos(new BlockPos(8, 2, 8));
+        JsonObject platform = new JsonObject();
+        platform.addProperty(
+                "generator", "{\"type\":\"platform\",\"width\":2,\"depth\":2,\"block\":\"minecraft:cobblestone\"}");
+        platform.addProperty("x", site.getX());
+        platform.addProperty("y", site.getY());
+        platform.addProperty("z", site.getZ());
+        platform.addProperty("clear_site", true);
+        JsonObject planks = new JsonObject();
+        planks.addProperty("item", "minecraft:oak_planks");
+        planks.addProperty("count", 4);
+        JsonObject sticks = new JsonObject();
+        sticks.addProperty("item", "minecraft:stick");
+        sticks.addProperty("count", 4);
+        boolean started = runtime.coordination()
+                .startSharedObjective(
+                        owner,
+                        "turn logs into planks, then sticks",
+                        List.of(
+                                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                        dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
+                                        "craft oak planks",
+                                        "Gatherer",
+                                        "craft_item",
+                                        planks,
+                                        -1,
+                                        4),
+                                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                        dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
+                                        "craft sticks after planks",
+                                        "Crafter",
+                                        "craft_item",
+                                        sticks,
+                                        0,
+                                        4),
+                                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                        dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
+                                        "build a small floor after the sticks",
+                                        "Builder",
+                                        "build_structure",
+                                        platform,
+                                        1,
+                                        4)));
+        h.assertTrue(started, "the shared objective is admitted");
+        var branches = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        h.assertValueEqual(3, branches.size(), "all complementary branches are present");
+        h.assertTrue(
+                branches.getFirst().worker() != null
+                        && branches.getFirst().state() == dev.friendai.agent.coordination.TeamObjective.State.ADMITTED,
+                "the independent branch is admitted immediately");
+        h.assertTrue(
+                branches.get(1).state() != dev.friendai.agent.coordination.TeamObjective.State.ADMITTED,
+                "the dependent branch waits for its prerequisite");
+        h.succeedWhen(() -> {
+            gatherer.executionCoordinator().tick();
+            crafter.executionCoordinator().tick();
+            builder.executionCoordinator().tick();
+            if (!runtime.coordination().sharedObjectiveComplete(owner.getUUID())) return;
+            for (int dx = 0; dx <= 1; dx++) {
+                for (int dz = 0; dz <= 1; dz++) {
+                    h.assertTrue(
+                            h.getLevel().getBlockState(site.offset(dx, 0, dz)).is(Blocks.COBBLESTONE),
+                            "the dependent build placed its real block at " + dx + "," + dz);
+                }
+            }
+            h.assertValueEqual(gatherer.inventory().countItem(Items.OAK_LOG), 0, "logs were consumed");
+            h.assertValueEqual(gatherer.inventory().countItem(Items.OAK_PLANKS), 4, "planks were crafted once");
+            h.assertValueEqual(
+                    crafter.inventory().countItem(Items.STICK),
+                    4,
+                    "the dependent branch crafted its real sticks after the prerequisite verified");
+            h.assertValueEqual(
+                    crafter.inventory().countItem(Items.OAK_PLANKS), 0, "the dependent branch consumed its planks");
+        });
     }
 
     private static JsonObject assignArgs(String name, String tool, JsonObject inner) {

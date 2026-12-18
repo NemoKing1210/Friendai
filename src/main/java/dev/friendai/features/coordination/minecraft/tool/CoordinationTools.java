@@ -170,6 +170,20 @@ public final class CoordinationTools implements FeatureToolContributor {
                 metadata("share_items"));
         registry.registerTool(
                 tool(
+                        "request_team_item",
+                        "Ask a named teammate to hand over an exact carried item when both companions are free. "
+                                + "The donor reserves only its own surplus, walks over and tosses the stack; the requester "
+                                + "must actually pick it up before treating the request as fulfilled.",
+                        SchemaBuilder.object()
+                                .string("name", "Teammate name")
+                                .string("item", "One exact item ID, such as minecraft:stone_pickaxe")
+                                .integer("count", "Exact quantity requested", 1, HandoffRequest.MAX_COUNT)
+                                .required("name", "item", "count")
+                                .build(),
+                        this::requestTeamItem),
+                metadata("request_team_item"));
+        registry.registerTool(
+                tool(
                         "team_status",
                         "Show the owner's crew, the active team plan and each worker's verified receipts.",
                         SchemaBuilder.object().build(),
@@ -293,6 +307,16 @@ public final class CoordinationTools implements FeatureToolContributor {
         Context context = context(companion);
         if (context.error != null) return ToolResult.error(context.error);
         return access.shareItems(
+                companion,
+                args.get("name").getAsString(),
+                args.get("item").getAsString(),
+                args.get("count").getAsInt());
+    }
+
+    private ToolResult requestTeamItem(CompanionEntity companion, JsonObject args) {
+        Context context = context(companion);
+        if (context.error != null) return ToolResult.error(context.error);
+        return access.requestTeamItem(
                 companion,
                 args.get("name").getAsString(),
                 args.get("item").getAsString(),
@@ -431,6 +455,14 @@ public final class CoordinationTools implements FeatureToolContributor {
                         "- Use assign_task only as the owner's leader, to hand one queueable task to a named teammate, addressing the spoken message to that teammate by name. It queues on that companion's normal queue and a refused call changes nothing.",
                         java.util.List.of(),
                         Cost.LOW);
+            case "request_team_item" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.TEAM,
+                        false,
+                        "- Use request_team_item when you need a carried item from a named teammate: reserved stock, full bags or busy bodies refuse honestly; treat success only after the actual pickup.",
+                        java.util.List.of(),
+                        Cost.MEDIUM);
             case "share_items" ->
                 new ToolMeta(
                         name,

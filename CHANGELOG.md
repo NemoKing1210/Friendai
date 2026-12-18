@@ -16,6 +16,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Team orders now forward non-divisible authenticated owner requests to the coordinator, trace each objective, assignment, handoff and outcome as bounded typed records, keep their plan view across reload, and refuse blind replay of persistent site blockers during recovery.
 - A retreat keeps its hold until the companion reaches a genuinely supported, threat-free refuge; a blocked route or depleted state stays visibly blocked instead of restarting the same dangerous stage.
 - Cold drop-index construction is now primed in bounded server-tick slices, and routine verified terminal and learning turns carry only the tools they can use.
+- Crews can now request an exact carried item from a named teammate through the normal drop-and-pickup handoff, share one prerequisite-linked objective across complementary workers, report the next unmet base milestone from real facilities, and spread scouting tasks over distinct sectors.
 - Legacy `/friendai summon` no longer creates an empty duplicate while your living companion is only unloaded; it says the companion is not loaded and keeps the original body, its items and its identity for when it returns.
 - Navigation now reports structured route telemetry: attempt count, replan count, search outcome, measured horizontal distance travelled, remaining route distance, nodes, cost and partial flag, both in task decisions and the movement debug overlay.
 

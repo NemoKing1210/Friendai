@@ -131,6 +131,11 @@ public final class TeamWorkload {
         return 0;
     }
 
+    /** Whether the line asks for a gathering/mining work verb, even when no supported target was named. */
+    public static boolean namesGatheringWork(String order) {
+        return tokenize(order).stream().anyMatch(TeamWorkload::namesGathering);
+    }
+
     private static boolean namesTree(String word) {
         return TREE_WORDS.contains(word) || TREE_STEMS.stream().anyMatch(word::startsWith);
     }

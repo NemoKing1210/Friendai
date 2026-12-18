@@ -1139,24 +1139,23 @@ public class CompanionSiblingTests {
         var sessions = runtime(h).sessions();
         sessions.setGatewayOverride(pair.firstId(), script);
         sessions.setGatewayOverride(pair.secondId(), script);
-        String order = "dance";
+        String order = "make stone tools";
 
         ChatRouter.onChat(runtime(h), pair.owner(), "everyone " + order);
 
-        h.runAfterDelay(5, () -> {
+        h.runAfterDelay(20, () -> {
             synchronized (script.requests) {
-                h.assertValueEqual(
+                h.assertTrue(!script.requests.isEmpty(), "the coordinator receives the authenticated owner order");
+                h.assertTrue(
                         script.requests.stream()
-                                .filter(request -> !request.isEmpty())
-                                .filter(request ->
-                                        request.get(request.size() - 1).text().contains(order))
-                                .count(),
-                        0L,
-                        "no body may start work the build cannot divide");
+                                .anyMatch(request -> request.stream()
+                                        .anyMatch(message -> message.text().contains(order))),
+                        "the leader reads the owner's requested work without an extra relay");
             }
-            boolean told = crew.owner().drainSystemMessages().stream()
-                    .anyMatch(message -> hasKey(message, "friendai.team.unsupported"));
-            h.assertTrue(told, "the owner is told why nothing started");
+            h.assertTrue(
+                    crew.owner().drainSystemMessages().stream()
+                            .anyMatch(message -> hasKey(message, "friendai.team.handed_off")),
+                    "the owner is told the coordinator took the order");
             h.succeed();
         });
     }

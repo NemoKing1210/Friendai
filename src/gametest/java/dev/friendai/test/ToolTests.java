@@ -416,6 +416,7 @@ public class ToolTests {
                 "reset_food_rule",
                 "get_food_rules",
                 "farm",
+                "establish_farm",
                 "plan_farm",
                 "tend_farm",
                 "use_bonemeal",
@@ -433,6 +434,7 @@ public class ToolTests {
                 "search_hint",
                 "known_resources",
                 "explore_ocean_monument",
+                "explore_end_city",
                 "remember_place",
                 "find_place",
                 "go_to_place",
@@ -533,7 +535,8 @@ public class ToolTests {
                 "tell_teammate",
                 "assign_task",
                 "team_status",
-                "share_items");
+                "share_items",
+                "request_team_item");
         Set<String> actual = new HashSet<>(names);
         h.assertTrue(
                 actual.equals(expected),
@@ -802,7 +805,7 @@ public class ToolTests {
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         ToolResult r = run(tools(c), "farm", "{\"crop\":\"minecraft:stick\"}");
         h.assertTrue(
-                r.error() && r.content().equals("minecraft:stick is not something I can plant"),
+                r.error() && r.content().contains("minecraft:stick is not something I can plant"),
                 "result was " + r.content());
         h.succeed();
     }

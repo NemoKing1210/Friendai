@@ -70,6 +70,12 @@ public final class TeamOrdersHandler {
         }
         TeamWorkload.Parsed parsed = TeamWorkload.parse(order);
         if (parsed.workload() == TeamAssignment.Workload.UNSUPPORTED) {
+            if (TeamWorkload.namesGatheringWork(order)) {
+                // A gathering verb with no supported target is an incomplete divisible order, not a general task.
+                sender.sendSystemMessage(
+                        Components.of(UserMessage.of("friendai.team.unsupported", Integer.toString(crew.size()))));
+                return true;
+            }
             boolean forwarded = runtime.coordination()
                     .forwardOwnerOrder(
                             sender,
