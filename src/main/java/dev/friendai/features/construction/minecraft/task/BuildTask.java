@@ -588,12 +588,9 @@ public final class BuildTask implements Task {
         foundation = site.foundation().stream()
                 .sorted(Comparator.comparingInt(spec -> spec.pos().getY()))
                 .toList();
+        BlockPos localStart = localPosition(c.companion().blockPosition());
         order = BuildOrder.order(
-                buildPlan,
-                supportLookup()::get,
-                c.companion().blockPosition().getX(),
-                c.companion().blockPosition().getZ(),
-                bodyCells(c.companion()));
+                buildPlan, supportLookup()::get, localStart.getX(), localStart.getZ(), bodyCells(c.companion()));
         queue = order;
         total = order.size();
         phase = Phase.TAKE;
@@ -974,6 +971,19 @@ public final class BuildTask implements Task {
                 }
                 feetY = pillarFeetY(c.companion(), currentPos);
                 if (feetY < 0) {
+                    // A climb on the wrong side has no supported column at this height: come down and walk around.
+                    if (scaffold.standingOnScaffold()) {
+                        switch (scaffold.takeDown(c)) {
+                            case CLIMBING -> {
+                                return TaskStatus.RUNNING;
+                            }
+                            case READY -> {
+                                pillarMover.reset(c);
+                                continue;
+                            }
+                            case FAILED -> {}
+                        }
+                    }
                     return fail(
                             c,
                             new PlacementRefusal.OutOfReach(toPos(currentPos), "no route", attempt(currentPos)),
@@ -1423,8 +1433,26 @@ public final class BuildTask implements Task {
                 && level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP);
     }
 
+    /**
+     * A world position in the build's unrotated blueprint space, so ordering and body avoidance depend on the site's
+     * layout, not on where in the world the origin happens to lie.
+     */
+    private BlockPos localPosition(BlockPos world) {
+        int dx = world.getX() - origin.getX();
+        int dy = world.getY() - origin.getY();
+        int dz = world.getZ() - origin.getZ();
+        int width = blueprint.width();
+        int depth = blueprint.depth();
+        return switch (rotation) {
+            case CLOCKWISE_90 -> new BlockPos(dz, dy, depth - 1 - dx);
+            case CLOCKWISE_180 -> new BlockPos(width - 1 - dx, dy, depth - 1 - dz);
+            case COUNTERCLOCKWISE_90 -> new BlockPos(width - 1 - dz, dy, dx);
+            default -> new BlockPos(dx, dy, dz);
+        };
+    }
+
     /** The cells the companion's body covers when the order is computed, so the build walks around it. */
-    private static Set<Pos> bodyCells(CompanionEntity companion) {
+    private Set<Pos> bodyCells(CompanionEntity companion) {
         Set<Pos> cells = new HashSet<>();
         AABB box = companion.getBoundingBox();
         int minX = (int) Math.floor(box.minX);
@@ -1436,7 +1464,8 @@ public final class BuildTask implements Task {
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
-                    cells.add(new Pos(x, y, z));
+                    BlockPos local = localPosition(new BlockPos(x, y, z));
+                    cells.add(new Pos(local.getX(), local.getY(), local.getZ()));
                 }
             }
         }

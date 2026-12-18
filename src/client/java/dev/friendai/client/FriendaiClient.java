@@ -30,6 +30,9 @@ import net.minecraft.client.renderer.entity.EntityRenderers;
 
 public class FriendaiClient implements ClientModInitializer {
     private static final ClientRuntime RUNTIME = new ClientRuntime();
+    /** A disconnect reported off the client thread, drained on the next client tick if execute() is dropped. */
+    private static final java.util.concurrent.atomic.AtomicReference<dev.friendai.foundation.session.ClientSessionId>
+            PENDING_DISCONNECT = new java.util.concurrent.atomic.AtomicReference<>();
 
     public static ClientRuntime runtime() {
         return RUNTIME;
@@ -65,6 +68,11 @@ public class FriendaiClient implements ClientModInitializer {
         } catch (RuntimeException ignored) {
             // The client keeps working without a file log.
         }
+    }
+
+    private static void applyPendingDisconnect() {
+        var endingSession = PENDING_DISCONNECT.getAndSet(null);
+        if (endingSession != null) RUNTIME.onDisconnect(endingSession);
     }
 
     private static void stopFileLog() {
@@ -147,8 +155,13 @@ public class FriendaiClient implements ClientModInitializer {
                 RUNTIME.onConnect(ClientPlayNetworking.canSend(ProtocolAcceptC2SPayload.TYPE)));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             var endingSession = RUNTIME.sessionId();
-            client.execute(() -> RUNTIME.onDisconnect(endingSession));
+            if (endingSession == null) return;
+            PENDING_DISCONNECT.set(endingSession);
+            // The event can arrive on the network thread while disconnect() clears the client task queue, so the
+            // tick handler below is the fallback that guarantees the session is still cleaned up on the client thread.
+            client.execute(FriendaiClient::applyPendingDisconnect);
         });
+        ClientTickEvents.END_CLIENT_TICK.register(client -> applyPendingDisconnect());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             stopFileLog();
             RUNTIME.close();

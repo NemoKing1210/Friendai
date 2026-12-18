@@ -25,6 +25,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A stuck companion now names the real problem and tries the local fix before asking you; common mining and search failures no longer show as “unclear cause”.
 - A dig that stops short says which cell was refused and why, instead of the generic “cannot be reached safely”.
 - Crafting uses a table it carries when the remembered table cannot be reached, instead of failing the craft.
+- Leaving a world and joining another one right away now cleanly releases the old connection, so a pending voice recording or menu session from the previous world cannot linger in the new one.
 
 ## [0.254.0] - 2026-12-18
 
