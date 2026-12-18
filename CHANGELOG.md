@@ -61,6 +61,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Two following companions now clear a shared passage instead of both waiting on the same cell.
 - A companion yielding in a one-cell passage can now back out along its approach when there is no room to step aside.
 - Companions can now board an empty boat or minecart with `ride_to`, travel to a destination across water or rails, and dismount safely; occupied seats are refused and interruption releases control.
+- Task history records now keep a bounded reference to the owner request transcript line that started the work.
 
 ## [0.254.0] - 2026-12-18
 

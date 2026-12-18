@@ -4,10 +4,14 @@ import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
 import java.util.Optional;
 
-/** A task history row with typed outcome and its stable protocol label. */
-public record TaskRecord(int id, String toolName, TaskDisposition disposition, String summary) {
+/** A task history row with typed outcome, its stable protocol label and an optional source request line. */
+public record TaskRecord(int id, String toolName, TaskDisposition disposition, String summary, long sourceRequestId) {
+    public TaskRecord(int id, String toolName, TaskDisposition disposition, String summary) {
+        this(id, toolName, disposition, summary, 0L);
+    }
+
     public TaskRecord(int id, String toolName, String status, String summary) {
-        this(id, toolName, TaskDisposition.fromHistoryStatus(status), summary);
+        this(id, toolName, TaskDisposition.fromHistoryStatus(status), summary, 0L);
     }
 
     /**
@@ -16,6 +20,16 @@ public record TaskRecord(int id, String toolName, TaskDisposition disposition, S
      */
     public TaskRecord(
             int id, String toolName, TaskDisposition disposition, String summary, Optional<TaskWorkResult> workResult) {
+        this(id, toolName, disposition, summary, workResult, 0L);
+    }
+
+    public TaskRecord(
+            int id,
+            String toolName,
+            TaskDisposition disposition,
+            String summary,
+            Optional<TaskWorkResult> workResult,
+            long sourceRequestId) {
         this(
                 id,
                 toolName,
@@ -23,13 +37,15 @@ public record TaskRecord(int id, String toolName, TaskDisposition disposition, S
                 workResult == null || workResult.isEmpty()
                         ? summary
                         : (summary == null ? "" : summary) + " "
-                                + workResult.get().compact());
+                                + workResult.get().compact(),
+                sourceRequestId);
     }
 
     public TaskRecord {
         if (disposition == null) disposition = TaskDisposition.FAILED;
         toolName = toolName == null ? "" : toolName;
         summary = summary == null ? "" : summary;
+        if (sourceRequestId < 0L) sourceRequestId = 0L;
     }
 
     /** Kept as a string for the existing companion snapshot protocol. */

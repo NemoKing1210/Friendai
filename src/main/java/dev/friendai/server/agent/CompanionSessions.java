@@ -127,6 +127,22 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     private boolean acceptingWork = true;
 
+    /** The newest owner request transcript line visible to this companion, for task provenance links. */
+    private long sourceRequestId(UUID owner, CompanionEntity companion) {
+        try {
+            var id = companion.companionId().orElse(null);
+            for (TranscriptEntry entry : transcripts.book(owner).all(64, System.currentTimeMillis())) {
+                if (entry.speaker() != dev.friendai.features.memory.transcript.Speaker.PLAYER) continue;
+                if (!owner.equals(entry.playerUuid())) continue;
+                if (id != null && entry.companion() != null && !id.equals(entry.companion())) continue;
+                return entry.id();
+            }
+        } catch (RuntimeException ignored) {
+            // Provenance is best-effort; a missing transcript must never block task history.
+        }
+        return 0L;
+    }
+
     /**
      * The owner's durable log directory inside the current world. One derivation, shared by {@code logs_search} and
      * the tests: a companion can only ever read the tree of the world it lives in.
@@ -1772,7 +1788,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     long execution) {
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.finish; this callback keeps history and speech only.
-                record.accept(new TaskRecord(id, toolName, disposition, summary, workResult));
+                record.accept(new TaskRecord(
+                        id, toolName, disposition, summary, workResult, sourceRequestId(owner, companion)));
                 boolean ok = disposition == TaskDisposition.SUCCESS;
                 if (ok && companion.owner().isPresent()) {
                     // A direct job that succeeded while the owner was there is shared work; a free-time shift is a
@@ -1811,7 +1828,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.cancel; this callback keeps history and speech only.
                 agent.cancelled(execution);
-                record.accept(new TaskRecord(id, toolName, TaskDisposition.CANCELLED, reason));
+                record.accept(new TaskRecord(
+                        id, toolName, TaskDisposition.CANCELLED, reason, sourceRequestId(owner, companion)));
                 postFromSession(session, companion, owner, new BrainEvent.TaskCancelled(id, toolName, reason));
             }
 
@@ -1859,7 +1877,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 }
                 if (!isCurrent(session, companion)) return;
                 if (planId != 0) { // direct jobs are recorded through onFinished/onCancelled
-                    record.accept(new TaskRecord((int) jobId, toolName, disposition, summary, workResult));
+                    record.accept(new TaskRecord(
+                            (int) jobId,
+                            toolName,
+                            disposition,
+                            summary,
+                            workResult,
+                            sourceRequestId(owner, companion)));
                     agent.jobSettled(disposition, execution, planId, jobId, toolName, workResult);
                 }
             }
