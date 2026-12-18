@@ -8,7 +8,9 @@
 		"BehaviorUtilsBarterOutputMixin",
 		"NearestAttackableTargetGoalMixin",
 		"TargetGoalAccessor",
-		"PlayerAdvancementsMixin"
+		"PlayerAdvancementsMixin",
+		"EnderDragonFightMixin",
+		"EnderDragonFightAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -1287,11 +1287,9 @@ public class CombatTests {
             if (fired[0] == null) {
                 fired[0] = c.hands().shootAt(dragon.head, new ItemStack(Items.BOW), 3.0F, 0.0F);
                 h.assertTrue(fired[0] != null, "the companion fired a real arrow");
-                return;
             }
-            if (dragon.getHealth() < before) {
-                h.succeed();
-            }
+            h.assertTrue(
+                    dragon.getHealth() < before, "waiting for the companion's Player-owned arrow to damage the dragon");
         });
     }
 

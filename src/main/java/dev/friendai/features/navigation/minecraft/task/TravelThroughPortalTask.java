@@ -11,6 +11,7 @@ import dev.friendai.foundation.places.PortalRoutePolicy.PortalLink;
 import dev.friendai.foundation.places.PortalRoutePolicy.Reason;
 import dev.friendai.foundation.places.PortalRoutePolicy.RouteFacts;
 import dev.friendai.foundation.spatial.Pos;
+import dev.friendai.task.EndPresence;
 import dev.friendai.task.PlaceLookup;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
@@ -178,6 +179,18 @@ public final class TravelThroughPortalTask implements Task {
             // The portal may be out of sight after walking away, reloading or arriving on the far side: the owner's
             // book still names verified portal approaches with the dimension each belongs to.
             found = rememberedPortal(c);
+        }
+        if (found == null && END.equals(normalize(sourceDimension))) {
+            // The opened exit portal sits at the world podium away from the fight columns; the fight records the
+            // live portal location, so a returning companion can walk to it without a manual mark. Keep this
+            // fallback local so an unrelated trip elsewhere in the End never silently adopts the podium portal.
+            BlockPos exit = EndPresence.activeExitPortal(c.level());
+            if (exit != null) {
+                BlockPos near = c.companion().blockPosition();
+                long dx = exit.getX() - near.getX();
+                long dz = exit.getZ() - near.getZ();
+                if (dx * dx + dz * dz <= 64L * 64L) found = exit;
+            }
         }
         ServerLevel targetLevel = targetLevel(c.level(), target);
         var settings = c.resourceSearchSettings();

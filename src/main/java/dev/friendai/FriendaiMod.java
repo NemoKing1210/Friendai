@@ -58,7 +58,10 @@ public class FriendaiMod implements ModInitializer {
                 server -> ServerRuntimeRegistry.find(server).ifPresent(ServerRuntime::onServerStarted));
         ServerLifecycleEvents.SERVER_STOPPING.register(
                 server -> ServerRuntimeRegistry.find(server).ifPresent(ServerRuntime::stopAcceptingWork));
-        ServerLifecycleEvents.SERVER_STOPPED.register(ServerRuntimeRegistry::removeAndClose);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            dev.friendai.task.EndPresence.releaseAll(server);
+            ServerRuntimeRegistry.removeAndClose(server);
+        });
         ServerTickEvents.END_SERVER_TICK.register(
                 server -> ServerRuntimeRegistry.find(server).ifPresent(ServerRuntime::tick));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {

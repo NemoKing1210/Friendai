@@ -4,6 +4,7 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.queue.CommittedEvent;
 import dev.friendai.features.combat.CombatPolicy;
+import dev.friendai.task.EndPresence;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -46,14 +47,14 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class FightDragonTask implements Task {
     public static final String TYPE = "fight_dragon";
-    private static final int MAX_TICKS = 12_000;
-    private static final int DRAGON_WAIT_TICKS = 400;
+    private static final int MAX_TICKS = 16_000;
+    private static final int DRAGON_WAIT_TICKS = 1_400;
     private static final int SETTLE_TICKS = 1_200;
     private static final int SHOT_INTERVAL = 20;
     private static final int MELEE_INTERVAL = 12;
     private static final float ARROW_SPEED = 3.0F;
-    private static final float ARROW_INACCURACY = 1.0F;
-    private static final double MAX_SHOT_RANGE = 56.0;
+    private static final float ARROW_INACCURACY = 0.4F;
+    private static final double MAX_SHOT_RANGE = 80.0;
     private static final double MELEE_REACH = 4.2;
     private static final ItemMatcher ARROW =
             ItemMatcher.parse("minecraft:arrow").orElseThrow();
@@ -78,6 +79,7 @@ public final class FightDragonTask implements Task {
     private boolean done;
     private String summary = "";
     private CommittedEvent committed;
+    private EndPresence.Lease presence;
 
     @Override
     public String type() {
@@ -98,6 +100,26 @@ public final class FightDragonTask implements Task {
         Equipment.equipBestArmor(c.companion());
         if (findBowSlot(c.companion()) < 0) {
             fail("I need a bow and arrows to fight the Ender Dragon");
+            return;
+        }
+        if (c.companion().ownerUuid() == null) {
+            fail("I need an owner's approval to start an End expedition");
+            return;
+        }
+        acquirePresence(c);
+    }
+
+    private boolean acquirePresence(TaskContext c) {
+        if (presence != null && presence.isActive()) return true;
+        releasePresence();
+        presence = EndPresence.acquire(c.level(), c.companion());
+        return presence != null;
+    }
+
+    private void releasePresence() {
+        if (presence != null) {
+            presence.release();
+            presence = null;
         }
     }
 
@@ -107,7 +129,13 @@ public final class FightDragonTask implements Task {
         if (failed) return TaskStatus.FAILED;
         if (++ticks > MAX_TICKS) return fail("I could not finish the Ender Dragon fight in time");
         CompanionEntity companion = c.companion();
-        if (!companion.isAlive()) return fail("I died fighting the Ender Dragon");
+        if (!companion.isAlive()) {
+            releasePresence();
+            return fail("I died fighting the Ender Dragon");
+        }
+        if (!acquirePresence(c)) {
+            return fail("the End expedition needs an approved participant presence");
+        }
 
         if (!cleanup.isEmpty()) {
             if (tickCleanup(c)) return TaskStatus.RUNNING;
@@ -123,9 +151,6 @@ public final class FightDragonTask implements Task {
                 return TaskStatus.RUNNING;
             }
             if (++dragonWaitTicks > DRAGON_WAIT_TICKS) return fail("there is no live Ender Dragon to fight");
-            if (fight.hasPreviouslyKilledDragon() && fight.dragonUUID() == null) {
-                return fail("there is no live Ender Dragon to fight");
-            }
             return TaskStatus.RUNNING;
         }
 
@@ -154,13 +179,12 @@ public final class FightDragonTask implements Task {
 
     private void trackDragonHealth(TaskContext c) {
         float health = dragon.getHealth();
-        if (health < lastDragonHealth
-                && dragon.getLastHurtByPlayer() == c.companion().hands().player()) {
-            EnderDragonPhase<?> phase =
-                    dragon.getPhaseManager().getCurrentPhase().getPhase();
-            if (phase == EnderDragonPhase.DYING || health <= 0.0F) {
-                ourFatal = true;
-            }
+        EnderDragonPhase<?> phase = dragon.getPhaseManager().getCurrentPhase().getPhase();
+        boolean ours = dragon.getLastHurtByPlayer() == c.companion().hands().player();
+        // The killing blow clamps the dragon to one health and enters DYING without lowering health again, so the
+        // phase transition itself must count as our fatal hit as well as a direct drop of the health bar.
+        if (ours && (phase == EnderDragonPhase.DYING || health < lastDragonHealth && health <= 0.0F)) {
+            ourFatal = true;
         }
         lastDragonHealth = health;
     }
@@ -181,6 +205,7 @@ public final class FightDragonTask implements Task {
                     0,
                     c.level().getGameTime());
             done = true;
+            releasePresence();
             return TaskStatus.SUCCESS;
         }
         if (++settleTicks > SETTLE_TICKS) {
@@ -280,7 +305,13 @@ public final class FightDragonTask implements Task {
 
     private Vec3 clearShotAim(TaskContext c, Vec3 eye) {
         Vec3 velocity = dragon.getDeltaMovement();
-        for (EnderDragonPart part : dragon.getSubEntities()) {
+        EnderDragonPart[] parts = dragon.getSubEntities();
+        // The neck and body are the broadest targets; only the head and neck take full arrow damage, and the body
+        // gives the widest full-rate target while the wings and tail are quartered and thin.
+        int[] priority = {1, 2, 0, 6, 7, 3, 4, 5};
+        for (int index : priority) {
+            if (index < 0 || index >= parts.length) continue;
+            EnderDragonPart part = parts[index];
             if (part == null || !part.isAlive() || part.isRemoved()) continue;
             Vec3 center = part.getBoundingBox().getCenter();
             if (eye.distanceTo(center) > MAX_SHOT_RANGE) continue;
@@ -405,6 +436,7 @@ public final class FightDragonTask implements Task {
     }
 
     private TaskStatus fail(String reason) {
+        releasePresence();
         summary = reason;
         failed = true;
         return TaskStatus.FAILED;
@@ -418,6 +450,7 @@ public final class FightDragonTask implements Task {
 
     @Override
     public void stop(TaskContext c) {
+        releasePresence();
         if (breaker != null) {
             breaker.stop(c);
             breaker = null;
