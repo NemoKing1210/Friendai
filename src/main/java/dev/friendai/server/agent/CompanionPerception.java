@@ -71,7 +71,17 @@ public final class CompanionPerception implements PerceptionSource {
                 others.add(entry.name());
             }
         }
-        return perception + "\n" + CrewText.line(self.equals(leader), leaderName, others);
+        String teamSummary = "";
+        if (self.equals(leader)) {
+            try {
+                teamSummary = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                        .map(runtime -> runtime.coordination().teamSummary(owner))
+                        .orElse("");
+            } catch (RuntimeException unavailable) {
+                teamSummary = "";
+            }
+        }
+        return perception + "\n" + CrewText.line(self.equals(leader), leaderName, others, teamSummary);
     }
 
     /** The one fact the model must be able to answer "what happened?" with, bounded to a single sentence. */

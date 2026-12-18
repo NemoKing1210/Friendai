@@ -6,6 +6,7 @@ import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.Usage;
+import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.TaskDisposition;
@@ -153,6 +154,80 @@ public class TeamDelegationTests {
                     .anyMatch(message -> message.getContents() instanceof TranslatableContents text
                             && text.getKey().startsWith("friendai.team.delegation_"));
             h.assertFalse(reported, "routine delegated successes need not interrupt the owner");
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void theLeaderSeesTheLastTeamResultInItsNextPrompt(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "team-result", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity sibling = manager.create(owner, "Second").body().orElseThrow();
+        BlockPos target = new BlockPos(6, 2, 6);
+        h.setBlock(target, Blocks.BIRCH_LOG);
+        JsonObject inner = new JsonObject();
+        inner.addProperty("block", "minecraft:birch_log");
+        inner.addProperty("count", 1);
+        h.assertTrue(
+                !run(runtime, leader, "assign_task", assignArgs("Second", "mine_blocks", inner), owner)
+                        .error(),
+                "the leader assigns the task");
+        java.util.List<String> leaderPrompts = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.List<String> siblingPrompts = java.util.Collections.synchronizedList(new ArrayList<>());
+        runtime.sessions().setGatewayOverride(leader.companionId().orElseThrow(), (system, messages, tools) -> {
+            leaderPrompts.add(system);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        runtime.sessions().setGatewayOverride(sibling.companionId().orElseThrow(), (system, messages, tools) -> {
+            siblingPrompts.add(system);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        boolean[] posted = {false};
+        h.succeedWhen(() -> {
+            if (!posted[0]) {
+                leader.executionCoordinator().tick();
+                sibling.executionCoordinator().tick();
+                var report = runtime.coordination().teamReport(owner.getUUID()).orElse(null);
+                h.assertTrue(report != null && report.complete(), "the delegated work finished");
+                h.assertTrue(
+                        runtime.coordination().teamSummary(owner.getUUID()).contains("Last team plan"),
+                        "the summary is recorded");
+                runtime.sessions()
+                        .post(owner.getUUID(), leader.companionId().orElseThrow(), new BrainEvent.WorldNotice("ready"));
+                runtime.sessions()
+                        .post(
+                                owner.getUUID(),
+                                sibling.companionId().orElseThrow(),
+                                new BrainEvent.WorldNotice("ready"));
+                posted[0] = true;
+                h.assertTrue(false, "wait for the next prompts");
+            }
+            h.assertTrue(!leaderPrompts.isEmpty(), "the leader received a prompt");
+            h.assertTrue(!siblingPrompts.isEmpty(), "the sibling received a prompt");
+            h.assertTrue(
+                    leaderPrompts.getFirst().contains("Last team plan"),
+                    "the leader reads the verified team result: " + leaderPrompts.getFirst());
+            h.assertTrue(
+                    leaderPrompts.getFirst().contains("verified"),
+                    "the leader summary names verified counts: " + leaderPrompts.getFirst());
+            h.assertFalse(
+                    siblingPrompts.getFirst().contains("Last team plan"),
+                    "a member never receives the team result: " + siblingPrompts.getFirst());
+            boolean reported = false;
+            for (var message : ownerOnline.drainSystemMessages()) {
+                if (message.getContents() instanceof TranslatableContents text
+                        && (text.getKey().contains("team_report")
+                                || text.getKey().contains("delegation_"))) {
+                    reported = true;
+                    break;
+                }
+            }
+            h.assertFalse(reported, "the team result stays out of chat");
         });
     }
 

@@ -969,6 +969,66 @@ public final class ServerCoordination {
         return true;
     }
 
+    /**
+     * A bounded, model-facing summary of the owner's active or most recent team plan: overall verified/requested and
+     * remaining counts plus one row per worker, capped at {@link #MAX_STATUS_ROWS}. Empty when the owner never had a
+     * team plan. It carries no job ids or tool text, so it can be shown to the leader without leaking machinery.
+     */
+    public String teamSummary(UUID owner) {
+        if (owner == null) return "";
+        TeamRun run = teamRuns.get(owner);
+        TeamAssignment.Report report;
+        List<TeamAssignment.Outcome> outcomes;
+        boolean active;
+        if (run != null) {
+            report = reportOf(run);
+            outcomes = List.copyOf(run.outcomes);
+            active = true;
+        } else {
+            TeamResult result = lastTeamResults.get(owner);
+            if (result == null) return "";
+            report = result.report();
+            outcomes = result.outcomes();
+            active = false;
+        }
+        StringBuilder text = new StringBuilder();
+        text.append(active ? "Active team plan" : "Last team plan")
+                .append(": ")
+                .append(active ? "in progress" : report.complete() ? "finished" : "some work remains")
+                .append("; ")
+                .append(report.workers())
+                .append(" worker(s), ")
+                .append(report.verified())
+                .append('/')
+                .append(report.requested())
+                .append(" verified, ")
+                .append(report.remaining())
+                .append(" remaining, ")
+                .append(report.blocked())
+                .append(" blocked.");
+        Map<CompanionId, int[]> rows = new LinkedHashMap<>();
+        for (TeamAssignment.Outcome outcome : outcomes) {
+            int[] counts = rows.computeIfAbsent(outcome.ref().worker(), ignored -> new int[3]);
+            counts[0] += outcome.requested();
+            counts[1] += outcome.verified();
+            if (outcome.blocked()) counts[2]++;
+        }
+        int shown = 0;
+        for (var entry : rows.entrySet()) {
+            if (shown++ == MAX_STATUS_ROWS) break;
+            int[] counts = entry.getValue();
+            text.append(' ')
+                    .append(nameOf(entry.getKey()))
+                    .append(' ')
+                    .append(counts[1])
+                    .append('/')
+                    .append(counts[0])
+                    .append(counts[0] == counts[1] && counts[2] == 0 ? " ok" : counts[2] > 0 ? " blocked" : " partial")
+                    .append(';');
+        }
+        return text.toString().strip();
+    }
+
     /** The active or most recent crew report, for the menu and tests. */
     public Optional<TeamAssignment.Report> teamReport(UUID owner) {
         TeamRun run = owner == null ? null : teamRuns.get(owner);

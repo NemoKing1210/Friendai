@@ -1,6 +1,7 @@
 package dev.friendai.agent.perception;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -19,6 +20,22 @@ class CrewTextTest {
                 "Crew: you are your owner's only companion and its leader. You may hand queued work to a teammate"
                         + " with assign_task and send a short message with tell_teammate.",
                 CrewText.line(true, "Ada", List.of()));
+    }
+
+    @Test
+    void aTeamResultSummaryReachesOnlyTheLeader() {
+        String team =
+                "Last team plan: finished; 2 worker(s), 4/4 verified, 0 remaining, 0 blocked. Ada 2/2 ok; Bo 2/2 ok;";
+        String leader = CrewText.line(true, "Ada", List.of("Bo"), team);
+        assertTrue(leader.contains("Last team plan: finished"), leader);
+        assertTrue(leader.contains("Ada 2/2 ok"), leader);
+
+        String member = CrewText.line(false, "Ada", List.of("Bo"), team);
+        assertFalse(member.contains("Last team plan"), "a member never sees the team result: " + member);
+        assertEquals(CrewText.line(false, "Ada", List.of("Bo")), member);
+        assertTrue(
+                CrewText.line(true, "Ada", List.of("Bo"), "x".repeat(900)).length() < "Crew:".length() + 1000,
+                "the summary is bounded");
     }
 
     @Test

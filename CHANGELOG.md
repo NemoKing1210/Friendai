@@ -33,6 +33,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - An oversized answer to a teammate's question gets one chance to be shortened instead of ending the exchange silently; a reply that stays invalid ends quietly within the bounded retry.
 - Companions can read the instruction-skill authoring checklist and list their skills again; a refused skill change now names the field or limit that failed instead of one generic error.
 - Companions no longer mention planners, plans, queues, jobs, replans or repairs in what they tell you: routine automatic repairs stay quiet, internal notes are never quoted, and a reply that slips into that wording keeps only its plain sentences.
+- The crew leader now keeps the last team result in mind (workers, verified counts and anything still blocked), so asking how the team work went is answered from the real receipts without an extra lookup.
 
 ## [0.254.0] - 2026-12-18
 

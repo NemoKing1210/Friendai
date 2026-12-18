@@ -12,6 +12,8 @@ import java.util.List;
 public final class CrewText {
     /** How many companion names one line lists; the roster itself is bounded well above this. */
     public static final int MAX_NAMES = 8;
+    /** How many characters of a team result summary may enter the prompt. */
+    public static final int MAX_TEAM_CHARS = 400;
 
     private CrewText() {}
 
@@ -23,6 +25,29 @@ public final class CrewText {
      * @param others the other companions of the same owner, in creation order
      */
     public static String line(boolean selfLeads, String leaderName, List<String> others) {
+        return line(selfLeads, leaderName, others, "");
+    }
+
+    /**
+     * The crew line plus, for the leader only, a bounded summary of the active or most recent team result. A member
+     * never receives another body's team summary.
+     */
+    public static String line(boolean selfLeads, String leaderName, List<String> others, String teamSummary) {
+        String base = baseLine(selfLeads, leaderName, others);
+        if (!selfLeads) {
+            return base;
+        }
+        String team = clean(teamSummary);
+        if (team.isEmpty()) {
+            return base;
+        }
+        if (team.length() > MAX_TEAM_CHARS) {
+            team = team.substring(0, MAX_TEAM_CHARS - 1) + "…";
+        }
+        return base + " " + team;
+    }
+
+    private static String baseLine(boolean selfLeads, String leaderName, List<String> others) {
         List<String> names = bounded(others);
         if (selfLeads) {
             return (names.isEmpty()
