@@ -79,6 +79,7 @@ public class CraftingTests {
     private static final int PIT_DECK = 288;
     private static final int CANOPY_DECK = -24;
     private static final int UNREACHABLE_DECK = 310;
+    private static final int TRIM_DECK = -48;
 
     /**
      * Station scenes live on separate stone decks away from the shared test grid, each at its own height, so no
@@ -272,8 +273,11 @@ public class CraftingTests {
     public void indexSkipsSpecialAndTrims(GameTestHelper h) {
         List<Recipe> rockets = producing(h, "minecraft:firework_rocket");
         h.assertTrue(
-                rockets.stream().noneMatch(recipe -> "minecraft:firework_rocket".equals(recipe.id())),
-                "the special firework rocket recipe must be skipped: " + rockets);
+                rockets.stream()
+                        .anyMatch(recipe -> "minecraft:firework_rocket".equals(recipe.id())
+                                && recipe.outputCount() == 3
+                                && recipe.station() == Station.INVENTORY),
+                "the plain firework rocket shape is indexed: " + rockets);
         h.assertTrue(
                 producing(h, "minecraft:firework_star").isEmpty(),
                 "special firework star recipes must be skipped: " + producing(h, "minecraft:firework_star"));
@@ -284,8 +288,8 @@ public class CraftingTests {
         h.assertTrue(
                 RecipeIndex.of(h.getLevel())
                         .holder("minecraft:sentry_armor_trim_smithing_template_smithing_trim")
-                        .isEmpty(),
-                "the sentry armor trim recipe must not be indexed");
+                        .isPresent(),
+                "the sentry armor trim recipe is indexed by its inputs for smithing trims");
         h.assertTrue(
                 producing(h, "minecraft:leather_boots").stream()
                         .noneMatch(recipe -> recipe.station() == Station.SMITHING_TABLE),
@@ -359,6 +363,49 @@ public class CraftingTests {
             h.assertValueEqual("crafted 4 minecraft:cherry_planks", result.summary, "summary");
             h.assertValueEqual(0, c.inventory().countItem(Items.CHERRY_LOG), "logs left");
             h.assertValueEqual(4, c.inventory().countItem(Items.CHERRY_PLANKS), "planks");
+        });
+    }
+
+    @GameTest(maxTicks = 300)
+    public void craftsPlainFireworkRocketsWithFlightDuration(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.PAPER, 2));
+        c.inventory().addItem(new ItemStack(Items.GUNPOWDER, 2));
+        Result result = new Result();
+        ExecutionCoordinator runner = craft(c, result, "minecraft:firework_rocket", 6);
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertValueEqual(6, c.inventory().countItem(Items.FIREWORK_ROCKET), "six rockets");
+            h.assertValueEqual(0, c.inventory().countItem(Items.PAPER), "each paper consumed once");
+            h.assertValueEqual(0, c.inventory().countItem(Items.GUNPOWDER), "each gunpowder consumed once");
+            for (int slot = 0; slot < c.inventory().getContainerSize(); slot++) {
+                ItemStack stack = c.inventory().getItem(slot);
+                if (!stack.isEmpty()) {
+                    h.assertTrue(stack.is(Items.FIREWORK_ROCKET), "unexpected item " + stack);
+                    var fireworks = stack.get(net.minecraft.core.component.DataComponents.FIREWORKS);
+                    h.assertTrue(fireworks != null, "the rocket carries its fireworks component");
+                    h.assertValueEqual(1, fireworks.flightDuration(), "plain rocket flight duration");
+                }
+            }
+        });
+    }
+
+    @GameTest(maxTicks = 200)
+    public void aRocketWithoutGunpowderIsRefusedByName(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.PAPER, 1));
+        Result result = new Result();
+        ExecutionCoordinator runner = craft(c, result, "minecraft:firework_rocket", 3);
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.FAILED, "incomplete selection must fail: " + result.summary);
+            h.assertTrue(
+                    result.summary != null && result.summary.contains("gunpowder"),
+                    "the refusal names the missing ingredient: " + result.summary);
+            h.assertValueEqual(1, c.inventory().countItem(Items.PAPER), "the paper stays untouched");
         });
     }
 
@@ -867,6 +914,52 @@ public class CraftingTests {
             h.assertValueEqual(0, c.inventory().countItem(Items.NETHERITE_INGOT), "netherite ingots left");
             ItemStack upgraded = find(c, Items.NETHERITE_SWORD);
             h.assertValueEqual(3, upgraded.getEnchantments().getLevel(sharpness), "sharpness on the upgraded sword");
+            h.assertTrue(result.summary.contains("used the smithing table at "), "summary was " + result.summary);
+        });
+    }
+
+    @GameTest(maxTicks = 1200)
+    public void smithingTrimKeepsEnchantmentAndWear(GameTestHelper h) {
+        deck(h, 16, TRIM_DECK);
+        h.setBlock(8, TRIM_DECK + 1, 2, Blocks.SMITHING_TABLE);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, TRIM_DECK + 1, 2);
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, c, h.absolutePos(new BlockPos(8, TRIM_DECK + 1, 2))),
+                "smithing table should be visible");
+        Holder<Enchantment> protection = h.getLevel()
+                .registryAccess()
+                .lookupOrThrow(Registries.ENCHANTMENT)
+                .getOrThrow(Enchantments.PROTECTION);
+        ItemStack chestplate = new ItemStack(Items.DIAMOND_CHESTPLATE);
+        chestplate.enchant(protection, 2);
+        chestplate.setDamageValue(120);
+        // Hold the armor in the main hand so the companion's combat tick cannot auto-equip it before the trim.
+        c.setItemInHand(InteractionHand.MAIN_HAND, chestplate);
+        c.inventory().addItem(new ItemStack(Items.SENTRY_ARMOR_TRIM_SMITHING_TEMPLATE));
+        c.inventory().addItem(new ItemStack(Items.IRON_INGOT));
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 300, () -> false);
+        runner.setEventSink(result);
+        runner.start(
+                new CraftTask(
+                        "minecraft:diamond_chestplate",
+                        1,
+                        StationPolicy.AUTO,
+                        "minecraft:sentry_armor_trim_smithing_template",
+                        "minecraft:iron_ingot"),
+                "craft_item");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertValueEqual(1, c.inventory().countItem(Items.DIAMOND_CHESTPLATE), "trimmed chestplate");
+            h.assertValueEqual(0, c.inventory().countItem(Items.SENTRY_ARMOR_TRIM_SMITHING_TEMPLATE), "template used");
+            h.assertValueEqual(0, c.inventory().countItem(Items.IRON_INGOT), "material used");
+            ItemStack trimmed = find(c, Items.DIAMOND_CHESTPLATE);
+            h.assertTrue(
+                    trimmed.get(net.minecraft.core.component.DataComponents.TRIM) != null,
+                    "the trimmed chestplate carries its trim component");
+            h.assertValueEqual(2, trimmed.getEnchantments().getLevel(protection), "enchantment kept");
+            h.assertValueEqual(120, trimmed.getDamageValue(), "wear kept");
             h.assertTrue(result.summary.contains("used the smithing table at "), "summary was " + result.summary);
         });
     }

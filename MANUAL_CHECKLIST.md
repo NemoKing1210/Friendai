@@ -446,6 +446,8 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] With a wild horse and one saddle carried, ask the companion to tame the horse for you: it approaches, tames the horse for you rather than itself, equips the saddle, and another owner's or occupied horse is left untouched.
 
+- [ ] Carry paper and gunpowder and ask for firework rockets: plains rockets come out with flight duration 1 and each stack is consumed once; with only paper the companion names gunpowder as missing. Apply a sentry armor trim to an enchanted, damaged chestplate at a smithing table: the trim component is added while enchantment and wear remain.
+
 ## Fire
 
 - [ ] "Put that fire out": the companion walks over, pours a bucket, the fire goes out, the bucket comes back and no water is left behind.

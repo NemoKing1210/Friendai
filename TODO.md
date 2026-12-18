@@ -342,7 +342,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** Every advertised vanilla family identifies a real test or a labeled gap. Representative variants use the same data-driven adapter. The matrix distinguishes the main survival run from breadth milestones and from datapack-specific behavior.
 
-- [ ] **270. Craft input-dependent vanilla recipes.**
+- [x] **270. Craft input-dependent vanilla recipes.**
 
   **Problem and entry points.** `src/main/java/dev/friendai/features/crafting/minecraft/RecipeIndex.java:110` indexes static recipe forms. `src/gametest/java/dev/friendai/test/CraftingTests.java:272` explicitly expects vanilla firework rockets and other special recipes to be skipped. `src/main/java/dev/friendai/features/crafting/minecraft/task/CraftTask.java` commits the live recipe result and item changes.
 

@@ -46,6 +46,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.FireworkRocketRecipe;
 import net.minecraft.world.item.crafting.PlacementInfo;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.ShapedRecipe;
@@ -81,6 +82,8 @@ public final class CraftTask implements Task {
     }
 
     private RecipeIndex index;
+    private final String trimTemplate;
+    private final String trimMaterial;
     private CraftPlan plan;
     private String failure;
     /** How many of the target the companion already carried when there was nothing left to craft. */
@@ -112,6 +115,11 @@ public final class CraftTask implements Task {
     private DropSettle settle;
 
     public CraftTask(String item, int count, StationPolicy policy) {
+        this(item, count, policy, "", "");
+    }
+
+    /** A craft with an optional smithing trim: template and material item ids, both empty for an ordinary craft. */
+    public CraftTask(String item, int count, StationPolicy policy, String trimTemplate, String trimMaterial) {
         if (item == null || item.isBlank()) {
             throw new IllegalArgumentException("craft target must not be empty");
         }
@@ -122,6 +130,15 @@ public final class CraftTask implements Task {
         this.item = id == null ? item.strip() : id.toString();
         this.count = count;
         this.policy = policy == null ? StationPolicy.AUTO : policy;
+        this.trimTemplate = normalizeId(trimTemplate);
+        this.trimMaterial = normalizeId(trimMaterial);
+    }
+
+    private static String normalizeId(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String text = raw.strip();
+        Identifier id = Identifier.tryParse(text);
+        return id == null ? text : id.toString();
     }
 
     @Override
@@ -133,6 +150,15 @@ public final class CraftTask implements Task {
     public void start(TaskContext c) {
         try {
             index = RecipeIndex.of(c.level());
+            if (!trimTemplate.isEmpty() || !trimMaterial.isEmpty()) {
+                if (!startTrim(c, index)) return;
+                Map<String, Integer> items = inventoryMap(c.companion());
+                c.decision(
+                        dev.friendai.foundation.diagnostics.LogEvents.CRAFT_DECISION,
+                        "plan_ready",
+                        craftDecisionFacts(plan, items.getOrDefault(item, 0)));
+                return;
+            }
             if (index.producing(item).stream()
                     .noneMatch(recipe -> !recipe.station().isCooking())) {
                 failure = item + " has no crafting, stonecutter or smithing recipe";
@@ -158,6 +184,37 @@ public final class CraftTask implements Task {
         } catch (RuntimeException e) {
             failure = "can't craft " + count + " " + item;
         }
+    }
+
+    /** Prepares one smithing trim plan from the actual template, base and material, or records a refusal. */
+    private boolean startTrim(TaskContext c, RecipeIndex current) {
+        if (trimTemplate.isEmpty() || trimMaterial.isEmpty()) {
+            failure = "a smithing trim needs both trim_template and trim_material";
+            return false;
+        }
+        var recipe = current.trimRecipe(item, trimTemplate, trimMaterial).orElse(null);
+        if (recipe == null) {
+            failure =
+                    "no smithing trim with template " + trimTemplate + " and material " + trimMaterial + " for " + item;
+            return false;
+        }
+        Map<String, Integer> held = inventoryMap(c.companion());
+        Map<String, Integer> missing = new java.util.LinkedHashMap<>();
+        for (var ingredient : recipe.ingredients()) {
+            int have = 0;
+            for (String accepted : ingredient.items()) {
+                have += held.getOrDefault(accepted, 0);
+            }
+            if (have < count) {
+                missing.put(ingredient.label(), count - have);
+            }
+        }
+        if (!missing.isEmpty()) {
+            failure = "can't craft " + count + " " + item + "; " + CraftText.missingText(missing);
+            return false;
+        }
+        plan = new CraftPlan(List.of(new CraftStep(recipe, count)), Map.of(), Set.of(Station.SMITHING_TABLE), Set.of());
+        return true;
     }
 
     private java.util.Map<String, String> craftDecisionFacts(CraftPlan plan, int held) {
@@ -692,6 +749,9 @@ public final class CraftTask implements Task {
         if (holder.isEmpty() || !(holder.get().value() instanceof CraftingRecipe recipe)) {
             return false;
         }
+        if (recipe instanceof FireworkRocketRecipe firework) {
+            return fireworkOnce(c, firework);
+        }
         CompanionEntity companion = c.companion();
         SimpleContainer inventory = companion.inventory();
 
@@ -749,6 +809,26 @@ public final class CraftTask implements Task {
                 InventoryOps.insertOrDrop(companion, stack);
             }
         }
+        return true;
+    }
+
+    /** One plain firework rocket craft: one carried paper and one gunpowder produce three rockets with flight 1. */
+    private static boolean fireworkOnce(TaskContext c, FireworkRocketRecipe recipe) {
+        CompanionEntity companion = c.companion();
+        int[] taken = new int[companion.inventory().getContainerSize() + 1];
+        var paperIngredient = net.minecraft.world.item.crafting.Ingredient.of(net.minecraft.world.item.Items.PAPER);
+        var gunpowderIngredient =
+                net.minecraft.world.item.crafting.Ingredient.of(net.minecraft.world.item.Items.GUNPOWDER);
+        ItemStack paper = takeConcrete(companion, paperIngredient, taken);
+        if (paper.isEmpty()) return false;
+        ItemStack gunpowder = takeConcrete(companion, gunpowderIngredient, taken);
+        if (gunpowder.isEmpty()) return false;
+        CraftingInput input = CraftingInput.of(2, 1, List.of(paper, gunpowder));
+        if (!recipe.matches(input, c.level())) return false;
+        ItemStack result = recipe.assemble(input);
+        if (result.isEmpty()) return false;
+        consume(companion, taken);
+        InventoryOps.insertOrDrop(companion, result);
         return true;
     }
 

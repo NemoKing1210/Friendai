@@ -46,6 +46,12 @@ public final class CraftingTools implements FeatureToolContributor {
                         SchemaBuilder.object()
                                 .string("item", "Item id like minecraft:stick; tags are not accepted")
                                 .integer("count", "How many to craft; ones already carried do not count", 1, 64)
+                                .string(
+                                        "trim_template",
+                                        "Optional smithing armor trim template item id; needs trim_material and an armor item")
+                                .string(
+                                        "trim_material",
+                                        "Optional smithing trim material item id, like minecraft:iron_ingot; needs trim_template")
                                 .enumeration(
                                         "station",
                                         "What to do with a station the companion places itself",
@@ -56,7 +62,19 @@ public final class CraftingTools implements FeatureToolContributor {
                         (c, a) -> {
                             String item = itemId(a.get("item").getAsString());
                             int count = a.get("count").getAsInt();
-                            return new CraftTask(item, count, policy(a));
+                            String trimTemplate = a.has("trim_template")
+                                            && !a.get("trim_template").isJsonNull()
+                                    ? a.get("trim_template").getAsString()
+                                    : "";
+                            String trimMaterial = a.has("trim_material")
+                                            && !a.get("trim_material").isJsonNull()
+                                    ? a.get("trim_material").getAsString()
+                                    : "";
+                            if (trimTemplate.isBlank() != trimMaterial.isBlank()) {
+                                throw new IllegalArgumentException(
+                                        "give both trim_template and trim_material, or neither");
+                            }
+                            return new CraftTask(item, count, policy(a), trimTemplate, trimMaterial);
                         },
                         true,
                         TaskToolDefinition.QueueTraits.DEFAULT,

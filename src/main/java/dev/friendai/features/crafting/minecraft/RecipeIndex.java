@@ -24,12 +24,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
 import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.FireworkRocketRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
+import net.minecraft.world.item.crafting.SmithingTrimRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.item.crafting.display.RecipeDisplay;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
@@ -47,14 +49,17 @@ public final class RecipeIndex implements RecipeBook {
     private final Map<String, List<Recipe>> byOutput;
     private final Map<String, List<Recipe>> cookingByInput;
     private final Map<String, RecipeHolder<?>> holders;
+    private final Map<String, List<Ingredient>> trimIngredients;
 
     private RecipeIndex(
             Map<String, List<Recipe>> byOutput,
             Map<String, List<Recipe>> cookingByInput,
-            Map<String, RecipeHolder<?>> holders) {
+            Map<String, RecipeHolder<?>> holders,
+            Map<String, List<Ingredient>> trimIngredients) {
         this.byOutput = byOutput;
         this.cookingByInput = cookingByInput;
         this.holders = holders;
+        this.trimIngredients = trimIngredients;
     }
 
     /** The index for the level's current recipe manager, built once per manager. */
@@ -72,6 +77,24 @@ public final class RecipeIndex implements RecipeBook {
     @Override
     public List<Recipe> producing(String item) {
         return byOutput.getOrDefault(item, List.of());
+    }
+
+    /**
+     * One smithing trim recipe that applies this template and material to this base item, or empty. A trim keeps the
+     * base stack and changes its trim component, so it is selected by the three actual inputs rather than by output.
+     */
+    public Optional<Recipe> trimRecipe(String baseItem, String templateItem, String materialItem) {
+        if (baseItem == null || templateItem == null || materialItem == null) return Optional.empty();
+        for (var entry : trimIngredients.entrySet()) {
+            List<Ingredient> ingredients = entry.getValue();
+            if (ingredients.get(0).items().contains(templateItem)
+                    && ingredients.get(1).items().contains(baseItem)
+                    && ingredients.get(2).items().contains(materialItem)) {
+                return Optional.of(
+                        new Recipe(entry.getKey(), baseItem, 1, ingredients, List.of(), Station.SMITHING_TABLE, 0));
+            }
+        }
+        return Optional.empty();
     }
 
     /** Cooking recipes whose ingredient accepts this item, in furnace, blast furnace, smoker, campfire order. */
@@ -106,6 +129,7 @@ public final class RecipeIndex implements RecipeBook {
         Map<String, List<Recipe>> byOutput = new LinkedHashMap<>();
         Map<String, List<Recipe>> cookingByInput = new LinkedHashMap<>();
         Map<String, RecipeHolder<?>> holders = new LinkedHashMap<>();
+        Map<String, List<Ingredient>> trimIngredients = new LinkedHashMap<>();
 
         for (RecipeHolder<?> holder : sorted) {
             if (holder.value() instanceof ShapedRecipe shaped) {
@@ -127,6 +151,34 @@ public final class RecipeIndex implements RecipeBook {
             }
         }
         for (RecipeHolder<?> holder : sorted) {
+            if (holder.value() instanceof FireworkRocketRecipe && "minecraft:firework_rocket".equals(pureId(holder))) {
+                // The plain rocket is the one component-free shape of the special fireworks recipe: one paper and
+                // one gunpowder per craft give three rockets with flight duration 1. Dyes and stars stay custom.
+                String id = pureId(holder);
+                Recipe recipe = new Recipe(
+                        id,
+                        "minecraft:firework_rocket",
+                        3,
+                        List.of(Ingredient.of("minecraft:paper"), Ingredient.of("minecraft:gunpowder")),
+                        List.of(),
+                        Station.INVENTORY,
+                        0);
+                byOutput.computeIfAbsent(recipe.output(), key -> new ArrayList<>())
+                        .add(recipe);
+                holders.put(id, holder);
+            }
+        }
+        for (RecipeHolder<?> holder : sorted) {
+            if (holder.value() instanceof SmithingTrimRecipe) {
+                List<Ingredient> ingredients = ingredients(holder);
+                if (ingredients != null && ingredients.size() == 3) {
+                    String id = pureId(holder);
+                    trimIngredients.put(id, ingredients);
+                    holders.put(id, holder);
+                }
+            }
+        }
+        for (RecipeHolder<?> holder : sorted) {
             if (holder.value() instanceof AbstractCookingRecipe cooking) {
                 Station station = cookingStation(cooking.getType());
                 if (station != null) {
@@ -139,7 +191,8 @@ public final class RecipeIndex implements RecipeBook {
         byOutput.forEach((output, recipes) -> frozen.put(output, List.copyOf(recipes)));
         Map<String, List<Recipe>> frozenCooking = new LinkedHashMap<>();
         cookingByInput.forEach((input, recipes) -> frozenCooking.put(input, List.copyOf(recipes)));
-        return new RecipeIndex(Map.copyOf(frozen), Map.copyOf(frozenCooking), Map.copyOf(holders));
+        return new RecipeIndex(
+                Map.copyOf(frozen), Map.copyOf(frozenCooking), Map.copyOf(holders), Map.copyOf(trimIngredients));
     }
 
     /** The station a cooking recipe type runs on, or null for a type this mod does not cook with. */
@@ -224,6 +277,18 @@ public final class RecipeIndex implements RecipeBook {
                 if (ingredient == null) {
                     return null;
                 }
+                ingredients.add(ingredient);
+            }
+            return ingredients;
+        }
+        if (holder.value() instanceof SmithingTrimRecipe trim) {
+            List<Ingredient> ingredients = new ArrayList<>(3);
+            for (net.minecraft.world.item.crafting.Ingredient slot : List.of(
+                    trim.templateIngredient().orElseThrow(),
+                    trim.baseIngredient(),
+                    trim.additionIngredient().orElseThrow())) {
+                Ingredient ingredient = ingredient(slot);
+                if (ingredient == null) return null;
                 ingredients.add(ingredient);
             }
             return ingredients;
