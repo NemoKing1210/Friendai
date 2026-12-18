@@ -1155,13 +1155,11 @@ public class PlannerTests {
     }
 
     /**
-     * A plan that stopped mid-tree for a decision is never rewritten behind its interpreter cursor. The planner is not
-     * consulted at all for it: a proposal could not be applied, so the consultation would only spend a provider call,
-     * and the plan stays where the owner can decide. The goal keeps the plan it linked, and the blocked report still
-     * reaches the model turn.
+     * A failed current step of a started flat plan is repaired in place: the planner is consulted once for that plan,
+     * the failed action is replaced, and the step that follows it keeps its place and runs.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
-    public void recovery_replan_leaves_a_started_plan_for_the_owners_decision(GameTestHelper h) {
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void recovery_replan_repairs_a_failed_step_and_keeps_the_next(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
         var server = h.getLevel().getServer();
@@ -1189,29 +1187,104 @@ public class PlannerTests {
                 state.goals().board(player.getUUID()).primary().orElseThrow().planId();
         h.assertTrue(firstPlan != 0, "linked to the goal");
         h.succeedWhen(() -> {
-            h.assertTrue(asked.get() == 0, "the unrepairable plan never reaches the planner, asked=" + asked.get());
-            h.assertTrue(captured.get() == null, "no input was built for it");
+            h.assertTrue(asked.get() == 1, "exactly one planner call, asked=" + asked.get());
+            var input = captured.get();
+            h.assertTrue(input != null, "the planner received an input");
             h.assertTrue(
-                    seen.stream().anyMatch(line -> line.contains("plan #" + firstPlan + " needs a decision")),
-                    "the blocked plan is still reported to the model: " + seen);
-            var goal = state.goals().board(player.getUUID()).primary().orElseThrow();
+                    input.targetPlanId() == firstPlan,
+                    "the input keeps the plan it repairs: " + input.targetPlanId() + " first=" + firstPlan);
+            h.assertFalse(input.targetFingerprint().isBlank(), "the stale-check fingerprint survives attachment");
             h.assertTrue(
-                    goal.planId() == firstPlan,
-                    "the goal keeps the plan it linked, got planId=" + goal.planId() + " first=" + firstPlan);
+                    input.shape() == dev.friendai.agent.plan.PlanShape.ACTIONS,
+                    "the started plan is repaired through a flat replacement: " + input.shape());
+            h.assertTrue(
+                    dev.friendai.agent.plan.PlannerPrompt.system(input).contains("flat steps array"),
+                    "the planner prompt states the shape it must answer in");
             var queue = c.executionCoordinator().queue();
-            h.assertTrue(queue.plans().size() == 1, "no replacement plan was queued beside it");
-            var plan = queue.plan(firstPlan).orElse(null);
+            var remaining = queue.jobsOfPlan(firstPlan);
             h.assertTrue(
-                    plan != null
-                            && queue.planStatus(firstPlan) == dev.friendai.execution.queue.PlanStatus.NEEDS_DECISION,
-                    "the plan still waits for the owner: " + plan);
+                    remaining.stream().noneMatch(job -> job.tool().equals("craft_item")),
+                    "the failed step was replaced: " + remaining);
+            var archived = queue.archives().stream()
+                    .filter(a -> a.id() == firstPlan)
+                    .findFirst()
+                    .orElse(null);
+            h.assertTrue(archived != null, "the repaired plan finished");
+            h.assertTrue(archived.success(), "the repaired plan ran to completion: " + archived);
+            h.assertValueEqual(archived.stepCount(), 2, "both steps ran: the replacement and the preserved second");
+            var goal = state.goals().board(player.getUUID()).primary().orElse(null);
             h.assertTrue(
-                    plan != null
-                            && plan.cursor() != null
-                            && plan.cursor().pendingAction() != null
-                            && plan.cursor().pendingAction().tool().equals("craft_item")
-                            && plan.definition().nodes().size() == 2,
-                    "the plan keeps its steps and its place in them: " + plan);
+                    goal == null || goal.replans() <= 1,
+                    "the replan is spent at most once: " + (goal == null ? "none" : goal.replans()));
+        });
+    }
+
+    /**
+     * A failed step of a started plan can be replaced by hand with object-style arguments, and the remaining step
+     * still runs after the replacement.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void a_started_plan_replaces_its_failed_step_with_object_args(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        CompanionSessions brains = state.sessions();
+        brains.setPlannerOverride(
+                player.getUUID(),
+                input -> CompletableFuture.failedFuture(new IllegalStateException("planner is down")));
+        brains.setGatewayOverride(
+                player.getUUID(),
+                (system, messages, tools) -> CompletableFuture.completedFuture(
+                        new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        CompanionEntity c = CompanionManager.get(server).summon(player);
+        brains.post(player.getUUID(), new BrainEvent.WorldNotice("ready"));
+        Caller owner = new Caller(player.getUUID(), "Steve", AccessLevel.OWNER);
+        h.assertFalse(
+                call(c, owner, "queue_add", FAILING_PLAN_WITH_A_STEP_LEFT).error(), "structured two-step plan queued");
+        var queue = c.executionCoordinator().queue();
+        long[] planId = {0};
+        java.util.Set<Long> jumpJobs = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+        boolean[] replaced = {false};
+        h.succeedWhen(() -> {
+            if (planId[0] == 0) {
+                var plan = queue.plans().stream().findFirst().orElse(null);
+                h.assertTrue(plan != null, "the plan exists");
+                planId[0] = plan.id();
+            }
+            queue.jobsOfPlan(planId[0]).stream()
+                    .filter(job -> job.tool().equals("jump"))
+                    .forEach(job -> jumpJobs.add(job.id()));
+            if (!replaced[0]) {
+                var failed = queue.jobsOfPlan(planId[0]).stream()
+                        .filter(job -> job.state() == dev.friendai.execution.queue.JobState.FAILED)
+                        .findFirst()
+                        .orElse(null);
+                h.assertTrue(failed != null, "the first step failed and waits for repair");
+                JsonObject edit = JsonParser.parseString("{\"action\":\"replace\",\"job\":" + failed.id()
+                                + ",\"steps\":[{\"tool\":\"jump\",\"args\":{}}]}")
+                        .getAsJsonObject();
+                ToolResult result = call(c, owner, "queue_edit", edit.toString());
+                h.assertFalse(result.error(), "object args are accepted by the replacement: " + result.content());
+                h.assertValueEqual(queue.job(failed.id()).isPresent(), false, "the failed job was replaced");
+                var patched = queue.plan(planId[0]).orElse(null);
+                h.assertTrue(
+                        patched != null
+                                && patched.definition().nodes().size() == 2
+                                && patched.definition().nodes().get(1)
+                                        instanceof dev.friendai.execution.queue.PlanNode.Action next
+                                && next.step().tool().equals("jump"),
+                        "the second step stays in the plan: " + patched);
+                replaced[0] = true;
+                return;
+            }
+            h.assertValueEqual(jumpJobs.size(), 2, "both the replacement and the preserved step ran");
+            var archived = queue.archives().stream()
+                    .filter(a -> a.id() == planId[0])
+                    .findFirst()
+                    .orElse(null);
+            h.assertTrue(archived != null && archived.success(), "the repaired plan completed: " + archived);
+            h.assertValueEqual(archived.stepCount(), 2, "two steps ran");
         });
     }
 

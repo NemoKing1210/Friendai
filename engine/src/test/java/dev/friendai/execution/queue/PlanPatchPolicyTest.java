@@ -1,5 +1,7 @@
 package dev.friendai.execution.queue;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
@@ -9,6 +11,44 @@ import org.junit.jupiter.api.Test;
 class PlanPatchPolicyTest {
     private static QueuedStep step() {
         return new QueuedStep("wait", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of());
+    }
+
+    private static QueuedStep step(String tool) {
+        return new QueuedStep(tool, new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of());
+    }
+
+    private static GuardFacts facts() {
+        return new GuardFacts() {
+            @Override
+            public int countItems(String idOrTag) {
+                return 0;
+            }
+
+            @Override
+            public int emptySlots() {
+                return 0;
+            }
+
+            @Override
+            public float healthFraction() {
+                return 1;
+            }
+
+            @Override
+            public int ownerDistance() {
+                return 0;
+            }
+
+            @Override
+            public int countBlocks(String idOrTag, int radius) {
+                return 0;
+            }
+
+            @Override
+            public String dimension() {
+                return "minecraft:overworld";
+            }
+        };
     }
 
     @Test
@@ -43,6 +83,99 @@ class PlanPatchPolicyTest {
         assertTrue(
                 queue.jobsOfPlan(plan).stream().anyMatch(j -> j.state() == JobState.PENDING),
                 "the replacement must be pending");
+    }
+
+    @Test
+    void aStartedStructuredFlatPlanRepairsItsFailedActionAndKeepsTheRest() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        PlanDefinition definition =
+                new PlanDefinition(List.of(new PlanNode.Action(step("craft_item")), new PlanNode.Action(step("jump"))));
+        long plan = queue.addStructuredPlan("p", definition, PlanOptions.DEFAULT);
+        PlanInterpreter.Transition emitted = PlanInterpreter.advance(
+                definition, queue.plan(plan).orElseThrow().cursor(), facts(), new PlanInterpreter.ActionResult.None());
+        PlanInterpreter.Event.EmitAction emit =
+                assertInstanceOf(PlanInterpreter.Event.EmitAction.class, emitted.event());
+        queue.updatePlanCursor(plan, emitted.cursor());
+        Job failed = queue.addJob(plan, emit.step());
+        queue.updatePlanCursor(plan, queue.plan(plan).orElseThrow().cursor().withPendingJob(failed.id()));
+        queue.fail(failed.id(), "no route");
+
+        assertTrue(PlanPatchPolicy.replaceableStartedAction(queue.plan(plan).orElseThrow(), failed));
+        assertTrue(
+                PlanPatchPolicy.reject(queue, failed.id()).isEmpty(),
+                "the failed current action of a started flat plan is repairable");
+        assertTrue(
+                PlanPatchPolicy.repairTarget(queue, plan)
+                        .map(target -> target.id() == failed.id())
+                        .orElse(false),
+                "a repair targets the failed step");
+        assertTrue(PlanPatchPolicy.rejectPlan(queue, plan).isEmpty(), "its preflight agrees");
+
+        var replaced = queue.replace(failed.id(), List.of(step("go_to"), step("go_to")));
+        assertTrue(replaced.ok(), replaced.text());
+        assertTrue(queue.job(failed.id()).isEmpty(), "the failed job is replaced");
+        PlanRecord patched = queue.plan(plan).orElseThrow();
+        assertEquals(3, patched.definition().nodes().size(), "two actions replace one failed action and keep the rest");
+        assertTrue(patched.cursor().pendingActionPath().isEmpty()
+                && patched.cursor().pendingJobId() == 0);
+        assertEquals(
+                0,
+                patched.cursor().stack().getLast().nextIndex(),
+                "the interpreter resumes at the first replacement action");
+
+        PlanInterpreter.Transition firstReplacement = PlanInterpreter.advance(
+                patched.definition(), patched.cursor(), facts(), new PlanInterpreter.ActionResult.None());
+        var firstEmit = assertInstanceOf(PlanInterpreter.Event.EmitAction.class, firstReplacement.event());
+        assertEquals("go_to", firstEmit.step().tool());
+        queue.updatePlanCursor(plan, firstReplacement.cursor());
+        Job firstNew = queue.addJob(plan, firstEmit.step());
+        queue.updatePlanCursor(plan, queue.plan(plan).orElseThrow().cursor().withPendingJob(firstNew.id()));
+        queue.finish(firstNew.id(), "ok");
+
+        PlanInterpreter.Transition secondReplacement = PlanInterpreter.advance(
+                patched.definition(),
+                queue.plan(plan).orElseThrow().cursor(),
+                facts(),
+                new PlanInterpreter.ActionResult.Succeeded());
+        var secondEmit = assertInstanceOf(PlanInterpreter.Event.EmitAction.class, secondReplacement.event());
+        assertEquals("go_to", secondEmit.step().tool());
+        queue.updatePlanCursor(plan, secondReplacement.cursor());
+        Job secondNew = queue.addJob(plan, secondEmit.step());
+        queue.updatePlanCursor(plan, queue.plan(plan).orElseThrow().cursor().withPendingJob(secondNew.id()));
+        queue.finish(secondNew.id(), "ok");
+
+        PlanInterpreter.Transition remaining = PlanInterpreter.advance(
+                patched.definition(),
+                queue.plan(plan).orElseThrow().cursor(),
+                facts(),
+                new PlanInterpreter.ActionResult.Succeeded());
+        assertEquals(
+                "jump",
+                assertInstanceOf(PlanInterpreter.Event.EmitAction.class, remaining.event())
+                        .step()
+                        .tool(),
+                "the original second step is preserved");
+    }
+
+    @Test
+    void aFlatFailedStepIsReplacedWithoutLosingItsPendingSibling() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long plan = queue.addPlan("p", List.of(step("craft_item"), step("jump")), PlanOptions.DEFAULT)
+                .planId();
+        Job failed = queue.jobsOfPlan(plan).getFirst();
+        Job sibling = queue.jobsOfPlan(plan).get(1);
+        queue.fail(failed.id(), "no route");
+
+        assertTrue(PlanPatchPolicy.reject(queue, failed.id()).isEmpty());
+        var replaced = queue.replace(failed.id(), List.of(step("go_to")));
+        assertTrue(replaced.ok(), replaced.text());
+        assertEquals(
+                JobState.PENDING, queue.job(sibling.id()).orElseThrow().state(), "the pending sibling stays queued");
+        assertEquals(2, queue.jobsOfPlan(plan).size(), "one job replaced the failed one beside the sibling");
+        assertTrue(
+                queue.jobsOfPlan(plan).stream()
+                        .anyMatch(job -> job.tool().equals("go_to") && job.state() == JobState.PENDING),
+                "the replacement runs in the same plan");
     }
 
     @Test

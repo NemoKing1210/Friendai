@@ -64,8 +64,14 @@ class ArgValidatorTest {
                  "note":{"oneOf":[{"type":"string"},{"type":"null"}]}},"required":["note"]}
                 """);
         assertEquals(
-                List.of("'value' must match one supported shape"),
+                List.of("'value' matches more than one supported shape"),
                 ArgValidator.validate(contract, args("{\"value\":1,\"note\":null}")));
+        JsonObject union = args("{\"type\":\"object\",\"properties\":{\"args\":{\"oneOf\":"
+                + "[{\"type\":\"object\"},{\"type\":\"string\"}]}}}");
+        assertTrue(ArgValidator.validate(union, args("{\"args\":{\"x\":1}}")).isEmpty());
+        assertTrue(ArgValidator.validate(union, args("{\"args\":\"{}\"}")).isEmpty());
+        assertEquals(
+                List.of("'args' must be an object or a string"), ArgValidator.validate(union, args("{\"args\":5}")));
         assertTrue(ArgValidator.validate(contract, args("{\"value\":1.5,\"note\":null}"))
                 .isEmpty());
         assertTrue(ArgValidator.validate(contract, args("{\"value\":1.5,\"note\":1}"))
@@ -152,21 +158,21 @@ class ArgValidatorTest {
                 PLAN, args("{\"steps\":[{\"tool\":\"go_to\"},{\"tool\":\"fly\"},{\"args\":\"{}\"}]}"));
         assertEquals(
                 List.of(
-                        "'steps[2].tool' must be one of [go_to, drop_items]",
-                        "missing required argument 'steps[3].tool'"),
+                        "'steps[1].tool' must be one of [go_to, drop_items]",
+                        "missing required argument 'steps[2].tool'"),
                 errors);
     }
 
     @Test
     void nonObjectItemRejected() {
-        assertEquals(List.of("'steps[1]' must be an object"), ArgValidator.validate(PLAN, args("{\"steps\":[5]}")));
+        assertEquals(List.of("'steps[0]' must be an object"), ArgValidator.validate(PLAN, args("{\"steps\":[5]}")));
     }
 
     @Test
     void primitiveArrayItemsAreValidatedByTheirDeclaredSchema() {
         assertTrue(ArgValidator.validate(UUIDS, args("{\"ids\":[\"one\",\"two\"]}"))
                 .isEmpty());
-        assertEquals(List.of("'ids[2]' must be a string"), ArgValidator.validate(UUIDS, args("{\"ids\":[\"one\",2]}")));
+        assertEquals(List.of("'ids[1]' must be a string"), ArgValidator.validate(UUIDS, args("{\"ids\":[\"one\",2]}")));
     }
 
     @Test

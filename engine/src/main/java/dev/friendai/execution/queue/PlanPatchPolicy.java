@@ -32,8 +32,29 @@ public final class PlanPatchPolicy {
             }
             return Optional.empty();
         }
+        if (replaceableStartedAction(plan, job)) return Optional.empty();
         if (JobQueue.terminal(job)) return Optional.of(terminalRefusal(job, plan.id()));
         return insideFrame(plan.cursor()) ? Optional.of(frameRefusal(plan.id())) : Optional.empty();
+    }
+
+    /**
+     * Whether this failed job is the current action of a started flat plan, the one case a started plan can still be
+     * repaired in place. The plan stores its steps as a tree even when they are plain actions; patching the failed
+     * action and rewinding the cursor lets the interpreter run its replacement and then continue the remaining steps,
+     * where a conditional or repeat frame keeps its existing protection.
+     */
+    public static boolean replaceableStartedAction(PlanRecord plan, Job job) {
+        if (plan == null || plan.cursor() == null || plan.definition() == null || job == null) return false;
+        if (job.state() != JobState.FAILED) return false;
+        PlanCursor cursor = plan.cursor();
+        if (cursor.pendingActionPath().isEmpty()
+                || cursor.pendingJobId() != job.id()
+                || cursor.stack().size() != 1
+                || cursor.pendingAction() == null) {
+            return false;
+        }
+        if (!plan.definition().nodes().stream().allMatch(PlanNode.Action.class::isInstance)) return false;
+        return cursor.pendingAction().tool().equals(job.tool());
     }
 
     /**
@@ -45,7 +66,7 @@ public final class PlanPatchPolicy {
     private static String terminalRefusal(Job job, long planId) {
         String id = "#" + job.id();
         String state = job.state().name().toLowerCase(Locale.ROOT);
-        String inPlan = planId > 0 ? "; plan #" + planId + " has started" : "";
+        String inPlan = planId > 0 ? " in plan #" + planId : "";
         return switch (job.state()) {
             case FAILED ->
                 id + " is already FAILED, so it cannot be replaced in place" + inPlan

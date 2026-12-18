@@ -1,5 +1,6 @@
 package dev.friendai.server.execution.tools;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
@@ -9,6 +10,7 @@ import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.ArgValidator;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.ToolRegistry;
@@ -27,6 +29,33 @@ class QueueToolValidationTest {
 
         assertTrue(result.error());
         assertTrue(result.content().contains("step 1 → then #1"), result.content());
+    }
+
+    @Test
+    void replacementStepArgsAcceptObjectOrStringAndNameTheZeroBasedStep() {
+        ToolRegistry<dev.friendai.entity.CompanionEntity> tools = registry();
+        JsonObject schema = tools.specs(AccessLevel.TRUSTED).stream()
+                .filter(spec -> spec.name().equals("queue_edit"))
+                .findFirst()
+                .orElseThrow()
+                .parametersSchema();
+
+        JsonObject objectArgs = JsonParser.parseString(
+                        "{\"action\":\"replace\",\"job\":1,\"steps\":[{\"tool\":\"go_to\",\"args\":{}}]}")
+                .getAsJsonObject();
+        JsonObject stringArgs = JsonParser.parseString(
+                        "{\"action\":\"replace\",\"job\":1,\"steps\":[{\"tool\":\"go_to\",\"args\":\"{}\"}]}")
+                .getAsJsonObject();
+        JsonObject malformed = JsonParser.parseString(
+                        "{\"action\":\"replace\",\"job\":1,\"steps\":[{\"tool\":\"go_to\",\"args\":5}]}")
+                .getAsJsonObject();
+
+        assertTrue(ArgValidator.validate(schema, objectArgs).isEmpty(), "an object args value is accepted");
+        assertTrue(ArgValidator.validate(schema, stringArgs).isEmpty(), "a JSON string args value is accepted");
+        assertEquals(
+                List.of("'steps[0].args' must be an object or a string"),
+                ArgValidator.validate(schema, malformed),
+                "malformed args give one message naming the step by its zero-based array index");
     }
 
     @Test

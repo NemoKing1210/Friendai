@@ -78,7 +78,15 @@ public final class ArgValidator {
                 if (candidateErrors.isEmpty()) matches++;
             }
             if (matches != 1) {
-                errors.add("'" + label + "' must match one supported shape");
+                if (matches > 1) {
+                    errors.add("'" + label + "' matches more than one supported shape");
+                } else {
+                    List<String> types = simpleShapeTypes(spec.getAsJsonArray("oneOf"));
+                    errors.add(
+                            types == null
+                                    ? "'" + label + "' must match one supported shape"
+                                    : "'" + label + "' must be " + describeShapes(types));
+                }
                 return;
             }
         }
@@ -194,9 +202,40 @@ public final class ArgValidator {
         }
         JsonObject itemSchema = spec.getAsJsonObject("items");
         for (int i = 0; i < array.size(); i++) {
-            String itemLabel = label + "[" + (i + 1) + "]";
+            // Zero-based, the same index the caller's JSON array uses; a one-based label reads as the next element.
+            String itemLabel = label + "[" + i + "]";
             checkProperty(itemLabel, itemSchema, array.get(i), errors);
         }
+    }
+
+    /**
+     * The type names of a simple oneOf whose candidates are only {@code {"type": "..."}} shapes, or null when any
+     * candidate carries constraints of its own and the generic message describes it better.
+     */
+    private static List<String> simpleShapeTypes(JsonArray candidates) {
+        List<String> types = new ArrayList<>();
+        for (JsonElement candidate : candidates) {
+            if (!candidate.isJsonObject()) return null;
+            JsonObject shape = candidate.getAsJsonObject();
+            if (shape.size() != 1
+                    || !shape.has("type")
+                    || !shape.get("type").isJsonPrimitive()
+                    || !shape.get("type").getAsJsonPrimitive().isString()) return null;
+            types.add(shape.get("type").getAsString());
+        }
+        return types.isEmpty() ? null : types;
+    }
+
+    private static String describeShapes(List<String> types) {
+        List<String> named = types.stream().map(ArgValidator::article).toList();
+        if (named.size() == 1) return named.getFirst();
+        if (named.size() == 2) return named.get(0) + " or " + named.get(1);
+        return String.join(", ", named.subList(0, named.size() - 1)) + ", or " + named.getLast();
+    }
+
+    private static String article(String type) {
+        boolean vowel = !type.isEmpty() && "aeiou".indexOf(Character.toLowerCase(type.charAt(0))) >= 0;
+        return (vowel ? "an " : "a ") + type;
     }
 
     private static boolean isNumber(JsonElement e) {

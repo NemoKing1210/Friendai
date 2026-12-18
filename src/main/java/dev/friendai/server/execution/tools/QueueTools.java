@@ -203,13 +203,23 @@ public final class QueueTools implements FeatureToolContributor {
     private static JsonObject stepSchema(Map<String, TaskToolDefinition> tools) {
         JsonObject schema = SchemaBuilder.object()
                 .enumeration("tool", "Task tool", tools.keySet().toArray(String[]::new))
-                .string("args", "JSON object arguments (object or JSON string)")
                 .integer("priority", "Priority", -10, 10)
                 .enumeration("on_unmet", "Guard behavior", "wait", "skip")
                 .enumeration("on_failure", "Failure policy", "ask", "skip", "stop_plan")
                 .integer("max_attempts", "Attempts", 1, 3)
                 .build();
         JsonObject props = schema.getAsJsonObject("properties");
+        JsonObject argsSchema = new JsonObject();
+        argsSchema.addProperty("description", "JSON object arguments (object or JSON string)");
+        JsonArray argsShapes = new JsonArray();
+        JsonObject argsObject = new JsonObject();
+        argsObject.addProperty("type", "object");
+        JsonObject argsString = new JsonObject();
+        argsString.addProperty("type", "string");
+        argsShapes.add(argsObject);
+        argsShapes.add(argsString);
+        argsSchema.add("oneOf", argsShapes);
+        props.add("args", argsSchema);
         JsonObject guard = new JsonObject();
         guard.addProperty("type", "object");
         JsonObject gp = new JsonObject();
@@ -994,7 +1004,12 @@ public final class QueueTools implements FeatureToolContributor {
                     var r = q.replace(id, steps);
                     if (!r.ok()) return error(r.text());
                     List<Long> replaced = new ArrayList<>();
-                    for (int i = 0; i < steps.size(); i++) replaced.add(firstNewId + i);
+                    for (int i = 0; i < steps.size(); i++) {
+                        long newId = firstNewId + i;
+                        // A started structured plan emits its replacement steps itself on the next queue advance;
+                        // only the jobs a flat replacement creates right now carry an id to register.
+                        if (q.job(newId).isPresent()) replaced.add(newId);
+                    }
                     registerFactories(access, c, replaced, all);
                 }
                 case "pause", "resume", "defer" -> {

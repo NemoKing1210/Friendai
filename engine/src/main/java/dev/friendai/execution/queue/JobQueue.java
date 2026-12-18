@@ -888,9 +888,11 @@ public final class JobQueue {
         for (int i = 0; i < steps.size(); i++)
             for (int after : steps.get(i).afterSteps())
                 if (after < 1 || after > i) return Result.error("after may only name an earlier step");
+        PlanRecord plan = plans.get(old.planId());
+        if (plan == null) return Result.error("unknown plan #" + old.planId());
+        if (plan.cursor() != null) return replaceStartedAction(old, plan, steps);
         List<Long> ids = new ArrayList<>();
         for (int i = 0; i < steps.size(); i++) ids.add(nextJob++);
-        PlanRecord plan = plans.get(old.planId());
         PlanOptions options = new PlanOptions(plan.priority(), plan.onFailure(), 0, plan.autoRepair());
         for (int i = 0; i < steps.size(); i++) putNew(ids.get(i), old.planId(), steps.get(i), options, ids);
         for (int i = 0; i < ids.size(); i++) {
@@ -922,6 +924,63 @@ public final class JobQueue {
         applyOrder(order);
         return Result.ok("replaced #" + oldId + " with " + ids.size() + " jobs ("
                 + ids.stream().map(id -> "#" + id).collect(java.util.stream.Collectors.joining(", ")) + ")");
+    }
+
+    /**
+     * Replaces the failed current step of a started flat plan. The step sits in the plan's tree behind the interpreter
+     * cursor: the tree node is swapped for the replacement actions and the cursor is rewound to it, so the interpreter
+     * emits each replacement in order and then continues with the remaining steps the plan already holds.
+     */
+    private Result replaceStartedAction(Job old, PlanRecord plan, List<QueuedStep> steps) {
+        if (!PlanPatchPolicy.replaceableStartedAction(plan, old)) {
+            return Result.error(PlanPatchPolicy.reject(this, old.id())
+                    .orElse("job #" + old.id() + " is not a replaceable failed step of plan #" + plan.id()));
+        }
+        for (Job other : jobs.values()) {
+            if (other.id() != old.id() && other.after().contains(old.id())) {
+                return Result.error("job #" + old.id() + " has dependent jobs queued; cancel them before replacing it");
+            }
+        }
+        PlanCursor cursor = plan.cursor();
+        PlanCursor.Frame frame = cursor.stack().getFirst();
+        int index = frame.nextIndex() - 1;
+        PlanDefinition definition = plan.definition();
+        if (index < 0 || index >= definition.nodes().size()) {
+            return Result.error("plan #" + plan.id() + " cursor is not on a replaceable step");
+        }
+        List<PlanNode> replacement =
+                steps.stream().map(step -> (PlanNode) new PlanNode.Action(step)).toList();
+        PlanDefinition patched;
+        try {
+            patched = PlanPatch.replace(definition, List.of(), index, 1, replacement);
+        } catch (IllegalArgumentException invalid) {
+            return Result.error(invalid.getMessage());
+        }
+        PlanCursor rewound = new PlanCursor(
+                List.of(new PlanCursor.Frame(
+                        frame.route(), index, frame.pathPrefix(), frame.ownerPath(), frame.repeatBody())),
+                cursor.selectedBranches(),
+                cursor.repeatIterations(),
+                cursor.startTick(),
+                cursor.startDistance(),
+                "",
+                null,
+                0L);
+        jobs.remove(old.id());
+        dropJobHold(old.id());
+        plans.put(
+                plan.id(),
+                new PlanRecord(
+                        plan.id(),
+                        plan.goal(),
+                        plan.priority(),
+                        plan.addedTick(),
+                        plan.deadlineTick(),
+                        plan.onFailure(),
+                        patched,
+                        rewound,
+                        plan.autoRepair()));
+        return Result.ok("replaced #" + old.id() + " with " + steps.size() + " step(s) in plan #" + plan.id());
     }
 
     private void repointDependents(long from, long to, List<Long> skip) {
