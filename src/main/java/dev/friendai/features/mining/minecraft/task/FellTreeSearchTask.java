@@ -3,6 +3,7 @@ package dev.friendai.features.mining.minecraft.task;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.features.mining.tree.TreeCandidateRanker;
 import dev.friendai.features.mining.tree.TreeCell;
+import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -146,6 +147,7 @@ public final class FellTreeSearchTask implements Task {
                 summary = (pending ? "observation incomplete; " : "") + "no " + logs.label()
                         + " tree observed or remembered within " + radius
                         + " blocks; use search_resource to search for it, or look_around for a visible exposure";
+                recordExhausted(c, 0, 0, 0, 0, 0);
                 return TaskStatus.FAILED;
             }
             c.observations()
@@ -174,8 +176,12 @@ public final class FellTreeSearchTask implements Task {
             Set<BlockPos> observedLeaves,
             boolean timedOut) {
         Map<TreeCell, TreeFinder.TreeInfo> byBase = new LinkedHashMap<>();
+        int excludedTrees = 0;
         for (TreeFinder.TreeInfo tree : found) {
-            if (excluded(tree.base())) continue;
+            if (excluded(tree.base())) {
+                excludedTrees++;
+                continue;
+            }
             byBase.putIfAbsent(cell(tree.base()), tree);
         }
         List<TreeFinder.TreeInfo> candidates = byBase.values().stream().limit(8).toList();
@@ -212,8 +218,17 @@ public final class FellTreeSearchTask implements Task {
             return TaskStatus.RUNNING;
         }
         if (timedOut) {
-            summary = "no eligible " + logs.label() + " tree within " + radius
-                    + " blocks; the observed trees were already tried or could not be felled safely";
+            summary = "no eligible " + logs.label() + " tree within " + radius + " blocks after " + waited
+                    + " ticks (" + found.size() + " observed, " + excludedTrees + " already tried, "
+                    + (candidates.size() - ranked.size()) + " rejected during ranking, " + ranked.size()
+                    + " rejected during validation)";
+            recordExhausted(
+                    c,
+                    found.size(),
+                    excludedTrees,
+                    candidates.size() - ranked.size(),
+                    ranked.size(),
+                    byBase.size() - candidates.size());
             return TaskStatus.FAILED;
         }
         c.observations()
@@ -221,6 +236,22 @@ public final class FellTreeSearchTask implements Task {
                 .scheduleSweep(c.level().getServer().overworld().getGameTime());
         summary = "looking for a safe " + logs.label() + " tree within " + radius + " blocks";
         return TaskStatus.RUNNING;
+    }
+
+    private void recordExhausted(
+            TaskContext c, int observed, int excluded, int rankRejected, int validationRejected, int beyondRankLimit) {
+        c.decision(
+                LogEvents.RESOURCE_DECISION,
+                "tree_search_exhausted",
+                Map.of(
+                        "target", logs.label(),
+                        "waitTicks", Integer.toString(waited),
+                        "observedTrees", Integer.toString(observed),
+                        "excluded", Integer.toString(excluded),
+                        "rankRejected", Integer.toString(rankRejected),
+                        "validationRejected", Integer.toString(validationRejected),
+                        "beyondRankLimit", Integer.toString(beyondRankLimit),
+                        "detail", summary));
     }
 
     private boolean excluded(BlockPos base) {

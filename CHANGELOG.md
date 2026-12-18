@@ -37,6 +37,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A tree search that runs out of eligible trees now records how many candidates were observed, already tried or rejected, and a failed fallback says why tree search stopped before count mining began, so the menu log and session record keep the real blocker.
 - Advancement happenings now store the canonical English title and the advancement id instead of text in the client locale, so durable owner memory and prompts no longer mix languages; the player-facing title can be localized again from the id when shown.
 - A full resource-knowledge book now evicts the oldest unpinned detailed site directly instead of compacting it into a summary that was immediately dropped, so retained history matches the configured bound.
 - The companion's log now records one world pause under each task it interrupted instead of repeating it for idle companions, labels task-less records as world events, no longer shows the silent marker as assistant speech, and names a delivered line's translation key explicitly.

@@ -65,6 +65,7 @@ public final class FellLogsTask implements Task {
     private int workVerified;
     private int ticks;
     private boolean fallbackUsed;
+    private String fallbackCause = "";
     private boolean workStarted;
     private String summary = "";
     private TaskWorkResult workResult;
@@ -104,6 +105,7 @@ public final class FellLogsTask implements Task {
         workVerified = 0;
         ticks = 0;
         fallbackUsed = false;
+        fallbackCause = "";
         summary = "";
         workStarted = true;
         workResult = null;
@@ -148,16 +150,19 @@ public final class FellLogsTask implements Task {
                 return succeed();
             }
             if (fallbackUsed) {
-                return fail("cut " + gained + " of " + count + " " + matcher.label() + ": " + summary);
+                return fail("cut " + gained + " of " + count + " " + matcher.label() + ": " + fallbackCause
+                        + "; count mining: " + summary);
             }
             if (!selectedTree) {
-                return startFallback(c);
+                return startFallback(c, summary);
             }
             if (FellAttempts.fallBack(trees, emptyFells, DEFAULT_MAX_TREES, DEFAULT_MAX_EMPTY_FELLS)) {
                 // Two trees in a row gave nothing (or the whole tree budget is spent): the trees near here are not
                 // fellable for this companion, so the count miner reaches the same logs from the ground instead of
                 // walking to another refusal.
-                return startFallback(c);
+                String cause =
+                        trees >= DEFAULT_MAX_TREES ? "tree attempt limit reached" : "consecutive trees yielded no logs";
+                return startFallback(c, cause + notesText());
             }
         }
         before = counted(c);
@@ -202,11 +207,13 @@ public final class FellLogsTask implements Task {
         return flat.length() <= MAX_NOTE_CHARS ? flat : flat.substring(0, MAX_NOTE_CHARS - 1) + "…";
     }
 
-    private TaskStatus startFallback(TaskContext c) {
-        if (fallbackUsed) {
-            return fail("cut " + gained + " of " + count + " " + matcher.label() + ": " + summary + notesText());
-        }
+    private TaskStatus startFallback(TaskContext c, String cause) {
         fallbackUsed = true;
+        fallbackCause = cause;
+        c.decision(
+                LogEvents.RESOURCE_DECISION,
+                "tree_count_fallback",
+                Map.of("target", matcher.label(), "detail", fallbackCause));
         felled = gained;
         before = counted(c);
         current = new MineBlocksTask(matcher, Math.max(1, count - gained), radius, origin, collect);

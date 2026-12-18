@@ -24,6 +24,7 @@ import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.world.block.BlockMatcher;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -93,13 +94,24 @@ public class TreeFellingTests {
         TaskStatus status;
         String summary;
         TaskLogEvent lastTreeAttempt;
+        final List<TaskLogEvent> diagnostics = new ArrayList<>();
 
         @Override
         public void onDiagnostic(TaskLogEvent event) {
-            if (event.event().equals(LogEvents.RESOURCE_DECISION)
-                    && "tree_attempt".equals(event.facts().get("reason"))) {
+            if (!event.event().equals(LogEvents.RESOURCE_DECISION)) {
+                return;
+            }
+            diagnostics.add(event);
+            if ("tree_attempt".equals(event.facts().get("reason"))) {
                 lastTreeAttempt = event;
             }
+        }
+
+        TaskLogEvent decision(String reason) {
+            return diagnostics.stream()
+                    .filter(event -> reason.equals(event.facts().get("reason")))
+                    .findFirst()
+                    .orElse(null);
         }
 
         @Override
@@ -1532,10 +1544,20 @@ public class TreeFellingTests {
                                     .getOrDefault("detail", "")
                                     .isBlank(),
                     "the tree_attempt decision must include its bounded failure detail");
+            TaskLogEvent exhausted = result.decision("tree_search_exhausted");
+            h.assertTrue(exhausted != null, "the exhausted tree search must be logged");
+            h.assertValueEqual(
+                    exhausted.facts().get("excluded"),
+                    "1",
+                    "the failed tree remained observable to the exhausted search");
+            TaskLogEvent fallback = result.decision("tree_count_fallback");
+            h.assertTrue(
+                    fallback != null && result.diagnostics.indexOf(fallback) > result.diagnostics.indexOf(exhausted),
+                    "count mining must be logged after the tree search is exhausted");
             h.assertTrue(
                     looseLogs
                             ? result.summary.contains("mined")
-                            : result.summary.startsWith("cut 0 of 3 " + oak().label() + ": "),
+                            : result.summary.contains("no eligible") && result.summary.contains("count mining:"),
                     "expected fallback outcome: " + result.summary);
         });
     }
