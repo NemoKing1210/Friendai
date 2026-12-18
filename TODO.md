@@ -940,7 +940,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** An active shift with a search notice produces no extra paid/failed tool round; `choose_activity` is offered and succeeds only while a choice is pending; a late call returns one clear status and no second tool error; tests pin both.
 
-- [ ] **339. Attribute a sibling's free-time planner records to that companion.**
+- [x] **339. Attribute a sibling's free-time planner records to that companion.**
   **Problem and result.** `plan.request` and `plan.delivered` for Cedardawn's free-time shift are logged under Della's companion id and trace. In `session-012815-c6cc4d.jsonl` Cedardawn (companion `4827d9ad…`, trace `mxsb7ogp`) calls `start_free_time` (seq 1259-1261) and `shift.start` (seq 1285) plus task completion (seq 1422) belong to Cedardawn, but `plan.request` (seq 1260) and `plan.delivered` (seq 1287) carry companion `856c3a5a…` / trace `mxsb86s6` (Della). `CompanionSessions.logPlanner(owner, attempt)` (`src/main/java/dev/friendai/server/agent/CompanionSessions.java:440-455`) looks up `CompanionManager.find(owner)` and `session(owner)` instead of the companion the shift requested for, and `ShiftPlanRequester.request` calls `logPlanner(owner, ...)` without one (`src/main/java/dev/friendai/server/agent/ShiftPlanRequester.java:180-190,425`).
 
   **Where to work.** `CompanionSessions.logPlanner` and `ShiftPlanRequester.logPlanner`/`request` (pass the requesting companion or its id/session), `DebugLogObserver.plannerRecord`, and a two-companion attribution test in `OwnerSkillToolsTest`/`TeamDelegationTests`/logging tests.

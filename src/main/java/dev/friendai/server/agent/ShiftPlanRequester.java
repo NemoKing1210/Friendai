@@ -204,27 +204,27 @@ final class ShiftPlanRequester {
         Optional<PlannerInput> input = brains.plannerInputs(owner, companion).build(subject, caller, "");
         if (input.isEmpty()) {
             brains.plannerDebug(owner, "planner disposition=given up: the shift ended before it could be planned");
-            logPlanner(owner, subject, "fallback", "no-input", 0L, 0L);
+            logPlanner(owner, companion, subject, "fallback", "no-input", 0L, 0L);
             return;
         }
         Request request = pending.begin(owner);
-        logPlanner(owner, subject, "request", "", -1L, 0L);
+        logPlanner(owner, companion, subject, "request", "", -1L, 0L);
         long startedAt = System.nanoTime();
         brains.propose(owner, input.get(), true, request::isCancelled)
                 .whenComplete((proposal, error) -> brains.onServerThread(() -> {
                     pending.release(owner, request);
                     long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;
                     if (request.isCancelled() || epoch != planEpoch.getOrDefault(owner, 0)) {
-                        logPlanner(owner, subject, "fallback", "stale", durationMs, 0L);
+                        logPlanner(owner, companion, subject, "fallback", "stale", durationMs, 0L);
                         return; // a stop, a teleport, a death or a dismissal made this answer stale
                     }
                     if (!liveness.acceptingWork() || !liveness.isCurrent(owner, companion)) {
-                        logPlanner(owner, subject, "fallback", "stale", durationMs, 0L);
+                        logPlanner(owner, companion, subject, "fallback", "stale", durationMs, 0L);
                         return; // the runtime stopped, or this body is no longer the owner's companion
                     }
                     FreeTime state = service.state(owner);
                     if (!state.on() || state.shift() == null || state.shift().id() != shiftId) {
-                        logPlanner(owner, subject, "fallback", "stale", durationMs, 0L);
+                        logPlanner(owner, companion, subject, "fallback", "stale", durationMs, 0L);
                         return; // stopped or replaced while the planner was thinking
                     }
                     if (liveness.admitsWork(owner, companion) instanceof PlanAdmission.Refused refusedNow) {
@@ -235,7 +235,13 @@ final class ShiftPlanRequester {
                                 "planner disposition=refused: "
                                         + refusedNow.reason().code());
                         logPlanner(
-                                owner, subject, "fallback", refusedNow.reason().code(), durationMs, 0L);
+                                owner,
+                                companion,
+                                subject,
+                                "fallback",
+                                refusedNow.reason().code(),
+                                durationMs,
+                                0L);
                         // The owner is not told: switching free time off, or leaving without offline work, is the
                         // answer, and a failure line would only contradict the setting they just chose.
                         end.finish(
@@ -264,7 +270,7 @@ final class ShiftPlanRequester {
                                 FreeTimeDriver.now(),
                                 true);
                         brains.plannerDebug(owner, "planner disposition=refused: " + refused.get());
-                        logPlanner(owner, subject, "fallback", "refused", durationMs, 0L);
+                        logPlanner(owner, companion, subject, "fallback", "refused", durationMs, 0L);
                         return;
                     }
                     Optional<Long> plan = error != null || proposal == null
@@ -296,7 +302,7 @@ final class ShiftPlanRequester {
                         String code = cause instanceof PlannerException failure
                                 ? failure.failure().code().name()
                                 : (proposal != null ? "STEPS_INVALID" : "REQUEST_FAILED");
-                        logPlanner(owner, subject, "failed", code, durationMs, 0L);
+                        logPlanner(owner, companion, subject, "failed", code, durationMs, 0L);
                         AutonomyFacts f = facts.build(companion, owner, now, placeService);
                         // The director may keep its hour moving with a deterministic template. The owner's own wish
                         // is answered only by a plan for that wish; when none exists the failure is reported and the
@@ -318,7 +324,8 @@ final class ShiftPlanRequester {
                                 facts.invalidate(owner);
                                 budgets.apply(owner).failed();
                                 brains.plannerDebug(owner, "planner disposition=queued fallback");
-                                logPlanner(owner, subject, "fallback", "template", durationMs, fallback.get());
+                                logPlanner(
+                                        owner, companion, subject, "fallback", "template", durationMs, fallback.get());
                                 return;
                             }
                         }
@@ -339,10 +346,10 @@ final class ShiftPlanRequester {
                             reporter.tell(owner, companion, PlanFailure.ownerMessage(ownerError));
                         }
                         budgets.apply(owner).failed();
-                        logPlanner(owner, subject, "fallback", "none", durationMs, 0L);
+                        logPlanner(owner, companion, subject, "fallback", "none", durationMs, 0L);
                         return;
                     }
-                    logPlanner(owner, subject, "delivered", "", durationMs, plan.get());
+                    logPlanner(owner, companion, subject, "delivered", "", durationMs, plan.get());
                     facts.invalidate(owner);
                     brains.plannerDebug(owner, "planner disposition=queued plan #" + plan.get());
                 }));
@@ -363,11 +370,12 @@ final class ShiftPlanRequester {
             boolean ownerWish) {
         FreeTime state = service.state(owner);
         if (!state.on() || state.shift() == null || state.shift().id() != shiftId) {
-            logPlanner(owner, subject, "fallback", "stale", 0L, 0L);
+            logPlanner(owner, companion, subject, "fallback", "stale", 0L, 0L);
             return;
         }
         if (liveness.admitsWork(owner, companion) instanceof PlanAdmission.Refused refusedNow) {
-            logPlanner(owner, subject, "fallback", refusedNow.reason().code(), 0L, 0L);
+            logPlanner(
+                    owner, companion, subject, "fallback", refusedNow.reason().code(), 0L, 0L);
             end.finish(
                     owner,
                     companion,
@@ -397,7 +405,7 @@ final class ShiftPlanRequester {
                 facts.invalidate(owner);
                 budgets.apply(owner).failed();
                 brains.plannerDebug(owner, "planner disposition=queued fallback");
-                logPlanner(owner, subject, "fallback", "template", 0L, fallback.get());
+                logPlanner(owner, companion, subject, "fallback", "template", 0L, fallback.get());
                 return;
             }
         }
@@ -416,13 +424,19 @@ final class ShiftPlanRequester {
             reporter.tell(owner, companion, fallbacks.wishRefusal(state.shift()));
         }
         budgets.apply(owner).failed();
-        logPlanner(owner, subject, "fallback", reason, 0L, 0L);
+        logPlanner(owner, companion, subject, "fallback", reason, 0L, 0L);
     }
 
     /** One durable planner record for the shift's consultation; the subject carries the shift id, never its text. */
     private void logPlanner(
-            UUID owner, PlanSubject subject, String disposition, String code, long durationMs, long planId) {
-        brains.logPlanner(owner, new PlannerAttempt(subject, 1, disposition, code, durationMs, planId));
+            UUID owner,
+            CompanionEntity companion,
+            PlanSubject subject,
+            String disposition,
+            String code,
+            long durationMs,
+            long planId) {
+        brains.logPlanner(owner, companion, new PlannerAttempt(subject, 1, disposition, code, durationMs, planId));
     }
 
     /**
@@ -437,7 +451,7 @@ final class ShiftPlanRequester {
         brains.logFreeTime(FreeTimeLogEvents.start(
                 owner,
                 companion.getUUID(),
-                brains.logSession(owner),
+                brains.logSession(companion),
                 0L,
                 state.shift().need().name(),
                 state.shift().goal()));

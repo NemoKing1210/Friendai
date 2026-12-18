@@ -15,6 +15,11 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.inventory.minecraft.task.DepositTask;
 import dev.friendai.features.places.PlaceCandidate;
+import dev.friendai.foundation.diagnostics.LogEvents;
+import dev.friendai.foundation.diagnostics.LogFilter;
+import dev.friendai.foundation.diagnostics.LogRecord;
+import dev.friendai.foundation.diagnostics.LogScan;
+import dev.friendai.foundation.diagnostics.ScanLimits;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceSource;
 import dev.friendai.foundation.places.PlaceValues;
@@ -26,6 +31,9 @@ import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -963,6 +971,72 @@ public class FreeTimeTests {
             h.assertValueEqual(
                     c.executionCoordinator().queue().planCount(), 1, "only the original plan remains queued");
         });
+    }
+
+    /**
+     * A sibling's free-time consultation is logged under the sibling's companion id and log session, not the owner's
+     * primary body, so its plan records and shift records share one trace.
+     */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aSiblingShiftPlannerRecordsBelongToThatSibling(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "free-time-sibling", 3, 2, 3, true);
+        var player = ownerOnline.player();
+        UUID owner = player.getUUID();
+        var runtime = GameTestSupport.runtime(h);
+        var manager = runtime.companions();
+        CompanionEntity leader = manager.summon(player);
+        CompanionEntity worker = manager.create(player, "Scout").body().orElseThrow();
+        var brains = runtime.sessions();
+        brains.setPlannerOverride(owner, input -> CompletableFuture.completedFuture(jumpPlan()));
+        driver(h).start(worker, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "practise staying");
+        String siblingSession = brains.find(worker.companionId().orElseThrow())
+                .map(dev.friendai.server.agent.CompanionSession::logSession)
+                .orElse("");
+        h.assertTrue(!siblingSession.isEmpty(), "the sibling has its own log session");
+        h.assertTrue(
+                !siblingSession.equals(brains.logSession(leader)),
+                "the sibling session differs from the primary body's");
+
+        h.succeedWhen(() -> {
+            List<LogRecord> records = durableRecords(h, runtime, brains.logRootFor(owner));
+            List<LogRecord> planner = records.stream()
+                    .filter(r -> LogEvents.PLAN_REQUEST.equals(r.event())
+                            || LogEvents.PLAN_DELIVERED.equals(r.event())
+                            || LogEvents.PLAN_FALLBACK.equals(r.event()))
+                    .filter(r -> "free_time_shift".equals(r.data().get("subject")))
+                    .toList();
+            h.assertTrue(
+                    planner.stream().anyMatch(r -> LogEvents.PLAN_REQUEST.equals(r.event())),
+                    "the shift's request is logged: " + planner);
+            h.assertTrue(
+                    planner.stream().anyMatch(r -> LogEvents.PLAN_DELIVERED.equals(r.event())),
+                    "the shift's delivered plan is logged: " + planner);
+            for (LogRecord record : planner) {
+                h.assertValueEqual(record.companion(), worker.getUUID(), "planner record companion: " + record);
+                h.assertValueEqual(record.session(), siblingSession, "planner record session: " + record);
+                h.assertValueEqual(record.data().get("trace"), siblingSession, "planner record trace: " + record);
+            }
+            driver(h).stop(owner, "test over");
+        });
+    }
+
+    private static List<LogRecord> durableRecords(
+            GameTestHelper h, dev.friendai.server.runtime.ServerRuntime runtime, Path root) {
+        runtime.fileLog().flushStatus().join();
+        List<LogRecord> records = new ArrayList<>();
+        if (!Files.isDirectory(root)) {
+            return records;
+        }
+        try (var paths = Files.walk(root)) {
+            for (Path path : paths.filter(p -> p.toString().endsWith(".jsonl")).toList()) {
+                records.addAll(LogScan.scan(path, ScanLimits.DEFAULT, LogFilter.all(), 2000, false)
+                        .records());
+            }
+        } catch (IOException failure) {
+            h.fail("Could not read durable records: " + failure);
+        }
+        return records;
     }
 
     /** An owner who is online, whose brain never reaches a real model. */

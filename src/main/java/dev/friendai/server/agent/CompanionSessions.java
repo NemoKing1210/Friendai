@@ -434,24 +434,37 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
 
     /**
+     * The durable log id of one companion's current session, falling back to the owner's primary session when no
+     * companion is named. A sibling's free-time records carry its own trace, never the primary body's.
+     */
+    public String logSession(CompanionEntity companion) {
+        if (companion == null) {
+            return "";
+        }
+        return sessionFor(companion).map(CompanionSession::logSession).orElse("");
+    }
+
+    /**
      * Emits one planner record for a consultation the server drives itself — a free-time shift — through the same
      * durable pipeline as the brain's own planner records.
      */
     public void logPlanner(UUID owner, PlannerAttempt attempt) {
+        logPlanner(owner, null, attempt);
+    }
+
+    /**
+     * Emits one planner record attributed to the companion whose shift asked for it, so a sibling's consultation
+     * carries that body's id and log session. Without a companion the owner's primary body is used as before.
+     */
+    public void logPlanner(UUID owner, CompanionEntity companion, PlannerAttempt attempt) {
         if (attempt == null) return;
-        String logSession = session(owner).logSession();
+        CompanionEntity body = companion != null
+                ? companion
+                : CompanionManager.get(server).find(owner).orElse(null);
+        String logSession = body == null ? session(owner).logSession() : logSession(body);
         debug.pipeline()
                 .emit(DebugLogObserver.plannerRecord(
-                        owner,
-                        CompanionManager.get(server)
-                                .find(owner)
-                                .map(CompanionEntity::getUUID)
-                                .orElse(null),
-                        logSession,
-                        logSession,
-                        0L,
-                        0L,
-                        attempt));
+                        owner, body == null ? null : body.getUUID(), logSession, logSession, 0L, 0L, attempt));
     }
 
     Supplier<PerceptionContext> perceptionContext() {

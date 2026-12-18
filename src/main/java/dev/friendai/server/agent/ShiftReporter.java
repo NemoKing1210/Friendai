@@ -60,7 +60,7 @@ final class ShiftReporter {
         brains.logFreeTime(FreeTimeLogEvents.end(
                 owner,
                 companion.getUUID(),
-                brains.logSession(owner),
+                brains.logSession(companion),
                 shift == null ? 0L : shift.planId(),
                 success,
                 stopWhen.name(),
@@ -92,7 +92,7 @@ final class ShiftReporter {
                 .filter(line -> rememberBlocker(owner, shift.need(), summary))
                 .ifPresent(line -> {
                     brains.logFreeTime(FreeTimeLogEvents.report(
-                            owner, companion.getUUID(), brains.logSession(owner), shift.planId(), line.key()));
+                            owner, companion.getUUID(), brains.logSession(companion), shift.planId(), line.key()));
                 });
     }
 
