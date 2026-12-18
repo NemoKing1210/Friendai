@@ -101,6 +101,7 @@ public final class ServerCoordination {
         for (CompanionEntity sibling : runtime.companions().loadedForOwner(self.ownerUuid())) {
             if (sibling == self || !sibling.isAlive()) continue;
             for (var job : sibling.executionCoordinator().queue().jobs()) {
+                if (claims.size() >= 64) break;
                 if (JobQueue.terminal(job)) continue;
                 String target = WorkConflict.target(job.args());
                 if (!target.isBlank()) {
