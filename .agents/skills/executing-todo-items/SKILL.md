@@ -15,7 +15,7 @@ One invocation of this skill executes **exactly one numbered item**, its sub-ite
 
 - When the item is ticked and committed — or restored to `[ ]` with a stated reason — report and **stop**. Do not start the next item in the same run, even when the request named several: the maintainer invokes the skill again for that one.
 - A request that lists several items is a queue. Take the first, say in the report which ones are still untouched, and let the maintainer choose the next run.
-- Never claim two items, never plan or execute two in parallel, never dispatch a subagent per item, and never fold in "a quick one" because it sits in the same file.
+- Never claim two items, never plan or execute two in parallel, never split one item across parallel subagents, and never fold in "a quick one" because it sits in the same file. One worker runs one item per invocation ([`worker-brief.md`](worker-brief.md)); the orchestrator dispatches the next item only after this one is closed and reported.
 - A bug or idea you notice outside the item goes into the report (or `TODO.md`, when asked), never into this run's code.
 - If the item depends on another open item that is claimed or unshipped, stop and name the dependency instead of doing both.
 - **Definition of ready:** an item is pickable when the behavior that changes and how success will be checked each fit in one sentence. If the item does not say, write those two sentences into its spec first — or ask — instead of inventing acceptance criteria while implementing.
@@ -31,7 +31,7 @@ One invocation of this skill executes **exactly one numbered item**, its sub-ite
 
 Produce a table in the plan: **anchor → what the code says today → verdict (missing / partial / done)**.
 
-- Read every `path:line` the item names, but find the symbol, not the line number (`find`, `xd://lsp` hover/references). Items are often stale by tens of lines.
+- Read every `path:line` the item names, but find the symbol, not the line number: locate it with `Grep`/`rg`, read the declaration and its callers. Items are often stale by tens of lines.
 - Search history and prior attempts: `git log --oneline -S'<symbol>' --all`, `git log --oneline -- <paths>`, the finished items in `TODO.md`, `docs/superpowers/{specs,plans}/`.
 - Test the actual behavior, not the wording: the default value, the missing tool, the absent field, the refusal path. Reading the file that should contain the behavior is the minimum; running the smallest scenario that shows it is better.
 - **Done already**: stop, report the evidence (`path:line`, commit), and get the maintainer's word before ticking it done.
@@ -42,9 +42,9 @@ Produce a table in the plan: **anchor → what the code says today → verdict (
 
 List in the plan:
 
-- every caller of the symbols you will change (`xd://lsp` references for exported symbols, `grep` for the rest), and what each expects;
+- every caller of the symbols you will change (`Grep`/`rg` for the symbol name across the source sets, not just the file you edit), and what each expects;
 - the tests that already pin the behavior you touch, and that must stay green;
-- the contracts at risk: server-thread rule (rule 1), pure-layer imports (rule 8), persistence and wire formats, translation keys in both files, access levels, optional integrations;
+- the contracts at risk: server-thread rule (rule 1), pure-layer imports (rule 8), persistence and wire formats, translation keys in every locale file, access levels, optional integrations;
 - the behaviors that must not change, each paired with the test or GameTest that proves it;
 - the blast radius on other open items — items 10, 22-24, 28-31 all touch the same hands/path/drop seam; state which seam you extend instead of duplicating.
 
@@ -72,6 +72,7 @@ How to ask — the question is part of the record, not a delay:
 - Leave the `[~]` marker in place while the answer is out: the item is still yours and still claimed. Restore `[ ]` only when the item is abandoned.
 - Write the ruling into the plan or spec next to the slice it changes, then execute the chosen option. Do not re-argue it after the answer, and do not "fix" the other option on the side.
 - No answer yet, and other reachable work exists inside the same item? Do that work while waiting; do not touch the disputed slice.
+- **Skipped as harmful** (`AGENTS.md`, "Working from TODO.md" rule 6): when the item as written would leave the mod worse, do not implement it. Restore `[ ]`, write one line under the item — `**Skipped:** <what is wrong> (<evidence: path:line, commit, failing test>)` — keep `TODO.md` uncommitted for it, and report the number and reason. Do not invent a reduced scope on your own; propose it and let the maintainer decide.
 
 ## Plan before code
 
@@ -90,21 +91,24 @@ The plan is a list of slices, and every slice carries: the files it touches, its
 
 ## Verify before saying done
 
-- `assemble verifyModArtifact` compiles and packages (JDK 25; `sh ./gradlew …` on this Windows checkout).
-- `spotlessApply -PspotlessFiles=<your files>` (never a bare run in a shared checkout).
+- `assemble verifyModArtifact` compiles and packages (Gradle needs JDK 25; prefix `JAVA_HOME="<jdk-25 path>"` when `java -version` is older; `sh ./gradlew …` on this Windows checkout).
+- `spotlessApply -PspotlessFiles=<your files>` after the last edit and before the covering test run (never a bare run in a shared checkout).
 - Quote real numbers: unit-test count, the `All N required tests passed` line or the filtered class result. State plainly what was left to CI and what could not be verified (real provider, microphone, GUI).
-- Re-read your own diff against Gate 2 before committing.
+- A world change is exercised once before the commit (a filtered GameTest class or a real `runClient`/`runServer` session); a client UI change is checked with `runClientGameTest` or a `MANUAL_CHECKLIST.md` scenario. Compiling is not running.
+- Re-read your own diff against Gate 2 before committing; remove debug prints, commented-out code and stray `TODO`/`FIXME`; check new text and log lines for secrets.
 
 ## Close the loop
 
-In the commit that carries the change:
+In the commit (or coherent commit batch) that carries the change, per `AGENTS.md` "What to update with a change" and "Definition of done":
 
 - tick `[x]` and leave the item where it is in `TODO.md` (number intact, sub-items with it); never renumber anything;
-- bump `mod_version` by the change size, or say why no bump is needed;
-- `ARCHITECTURE.md` / `AGENTS.md` when a package, tool, config or recipe changed; both language files for player-facing text (`LangFilesTest`); `site/app.js` plus `site/i18n.ru.js` when the capability map shows the thing; `MANUAL_CHECKLIST.md` for what automation cannot cover;
-- stage only your paths (`git add <path>…`), never `-A`, and name foreign dirty files in the final message instead of committing them.
+- bump `mod_version` by the change size (new feature/setting/provider → MINOR; fix/tweak/translation → PATCH; breaking changes are also MINOR while the major version is `0`, including a schema break that needs a migration; internal-only `docs`/`ci`/`test`/`style`/pure `chore` → no bump), or say why no bump is needed; when it bumps, update the `version` badge in `README.md` and every localized `README.*.md`;
+- add a player-facing line under `## [Unreleased]` in `CHANGELOG.md` for shipped behavior (no class names, paths, test names or "refactor"/"cleanup"; internal-only changes get no line) and map the commit type to its category (`feat` → Added, `fix` → Fixed, `perf`/changed behavior → Changed, data-safety → Security, withdrawn → Removed/Deprecated); if the bump already landed, put the line under its version heading;
+- `ARCHITECTURE.md` when a package, class, flow, persistence record or protocol changed; `AGENTS.md` only when the item is itself an approved rule change (the maintainer's agreement and a separate `docs:` commit, never riding along with code); every file in `src/main/resources/assets/friendai/lang/` for player-facing text with identical keys and `%s`/`%d` placeholders, then `LangFilesTest`; `site/app.js` plus `site/i18n.ru.js` when a tool, skill, turn-flow step, stored data or layer rule changed, and open the page once to check the affected graph; `MANUAL_CHECKLIST.md` for behavior automation cannot check; a new GameTest class registered in `src/gametest/resources/fabric.mod.json` and exactly one shard in `.github/gametest-shards.json`, then `./gradlew verifyGametestShards`; run `scripts/check-docs.sh` after a heading rename, file move, new link or table edit;
+- refresh `test-builds/friendai-<version>.jar` with `./gradlew exportTestJar` (or `assemble`, which runs it) whenever the shipped jar changes; when the maintainer will launch the game with it, finish with `./gradlew deployTestJar` (or `assemble`) and quote the `Deployed <jar> to <path>` line (a dispatched worker leaves this step to the orchestrator unless its brief says otherwise); never commit `test-builds/`;
+- stage only your paths (`git add <path>…`), never `-A`; never commit `docs/` (specs, plans, reports are git-ignored) or generated/local files; never rewrite history or use destructive git commands; name foreign dirty files in the final message instead of committing them.
 
-Final message: item and sub-items with what each became, the Gate 1 verdict, any Gate 3 question and the ruling it received (or that it is still waiting), the regression checks that ran, the tests you actually ran with results, the version and jar path, what you could not verify, and the foreign changes you noticed.
+Final message (in Russian to the maintainer; all repository files and commits stay English): item and sub-items with what each became, the Gate 1 verdict, any Gate 3 question and the ruling it received (or that it is still waiting), the regression checks that ran, the tests you actually ran with results, the version old → new and test-jar path (and the deployed path when `deployTestJar` ran), what you could not verify, the spec and plan paths, and the foreign changes you noticed.
 
 Then stop. The run is over with this one item; the next item needs a new invocation.
 
@@ -129,3 +133,6 @@ Then stop. The run is over with this one item; the next item needs a new invocat
 | "I'm warm now, I'll just continue with the next one" | The run ends at the close-out. The next item needs a new invocation. |
 | "The second one is a one-line fix in the same file" | Still a separate item, a separate claim and a separate run. |
 | "I can run both items' tests in parallel" | Two claims break the `[~]` lock and the record. One Gradle run at a time. |
+| "The item would make the mod worse, I'll implement a reduced version" | Restore `[ ]`, write the one-line `**Skipped:**` note with evidence, keep `TODO.md` uncommitted and report. Only the maintainer approves a different scope. |
+| "I'll edit the AGENTS.md rule to match this shortcut" | Rule changes need the maintainer's agreement and their own `docs:` commit, never riding along with code. |
+| "Version, changelog, badge and test jar can land later" | They belong in the commit that carries the change, or the item is not closed. |

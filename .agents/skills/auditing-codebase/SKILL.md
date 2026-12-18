@@ -57,12 +57,14 @@ A full pass covers every row. Adjust the rows by what the changed-since diff tou
 
 ## Brief and dispatch
 
-One read-only subagent per area, all independent areas dispatched in one batch on a cheap model. Each brief is self-contained:
+One read-only subagent per area, all independent areas dispatched in one batch on a cheap model. Use the project's `auditor` agent (`.claude/agents/auditor.md`) when the tool offers it — it carries the lens and schema and has read-only tools; otherwise give any read-only child the same brief. Each brief is self-contained:
 
 - the paths it owns, and "read-only: change nothing";
 - rules 1–13 of `AGENTS.md` as the lens, plus the area's `ARCHITECTURE.md` sections;
 - the finding schema below, and "return findings only, one block per finding";
-- an instruction to mark uncertainty instead of guessing: "I could not confirm" is an acceptable result.
+- an instruction to mark uncertainty instead of guessing: "I could not confirm" is an acceptable result;
+- for a changed-since pass, the diff range or changed files, while uncommitted paths still belong to the pass;
+- an instruction to ignore cleanliness of the shared tree and never touch another session's files.
 
 When subagents are unavailable, walk the areas in this session one at a time. Say in the report which way ran.
 

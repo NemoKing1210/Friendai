@@ -27,9 +27,9 @@ A child does not see the conversation. Make each brief self-contained:
 
 - **Goal** and why it matters, in one or two sentences.
 - **Paths** to read and, for writers, the exact files it may change.
-- **Constraints**: the relevant `AGENTS.md` rules (layer boundaries, threading, English only, no commits unless asked) and what is out of scope.
-- **Build discipline** for a writer: one Gradle invocation per batch of edits, one filtered test invocation, one GameTest, and the final `assemble verifyModArtifact` — never a per-edit loop (`AGENTS.md`, "Batch the loop").
-- **Result format**: for example, "reply with a summary under 200 words plus a `path:line` list".
+- **Constraints**: the relevant `AGENTS.md` rules (layer boundaries, threading, English only except `ru_ru.json`, no commits unless asked, no `Co-Authored-By` attribution) and what is out of scope. State the standing rules explicitly: never run destructive git commands (`checkout --`, `restore`, `reset --hard`, `stash`, `clean`), never touch another session's dirty/untracked files, never commit `docs/` (git-ignored specs, plans and reports), never change `AGENTS.md` rules or add dependencies/schema redesigns without the maintainer's decision — report a blocker or a false premise instead of guessing.
+- **Build discipline** for a writer: one Gradle invocation per batch of edits, one filtered test invocation, one filtered GameTest boot, formatting with `spotlessApply -PspotlessFiles=<your files>` (never bare), and the final `assemble verifyModArtifact` — never a per-edit loop (`AGENTS.md`, "Batch the loop").
+- **Result format**: for example, "reply with a summary under 200 words plus a `path:line` list"; for a writer include files changed, exact test commands with real results, blockers and foreign changes noticed.
 - **Done when**: a checkable criterion (a test passes, a symbol is found, a list is complete).
 
 A worker that takes one `TODO.md` item uses [`worker-brief.md`](../executing-todo-items/worker-brief.md): it carries the one-item-per-run rule and the build discipline without restating them by hand.
@@ -42,13 +42,14 @@ A worker that takes one `TODO.md` item uses [`worker-brief.md`](../executing-tod
 
 ## Integrate
 
-- Subagent reports are claims, not proof. Read the diff yourself.
+- Subagent reports are claims, not proof. Read the diff yourself, file by file, as if reviewing someone else's change.
 - Resolve conflicting edits yourself; do not ask a subagent to settle a conflict between subagents.
-- Run `./gradlew assemble verifyModArtifact` plus the covering test group in the main session, and never pass a child's report on as your own verification.
+- Run `./gradlew assemble verifyModArtifact` plus the covering test group in the main session, and never pass a child's report on as your own verification. Also check that the commit or worktree contains only the child's own files, that `docs/` was not committed, that the version bump/CHANGELOG/locale/doc updates the change requires are present, and that `test-builds/friendai-<version>.jar` is refreshed when the shipped jar changed.
+- The parent owns the final report: real test counts and GameTest lines, version and jar path, what could not be verified (real provider, microphone, GUI) and foreign dirty files left alone.
 
 ## Adapter notes
 
-- **Claude Code**: tool `Agent` (formerly `Task`). Custom agents in `.claude/agents/*.md` with YAML frontmatter (`name`, `description`, `tools`, `model`; `isolation: worktree` for an isolated checkout).
+- **Claude Code**: tool `Agent` (formerly `Task`). Custom agents in `.claude/agents/*.md` with YAML frontmatter (`name`, `description`, `tools`, `model`; `isolation: worktree` for an isolated checkout). Project agents: `explorer` (read-only research), `implementer` (bounded change in a worktree, no commits), `reviewer` (diff review), `auditor` (one area of an `auditing-codebase` pass), `logs-analyst` (`analyzing-logs`), `locale-sync`, `gametest-writer`, `ci-triage`, `todo-worker` (one `TODO.md` item end to end in a worktree).
 - **Codex CLI**: spawn agents explicitly; custom agents are TOML in `.codex/agents/` (`name`, `description`, `developer_instructions`). Prefer parallelism for read-heavy work and be careful with concurrent writes.
 - **opencode**: `Task` tool and `@name` mentions; custom agents in `.opencode/agents/*.md` with `mode: subagent`.
 - **pi / oh-my-pi (`omp`)**: `task` and `wait` tools; custom agents in `.omp/agents/*.md` or `pi` agent extensions.

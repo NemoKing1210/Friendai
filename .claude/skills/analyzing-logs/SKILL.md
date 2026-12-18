@@ -13,7 +13,7 @@ The log surface is described in `README.md`, "Logs" (paths, settings, commands) 
 
 ## Write contract and privacy
 
-- **The only file this skill writes is `TODO.md`**, and only by appending new items (see "Filing TODO items"). No code, guide, configuration or log edits; never change the logging level.
+- **The only repository files this skill writes are `TODO.md`** (appended new items only, see "Filing TODO items") **and the local audit report** under `docs/superpowers/audits/` (git-ignored, never committed). No code, guide, configuration or log edits; never change the logging level. Never commit anything except `TODO.md`.
 - Raising the level on a server that carries other players' chat needs their knowledge; never do it on your own.
 - Quote the minimum: a `seq`, an `event`, a short `msg` or one `data` field. Never a whole prompt or reply body, a full stack, coordinates the finding does not need, or any secret.
 - A bundle or a `detailed` file is not pasted anywhere outside the local report unread.
@@ -129,7 +129,7 @@ files: <paths read>
 
 Then the findings in the shared schema (`area`, `severity`, `category`, `location`, `evidence`, `impact`, `proposal`, `verification`), with log evidence as file plus `seq`/`cause`; then `## Not read` (files skipped, queries skipped, rotations not opened); then `## TODO items filed` — the numbers and the commit, or why a finding got none.
 
-Finish with a short Russian chat summary: the window and files, counts by severity, the top findings, the filed item numbers and the commit, the report path. `docs/` is git-ignored; never commit the report.
+Finish with a short Russian chat summary: the window and files, counts by severity, the top findings, the filed item numbers and the commit, the report path. `docs/` is git-ignored; never commit the report. Everything written to the repository stays English (except the `*.json` translations); only the chat summary to the maintainer is Russian.
 
 ## Red flags — STOP
 

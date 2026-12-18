@@ -13,11 +13,12 @@ This is the only procedure that removes lines from `TODO.md`. Ordinary work neve
 
 ## Preconditions
 
-Check all three before the first edit:
+Check these before the first edit:
 
 1. `git status --porcelain TODO.md` prints nothing. A dirty file may hold another session's uncommitted edit or claim; stop and report it.
 2. `grep -cE '^\s*- \[x\]' TODO.md` is at least 1. With none, report "nothing to clear" and stop.
 3. **A claimed `[~]` item does not block the run.** It is live work and is preserved exactly. Clearing a file that carries a committed claim can collide with that session's later `TODO.md` commit; say so in the report and leave the conflict to git. Never take over, tick, move or delete a claim.
+4. Keep a safety copy of `TODO.md` **outside the repository** (for example in `$TMPDIR`, never inside the checkout) so a failed post-edit check can restore it without destructive git commands.
 
 ## Snapshot first
 
@@ -65,14 +66,14 @@ Run after the edit and compare with the snapshot:
 - Every surviving four-space `**…**` paragraph sits under a surviving item; none is orphaned under a deleted one.
 - No number in the file or its sub-items was reused.
 
-A failed check means the tree is not committed and the file is restored from the snapshot notes — never with `git checkout`, `restore`, `reset` or `stash`.
+A failed check means the tree is not committed and `TODO.md` is restored from the safety copy kept outside the repository — never with `git checkout --`, `git restore`, `git reset --hard`, `git stash` or `git clean`.
 
 ## Commit and report
 
-- Stage only `TODO.md` (plus the guide edits of the rule-change commit when that has not landed yet). Never `git add -A`.
-- Commit as `docs(todo): clear <a> items, retire numbers up to N`.
+- Stage only `TODO.md`. Never `git add -A` or commit any other file, even a foreign dirty one.
+- Commit as `docs(todo): clear <a> items, retire numbers up to N` (English, imperative, header ≤ 100 characters, no AI attribution).
 - `TODO.md` is not in `scripts/check-docs.sh`'s default file list, so no docs check is needed for it.
-- Report: top-level and sub-item counts removed, the preserved open and claimed items by number, the retired range, the commit, and any foreign dirty files noticed.
+- Report to the maintainer in Russian (the commit message stays English): top-level and sub-item counts removed, the preserved open and claimed items by number, the retired range, the commit, and any foreign dirty files noticed.
 
 ## Failure paths
 

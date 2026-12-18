@@ -10,7 +10,9 @@ Item: TODO.md item <N> — "<title>". Do the whole top-level item, including eve
 under it. The item text, including its **Done when** clause, is the contract.
 
 Read CLAUDE.md, AGENTS.md and .agents/skills/executing-todo-items/SKILL.md before the first
-edit, and follow them. One item per run: do not start or claim another item.
+edit, and follow them. One item per run: do not start or claim another item. Everything written
+to the repository stays English (only the *.json translations hold other languages); never edit
+a rule in AGENTS.md to match the task — if a rule blocks the item, stop and report instead.
 
 Timebox: about ten minutes of anchors, callers and existing tests, then the first edit. The
 spec and plan can be a few lines each. If the design is still unclear after that, implement the
@@ -31,12 +33,14 @@ day):
 
 Gradle needs JDK 25 (a Temurin install is usually under C:\Program Files\Eclipse Adoptium).
 Commit on your branch, staging only your own paths, and tick [x] for the item in the same
-commit. Do not push, open a pull request, merge, force-push or run deployTestJar.
+commit, with the version bump, README badges, CHANGELOG line and doc updates the skill lists.
+Never commit docs/ (specs, plans and reports are git-ignored), other sessions' dirty files or
+generated artifacts. Do not push, open a pull request, merge, force-push or run deployTestJar.
 
 Report in under twenty lines: item number and title, branch, commit hashes and subjects, files
 changed, the exact test commands with pass/fail counts and the GameTest result line, version
-old -> new with the reason, spec and plan paths, what you could not verify, and any problem
-spotted outside the item's scope.
+old -> new with the reason and test-jar path, spec and plan paths, what you could not verify,
+and any problem spotted outside the item's scope.
 ```
 
 The prohibitions, the `[~]` claim, the skip note, the documentation and translation updates and the version bump are the skill's job; restating them here only invites drift when the rules change.
