@@ -72,6 +72,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Companions can hunt a nearby Wither with `defeat_wither` and collect the real Nether Star it drops.
 - The Wither expedition task now walks into reach before handing the fight to the combat controller.
 - An owner-approved Wither expedition can now summon the boss from the soul-sand structure, defeat it with `defeat_wither` to collect a tracked Nether Star, and configure a built beacon with `configure_beacon`.
+- Companions can now complete a real trial-spawner encounter with `complete_trial_chamber`, collect its ejected trial key and open the matching vault with `open_vault`.
 
 ## [0.254.0] - 2026-12-18
 

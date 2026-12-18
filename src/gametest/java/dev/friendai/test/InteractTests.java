@@ -733,6 +733,37 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void completesARealTrialSpawnerAndCollectsItsKey(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.getLevel().getServer().setDifficulty(net.minecraft.world.Difficulty.NORMAL, false);
+        BlockPos spawnerPos = new BlockPos(8, 2, 8);
+        h.setBlock(spawnerPos, Blocks.TRIAL_SPAWNER);
+        var spawner = h.getLevel().getBlockEntity(h.absolutePos(spawnerPos));
+        h.assertTrue(
+                spawner instanceof net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity, "trial spawner");
+        ((net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity) spawner)
+                .setEntityId(net.minecraft.world.entity.EntityTypes.ZOMBIE, net.minecraft.util.RandomSource.create());
+        var trialOwner = GameTestSupport.onlinePlayer(h, "trial-owner", 6, 2, 8, true);
+        trialOwner.player().setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_SWORD));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.combat.minecraft.task.CompleteTrialChamberTask(h.absolutePos(spawnerPos));
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(
+                    dev.friendai.task.inventory.InventoryOps.count(
+                                    c.inventory(),
+                                    dev.friendai.task.inventory.ItemMatcher.parse("minecraft:trial_key")
+                                            .orElseThrow())
+                            >= 1,
+                    "trial key collected");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

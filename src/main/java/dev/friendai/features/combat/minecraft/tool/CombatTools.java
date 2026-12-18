@@ -16,6 +16,7 @@ import dev.friendai.features.combat.FightingStyle;
 import dev.friendai.features.combat.ProtectionPolicy;
 import dev.friendai.features.combat.RetreatPreference;
 import dev.friendai.features.combat.minecraft.task.AttackPlayerTask;
+import dev.friendai.features.combat.minecraft.task.CompleteTrialChamberTask;
 import dev.friendai.features.combat.minecraft.task.DefeatWitherTask;
 import dev.friendai.features.combat.minecraft.task.HuntTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
@@ -25,6 +26,7 @@ import dev.friendai.task.Task;
 import dev.friendai.world.targeting.Threats;
 import java.util.List;
 import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -68,6 +70,24 @@ public final class CombatTools implements FeatureToolContributor {
                         true,
                         metadata("attack"))
                 // A hunt is counted by kills the task observes; a repeat continues from the live count, not a guess.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(new TaskToolDefinition(
+                        "complete_trial_chamber",
+                        "Fight the mobs of a configured trial spawner at the given coordinates and collect the trial key it ejects.",
+                        SchemaBuilder.object()
+                                .integer("x", "Trial spawner X coordinate")
+                                .integer("y", "Trial spawner Y coordinate")
+                                .integer("z", "Trial spawner Z coordinate")
+                                .required("x", "y", "z")
+                                .build(),
+                        (c, a) -> completeTrialChamber(a),
+                        (c, caller, a) -> completeTrialChamber(a),
+                        true,
+                        AccessLevel.TRUSTED,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("complete_trial_chamber"))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(new TaskToolDefinition(
                         "defeat_wither",
@@ -170,6 +190,13 @@ public final class CombatTools implements FeatureToolContributor {
 
     private static ToolMeta metadata(String name) {
         return new ToolMeta(name, ToolGroup.COMBAT, false, "", List.of(), Cost.MEDIUM);
+    }
+
+    private static Task completeTrialChamber(JsonObject args) {
+        return new CompleteTrialChamberTask(new BlockPos(
+                args.get("x").getAsInt(),
+                args.get("y").getAsInt(),
+                args.get("z").getAsInt()));
     }
 
     private static Task huntTask(JsonObject args, boolean ownerOrder) {
