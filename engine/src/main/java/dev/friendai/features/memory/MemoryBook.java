@@ -31,6 +31,11 @@ public final class MemoryBook {
     /** Per-companion manner, so siblings under one owner develop independently; keyed by permanent identity. */
     private final Map<dev.friendai.foundation.companion.CompanionId, dev.friendai.foundation.social.Traits>
             companionTraits = new LinkedHashMap<>();
+    /** Bounded verified work experience per permanent companion identity. */
+    private final Map<
+                    dev.friendai.foundation.companion.CompanionId,
+                    dev.friendai.agent.coordination.WorkExperience.Experience>
+            companionExperience = new LinkedHashMap<>();
     /** Item id to allowed: true when the owner allowed a food the companion refuses by default, false to ban one. */
     private final TreeMap<String, Boolean> foodRules = new TreeMap<>();
     /**
@@ -284,6 +289,32 @@ public final class MemoryBook {
             dirty = true;
             revision++;
         }
+    }
+
+    /** The saved work experience of one companion, empty when it has not earned any. */
+    public dev.friendai.agent.coordination.WorkExperience.Experience companionExperience(
+            dev.friendai.foundation.companion.CompanionId companion) {
+        if (companion == null) return dev.friendai.agent.coordination.WorkExperience.EMPTY;
+        return companionExperience.getOrDefault(companion, dev.friendai.agent.coordination.WorkExperience.EMPTY);
+    }
+
+    /** Stores one companion's bounded work experience; only a real change marks the book dirty. */
+    public void setCompanionExperience(
+            dev.friendai.foundation.companion.CompanionId companion,
+            dev.friendai.agent.coordination.WorkExperience.Experience next) {
+        if (companion == null) return;
+        var value = next == null ? dev.friendai.agent.coordination.WorkExperience.EMPTY : next;
+        var previous =
+                value.empty() ? companionExperience.remove(companion) : companionExperience.put(companion, value);
+        if (!value.equals(previous == null ? dev.friendai.agent.coordination.WorkExperience.EMPTY : previous)) {
+            dirty = true;
+            revision++;
+        }
+    }
+
+    Map<dev.friendai.foundation.companion.CompanionId, dev.friendai.agent.coordination.WorkExperience.Experience>
+            companionExperience() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(companionExperience));
     }
 
     /** Every companion's manner, in insertion order. Package-private: the record codec is the only writer. */
@@ -704,6 +735,16 @@ public final class MemoryBook {
                     .orElse(null);
             if (id != null && entry.getValue() != null) {
                 book.companionTraits.put(id, entry.getValue());
+            }
+        }
+        for (Map.Entry<String, Map<String, Integer>> entry :
+                record.companionExperience().entrySet()) {
+            dev.friendai.foundation.companion.CompanionId id = dev.friendai.foundation.companion.CompanionId.parse(
+                            entry.getKey())
+                    .orElse(null);
+            if (id != null && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                book.companionExperience.put(
+                        id, dev.friendai.agent.coordination.WorkExperience.Experience.fromPersisted(entry.getValue()));
             }
         }
         for (Map.Entry<String, BondState> entry : record.bonds().entrySet()) {

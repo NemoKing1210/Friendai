@@ -33,8 +33,9 @@ public record MemoryRecord(
         Map<String, List<Happening>> happenings,
         Map<String, Traits> traits,
         Map<String, RetrievalIndex> retrieval,
-        Map<String, Traits> companionTraits) {
-    public static final int FORMAT_VERSION = 6;
+        Map<String, Traits> companionTraits,
+        Map<String, Map<String, Integer>> companionExperience) {
+    public static final int FORMAT_VERSION = 7;
 
     /** The oldest format this build can read; everything between it and the current version is migrated on read. */
     private static final int OLDEST_FORMAT = 1;
@@ -48,7 +49,47 @@ public record MemoryRecord(
             List<FactEntry> facts,
             Map<String, Boolean> foodRules,
             Map<String, BondState> bonds) {
-        this(formatVersion, revision, nextId, players, facts, foodRules, bonds, Map.of(), Map.of(), Map.of(), Map.of());
+        this(
+                formatVersion,
+                revision,
+                nextId,
+                players,
+                facts,
+                foodRules,
+                bonds,
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of());
+    }
+
+    /** The shape before per-companion verified work experience, kept for callers that build old snapshots. */
+    public MemoryRecord(
+            int formatVersion,
+            long revision,
+            int nextId,
+            List<PlayerEntry> players,
+            List<FactEntry> facts,
+            Map<String, Boolean> foodRules,
+            Map<String, BondState> bonds,
+            Map<String, List<Happening>> happenings,
+            Map<String, Traits> traits,
+            Map<String, RetrievalIndex> retrieval,
+            Map<String, Traits> companionTraits) {
+        this(
+                formatVersion,
+                revision,
+                nextId,
+                players,
+                facts,
+                foodRules,
+                bonds,
+                happenings,
+                traits,
+                retrieval,
+                companionTraits,
+                Map.of());
     }
 
     /** The shape before the traits map, so a reader that only knows the journal keeps compiling. */
@@ -72,6 +113,7 @@ public record MemoryRecord(
                 happenings,
                 Map.of(),
                 Map.of(),
+                Map.of(),
                 Map.of());
     }
 
@@ -86,7 +128,19 @@ public record MemoryRecord(
             Map<String, BondState> bonds,
             Map<String, List<Happening>> happenings,
             Map<String, Traits> traits) {
-        this(formatVersion, revision, nextId, players, facts, foodRules, bonds, happenings, traits, Map.of(), Map.of());
+        this(
+                formatVersion,
+                revision,
+                nextId,
+                players,
+                facts,
+                foodRules,
+                bonds,
+                happenings,
+                traits,
+                Map.of(),
+                Map.of(),
+                Map.of());
     }
 
     public MemoryRecord {
@@ -99,6 +153,7 @@ public record MemoryRecord(
         traits = copyTraits(traits);
         retrieval = copyRetrieval(retrieval);
         companionTraits = copyTraits(companionTraits);
+        companionExperience = copyExperience(companionExperience);
     }
 
     public static MemoryRecord capture(MemoryBook book) {
@@ -123,6 +178,9 @@ public record MemoryRecord(
         book.retrievalIndexes().forEach((owner, index) -> retrieval.put(owner.toString(), index));
         Map<String, Traits> companionTraits = new LinkedHashMap<>();
         book.companionTraits().forEach((companion, value) -> companionTraits.put(companion.toString(), value));
+        Map<String, Map<String, Integer>> companionExperience = new LinkedHashMap<>();
+        book.companionExperience()
+                .forEach((companion, value) -> companionExperience.put(companion.toString(), value.persisted()));
         return new MemoryRecord(
                 FORMAT_VERSION,
                 book.revision(),
@@ -134,7 +192,8 @@ public record MemoryRecord(
                 happenings,
                 traits,
                 retrieval,
-                companionTraits);
+                companionTraits,
+                companionExperience);
     }
 
     public MemoryFile toFile() {
@@ -232,6 +291,22 @@ public record MemoryRecord(
     }
 
     /** Copies the traits without null entries, keeping the owner order. */
+    private static Map<String, Map<String, Integer>> copyExperience(Map<String, Map<String, Integer>> experience) {
+        if (experience == null || experience.isEmpty()) return Map.of();
+        Map<String, Map<String, Integer>> copied = new LinkedHashMap<>();
+        experience.forEach((companion, levels) -> {
+            if (companion == null || companion.isBlank() || levels == null || levels.isEmpty()) return;
+            Map<String, Integer> clean = new LinkedHashMap<>();
+            levels.forEach((name, value) -> {
+                if (name != null && !name.isBlank() && value != null && value > 0) {
+                    clean.put(name, Math.min(dev.friendai.agent.coordination.WorkExperience.MAX, value));
+                }
+            });
+            if (!clean.isEmpty()) copied.put(companion, Map.copyOf(clean));
+        });
+        return Collections.unmodifiableMap(copied);
+    }
+
     private static Map<String, Traits> copyTraits(Map<String, Traits> traits) {
         if (traits == null || traits.isEmpty()) {
             return Map.of();

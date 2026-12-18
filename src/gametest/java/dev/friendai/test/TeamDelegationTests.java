@@ -794,6 +794,54 @@ public class TeamDelegationTests {
         h.succeed();
     }
 
+    /** Verified work experience stored for one sibling softly prefers it over an equally equipped sibling. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void verifiedExperiencePrefersAnOtherwiseEqualSiblingForMining(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-experience", 2, 2, 2, true)
+                .player();
+        var config = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        config.tasks.treeSearchRadius = 8;
+        runtime.applyConfig(config);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity fresh = manager.summon(owner);
+        CompanionEntity experienced =
+                manager.create(owner, "Experienced").body().orElseThrow();
+        var experiencedId = experienced.companionId().orElseThrow();
+        var book = runtime.memory().book(owner.getUUID());
+        var trained = dev.friendai.agent.coordination.WorkExperience.EMPTY;
+        for (int i = 0; i < 4; i++) {
+            trained = dev.friendai.agent.coordination.WorkExperience.credit(trained, "mine_blocks", 3);
+        }
+        book.setCompanionExperience(experiencedId, trained);
+        BlockPos dirt = new BlockPos(5, 2, 5);
+        h.setBlock(dirt, Blocks.DIRT);
+        h.assertTrue(
+                runtime.coordination()
+                        .startCrewOrder(
+                                owner,
+                                List.of(fresh, experienced),
+                                new dev.friendai.agent.chat.TeamWorkload.Parsed(
+                                        dev.friendai.agent.coordination.TeamAssignment.Workload.BLOCK_MINING,
+                                        "minecraft:dirt",
+                                        1)),
+                "the one-block crew order is admitted");
+        TaskTrace.of(h, fresh.executionCoordinator(), fresh).succeedWhen(() -> {
+            fresh.executionCoordinator().tick();
+            experienced.executionCoordinator().tick();
+            var report = runtime.coordination().teamReport(owner.getUUID()).orElse(null);
+            if (report == null || !report.complete()) return;
+            var outcomes = runtime.coordination().teamOutcomes(owner.getUUID());
+            h.assertTrue(!outcomes.isEmpty(), "a verified receipt exists");
+            h.assertValueEqual(
+                    outcomes.getFirst().ref().worker(),
+                    experiencedId,
+                    "the experienced sibling is preferred for an equal mining job");
+            h.assertTrue(h.getBlockState(dirt).isAir(), "the block was actually mined");
+        });
+    }
+
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void aWorkerWithoutAProviderGivesTheLocalizedAcknowledgement(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

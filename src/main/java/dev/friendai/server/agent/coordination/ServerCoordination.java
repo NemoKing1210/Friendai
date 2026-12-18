@@ -16,6 +16,7 @@ import dev.friendai.agent.coordination.HelpRequestBook;
 import dev.friendai.agent.coordination.SiblingClaims;
 import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.coordination.TeammateConversations;
+import dev.friendai.agent.coordination.WorkExperience;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
@@ -591,9 +592,19 @@ public final class ServerCoordination {
                     body.hunger().food(),
                     (int) runner.queue().jobs().stream()
                             .filter(job -> !JobQueue.terminal(job))
-                            .count()));
+                            .count(),
+                    experienceOf(ownerOf(sender), id)));
         }
         return facts;
+    }
+
+    private static UUID ownerOf(ServerPlayer sender) {
+        return sender == null ? null : sender.getUUID();
+    }
+
+    private Map<String, Integer> experienceOf(UUID owner, CompanionId companion) {
+        if (owner == null || companion == null) return Map.of();
+        return runtime.memory().book(owner).companionExperience(companion).persisted();
     }
 
     /** The leader when it is in the crew, otherwise the nearest body; it only acknowledges, it is not forced into work. */
@@ -1248,6 +1259,7 @@ public final class ServerCoordination {
         }
         run.outcomes.addAll(settled);
         creditTeamDeed(run, settled);
+        creditExperience(run.owner, worker, jobId, disposition, settled);
         boolean unfinished = settled.stream().anyMatch(outcome -> outcome.blocked() || !outcome.complete());
         if (unfinished && recover(run, key, settled)) {
             return true;
@@ -1285,6 +1297,27 @@ public final class ServerCoordination {
                             2,
                             day);
         }
+    }
+
+    private void creditExperience(
+            UUID owner,
+            CompanionId worker,
+            long jobId,
+            TaskDisposition disposition,
+            List<TeamAssignment.Outcome> outcomes) {
+        if (owner == null || worker == null || disposition != TaskDisposition.SUCCESS) return;
+        int verified = outcomes == null
+                ? 0
+                : outcomes.stream().mapToInt(TeamAssignment.Outcome::verified).sum();
+        if (verified <= 0) return;
+        String tool = runtime.companions()
+                .findById(worker)
+                .flatMap(body -> body.executionCoordinator().queue().job(jobId))
+                .map(Job::tool)
+                .orElse("");
+        if (WorkExperience.categoryOf(tool) == null) return;
+        var book = runtime.memory().book(owner);
+        book.setCompanionExperience(worker, WorkExperience.credit(book.companionExperience(worker), tool, verified));
     }
 
     private static List<TeamAssignment.Outcome> combineRecovered(
@@ -1440,7 +1473,8 @@ public final class ServerCoordination {
                     toolTier(body, net.minecraft.tags.ItemTags.AXES),
                     body.getMaxHealth() <= 0 ? 0 : Math.round(body.getHealth() * 100f / body.getMaxHealth()),
                     body.hunger().food(),
-                    active));
+                    active,
+                    experienceOf(owner, id)));
         }
         return facts;
     }

@@ -73,23 +73,27 @@ public final class CompanionPerception implements PerceptionSource {
         }
         String teamSummary = "";
         String crewWork = "";
+        String strengths = "";
         try {
-            var coordination = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
-                    .map(runtime -> runtime.coordination())
-                    .orElse(null);
-            if (coordination != null) {
+            var runtime = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server).orElse(null);
+            if (runtime != null) {
                 if (self.equals(leader)) {
-                    teamSummary = coordination.teamSummary(owner);
+                    teamSummary = runtime.coordination().teamSummary(owner);
                 }
-                crewWork = coordination.crewWorkSummary(owner, self);
+                crewWork = runtime.coordination().crewWorkSummary(owner, self);
+                strengths = runtime.memory().book(owner).companionExperience(self).strengths();
             }
         } catch (RuntimeException unavailable) {
             teamSummary = "";
             crewWork = "";
+            strengths = "";
         }
         String crew = CrewText.line(self.equals(leader), leaderName, others, teamSummary);
         if (!crewWork.isBlank()) {
             crew = crew + " " + crewWork;
+        }
+        if (!strengths.isBlank()) {
+            crew = crew + " " + strengths;
         }
         return perception + "\n" + crew;
     }

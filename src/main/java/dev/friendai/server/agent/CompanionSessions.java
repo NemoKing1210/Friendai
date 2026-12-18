@@ -1839,6 +1839,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 .orElse(0);
                 String extra = agent.extra(disposition, execution, planId, toolName, summary, workResult);
                 boolean delegated = teamJob > 0 && (execution > 0 ? teamExecution == execution : teamJob == id);
+                if (!delegated && ok && workResult.isPresent()) {
+                    creditWorkExperience(owner, companion, toolName, workResult);
+                }
                 if (delegated) {
                     teamJob = 0;
                     teamExecution = 0;
@@ -1912,6 +1915,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 }
                 if (!isCurrent(session, companion)) return;
                 if (planId != 0) { // direct jobs are recorded through onFinished/onCancelled
+                    if (!delegated && disposition == TaskDisposition.SUCCESS && workResult.isPresent()) {
+                        creditWorkExperience(owner, companion, toolName, workResult);
+                    }
                     record.accept(new TaskRecord(
                             (int) jobId,
                             toolName,
@@ -2049,6 +2055,24 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         retainReferencedGoals(companion);
         FriendaiMod.LOGGER.debug("Created brain for {}", owner);
         return session;
+    }
+
+    /** Credits verified productive outcomes to the acting companion; failures, cancellations and no-ops earn nothing. */
+    private void creditWorkExperience(
+            UUID owner, CompanionEntity companion, String toolName, Optional<TaskWorkResult> workResult) {
+        if (owner == null || companion == null || workResult == null || workResult.isEmpty()) return;
+        var result = workResult.get();
+        int verified =
+                result.lines().stream().mapToInt(TaskWorkResult.Line::verified).sum();
+        if (verified <= 0) return;
+        var id = companion.companionId().orElse(null);
+        if (id == null) return;
+        if (dev.friendai.agent.coordination.WorkExperience.categoryOf(toolName) == null) return;
+        var book = memory.book(owner);
+        book.setCompanionExperience(
+                id,
+                dev.friendai.agent.coordination.WorkExperience.credit(
+                        book.companionExperience(id), toolName, verified));
     }
 
     private void postFromSession(CompanionSession session, CompanionEntity companion, UUID owner, BrainEvent event) {

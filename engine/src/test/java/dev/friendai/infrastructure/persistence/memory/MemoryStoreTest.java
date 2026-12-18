@@ -170,7 +170,9 @@ class MemoryStoreTest {
         store.close();
 
         String json = Files.readString(file);
-        assertTrue(json.contains("\"formatVersion\": 6"), "the next write is the current format: " + json);
+        assertTrue(
+                json.contains("\"formatVersion\": " + dev.friendai.features.memory.MemoryRecord.FORMAT_VERSION),
+                "the next write is the current format: " + json);
         assertTrue(json.contains("\"retrieval\": {}"), "an old file gains an empty derived section: " + json);
     }
 

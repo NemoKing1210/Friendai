@@ -9,6 +9,7 @@ import dev.friendai.foundation.companion.CompanionId;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -120,7 +121,8 @@ public final class TeamAssignment {
             int axeTier,
             int healthPercent,
             int foodPoints,
-            int load) {
+            int load,
+            Map<String, Integer> experience) {
         public WorkerFacts {
             if (id == null) throw new IllegalArgumentException("id");
             claims = claims == null ? List.of() : List.copyOf(claims);
@@ -129,6 +131,7 @@ public final class TeamAssignment {
             healthPercent = Math.max(0, Math.min(100, healthPercent));
             foodPoints = Math.max(0, foodPoints);
             load = Math.max(0, load);
+            experience = experience == null ? Map.of() : Map.copyOf(experience);
         }
 
         /** The historical shape: unknown capabilities and a healthy idle body. */
@@ -140,7 +143,44 @@ public final class TeamAssignment {
                 double distance,
                 long creationOrder,
                 List<WorkTarget> claims) {
-            this(id, present, paused, busy, distance, creationOrder, claims, 3, 3, 100, 20, 0);
+            this(id, present, paused, busy, distance, creationOrder, claims, 3, 3, 100, 20, 0, Map.of());
+        }
+
+        /** The capability-aware shape before durable work experience was added. */
+        public WorkerFacts(
+                CompanionId id,
+                boolean present,
+                boolean paused,
+                boolean busy,
+                double distance,
+                long creationOrder,
+                List<WorkTarget> claims,
+                int pickaxeTier,
+                int axeTier,
+                int healthPercent,
+                int foodPoints,
+                int load) {
+            this(
+                    id,
+                    present,
+                    paused,
+                    busy,
+                    distance,
+                    creationOrder,
+                    claims,
+                    pickaxeTier,
+                    axeTier,
+                    healthPercent,
+                    foodPoints,
+                    load,
+                    Map.of());
+        }
+
+        /** Verified experience for one workload as a soft preference; no tool, damage or speed is implied. */
+        public int experienceFor(Workload workload) {
+            if (experience.isEmpty()) return 0;
+            var parsed = WorkExperience.Experience.fromPersisted(experience);
+            return WorkExperience.bonus(parsed, workload);
         }
 
         /** Soft suitability for one workload: the matching durable tool is better, never an artificial boost. */
@@ -538,6 +578,7 @@ public final class TeamAssignment {
                         .sorted(java.util.Comparator.comparingInt(
                                         (WorkerFacts worker) -> -worker.capability(order.workload()))
                                 .thenComparingInt(worker -> -worker.suitability())
+                                .thenComparingInt(worker -> -worker.experienceFor(order.workload()))
                                 .thenComparingDouble(WorkerFacts::distance)
                                 .thenComparingLong(WorkerFacts::creationOrder)
                                 .thenComparing(WorkerFacts::id))
