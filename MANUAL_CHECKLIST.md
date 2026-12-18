@@ -1142,3 +1142,4 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Ask the companion a question such as "oak or spruce?", let another conversation or event intervene, then answer only "spruce": the answer is interpreted against the earlier question for the same owner and channel; another owner or the opposite chat/voice channel does not see it.
 - [ ] A following companion sharing a passage with a working sibling steps aside and then continues following instead of blocking it.
 - [ ] Two companions of one owner follow through the same passage and mine nearby blocks of the same kind: they step aside instead of blocking each other, and the second picks another observed block while one is available.
+- [ ] Ask the companion to `ride_to` a destination in an empty boat or minecart: it boards the real seat, crosses the water or rides existing rails, dismounts safely at the stop, refuses an occupied boat, and stops steering when interrupted.

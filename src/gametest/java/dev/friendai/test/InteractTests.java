@@ -67,6 +67,111 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void companionPilotsABoatAcrossWaterAndDismountsSafely(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 2; x <= 8; x++) {
+            for (int z = 3; z <= 5; z++) {
+                h.setBlock(x, 2, z, Blocks.WATER);
+                h.setBlock(x, 3, z, Blocks.WATER);
+            }
+        }
+        for (int x = 2; x <= 8; x++) {
+            h.setBlock(x, 2, 2, Blocks.STONE);
+            h.setBlock(x, 3, 2, Blocks.STONE);
+            h.setBlock(x, 2, 6, Blocks.STONE);
+            h.setBlock(x, 3, 6, Blocks.STONE);
+        }
+        for (int x = 9; x <= 12; x++) {
+            for (int z = 3; z <= 5; z++) h.setBlock(x, 2, z, Blocks.STONE);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 1, 2, 4);
+        c.setPos(h.absoluteVec(new Vec3(1.5, 2.0, 4.5)));
+        var boat = h.spawn(EntityTypes.OAK_BOAT, 2, 4, 4);
+        boat.setPos(h.absoluteVec(new Vec3(2.5, 4.0, 4.5)));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.navigation.minecraft.task.RideVehicleTask(
+                h.absoluteVec(new Vec3(10.5, 3.0, 4.5)),
+                dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.BOAT);
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(c.getVehicle() == null, "companion dismounted");
+            h.assertTrue(c.getX() > 8.0, "companion reached the shore at x=" + c.getX());
+            h.assertTrue(!c.isInWater(), "companion landed on ground");
+            h.assertTrue(task.resultSummary().contains("arrived by"), task.resultSummary());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anOccupiedBoatRefusesToBoard(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 1, 2, 4);
+        c.setPos(h.absoluteVec(new Vec3(1.5, 2.0, 4.5)));
+        var boat = h.spawn(EntityTypes.OAK_BOAT, 2, 2, 4);
+        boat.setPos(h.absoluteVec(new Vec3(2.5, 2.0, 4.5)));
+        Cow rider = h.spawn(EntityTypes.COW, 2, 3, 4);
+        h.assertTrue(rider.startRiding(boat), "precondition: the boat seat is occupied");
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.navigation.minecraft.task.RideVehicleTask(
+                h.absoluteVec(new Vec3(6.5, 2.0, 4.5)),
+                dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.BOAT);
+        task.start(context);
+        TaskStatus status = task.tick(context);
+        h.assertTrue(status == TaskStatus.FAILED, "status " + status);
+        h.assertTrue(task.resultSummary().contains("occupied"), task.resultSummary());
+        h.assertTrue(c.getVehicle() == null, "companion stayed out of the occupied boat");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void interruptingABoatJourneyReleasesControl(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 2; x <= 8; x++) {
+            for (int z = 3; z <= 5; z++) {
+                h.setBlock(x, 2, z, Blocks.WATER);
+                h.setBlock(x, 3, z, Blocks.WATER);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 1, 2, 4);
+        c.setPos(h.absoluteVec(new Vec3(1.5, 2.0, 4.5)));
+        var boat = h.spawn(EntityTypes.OAK_BOAT, 2, 4, 4);
+        boat.setPos(h.absoluteVec(new Vec3(2.5, 4.0, 4.5)));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.navigation.minecraft.task.RideVehicleTask(
+                h.absoluteVec(new Vec3(10.5, 3.0, 4.5)),
+                dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.BOAT);
+        task.start(context);
+        for (int i = 0; i < 5; i++) task.tick(context);
+        h.assertTrue(c.getVehicle() == boat, "precondition: companion is aboard");
+        task.stop(context);
+        h.assertValueEqual(boat.getDeltaMovement().horizontalDistanceSqr(), 0.0, "boat control released on stop");
+        h.assertFalse(boat.getPaddleState(0) || boat.getPaddleState(1), "paddles stopped on interruption");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void companionRidesAMinecartToARealStop(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int z = 2; z <= 6; z++) h.setBlock(new BlockPos(4, 2, z), Blocks.RAIL);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 2);
+        c.setPos(h.absoluteVec(new Vec3(3.5, 2.0, 2.5)));
+        var cart = h.spawn(EntityTypes.MINECART, 4, 2, 2);
+        cart.setPos(h.absoluteVec(new Vec3(4.5, 2.0, 2.5)));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.navigation.minecraft.task.RideVehicleTask(
+                h.absoluteVec(new Vec3(4.5, 2.0, 4.5)),
+                dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.MINECART);
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(c.getVehicle() == null, "companion dismounted the minecart");
+            h.assertTrue(c.getZ() > 3.5, "companion reached the stop at z=" + c.getZ());
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

@@ -284,7 +284,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** Fill a bucket from a verified source, irrigate the requested field cell and confirm the exact item and world outcomes before farming. A protected or wrong source, evaporation, flooding risk or lack of container yields a bounded refusal.
 
-- [ ] **263. Complete boat and minecart journeys.**
+- [x] **263. Complete boat and minecart journeys.**
 
   **Problem and entry points.** `src/main/java/dev/friendai/features/interaction/minecraft/task/MountTask.java:27` settles after attachment. `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:49` exposes boarding and dismounting without a journey goal. `src/main/java/dev/friendai/features/navigation/minecraft/task/FollowTask.java` owns following.
 

@@ -14,6 +14,7 @@ import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.features.navigation.minecraft.task.JumpTask;
 import dev.friendai.features.navigation.minecraft.task.NavigationCheckpoints;
+import dev.friendai.features.navigation.minecraft.task.RideVehicleTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask;
 import dev.friendai.foundation.movement.PaceMode;
@@ -38,6 +39,8 @@ public final class MovementTools implements FeatureToolContributor {
             "- Use travel_through_portal to go to the nether or back to the overworld. It walks into a lit portal within"
                     + " 16 blocks, builds and lights one from 10 obsidian and flint and steel when none is near, and"
                     + " records a return portal before leaving.";
+    private static final String RIDE_HINT =
+            "- Use ride_to to board a real empty boat or minecart near you, travel to the destination and dismount safely; it refuses an occupied seat.";
     private static final String JUMP_HINT =
             "- Use jump for a single hop; put several jump steps in one plan for repeats.";
 
@@ -102,6 +105,20 @@ public final class MovementTools implements FeatureToolContributor {
                         PORTAL_HINT,
                         AccessLevel.OWNER)
                 .withCheckpoint("travel_through_portal", NavigationCheckpoints::travelThroughPortal));
+        registry.registerTask(task(
+                "ride_to",
+                "Board a real empty boat or minecart near you, travel to the given destination, and dismount on safe ground.",
+                SchemaBuilder.object()
+                        .number("x", "Destination X coordinate")
+                        .number("y", "Destination Y coordinate")
+                        .number("z", "Destination Z coordinate")
+                        .enumeration("vehicle", "Kind of vehicle to board", "boat", "minecart")
+                        .required("x", "y", "z")
+                        .build(),
+                MovementTools::rideTo,
+                false,
+                new TaskToolDefinition.QueueTraits(true, null),
+                RIDE_HINT));
         registry.registerTask(task(
                         "jump",
                         "Jump once from the ground. Use it when the player asks you to jump or hop; for several jumps in a row, put several jump steps in one plan.",
@@ -199,6 +216,14 @@ public final class MovementTools implements FeatureToolContributor {
                     "portal travel is not supported from " + source + "; only the overworld and the nether");
         }
         return new TravelThroughPortalTask(dimension);
+    }
+
+    static Task rideTo(CompanionEntity companion, JsonObject args) {
+        RideVehicleTask.Kind kind = args.has("vehicle")
+                ? RideVehicleTask.Kind.parse(args.get("vehicle").getAsString())
+                : RideVehicleTask.Kind.ANY;
+        return new RideVehicleTask(
+                point(args, companion.level().getMinY(), companion.level().getMaxY()), kind);
     }
 
     static Task goTo(CompanionEntity companion, JsonObject args) {
