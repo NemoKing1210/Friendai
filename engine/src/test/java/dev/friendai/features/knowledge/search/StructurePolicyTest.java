@@ -114,6 +114,24 @@ class StructurePolicyTest {
     }
 
     @Test
+    void endStructuresRequireStructureSpecificMarkers() {
+        var city = StructureMarkers.get("minecraft:end_city").orElseThrow();
+        assertTrue(city.minimum() >= 2);
+        assertFalse(city.markers().contains("minecraft:end_stone"), "natural end stone is not an End city marker");
+        assertTrue(city.markers().contains("minecraft:purpur_block"));
+
+        var ship = StructureMarkers.get("minecraft:end_ship").orElseThrow();
+        assertTrue(ship.markers().contains("minecraft:dragon_head"));
+        assertTrue(ship.minimum() >= 2);
+
+        var gateway = StructureMarkers.get("minecraft:end_gateway").orElseThrow();
+        assertTrue(gateway.markers().contains("minecraft:end_gateway"));
+        assertEquals(
+                StructurePolicy.Strategy.INDIRECT,
+                StructurePolicy.get("minecraft:end_gateway").orElseThrow().strategy());
+    }
+
+    @Test
     void normalizeAddsTheDefaultNamespace() {
         assertEquals("minecraft:village", StructurePolicy.normalize("Village"));
         assertEquals("minecraft:village", StructurePolicy.normalize("minecraft:village"));
