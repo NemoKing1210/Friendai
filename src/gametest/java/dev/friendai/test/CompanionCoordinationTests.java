@@ -84,6 +84,38 @@ public class CompanionCoordinationTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void siblingClaimsExposeLiveSameOwnerTargetsAndDropWhenCleared(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "sibling-claim", 2, 2, 2, true);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner.player());
+        var second = manager.create(owner.player(), null);
+        h.assertTrue(
+                second.created(), "the sibling is created: " + second.reason().orElse("ok"));
+        CompanionEntity sibling = second.body().orElseThrow();
+        var queue = sibling.executionCoordinator().queue();
+        JsonObject work = new JsonObject();
+        work.addProperty("item", "minecraft:iron_ore");
+        queue.addPlan(
+                "sibling work",
+                List.of(new QueuedStep(
+                        "mine_blocks", work, 0, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of())),
+                PlanOptions.DEFAULT);
+        h.assertTrue(
+                runtime.coordination().claimedTargets(first, "mine_blocks").contains("minecraft:iron_ore"),
+                "a live sibling target is visible as a claim");
+        h.assertTrue(
+                runtime.coordination().claimedTargets(first, "other_tool").isEmpty(),
+                "another tool's target is not claimed");
+        queue.clear();
+        h.assertTrue(
+                runtime.coordination().claimedTargets(first, "mine_blocks").isEmpty(),
+                "clearing the sibling work drops the claim");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aLiveJobIsClaimedAcrossCompanionsAndHelpCanBeDeclined(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
