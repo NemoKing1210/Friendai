@@ -18,6 +18,9 @@ public final class ProtocolCapabilities {
     /** Whether the peer understands a speech view whose text is a translation key resolved on the client. */
     public static final String SPEECH_LOCALIZED = "friendai:speech.localized";
 
+    /** Whether the peer understands the menu's crew plan view and its stop action. */
+    public static final String CREW = "friendai:control.crew";
+
     public static final int MAX_COUNT = 32;
     public static final int MAX_ID_BYTES = 64;
     private static final Pattern NAMESPACED_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
@@ -26,6 +29,7 @@ public final class ProtocolCapabilities {
             "friendai:control.retry",
             "friendai:control.roster",
             LEADER,
+            CREW,
             SNAPSHOT_TARGET,
             MENU_NOTICE,
             "friendai:memory",
@@ -65,6 +69,7 @@ public final class ProtocolCapabilities {
                 "friendai:control.retry",
                 "friendai:control.roster",
                 LEADER,
+                CREW,
                 SNAPSHOT_TARGET,
                 MENU_NOTICE,
                 "friendai:memory",

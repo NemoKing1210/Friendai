@@ -36,6 +36,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - The crew leader now keeps the last team result in mind (workers, verified counts and anything still blocked), so asking how the team work went is answered from the real receipts without an extra lookup.
 - A crew order now gets its one acknowledgement as the leader's own styled line, and it is spoken aloud in your language for clients that support localized speech.
 - Crew orders can now split mining work as well as tree felling: "everyone mine stone" or "everyone mine 8 iron" divides the named blocks around you between your companions, each mines its own exact blocks, and the result is logged with verified counts.
+- The companion menu's Tasks tab now shows your crew order: each worker and assignment state, verified receipts with counts, and a **Stop crew** button that cancels only that order's work.
 
 ## [0.254.0] - 2026-12-18
 

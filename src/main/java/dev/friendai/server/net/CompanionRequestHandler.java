@@ -128,6 +128,32 @@ public final class CompanionRequestHandler {
             CompanionRosterControlHandler.create(context, create);
             return;
         }
+        if (request instanceof ControlRequest.Team || request instanceof ControlRequest.StopTeam) {
+            if (!runtime.protocolConnections().supports(player, dev.friendai.protocol.ProtocolCapabilities.CREW))
+                return;
+            if (!runtime.protocolConnections().controlLimiter().tryAcquire(owner)) return;
+            if (request instanceof ControlRequest.StopTeam) {
+                // The request acts only on the caller's own plan; another owner's crew order is never named here.
+                runtime.coordination().stopTeamAssignments(owner);
+            }
+            dev.friendai.features.companion.view.TeamPlanView view =
+                    runtime.coordination().teamPlan(owner);
+            try {
+                runtime.protocolConnections()
+                        .sendView(
+                                player,
+                                ProtocolFamily.CONTROL,
+                                dev.friendai.protocol.control.TeamPlanProtocolCodec.encode(view, requestId));
+            } catch (dev.friendai.protocol.ProtocolDataException unencodable) {
+                runtime.protocolConnections()
+                        .sendView(
+                                player,
+                                ProtocolFamily.CONTROL,
+                                dev.friendai.protocol.control.TeamPlanProtocolCodec.encode(
+                                        dev.friendai.features.companion.view.TeamPlanView.EMPTY, requestId));
+            }
+            return;
+        }
         if (!runtime.protocolConnections().controlLimiter().tryAcquire(owner)) return;
 
         CompanionSessions brains = runtime.sessions();
@@ -316,8 +342,10 @@ public final class CompanionRequestHandler {
         if (request instanceof ControlRequest.FreeTimeToggle) return DebugAccess.Action.SET_FREE_TIME;
         if (request instanceof ControlRequest.SendChat) return DebugAccess.Action.SEND_MESSAGE;
         if (request instanceof ControlRequest.InvokeTool) return DebugAccess.Action.RUN_TOOL;
-        if (request instanceof ControlRequest.Roster || request instanceof ControlRequest.SelectCompanion)
-            return DebugAccess.Action.VIEW_STATUS;
+        if (request instanceof ControlRequest.Roster
+                || request instanceof ControlRequest.SelectCompanion
+                || request instanceof ControlRequest.Team) return DebugAccess.Action.VIEW_STATUS;
+        if (request instanceof ControlRequest.StopTeam) return DebugAccess.Action.STOP;
         if (request instanceof ControlRequest.Create) return DebugAccess.Action.SUMMON;
         if (request instanceof ControlRequest.Call) return DebugAccess.Action.SUMMON;
         if (request instanceof ControlRequest.DismissNamed) return DebugAccess.Action.DISMISS;

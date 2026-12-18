@@ -22,6 +22,7 @@ import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.companion.view.TeamPlanView;
 import dev.friendai.features.coordination.minecraft.task.HandoffReceiveTask;
 import dev.friendai.features.coordination.minecraft.task.HandoffThrowTask;
 import dev.friendai.features.coordination.minecraft.tool.HandoffValidation;
@@ -1040,6 +1041,58 @@ public final class ServerCoordination {
         }
         send(owner, Component.translatable("friendai.team.stopped"));
         return true;
+    }
+
+    /**
+     * The owner's active or most recent crew plan as a bounded menu view, derived from the in-memory run and its
+     * receipts. It never includes another owner's work, job ids, tool text or diagnostics, and never persists a copy.
+     */
+    public TeamPlanView teamPlan(UUID owner) {
+        if (owner == null) return TeamPlanView.EMPTY;
+        TeamRun run = teamRuns.get(owner);
+        TeamResult last = run == null ? lastTeamResults.get(owner) : null;
+        if (run == null && last == null) return TeamPlanView.EMPTY;
+        boolean active = run != null;
+        TeamAssignment.Report report = run != null ? reportOf(run) : last.report();
+        List<TeamAssignment.Outcome> outcomes = run != null ? List.copyOf(run.outcomes) : last.outcomes();
+        List<TeamPlanView.Row> rows = new ArrayList<>();
+        Set<CompanionId> workerIds = new HashSet<>();
+        for (TeamAssignment.Outcome outcome : outcomes) {
+            if (rows.size() >= MAX_STATUS_ROWS) break;
+            workerIds.add(outcome.ref().worker());
+            String state = outcome.blocked() ? "blocked" : outcome.complete() ? "done" : "partial";
+            rows.add(new TeamPlanView.Row(
+                    nameOf(outcome.ref().worker()),
+                    outcome.itemId(),
+                    outcome.requested(),
+                    outcome.verified(),
+                    outcome.blocked(),
+                    outcome.evidence() == null ? "" : outcome.evidence().label(),
+                    state));
+        }
+        if (run != null) {
+            for (TeamAssignment.AssignmentRef ref : run.refs.values()) {
+                if (rows.size() >= MAX_STATUS_ROWS) break;
+                workerIds.add(ref.worker());
+                rows.add(new TeamPlanView.Row(nameOf(ref.worker()), "", 0, 0, false, "", "running"));
+            }
+            for (PendingAssignment pending : run.pending) {
+                if (rows.size() >= MAX_STATUS_ROWS) break;
+                workerIds.add(pending.assignment().worker());
+                rows.add(new TeamPlanView.Row(nameOf(pending.assignment().worker()), "", 0, 0, false, "", "queued"));
+            }
+        }
+        int workers = active ? Math.max(report.workers(), workerIds.size()) : report.workers();
+        return new TeamPlanView(
+                true,
+                active,
+                !active && report.complete(),
+                workers,
+                report.requested(),
+                report.verified(),
+                report.remaining(),
+                report.blocked(),
+                rows);
     }
 
     /**

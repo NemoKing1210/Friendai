@@ -1263,5 +1263,18 @@
   "friendai.team.no_workers": "No companion of yours is free to take that work.",
   "friendai.team.no_target": "No trees are nearby to gather.",
   "friendai.team.busy": "The crew is already working on an order.",
-  "friendai.team.failed": "The crew order could not start."
+  "friendai.team.failed": "The crew order could not start.",
+  "friendai.menu.crew": "Crew order",
+  "friendai.menu.crew.empty": "No crew order yet.",
+  "friendai.menu.crew.active": "%s worker(s): %s/%s verified, %s remaining",
+  "friendai.menu.crew.finished": "%s worker(s): %s/%s verified, %s blocked",
+  "friendai.menu.crew.row_state": "%s: %s",
+  "friendai.menu.crew.row": "%s: %s %s/%s %s",
+  "friendai.menu.crew.stop": "Stop crew",
+  "friendai.menu.crew.error": "Crew plan unavailable.",
+  "friendai.menu.crew.state.running": "working",
+  "friendai.menu.crew.state.queued": "queued",
+  "friendai.menu.crew.state.done": "done",
+  "friendai.menu.crew.state.partial": "in progress",
+  "friendai.menu.crew.state.blocked": "blocked"
 }

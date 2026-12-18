@@ -42,6 +42,14 @@ public final class CompanionRequests {
                         .supportsCapability(session, dev.friendai.protocol.ProtocolCapabilities.LEADER);
     }
 
+    /** Whether the peer negotiates the menu's crew plan view and stop action. */
+    public static boolean crewSupported() {
+        ClientSessionId session = FriendaiClient.runtime().sessionId();
+        return session != null
+                && FriendaiClient.runtime()
+                        .supportsCapability(session, dev.friendai.protocol.ProtocolCapabilities.CREW);
+    }
+
     /** Whether the peer accepts a retry that names the job, not only the last direct one. */
     public static boolean targetedRetrySupported() {
         ClientSessionId session = FriendaiClient.runtime().sessionId();

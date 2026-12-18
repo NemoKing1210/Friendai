@@ -1260,5 +1260,18 @@
   "friendai.team.no_workers": "Ни один из ваших компаньонов не свободен для этой работы.",
   "friendai.team.no_target": "Рядом нет деревьев, которые можно собрать.",
   "friendai.team.busy": "Экипаж уже работает над приказом.",
-  "friendai.team.failed": "Командный приказ не удалось начать."
+  "friendai.team.failed": "Командный приказ не удалось начать.",
+  "friendai.menu.crew": "Приказ команды",
+  "friendai.menu.crew.empty": "Командных приказов ещё не было.",
+  "friendai.menu.crew.active": "%s работник(ов): %s/%s подтверждено, %s осталось",
+  "friendai.menu.crew.finished": "%s работник(ов): %s/%s подтверждено, %s заблокировано",
+  "friendai.menu.crew.row_state": "%s: %s",
+  "friendai.menu.crew.row": "%s: %s %s/%s %s",
+  "friendai.menu.crew.stop": "Остановить команду",
+  "friendai.menu.crew.error": "План команды недоступен.",
+  "friendai.menu.crew.state.running": "работает",
+  "friendai.menu.crew.state.queued": "в очереди",
+  "friendai.menu.crew.state.done": "готово",
+  "friendai.menu.crew.state.partial": "частично",
+  "friendai.menu.crew.state.blocked": "заблокировано"
 }

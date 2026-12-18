@@ -3,6 +3,7 @@ package dev.friendai.client.ui;
 import dev.friendai.common.Components;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.execution.queue.RetryPolicy;
+import dev.friendai.features.companion.view.TeamPlanView;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.QueueRow;
 import dev.friendai.presentation.companion.QueueRows;
@@ -51,6 +52,8 @@ final class TasksTab extends StatefulMenuTab {
     private FlatButton retryButton;
 
     private TaskRecord retryRow;
+    private FlatButton crewStop;
+    private boolean crewStopWanted;
 
     /** One block of the scrolling content: its height, how to draw it and, for a history row, the row it shows. */
     private record Block(int height, Painter painter, TaskRecord history) {
@@ -73,6 +76,7 @@ final class TasksTab extends StatefulMenuTab {
         // A rebuild clears the screen's widgets, so every pool is rebuilt from the rows that still exist.
         historyRows.clear();
         retryButton = null;
+        crewStop = null;
     }
 
     @Override
@@ -101,6 +105,35 @@ final class TasksTab extends StatefulMenuTab {
             detail = null;
         }
         syncRetryButton(records);
+        syncCrew();
+    }
+
+    /** Keeps the owner's crew plan fresh while the menu is open and offers Stop only for an active plan. */
+    private void syncCrew() {
+        if (crewStop == null) {
+            crewStop = host.add(new FlatButton(
+                    0, 0, 0, BUTTON_HEIGHT, Component.translatable("friendai.menu.crew.stop"), Ui.BAD, this::stopCrew));
+        }
+        boolean supported =
+                CompanionRequests.crewSupported() && CompanionRequests.serverSupported() && !state.isStale();
+        var model = state.teamPlanTabModel();
+        long now = System.currentTimeMillis();
+        if (supported && model.due(now, 1000)) {
+            long requestId = CompanionRequests.send(new ControlRequest.Team());
+            model.beginRequest(requestId, now);
+        }
+        crewStopWanted = supported && model.view().present() && model.view().active();
+        if (!crewStopWanted) {
+            crewStop.visible = false;
+            crewStop.active = false;
+            crewStop.setWidth(0);
+        }
+    }
+
+    private void stopCrew() {
+        long now = System.currentTimeMillis();
+        long requestId = CompanionRequests.send(new ControlRequest.StopTeam());
+        state.teamPlanTabModel().beginRequest(requestId, now);
     }
 
     /**
@@ -154,6 +187,8 @@ final class TasksTab extends StatefulMenuTab {
         CompanionSnapshot s = snapshot.get();
         int contentWidth = width - 6;
         List<Block> blocks = new ArrayList<>();
+        Block crew = CompanionRequests.crewSupported() ? crewBlock(font, contentWidth) : null;
+        if (crew != null) blocks.add(crew);
         blocks.add(summaryBlock(font, s, contentWidth));
         addChain(blocks, font, s.queue(), contentWidth);
         addHistory(blocks, font, s.history(), contentWidth);
@@ -166,6 +201,14 @@ final class TasksTab extends StatefulMenuTab {
             total += block.height() + GAP;
         }
         view.begin(g, left, top, width, height, total);
+        if (crew != null && crewStop != null && crewStopWanted) {
+            crewStop.setWidth(Math.min(80, Math.max(40, contentWidth - 2 * PAD)));
+            crewStop.setX(left + contentWidth - crewStop.getWidth() - 4);
+            crewStop.setY(view.top() + 5);
+            boolean visible = view.visible(view.top(), crew.height());
+            crewStop.visible = visible;
+            crewStop.active = visible;
+        }
         listTop = top;
         listBottom = top + height;
         int y = view.top();
@@ -229,6 +272,72 @@ final class TasksTab extends StatefulMenuTab {
         int id = drawnHistory.get(index).id();
         openHistoryId = openHistoryId == id ? -1 : id;
         detail = null;
+    }
+
+    /** A compact owner-only panel with the active or most recent plan counts and its bounded receipt rows. */
+    private Block crewBlock(Font font, int width) {
+        TeamPlanView model = state.teamPlanTabModel().view();
+        int inner = width - 2 * PAD;
+        String summary;
+        if (!state.teamPlanTabModel().errorKey().isEmpty()) {
+            summary = Component.translatable("friendai.menu.crew.error").getString();
+        } else if (!model.present()) {
+            summary = Component.translatable("friendai.menu.crew.empty").getString();
+        } else if (model.active()) {
+            summary = Component.translatable(
+                            "friendai.menu.crew.active",
+                            model.workers(),
+                            model.verified(),
+                            model.requested(),
+                            model.remaining())
+                    .getString();
+        } else {
+            summary = Component.translatable(
+                            "friendai.menu.crew.finished",
+                            model.workers(),
+                            model.verified(),
+                            model.requested(),
+                            model.blocked())
+                    .getString();
+        }
+        List<String> rowTexts = new ArrayList<>();
+        for (TeamPlanView.Row row : model.rows()) {
+            if (rowTexts.size() >= TeamPlanView.MAX_ROWS) break;
+            Component stateLabel = Component.translatable(stateKey(row.state()));
+            String text = row.itemId().isBlank()
+                    ? Component.translatable("friendai.menu.crew.row_state", row.worker(), stateLabel)
+                            .getString()
+                    : Component.translatable(
+                                    "friendai.menu.crew.row",
+                                    row.worker(),
+                                    row.itemId(),
+                                    row.verified(),
+                                    row.requested(),
+                                    stateLabel)
+                            .getString();
+            rowTexts.add(text);
+        }
+        int height = 24 + font.lineHeight + rowTexts.size() * (font.lineHeight + 1) + 6;
+        return new Block(height, (g, x, y, w) -> {
+            Ui.card(g, x, y, w, height);
+            Ui.heading(g, font, Component.translatable("friendai.menu.crew"), x + PAD, y + 6, Math.max(20, inner - 86));
+            Ui.text(g, font, Ui.clip(font, summary, inner), x + PAD, y + 20, Ui.DIM);
+            int rowY = y + 20 + font.lineHeight + 2;
+            for (String text : rowTexts) {
+                Ui.text(g, font, Ui.clip(font, text, inner), x + PAD, rowY, Ui.TEXT);
+                rowY += font.lineHeight + 1;
+            }
+        });
+    }
+
+    private static String stateKey(String state) {
+        return switch (state) {
+            case "running" -> "friendai.menu.crew.state.running";
+            case "queued" -> "friendai.menu.crew.state.queued";
+            case "blocked" -> "friendai.menu.crew.state.blocked";
+            case "partial" -> "friendai.menu.crew.state.partial";
+            default -> "friendai.menu.crew.state.done";
+        };
     }
 
     private static Block summaryBlock(Font font, CompanionSnapshot s, int width) {

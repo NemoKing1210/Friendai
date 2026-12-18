@@ -20,6 +20,7 @@ import dev.friendai.protocol.control.CompanionSnapshotProtocolCodec;
 import dev.friendai.protocol.control.MenuNoticeProtocolCodec;
 import dev.friendai.protocol.control.MenuNoticeView;
 import dev.friendai.protocol.control.RosterPageProtocolCodec;
+import dev.friendai.protocol.control.TeamPlanProtocolCodec;
 import dev.friendai.protocol.control.TerrainMapProtocolCodec;
 import dev.friendai.protocol.debug.ActionDebugProtocolViewCodec;
 import dev.friendai.protocol.debug.MovementDebugProtocolViewCodec;
@@ -101,6 +102,19 @@ public final class ClientProtocolNetworking {
                 warnView("roster page", decoded);
             } else {
                 session.viewState().rosterTabModel().onPage(view.requestId(), view.value());
+            }
+            return;
+        }
+        if (family == ProtocolFamily.CONTROL && frame.operationId() == TeamPlanProtocolCodec.OPERATION_ID) {
+            if (!runtime.allowsProtocol(sessionId, family)
+                    || !runtime.supportsCapability(sessionId, "friendai:control.crew")) return;
+            var decoded = TeamPlanProtocolCodec.decode(payload.data());
+            var view = decodedView(decoded);
+            if (view == null) {
+                session.viewState().teamPlanTabModel().onFailure(frame.requestId(), "friendai.menu.crew.error");
+                warnView("crew plan", decoded);
+            } else {
+                session.viewState().teamPlanTabModel().onView(view.requestId(), view.value());
             }
             return;
         }

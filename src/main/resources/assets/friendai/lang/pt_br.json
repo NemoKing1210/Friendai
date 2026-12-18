@@ -1263,5 +1263,18 @@
   "friendai.team.no_workers": "Nenhum dos seus companheiros está livre para esse trabalho.",
   "friendai.team.no_target": "Não há árvores por perto para coletar.",
   "friendai.team.busy": "A equipe já está trabalhando em um pedido.",
-  "friendai.team.failed": "O pedido da equipe não pôde começar."
+  "friendai.team.failed": "O pedido da equipe não pôde começar.",
+  "friendai.menu.crew": "Ordem da equipe",
+  "friendai.menu.crew.empty": "Nenhuma ordem da equipe ainda.",
+  "friendai.menu.crew.active": "%s trabalhador(es): %s/%s verificados, %s restantes",
+  "friendai.menu.crew.finished": "%s trabalhador(es): %s/%s verificados, %s bloqueados",
+  "friendai.menu.crew.row_state": "%s: %s",
+  "friendai.menu.crew.row": "%s: %s %s/%s %s",
+  "friendai.menu.crew.stop": "Parar equipe",
+  "friendai.menu.crew.error": "Plano da equipe indisponível.",
+  "friendai.menu.crew.state.running": "trabalhando",
+  "friendai.menu.crew.state.queued": "na fila",
+  "friendai.menu.crew.state.done": "concluído",
+  "friendai.menu.crew.state.partial": "parcial",
+  "friendai.menu.crew.state.blocked": "bloqueado"
 }

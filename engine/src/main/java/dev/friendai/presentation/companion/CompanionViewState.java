@@ -21,6 +21,7 @@ public final class CompanionViewState {
     private final MemoryTabModel memoryTabModel = new MemoryTabModel();
     private final PlacesTabModel placesTabModel = new PlacesTabModel();
     private final RosterTabModel rosterTabModel = new RosterTabModel();
+    private final TeamPlanTabModel teamPlanTabModel = new TeamPlanTabModel();
 
     private boolean active = true;
     private CompanionSnapshot snapshot;
@@ -257,6 +258,10 @@ public final class CompanionViewState {
         return rosterTabModel;
     }
 
+    public TeamPlanTabModel teamPlanTabModel() {
+        return teamPlanTabModel;
+    }
+
     /** True when no current-session snapshot has arrived recently. */
     public boolean isStale(long nowMillis) {
         return snapshot == null || nowMillis - receivedAt > STALE_AFTER_MS;
@@ -287,6 +292,7 @@ public final class CompanionViewState {
         memoryTabModel.reset();
         placesTabModel.reset();
         rosterTabModel.reset();
+        teamPlanTabModel.reset();
     }
 
     /** Closes this connection's state and makes every later callback fail {@link #accepts(ClientSessionId)}. */

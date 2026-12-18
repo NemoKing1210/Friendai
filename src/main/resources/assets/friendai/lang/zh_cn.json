@@ -1260,5 +1260,18 @@
   "friendai.team.no_workers": "你没有空闲的同伴可以承担这项工作。",
   "friendai.team.no_target": "附近没有可采集的树木。",
   "friendai.team.busy": "团队已经在执行任务。",
-  "friendai.team.failed": "团队任务无法开始。"
+  "friendai.team.failed": "团队任务无法开始。",
+  "friendai.menu.crew": "团队指令",
+  "friendai.menu.crew.empty": "还没有团队指令。",
+  "friendai.menu.crew.active": "%s 名队员：已验证 %s/%s，剩余 %s",
+  "friendai.menu.crew.finished": "%s 名队员：已验证 %s/%s，受阻 %s",
+  "friendai.menu.crew.row_state": "%s：%s",
+  "friendai.menu.crew.row": "%s：%s %s/%s %s",
+  "friendai.menu.crew.stop": "停止团队",
+  "friendai.menu.crew.error": "团队计划不可用。",
+  "friendai.menu.crew.state.running": "进行中",
+  "friendai.menu.crew.state.queued": "排队中",
+  "friendai.menu.crew.state.done": "完成",
+  "friendai.menu.crew.state.partial": "部分完成",
+  "friendai.menu.crew.state.blocked": "受阻"
 }

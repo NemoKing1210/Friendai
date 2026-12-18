@@ -502,7 +502,9 @@ public final class ClientRequestCodec {
                 || request instanceof ControlRequest.FreeTimeToggle
                 || request instanceof ControlRequest.ToggleOutline
                 || request instanceof ControlRequest.RetryLast
-                || request instanceof ControlRequest.QueueEdit)) {
+                || request instanceof ControlRequest.QueueEdit
+                || request instanceof ControlRequest.Team
+                || request instanceof ControlRequest.StopTeam)) {
             throw new IllegalArgumentException("unsupported control request");
         }
         return out.toByteArray();
@@ -542,6 +544,8 @@ public final class ClientRequestCodec {
             case 26 -> new ControlRequest.TeleportNamed(new CompanionId(in.readUuid()));
             case 27 -> new ControlRequest.SelectCompanion(new CompanionId(in.readUuid()));
             case 28 -> new ControlRequest.Promote(new CompanionId(in.readUuid()));
+            case 29 -> new ControlRequest.Team();
+            case 30 -> new ControlRequest.StopTeam();
             default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         };
         in.requireEnd();

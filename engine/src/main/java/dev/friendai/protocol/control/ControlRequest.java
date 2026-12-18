@@ -35,7 +35,9 @@ public sealed interface ControlRequest extends ClientRequest
                 ControlRequest.StopNamed,
                 ControlRequest.TeleportNamed,
                 ControlRequest.SelectCompanion,
-                ControlRequest.Promote {
+                ControlRequest.Promote,
+                ControlRequest.Team,
+                ControlRequest.StopTeam {
     @Override
     default ProtocolFamily family() {
         return ProtocolFamily.CONTROL;
@@ -312,6 +314,22 @@ public sealed interface ControlRequest extends ClientRequest
         @Override
         public int operationId() {
             return 27;
+        }
+    }
+
+    /** Asks for the owner's current or most recent crew plan view. */
+    record Team() implements ControlRequest {
+        @Override
+        public int operationId() {
+            return 29;
+        }
+    }
+
+    /** Stops only the crew order named by the caller's own plan, leaving unrelated work running. */
+    record StopTeam() implements ControlRequest {
+        @Override
+        public int operationId() {
+            return 30;
         }
     }
 

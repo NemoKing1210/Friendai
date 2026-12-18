@@ -1090,6 +1090,7 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 
 ## Crew orders
 
+- [ ] With two companions on a crew order, open the companion menu's Tasks tab: the Crew section lists both assignments with their state and verified counts, refreshes while the plan runs, and shows the final result after it finishes. Press **Stop crew** while it runs: only that order's jobs cancel, unrelated companion work continues, and no chat notice appears.
 - [ ] With two idle companions beside a small stand of trees, say "everyone gather wood": exactly one companion
       acknowledges, the leader asks each worker in chat and aloud and each answers, two different trees are felled by
       the two companions, and one report names how many logs the crew

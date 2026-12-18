@@ -1260,5 +1260,18 @@
   "friendai.team.no_workers": "Жоден із ваших компаньйонів не вільний для цієї роботи.",
   "friendai.team.no_target": "Поруч немає дерев, які можна зібрати.",
   "friendai.team.busy": "Екіпаж уже працює над наказом.",
-  "friendai.team.failed": "Не вдалося розпочати командний наказ."
+  "friendai.team.failed": "Не вдалося розпочати командний наказ.",
+  "friendai.menu.crew": "Наказ команди",
+  "friendai.menu.crew.empty": "Командних наказів ще не було.",
+  "friendai.menu.crew.active": "%s працівник(ів): %s/%s підтверджено, %s залишилось",
+  "friendai.menu.crew.finished": "%s працівник(ів): %s/%s підтверджено, %s заблоковано",
+  "friendai.menu.crew.row_state": "%s: %s",
+  "friendai.menu.crew.row": "%s: %s %s/%s %s",
+  "friendai.menu.crew.stop": "Зупинити команду",
+  "friendai.menu.crew.error": "План команди недоступний.",
+  "friendai.menu.crew.state.running": "працює",
+  "friendai.menu.crew.state.queued": "у черзі",
+  "friendai.menu.crew.state.done": "готово",
+  "friendai.menu.crew.state.partial": "частково",
+  "friendai.menu.crew.state.blocked": "заблоковано"
 }

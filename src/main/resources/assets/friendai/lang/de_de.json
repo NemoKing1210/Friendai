@@ -1263,5 +1263,18 @@
   "friendai.team.no_workers": "Kein Begleiter von dir ist frei für diese Arbeit.",
   "friendai.team.no_target": "In der Nähe gibt es keine Bäume zum Sammeln.",
   "friendai.team.busy": "Der Trupp arbeitet bereits an einem Auftrag.",
-  "friendai.team.failed": "Der Trupp-Auftrag konnte nicht starten."
+  "friendai.team.failed": "Der Trupp-Auftrag konnte nicht starten.",
+  "friendai.menu.crew": "Crew-Auftrag",
+  "friendai.menu.crew.empty": "Noch kein Crew-Auftrag.",
+  "friendai.menu.crew.active": "%s Arbeiter: %s/%s bestätigt, %s übrig",
+  "friendai.menu.crew.finished": "%s Arbeiter: %s/%s bestätigt, %s blockiert",
+  "friendai.menu.crew.row_state": "%s: %s",
+  "friendai.menu.crew.row": "%s: %s %s/%s %s",
+  "friendai.menu.crew.stop": "Crew stoppen",
+  "friendai.menu.crew.error": "Crew-Plan nicht verfügbar.",
+  "friendai.menu.crew.state.running": "arbeitet",
+  "friendai.menu.crew.state.queued": "wartet",
+  "friendai.menu.crew.state.done": "fertig",
+  "friendai.menu.crew.state.partial": "läuft",
+  "friendai.menu.crew.state.blocked": "blockiert"
 }
