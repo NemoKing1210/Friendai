@@ -40,6 +40,16 @@ class SiblingYieldTest {
     }
 
     @Test
+    void freeSideStepSkipsBlockedCellsAndReportsNoRoom() {
+        var self = new Pos(0, 64, 0);
+        var blocker = new Pos(1, 64, 0);
+        assertEquals(
+                java.util.Optional.of(new Pos(0, 64, -1)),
+                SiblingYield.freeSideStep(self, blocker, pos -> pos.z() < 0));
+        assertTrue(SiblingYield.freeSideStep(self, blocker, pos -> false).isEmpty());
+    }
+
+    @Test
     void obstructionChecksHorizontalReachAndAdjacentHeight() {
         assertTrue(SiblingYield.obstructs(new Pos(0, 64, 0), new Pos(1, 64, 0)));
         assertTrue(SiblingYield.obstructs(new Pos(0, 64, 0), new Pos(1, 65, 0)));

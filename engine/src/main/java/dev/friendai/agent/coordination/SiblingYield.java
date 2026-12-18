@@ -60,6 +60,15 @@ public final class SiblingYield {
         return List.copyOf(steps);
     }
 
+    /** The nearest side step that is free to stand on, or empty when the passage has no room. */
+    public static java.util.Optional<Pos> freeSideStep(Pos self, Pos blocker, java.util.function.Predicate<Pos> free) {
+        if (free == null) return java.util.Optional.empty();
+        for (Pos step : sideSteps(self, blocker)) {
+            if (free.test(step)) return java.util.Optional.of(step);
+        }
+        return java.util.Optional.empty();
+    }
+
     /** True when the two cells are close enough that one body blocks the other's path. */
     public static boolean obstructs(Pos a, Pos b) {
         if (a == null || b == null) return false;
