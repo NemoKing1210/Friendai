@@ -144,6 +144,23 @@ class StructurePolicyTest {
     }
 
     @Test
+    void oceanMonumentTargetNeedsAMonumentMarker() {
+        var monument = StructureMarkers.get("minecraft:ocean_monument").orElseThrow();
+        var target = new TargetKind.Structure("minecraft:ocean_monument", monument.markers(), monument.minimum(), 64);
+        var at = new dev.friendai.foundation.spatial.Pos(0, 64, 0);
+        assertTrue(target.matches(new TargetKind.CandidateFacts(
+                at, StructurePolicy.OVERWORLD, "", Set.of("minecraft:prismarine"), Set.of(), Set.of(), Set.of())));
+        assertFalse(target.matches(new TargetKind.CandidateFacts(
+                at,
+                StructurePolicy.OVERWORLD,
+                "",
+                Set.of("minecraft:stone", "minecraft:water"),
+                Set.of(),
+                Set.of(),
+                Set.of())));
+    }
+
+    @Test
     void normalizeAddsTheDefaultNamespace() {
         assertEquals("minecraft:village", StructurePolicy.normalize("Village"));
         assertEquals("minecraft:village", StructurePolicy.normalize("minecraft:village"));
