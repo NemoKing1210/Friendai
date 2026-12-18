@@ -92,6 +92,8 @@ public final class MovementDebugStream {
     private void send(ServerRuntime runtime, ServerPlayer player, boolean on, long requestId) {
         MovementDebugView view = clearView();
         if (on) {
+            // The protocol frame carries one companion's route and odometer (the owner's primary body); the multi-body
+            // settings audit in item 340 explicitly keeps this single-body scope. Action debug covers every sibling.
             Optional<CompanionEntity> companion = runtime.companions().find(player.getUUID());
             if (companion.isPresent()) {
                 view = MovementDebugProtocolAdapter.toProtocol(buildSafely(runtime, player, companion.get()));

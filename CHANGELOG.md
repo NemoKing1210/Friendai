@@ -17,6 +17,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
+- Owner-level settings now apply to every loaded companion of the owner: toggling Companion outline or creative mode updates all siblings, and creative mode can be changed while any sibling is selected.
 - Coordinates in companion replies are no longer filtered by English or Russian question phrases: the model decides when a reply needs them, so translated and paraphrased location questions work the same way.
 - The companion can now recover dropped items across dimensions: it travels through a real portal back to the death site, resumes the recovery after the body replacement, and reports a specific blocker and stops retrying when no usable portal route exists.
 - Instruction guidance is now selected only from declared turn context or an explicit skill choice, never from trigger words in a message; a free-form wish with no planner answer now ends with an honest refusal instead of guessing a template from its wording.

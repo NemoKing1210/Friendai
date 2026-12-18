@@ -281,4 +281,34 @@ public class CreativeModeTests {
         h.assertFalse(companion.creativeMode(), "the owner must be able to disable creative");
         h.succeed();
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void ownerSettingsApplyToEveryLoadedCompanionOfTheOwner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "settings-siblings", 8, 2, 8, true)
+                .player();
+        owner.level()
+                .getServer()
+                .getPlayerList()
+                .op(owner.nameAndId(), Optional.of(LevelBasedPermissionSet.GAMEMASTER), Optional.empty());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        runtime.debugStream()
+                .selectCompanion(runtime, owner.getUUID(), second.companionId().orElseThrow());
+
+        TestMenuRequests.handle(owner, TestMenuRequests.menuRequest(TestMenuRequests.Action.TOGGLE_OUTLINE, "", ""));
+        h.assertTrue(first.syncedOutline() && second.syncedOutline(), "outline reaches both loaded siblings");
+        TestMenuRequests.handle(owner, TestMenuRequests.menuRequest(TestMenuRequests.Action.TOGGLE_OUTLINE, "", ""));
+        h.assertFalse(first.syncedOutline() || second.syncedOutline(), "outline off clears both siblings");
+
+        TestMenuRequests.handle(
+                owner, TestMenuRequests.menuRequest(TestMenuRequests.Action.SET_CREATIVE_MODE, "true", ""));
+        h.assertTrue(first.creativeMode() && second.creativeMode(), "creative mode is mirrored to both siblings");
+        TestMenuRequests.handle(
+                owner, TestMenuRequests.menuRequest(TestMenuRequests.Action.SET_CREATIVE_MODE, "false", ""));
+        h.assertFalse(first.creativeMode() || second.creativeMode(), "leaving creative reaches both siblings");
+        h.succeed();
+    }
 }

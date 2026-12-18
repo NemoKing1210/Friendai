@@ -32,15 +32,17 @@ public final class CreativeModeService {
             return Result.DENIED;
         }
         var server = runtime.server();
+        var bodies = new java.util.ArrayList<>(runtime.companions().loadedForOwner(actor.getUUID()));
+        if (!bodies.contains(companion)) bodies.add(companion);
         if (server != level.getServer()
                 || actor.level().getServer() != server
                 || companion.ownerUuid() == null
                 || !companion.ownerUuid().equals(actor.getUUID())
                 || server.getPlayerList().getPlayer(actor.getUUID()) != actor
-                || runtime.companions().find(actor.getUUID()).orElse(null) != companion) {
+                || !bodies.contains(companion)) {
             return Result.DENIED;
         }
-        if (companion.creativeMode() == enabled) {
+        if (bodies.stream().noneMatch(body -> body.creativeMode() != enabled)) {
             return Result.UNCHANGED;
         }
         CreativePermissions permissions = new CreativePermissions(true, true, Operators.isOperator(actor));
@@ -49,12 +51,14 @@ public final class CreativeModeService {
         }
 
         runtime.sessions().cancel(actor.getUUID());
-        companion.executionCoordinator().cancelForCapabilityChange();
-        companion.getNavigation().stop();
-        companion.setSprinting(false);
         CompanionLifeData life = runtime.companionLife();
         life.setCreativeMode(actor.getUUID(), enabled);
-        companion.setCreativeMode(enabled);
+        for (CompanionEntity body : bodies) {
+            body.executionCoordinator().cancelForCapabilityChange();
+            body.getNavigation().stop();
+            body.setSprinting(false);
+            body.setCreativeMode(enabled);
+        }
         return Result.CHANGED;
     }
 

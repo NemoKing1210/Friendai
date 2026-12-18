@@ -212,10 +212,13 @@ public final class CompanionRequestHandler {
             if (target == null ? companions.loadedForOwner(owner).isEmpty() : shown.isEmpty()) return;
             runtime.companionLife().setFollowMode(owner, toggle.enabled());
         } else if (request instanceof ControlRequest.ToggleOutline) {
-            // The outline is a world switch: flipping it never needs the body to rewrite the stored preference.
-            if (shown.isEmpty()) return;
+            // The switch is owner-level: flip the stored preference and mirror it to every loaded body of the owner,
+            // including siblings the menu is not currently on.
             boolean on = !runtime.companionLife().outline(owner);
-            shown.get().setOutline(on);
+            runtime.companionLife().setOutline(owner, on);
+            for (CompanionEntity body : companions.loadedForOwner(owner)) {
+                body.syncOutlinePreference();
+            }
             player.sendSystemMessage(Component.translatable(on ? "friendai.outline.on" : "friendai.outline.off"), true);
         } else if (request instanceof ControlRequest.FreeTimeToggle) {
             if (shown.isEmpty() || brains.freeTime().disabled()) return;
