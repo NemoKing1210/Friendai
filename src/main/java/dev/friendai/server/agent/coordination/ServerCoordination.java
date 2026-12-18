@@ -1111,12 +1111,40 @@ public final class ServerCoordination {
         if (ref == null) {
             return disposition == TaskDisposition.SUCCESS && belongsToSavedTeam(owner, worker, jobId);
         }
-        run.outcomes.addAll(TeamAssignment.settled(ref, disposition, workResult.orElse(null), !run.delegated));
+        List<TeamAssignment.Outcome> settled =
+                TeamAssignment.settled(ref, disposition, workResult.orElse(null), !run.delegated);
+        run.outcomes.addAll(settled);
+        creditTeamDeed(run, settled);
         if (run.pending.isEmpty() && run.refs.isEmpty()) {
             teamRuns.remove(owner);
             finish(run);
         }
         return true;
+    }
+
+    /**
+     * A verified team assignment is one shared deed between the leader who handed it out and the worker whose receipt
+     * proved it; its assignment identity makes a replay or duplicate report credit nothing and only that pair moves.
+     */
+    private void creditTeamDeed(TeamRun run, List<TeamAssignment.Outcome> settled) {
+        if (run.speaker == null || settled == null) return;
+        int day = (int) (runtime.server().overworld().getGameTime() / 24_000L);
+        for (TeamAssignment.Outcome outcome : settled) {
+            if (outcome.evidence() == null
+                    || outcome.verified() <= 0
+                    || outcome.ref().worker().equals(run.speaker)) {
+                continue;
+            }
+            runtime.socialDirector()
+                    .creditTeammateDeed(
+                            run.owner,
+                            run.speaker,
+                            outcome.ref().worker(),
+                            "team:" + outcome.ref().assignmentId(),
+                            "shared team work",
+                            2,
+                            day);
+        }
     }
 
     private boolean belongsToSavedTeam(UUID owner, CompanionId worker, long jobId) {

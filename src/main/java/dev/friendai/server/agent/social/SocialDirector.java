@@ -11,12 +11,14 @@ import dev.friendai.features.social.SocialActivity;
 import dev.friendai.features.social.SocialMemoryRepository;
 import dev.friendai.features.social.SocialMemorySave;
 import dev.friendai.features.social.SocialTopics;
+import dev.friendai.features.social.TeammateBonds;
 import dev.friendai.features.social.TopicBank;
 import dev.friendai.features.social.TopicCandidate;
 import dev.friendai.features.social.TopicCandidates;
 import dev.friendai.features.social.TopicRing;
 import dev.friendai.features.social.TopicTaste;
 import dev.friendai.features.survival.DeathRecord;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.runtime.ServerRuntime;
@@ -609,11 +611,51 @@ public final class SocialDirector {
         return saved;
     }
 
+    /**
+     * Credits one verified deed between two permanent teammate identities once per receipt identity. Repeated events
+     * and unanswered promises are rejected by the ledger; the pair record is stored in the owner's social memory save.
+     */
+    public boolean creditTeammateDeed(
+            UUID owner, CompanionId a, CompanionId b, String receipt, String reason, int points, int day) {
+        if (owner == null) return false;
+        SocialMemorySave current = memory.state(owner);
+        TeammateBonds bonds = new TeammateBonds(current.teammates());
+        if (!bonds.credit(a, b, receipt, reason, points, day)) {
+            return false;
+        }
+        memory.save(
+                owner,
+                new SocialMemorySave(
+                        topicRing(owner).entries(),
+                        tasteOf(owner).weights(),
+                        current.routineSpeech(),
+                        bonds.snapshot()));
+        return true;
+    }
+
+    /** The bounded score of one teammate pair, zero for pairs with no verified shared deed. */
+    public int teammateBondScore(UUID owner, CompanionId a, CompanionId b) {
+        if (owner == null) return 0;
+        return new TeammateBonds(memory.state(owner).teammates()).score(a, b);
+    }
+
+    /** The familiarity line for one teammate pair, or empty while the relationship is still neutral. */
+    public String teammateBondLine(UUID owner, CompanionId self, CompanionId other) {
+        if (owner == null || self == null || other == null || self.equals(other)) return "";
+        TeammateBonds bonds = new TeammateBonds(memory.state(owner).teammates());
+        return dev.friendai.features.social.BondPrompt.teammateLine(
+                bonds.tier(self, other), bonds.reasons(self, other));
+    }
+
     /** Hands the current ring and taste to the owner record; the shared flush writes them on its next tick. */
     private void persist(UUID owner) {
         memory.save(
                 owner,
-                new SocialMemorySave(topicRing(owner).entries(), tasteOf(owner).weights(), allowsRoutineSpeech(owner)));
+                new SocialMemorySave(
+                        topicRing(owner).entries(),
+                        tasteOf(owner).weights(),
+                        allowsRoutineSpeech(owner),
+                        memory.state(owner).teammates()));
     }
 
     private void hold(UUID owner, Fact fact, long now) {

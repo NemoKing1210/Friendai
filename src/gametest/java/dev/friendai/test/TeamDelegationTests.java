@@ -359,6 +359,14 @@ public class TeamDelegationTests {
                     .anyMatch(message -> message.getContents() instanceof TranslatableContents text
                             && text.getKey().startsWith("friendai.team.delegation_"));
             h.assertFalse(reported, "routine delegated success need not interrupt the owner");
+            h.assertTrue(
+                    runtime.socialDirector()
+                                    .teammateBondScore(
+                                            owner.getUUID(),
+                                            leader.companionId().orElseThrow(),
+                                            sibling.companionId().orElseThrow())
+                            >= 2,
+                    "the verified team assignment credits the leader and worker pair");
         });
     }
 
@@ -458,6 +466,14 @@ public class TeamDelegationTests {
                     dev.friendai.task.inventory.InventoryOps.count(giver.inventory(), matcher),
                     2,
                     "the giver retained the remainder");
+            h.assertTrue(
+                    runtime.socialDirector()
+                                    .teammateBondScore(
+                                            owner.getUUID(),
+                                            giver.companionId().orElseThrow(),
+                                            recipient.companionId().orElseThrow())
+                            >= 2,
+                    "the confirmed teammate handoff credits their relationship");
         });
     }
 

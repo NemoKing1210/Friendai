@@ -36,6 +36,30 @@ class SocialMemorySaveTest {
     }
 
     @Test
+    void teammatePairBondsRoundTripAndOldRecordsStartEmpty() {
+        TeammateBonds bonds = new TeammateBonds();
+        var a = dev.friendai.foundation.companion.CompanionId.create();
+        var b = dev.friendai.foundation.companion.CompanionId.create();
+        bonds.credit(a, b, "handoff:1", "received a handoff", 4, 2);
+        SocialMemorySave saved =
+                new SocialMemorySave(List.of("a subject"), Map.of("a subject", 1), true, bonds.snapshot());
+
+        SocialMemorySave decoded = SocialMemorySave.decode(saved.encode()).orElseThrow();
+
+        assertEquals(saved, decoded);
+        TeammateBonds restored = new TeammateBonds(decoded.teammates());
+        assertEquals(4, restored.score(a, b));
+        assertFalse(restored.credit(a, b, "handoff:1", "received a handoff", 4, 2));
+        assertTrue(SocialMemorySave.decode("{\"raised\":[],\"taste\":{}}")
+                .orElseThrow()
+                .teammates()
+                .isEmpty());
+        assertTrue(SocialMemorySave.decode(
+                        "{\"raised\":[],\"taste\":{},\"teammates\":{\"k\":{\"points\":-1,\"day\":0,\"awarded\":0,\"reasons\":[],\"receipts\":[]}}}")
+                .isEmpty());
+    }
+
+    @Test
     void unknownFieldsAreIgnoredRatherThanRejected() {
         String saved = "{\"raised\":[\"a subject\"],\"taste\":{\"a subject\":2},\"future\":{\"x\":[1,2]}}";
         SocialMemorySave decoded = SocialMemorySave.decode(saved).orElseThrow();

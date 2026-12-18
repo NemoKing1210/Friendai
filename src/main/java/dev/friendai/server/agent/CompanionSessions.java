@@ -1537,6 +1537,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     }
                 },
                 toolCatalog);
+        brain.setTeammateBondSource(partner -> {
+            var self = companion.companionId().orElse(null);
+            if (self == null || partner == null) return "";
+            return dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                    .map(runtime -> runtime.socialDirector().teammateBondLine(owner, self, partner))
+                    .orElse("");
+        });
         brain.setTradingTurnPort(session.tradingAuthority());
         // Every sibling of every owner asks the same server-wide allowance before spending a provider request.
         brain.setRequestGate(requestGate);

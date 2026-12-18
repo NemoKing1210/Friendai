@@ -96,11 +96,35 @@ public final class HandoffReceiveTask implements Task {
                         "requested", Integer.toString(run.count()),
                         "thrown", Integer.toString(run.thrownCount()),
                         "received", Integer.toString(received)));
-        // A receipt from an exchange between companions is not a gift from this companion's own owner, so no bond
-        // entry is written; only what actually entered the bag is reported.
         notify(c, received);
         // A partial pickup is an honest failure: what stayed behind is not a receipt.
-        return received >= run.thrownCount() ? TaskStatus.SUCCESS : TaskStatus.FAILED;
+        if (received >= run.thrownCount()) {
+            if (run.betweenTeammates()) {
+                creditTeammates(c);
+            }
+            return TaskStatus.SUCCESS;
+        }
+        return TaskStatus.FAILED;
+    }
+
+    /** A confirmed teammate handoff is one verified shared deed; its drop identity makes a replay credit nothing. */
+    private void creditTeammates(TaskContext c) {
+        if (run.drops().isEmpty() || c.companion().ownerUuid() == null) {
+            return;
+        }
+        if (!(c.level().getEntity(run.sourceId()) instanceof dev.friendai.entity.CompanionEntity giver)) {
+            return;
+        }
+        var source = giver.companionId().orElse(null);
+        var target = c.companion().companionId().orElse(null);
+        if (source == null || target == null) {
+            return;
+        }
+        String receipt = "handoff:" + run.drops().getFirst();
+        int day = (int) (c.level().getGameTime() / 24_000L);
+        dev.friendai.server.runtime.ServerRuntimeRegistry.find(c.level().getServer())
+                .ifPresent(runtime -> runtime.socialDirector()
+                        .creditTeammateDeed(run.toOwner(), source, target, receipt, "received a handoff", 2, day));
     }
 
     private void notify(TaskContext c, int received) {

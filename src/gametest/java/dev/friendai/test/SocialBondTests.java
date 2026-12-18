@@ -236,6 +236,43 @@ public class SocialBondTests {
         h.succeed();
     }
 
+    /** A teammate relationship counts verified deeds once, ignores other pairs and survives a rename. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aTeammateBondCountsVerifiedDeedsOnceAndSurvivesRename(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "bond-teammates", 2, 2, 2, true).player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "BondSecond").body().orElseThrow();
+        CompanionEntity third = manager.create(owner, "BondThird").body().orElseThrow();
+        var a = first.companionId().orElseThrow();
+        var b = second.companionId().orElseThrow();
+        var c = third.companionId().orElseThrow();
+        var social = runtime.socialDirector();
+
+        h.assertTrue(
+                social.creditTeammateDeed(owner.getUUID(), a, b, "handoff:one", "received a handoff", 4, 1),
+                "the verified deed credits the pair");
+        h.assertFalse(
+                social.creditTeammateDeed(owner.getUUID(), a, b, "handoff:one", "received a handoff", 4, 1),
+                "the same verified event pays only once");
+        h.assertValueEqual(social.teammateBondScore(owner.getUUID(), a, b), 4, "the pair holds the deed");
+        h.assertValueEqual(social.teammateBondScore(owner.getUUID(), a, c), 0, "another pair stays neutral");
+        h.assertTrue(
+                social.teammateBondLine(owner.getUUID(), a, b).contains("teammate"), "the pair reaches the prompt");
+        h.assertTrue(
+                manager.rename(owner.getUUID(), a, "RenamedBond")
+                        instanceof dev.friendai.entity.CompanionControlResult.Ok,
+                "rename succeeds");
+        h.assertValueEqual(social.teammateBondScore(owner.getUUID(), a, b), 4, "rename keeps the relationship");
+        h.assertFalse(
+                social.creditTeammateDeed(owner.getUUID(), a, b, "handoff:one", "received a handoff", 4, 1),
+                "the same receipt still pays nothing after rename");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void dangerShowsAWorriedFaceAndCalmReturns(GameTestHelper h) {
         ServerPlayer owner = ready(h);

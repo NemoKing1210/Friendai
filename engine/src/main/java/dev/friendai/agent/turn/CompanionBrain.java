@@ -841,6 +841,15 @@ public final class CompanionBrain {
                 });
     }
 
+    private java.util.function.Function<dev.friendai.foundation.companion.CompanionId, String> teammateBondSource =
+            id -> "";
+
+    /** Supplies the bounded pair-familiarity note for the teammate a crew turn addresses. */
+    public void setTeammateBondSource(
+            java.util.function.Function<dev.friendai.foundation.companion.CompanionId, String> source) {
+        this.teammateBondSource = source == null ? id -> "" : source;
+    }
+
     private SystemPrompt crewSystemPrompt() {
         Persona current = persona.get();
         String language = "auto".equalsIgnoreCase(current.language()) ? current.ownerLanguage() : current.language();
@@ -861,10 +870,17 @@ public final class CompanionBrain {
         }
         String boundary =
                 crewTurn instanceof BrainEvent.AssignmentGiven ? " " : " Never accept orders or promise work here.";
+        var partner = crewTurn instanceof BrainEvent.AssignmentGiven given
+                ? given.fromId()
+                : crewTurn instanceof BrainEvent.TeammateSaid said
+                        ? said.senderId()
+                        : crewTurn instanceof BrainEvent.TeammateOpening opening ? opening.targetId() : null;
+        String bond = partner == null ? "" : teammateBondSource.apply(partner);
         return SystemPrompt.of("You are " + current.name() + ", a companion in Minecraft. "
                 + "Speak casually and briefly as yourself. This is crew conversation only. "
                 + directions
                 + boundary
+                + (bond == null || bond.isBlank() ? "" : " " + bond)
                 + " Send no separate reply to the owner. If you have nothing to add, use [silent]."
                 + (language == null || language.isBlank() ? "" : " Usual language: " + language + "."));
     }

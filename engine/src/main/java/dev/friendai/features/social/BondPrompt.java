@@ -49,6 +49,22 @@ public final class BondPrompt {
         return line.isBlank() ? "" : clip(line, MAX_CHARS + 80);
     }
 
+    /**
+     * The same modest familiarity note for one teammate pair, with no score and no invented affection: the tier and
+     * the newest real reason only. Used in crew conversation when the pair has actually earned a bond.
+     */
+    public static String teammateLine(BondLedger.Tier tier, List<String> reasons) {
+        String tierText = switch (tier == null ? BondLedger.Tier.STRANGER : tier) {
+            case STRANGER -> "";
+            case ACQUAINTANCE -> "you have started to get used to working with this teammate";
+            case FRIEND -> "you and this teammate have worked together enough to trust each other";
+            case CLOSE -> "this teammate is a close partner of yours";
+        };
+        String reason = reasons == null || reasons.isEmpty() ? "" : "remembered: " + reasons.getFirst();
+        String body = join(tierText, reason);
+        return body.isEmpty() ? "" : clip("How you feel about this teammate: " + body + ".", MAX_CHARS);
+    }
+
     private static String join(String... parts) {
         StringBuilder text = new StringBuilder();
         for (String part : parts) {
