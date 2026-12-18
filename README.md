@@ -235,17 +235,17 @@ Search policy is under `tasks.resources` in `config/friendai-server.json`: local
 
 For an objective with several parts ("build a house and bring iron") the companion records a goal with how it will know it is done, and the goal survives plans, failures, death and restarts. It keeps working on it through the task queue, reads the facts of every finished task (items gained and lost, what is still unmet) and, when a step fails, gets a diagnosis and a remedy it has not tried yet. After a few failed repairs it stops and asks you what blocks it.
 
-A complex request, an explicit request for a plan, a live troubled plan, an idle unmet goal or a free-time shift is first drafted by a separate planner call that returns a validated plan; the plan is queued with your access level and can never use a tool you may not use. The planner is consulted at most once per turn, before the model answers, and never again after the model has queued a plan of its own. Settings live under `agent` in `config/friendai-server.json`:
+Every player message starts from the same bounded set of tools — looking around, moving, remembering, inventory, crew and the queue controls — whatever language it is written in. The model itself decides whether to answer, ask a question, call a tool, unlock another tool family with `request_tools`, or ask the planner for a draft with `request_plan` (set `show_only` when you want to see the plan before anything starts). A live troubled plan, an idle unmet goal and a free-time shift still get a drafted plan automatically. The planner returns a validated plan that is queued with your access level and can never use a tool you may not use; under `plannerMode: always` it also drafts every owner player message before the model answers. Settings live under `agent` in `config/friendai-server.json`:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `toolRouting` | `true` | Send the model only the tool families a request needs; it can unlock more with `request_tools`. |
+| `toolRouting` | `true` | Send the model only the bounded player catalogue plus the tool families it unlocks with `request_tools` for that turn; `false` sends every tool. |
 | `autonomy` | `assistive` | `passive` never starts on its own; `assistive` nudges an idle companion toward an unfinished goal; `autonomous` may also ask what to do next (it still never acts unprompted). |
 | `maxReplans` | `3` | Replans per goal before the companion asks for help (0–10). |
 | `goalTickSec` | `30` | Seconds between nudges toward an unfinished goal (10–600). |
 | `promptBudget` | `24000` | Character budget of the system prompt; `0` means unlimited. |
 | `planner` | none | Name of a profile to use for planning; empty uses the active profile. |
-| `plannerMode` | `auto` | `auto` plans a complex or explicitly requested order, a troubled plan, an unmet goal and a free-time shift; `off` never asks the planner about any of them, so free time uses its deterministic fallback; `always` asks about every actionable order, for diagnosis. |
+| `plannerMode` | `auto` | `auto` plans a troubled plan, an unmet goal and a free-time shift, and lets the model ask for a plan with `request_plan`; `off` never asks the planner, so free time uses its deterministic fallback; `always` also drafts a plan for every owner player message before the model answers, for diagnosis. |
 | `plannerRetries` | `2` | Total planner send attempts (1–4). A plan the planner rejects is not sent again; a transport fault *inside* one send is still retried by the HTTP layer, and the planner re-sends a failed send only while its deadline has time left, so this is a count of sends, not of HTTP requests. |
 | `plannerTimeoutSec` | `400` | One deadline for the whole planner consultation, retries included (5–600). The planner keeps its own HTTP budget, so this may be longer than `brain.requestTimeoutSec`. |
 

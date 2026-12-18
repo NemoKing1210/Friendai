@@ -15,19 +15,51 @@ import org.junit.jupiter.api.Test;
 class TurnRouterTest {
     private final TurnRouter router = new TurnRouter(IntentVocabulary.load());
 
-    private RouteDecision player(String text, boolean goal) {
-        return route(TurnKind.PLAYER, text, goal, false, true, false);
+    private RouteDecision player(String text) {
+        return route(TurnKind.PLAYER, text, false, true, false, PlannerMode.AUTO);
     }
 
     private RouteDecision route(
-            TurnKind kind, String text, boolean goal, boolean blocked, boolean owner, boolean troubled) {
-        return router.route(new RouteSignals(
-                kind, text, goal, blocked, owner, troubled, false, false, false, false, 3L, "", 0L, List.of(), 0L));
+            TurnKind kind, String text, boolean blocked, boolean owner, boolean troubled, PlannerMode plannerMode) {
+        return router.route(
+                new RouteSignals(
+                        kind, text, blocked, owner, troubled, false, false, false, false, 3L, "", 0L, List.of(), 0L),
+                plannerMode);
+    }
+
+    @Test
+    void everyPlayerMessageGetsTheSameBoundedCatalogueWhateverTheWords() {
+        for (String text : List.of(
+                "build a house and bring iron",
+                "Построй дом и принеси железо",
+                "qwrtp zxcvb",
+                "Hello!",
+                "where is the nearest village?",
+                "mine some iron",
+                "plan the farm for me",
+                "")) {
+            RouteDecision d = player(text);
+            assertEquals(TurnMode.ACTION, d.mode(), text);
+            assertEquals(ToolCatalog.playerGroups(), d.groups(), text);
+            assertEquals(PlanNeed.NONE, d.planning().need(), text);
+            assertFalse(d.wantPlanner(), text);
+        }
+    }
+
+    @Test
+    void thePlayerCatalogueIsTheFallbackFloorPlusQueue() {
+        Set<ToolGroup> groups = ToolCatalog.playerGroups();
+        assertTrue(groups.containsAll(ToolCatalog.fallbackGroups()));
+        assertTrue(groups.contains(ToolGroup.QUEUE), "the model can queue a plan in the same response");
+        assertFalse(groups.contains(ToolGroup.CORE), "CORE is always loaded and never listed");
+        assertTrue(groups.size() < ToolGroup.values().length, "the floor stays narrow");
+        assertFalse(groups.contains(ToolGroup.GATHERING), "an action family needs request_tools");
+        assertFalse(groups.contains(ToolGroup.TRADING), "spending tools need request_tools");
     }
 
     @Test
     void blockedEventRoutesToRecovery() {
-        RouteDecision d = route(TurnKind.EVENT, "", true, true, true, true);
+        RouteDecision d = route(TurnKind.EVENT, "", true, true, true, PlannerMode.AUTO);
         assertEquals(TurnMode.RECOVERY, d.mode());
         assertTrue(d.wantPlanner(), "a queued troubled plan may be replanned");
         assertEquals(new PlanSubject.TroubledPlan(3, ""), d.planning().subject());
@@ -35,37 +67,85 @@ class TurnRouterTest {
     }
 
     @Test
-    void anOwnerOrderInTheSameBatchAsAFailedPlanWinsThePlanner() {
-        RouteDecision d = route(TurnKind.PLAYER, "build a house and bring iron", true, true, true, true);
+    void aPlayerLineBesideAFailedPlanDoesNotPlanFromWordsInAutoMode() {
+        RouteDecision d = route(TurnKind.PLAYER, "build a house and bring iron", true, true, true, PlannerMode.AUTO);
         assertEquals(TurnMode.RECOVERY, d.mode());
-        assertTrue(d.planning().subject() instanceof PlanSubject.OwnerOrder, "the owner's line is the plan's subject");
-        assertEquals("owner-line-first", d.planning().reason());
         assertEquals(ToolCatalog.recoveryTurnGroups(), d.groups());
+        assertEquals(
+                new PlanSubject.TroubledPlan(3, ""),
+                d.planning().subject(),
+                "the typed troubled plan is the automatic subject; the model itself can request_plan");
     }
 
     @Test
-    void aRequestToSeeThePlanFirstIsAProposalNotARecoveryOrAChat() {
-        RouteDecision en = player("Make a plan to build a house. Do nothing yet.", false);
-        assertEquals(TurnMode.ACTION, en.mode());
-        assertTrue(en.planning().required());
-        assertTrue(en.planning().proposeOnly(), "the owner asked to see the plan before any work");
-        assertEquals("plan-proposal", en.planning().reason());
-        assertTrue(en.planning().subject() instanceof PlanSubject.OwnerOrder);
-
-        // "Make a plan to build a house. Do nothing yet." in Russian.
-        RouteDecision ru = player("Составь план, как построить дом. Пока ничего не делай.", false);
-        assertEquals(TurnMode.ACTION, ru.mode());
-        assertTrue(ru.planning().proposeOnly());
-        assertTrue(ru.planning().subject() instanceof PlanSubject.OwnerOrder);
+    void plannerAlwaysForcesAnOwnerOrderEvenWithoutRecognizedWords() {
+        for (String text : List.of("qwrtp zxcvb", "build a house and bring iron", "Построй дом и принеси железо")) {
+            RouteDecision d = route(TurnKind.PLAYER, text, false, true, false, PlannerMode.ALWAYS);
+            assertEquals(TurnMode.ACTION, d.mode(), text);
+            assertTrue(d.wantPlanner(), text);
+            assertEquals("planner-always", d.planning().reason(), text);
+            assertEquals(new PlanSubject.OwnerOrder(text), d.planning().subject(), text);
+        }
     }
 
     @Test
-    void anOrderThatIncludesPlanningAndWorkStartsTheWork() {
-        RouteDecision d = player("Plan it and build it: a house, then bring iron", false);
+    void plannerAlwaysLeavesGuestsEmptyMessagesAndEventsAlone() {
+        assertEquals(
+                PlanNeed.NONE,
+                route(TurnKind.PLAYER, "mine some iron", false, false, false, PlannerMode.ALWAYS)
+                        .planning()
+                        .need());
+        assertEquals(
+                PlanNeed.NONE,
+                route(TurnKind.PLAYER, "   ", false, true, false, PlannerMode.ALWAYS)
+                        .planning()
+                        .need());
+        assertEquals(
+                PlanNeed.NONE,
+                route(TurnKind.EVENT, "", false, true, false, PlannerMode.ALWAYS)
+                        .planning()
+                        .need());
+    }
 
-        assertTrue(d.planning().required());
-        assertFalse(d.planning().proposeOnly(), "planning and work in one order executes it");
-        assertEquals("explicit-plan-request", d.planning().reason());
+    @Test
+    void plannerAlwaysLetsAnOwnerLineWinOverATroubledPlan() {
+        RouteDecision d = route(TurnKind.PLAYER, "build a house and bring iron", true, true, true, PlannerMode.ALWAYS);
+        assertEquals(TurnMode.RECOVERY, d.mode());
+        assertTrue(d.planning().subject() instanceof PlanSubject.OwnerOrder);
+        assertEquals("planner-always", d.planning().reason());
+    }
+
+    @Test
+    void plannerOffNeverPlansEvenTypedOccasions() {
+        assertEquals(
+                PlanNeed.NONE,
+                route(TurnKind.EVENT, "", true, true, true, PlannerMode.OFF)
+                        .planning()
+                        .need());
+        assertEquals(
+                PlanNeed.NONE,
+                route(TurnKind.EVENT, "", false, true, false, PlannerMode.OFF)
+                        .planning()
+                        .need());
+    }
+
+    @Test
+    void eventTurnsGetTheEventGroupsAndNoPlanner() {
+        RouteDecision d = route(TurnKind.EVENT, "", false, true, false, PlannerMode.AUTO);
+        assertEquals(TurnMode.EVENT, d.mode());
+        assertEquals(ToolCatalog.eventGroups(), d.groups());
+        assertFalse(d.wantPlanner());
+    }
+
+    @Test
+    void veryLongTextIsHandled() {
+        RouteDecision d = route(TurnKind.PLAYER, "mine ".repeat(5_000), false, true, false, PlannerMode.ALWAYS);
+        assertEquals(TurnMode.ACTION, d.mode());
+        assertEquals(
+                TurnRouter.MAX_TEXT,
+                d.planning().subject() instanceof PlanSubject.OwnerOrder order
+                        ? order.text().length()
+                        : -1);
     }
 
     @Test
@@ -79,152 +159,7 @@ class TurnRouterTest {
     }
 
     @Test
-    void twoObjectivesWithoutGoalRouteToGoalWithPlanner() {
-        RouteDecision en = player("build a house and bring iron", false);
-        assertEquals(TurnMode.GOAL, en.mode());
-        assertTrue(en.wantPlanner());
-        // "Build a house and bring iron" in Russian.
-        RouteDecision ru = player("Построй дом и принеси железо", false);
-        assertEquals(TurnMode.GOAL, ru.mode());
-        assertTrue(ru.wantPlanner());
-    }
-
-    @Test
-    void freeTimePhrasesExposeAutonomy() {
-        assertTrue(player("do your own thing", false).groups().contains(ToolGroup.AUTONOMY));
-        assertTrue(player("do whatever you want", false).groups().contains(ToolGroup.AUTONOMY));
-        // "Mind your own business" / "do what you want" / "free time" in Russian.
-        assertTrue(player("займись своими делами", false).groups().contains(ToolGroup.AUTONOMY));
-        assertTrue(player("делай что хочешь", false).groups().contains(ToolGroup.AUTONOMY));
-        assertTrue(player("у тебя свободное время", false).groups().contains(ToolGroup.AUTONOMY));
-    }
-
-    @Test
-    void oneKindOfWorkIsAnActionNotAGoal() {
-        RouteDecision d = player("mine some iron", false);
-        assertEquals(TurnMode.ACTION, d.mode());
-        assertFalse(d.wantPlanner());
-        assertTrue(d.groups().contains(ToolGroup.GATHERING));
-        assertFalse(d.groups().contains(ToolGroup.COOKING));
-    }
-
-    @Test
-    void buildAndPlaceAreOneKindOfWork() {
-        assertEquals(
-                TurnMode.ACTION,
-                player("build a house and place a torch", false).mode());
-    }
-
-    @Test
-    void questionRoutesToChat() {
-        RouteDecision d = player("where is the nearest village?", false);
-        assertEquals(TurnMode.CHAT, d.mode());
-        assertFalse(d.groups().contains(ToolGroup.GATHERING));
-        // "Where are you?" in Russian.
-        assertEquals(TurnMode.CHAT, player("Где ты?", false).mode());
-    }
-
-    @Test
-    void greetingsAndThanksUseConversationToolsWithoutHidingAnAttachedOrder() {
-        for (String text : List.of("Hello!", "good morning", "Привет.", "Спасибо!")) {
-            RouteDecision d = player(text, false);
-            assertEquals(TurnMode.CHAT, d.mode(), text);
-            assertFalse(d.groups().contains(ToolGroup.GATHERING), text);
-            assertFalse(d.wantPlanner(), text);
-        }
-        assertEquals(TurnMode.ACTION, player("Hello, mine some stone", false).mode());
-        assertTrue(player("Привет, добудь железо", false).groups().contains(ToolGroup.GATHERING));
-        assertEquals(
-                ToolCatalog.fallbackGroups(),
-                player("unrecognized request", false).groups());
-    }
-
-    @Test
-    void aQuestionThatContainsAnActionStaysAnAction() {
-        assertEquals(TurnMode.ACTION, player("can you mine some iron?", false).mode());
-    }
-
-    @Test
-    void gatheringOrdersFromAVoiceSessionKeepTheGatheringTools() {
-        // In order: "Take a couple of bushes and a couple of clay we are standing on", "Yes, take it and follow me
-        // afterwards", "Chop some firewood and follow me", "Then don't mine the red sand, only the bushes, they are
-        // quick to collect with one click, aren't they?".
-        for (String text : List.of(
-                "Забери пару кустов и пару глины на которой мы стоим.",
-                "Да, бери и следуй за мной после.",
-                "Наруби дров и иди за мной",
-                "Тогда красный песок не добывай, только кусты, их же быстро собрать одним кликом или нет?",
-                "take the bushes and follow me",
-                "grab some sand")) {
-            RouteDecision d = player(text, false);
-            assertFalse(d.mode() == TurnMode.CHAT, text);
-            assertTrue(d.groups().contains(ToolGroup.GATHERING), text);
-        }
-    }
-
-    @Test
-    void takingIsATopicNotASecondKindOfWork() {
-        // "Yes, take it and follow me afterwards": one movement order that refers to the previous reply.
-        RouteDecision d = player("Да, бери и следуй за мной после.", false);
-        assertEquals(TurnMode.ACTION, d.mode());
-        assertFalse(d.wantPlanner(), "a follow-up that says 'take it' is not an objective to plan");
-    }
-
-    @Test
-    void askingForFoodShowsTheFoodTools() {
-        // "Find yourself something to eat", "I'm hungry", "get some food" in Russian: get_food stayed hidden, so the
-        // model asked for cooked beef the pen could not make and gave up beside two cows.
-        for (String text :
-                List.of("Найди себе что-нибудь поесть.", "Я голоден", "Добудь еды", "find some food", "I'm hungry")) {
-            assertTrue(player(text, false).groups().contains(ToolGroup.SURVIVAL), text);
-        }
-    }
-
-    @Test
-    void eatingAndSleepingShowTheSurvivalTools() {
-        // The last two are "eat something" and "have a sleep" in Russian.
-        for (String text : List.of("eat something", "sleep in the bed", "съешь что-нибудь", "поспи")) {
-            assertTrue(player(text, false).groups().contains(ToolGroup.SURVIVAL), text);
-        }
-    }
-
-    @Test
-    void tradingQuestionsStayChatAndMayUseReadOnlyTradeContext() {
-        RouteDecision en = player("What trades does the villager have?", false);
-        assertEquals(TurnMode.CHAT, en.mode());
-        assertTrue(en.groups().contains(ToolGroup.TRADING));
-        assertFalse(en.groups().contains(ToolGroup.COMBAT));
-
-        RouteDecision ru = player("Какие сделки есть у жителя?", false);
-        assertEquals(TurnMode.CHAT, ru.mode());
-        assertTrue(ru.groups().contains(ToolGroup.TRADING));
-    }
-
-    @Test
-    void shoppingAdviceQuestionsDoNotUnlockSpendingTools() {
-        for (String text : List.of("Should I buy a diamond sword?", "Стоит ли покупать карту?")) {
-            RouteDecision d = player(text, false);
-            assertEquals(TurnMode.CHAT, d.mode(), text);
-            assertFalse(d.groups().contains(ToolGroup.TRADING), text);
-        }
-    }
-
-    @Test
-    void explicitBuyingAndSellingRequestsRouteToTrading() {
-        for (String text : List.of(
-                "Buy a map from the villager",
-                "Sell my wheat to the farmer",
-                "Купи карту у жителя",
-                "Продай пшеницу фермеру")) {
-            RouteDecision d = player(text, false);
-            assertEquals(TurnMode.ACTION, d.mode(), text);
-            assertTrue(d.groups().contains(ToolGroup.TRADING), text);
-        }
-    }
-
-    @Test
     void onlyTradingActionVerbsCreateSpendingIntent() {
-        TurnRouter router = new TurnRouter(IntentVocabulary.load());
         for (String text :
                 List.of("Buy a map", "Продай пшеницу", "barter with the piglin", "пополнить запасы жителя")) {
             assertTrue(router.explicitlyRequestsTrading(text), text);
@@ -236,7 +171,6 @@ class TurnRouterTest {
 
     @Test
     void aQuotedNegatedOrHypotheticalTradeIsNotConsent() {
-        TurnRouter router = new TurnRouter(IntentVocabulary.load());
         for (String text : List.of(
                 "He said \"buy three emeralds\" to the villager",
                 "She told me «продай пшеницу» yesterday",
@@ -255,7 +189,6 @@ class TurnRouterTest {
 
     @Test
     void anAffirmativeTradeAfterAContrastStillCounts() {
-        TurnRouter router = new TurnRouter(IntentVocabulary.load());
         for (String text : List.of(
                 "Don't sell the wheat, but buy a map from the villager",
                 "Не продавай пшеницу, но купи карту у жителя",
@@ -266,154 +199,9 @@ class TurnRouterTest {
 
     @Test
     void aPastTenseOrDescribedTradeIsNotAnInstruction() {
-        TurnRouter router = new TurnRouter(IntentVocabulary.load());
         for (String text : List.of("I bought a map yesterday", "The trade went well", "вчера купил карту")) {
             assertFalse(router.explicitlyRequestsTrading(text), text);
         }
-    }
-
-    @Test
-    void unclearTextDefaultsToActionWithTheFallbackGroups() {
-        RouteDecision d = player("hmm okay then lets see", false);
-        assertEquals(TurnMode.ACTION, d.mode(), "a lone 'then' is not an objective");
-        assertEquals(ToolCatalog.fallbackGroups(), d.groups());
-        RouteDecision plain = player("zzz qqq", false);
-        assertEquals(TurnMode.ACTION, plain.mode());
-        assertEquals(ToolCatalog.fallbackGroups(), plain.groups());
-    }
-
-    @Test
-    void emptyAndWhitespaceTextDoNotThrowAndDefaultToAction() {
-        for (String text : new String[] {"", "   ", "\n\t", null}) {
-            RouteDecision d = player(text, false);
-            assertEquals(TurnMode.ACTION, d.mode(), "text: " + text);
-            assertEquals(ToolCatalog.fallbackGroups(), d.groups());
-        }
-    }
-
-    @Test
-    void anOrderCarriesTheQueueControlsAndAGreetingDoesNot() {
-        for (String text : List.of("mine some iron", "build a house and bring iron", "Добудь три булыжника.")) {
-            assertTrue(player(text, false).groups().contains(ToolGroup.QUEUE), text);
-        }
-        RouteDecision greeting = player("Hello!", false);
-        assertFalse(greeting.groups().contains(ToolGroup.QUEUE), "a greeting queues nothing: " + greeting.groups());
-        assertTrue(
-                route(TurnKind.PLAYER, "", false, true, true, false).groups().contains(ToolGroup.QUEUE),
-                "a repair can edit the queue");
-    }
-
-    @Test
-    void everyPlayerTurnKeepsLookingAndRemembering() {
-        for (String text : List.of(
-                "mine some iron", "where is the village?", "Hello!", "zzz qqq", "build a house and bring iron")) {
-            RouteDecision d = player(text, false);
-            assertTrue(d.groups().containsAll(Set.of(ToolGroup.INFO, ToolGroup.MEMORY)), text + ": " + d.groups());
-            assertFalse(d.groups().contains(ToolGroup.CORE), "CORE is implicit, never listed: " + d.groups());
-        }
-    }
-
-    @Test
-    void eventTurnsGetTheEventGroups() {
-        assertEquals(
-                ToolCatalog.eventGroups(),
-                route(TurnKind.EVENT, "", false, false, true, false).groups());
-    }
-
-    @Test
-    void everyGroupStaysReachableThroughRequestTools() {
-        // The narrow sets are only safe because request_tools can load any other group in one call.
-        for (Set<ToolGroup> groups : List.of(
-                ToolCatalog.conversationGroups(),
-                ToolCatalog.questionGroups(),
-                ToolCatalog.fallbackGroups(),
-                ToolCatalog.eventGroups(),
-                ToolCatalog.recoveryTurnGroups())) {
-            assertFalse(groups.contains(ToolGroup.CORE), "CORE is always loaded");
-            assertTrue(groups.size() < ToolGroup.values().length, "a narrow set stays narrow");
-        }
-    }
-
-    @Test
-    void veryLongTextIsHandled() {
-        RouteDecision d = player("mine ".repeat(5_000), false);
-        assertEquals(TurnMode.ACTION, d.mode());
-    }
-
-    @Test
-    void eventTurnRoutesToEvent() {
-        RouteDecision d = route(TurnKind.EVENT, "", false, false, true, false);
-        assertEquals(TurnMode.EVENT, d.mode());
-        assertFalse(d.wantPlanner());
-    }
-
-    @Test
-    void anOwnerOrderOverAnActiveGoalStillPlans() {
-        RouteDecision d = player("build a house and bring iron", true);
-        assertEquals(TurnMode.ACTION, d.mode());
-        assertEquals(PlanNeed.REQUIRED, d.planning().need());
-        assertTrue(d.wantPlanner());
-        assertEquals(
-                new PlanSubject.OwnerOrder("build a house and bring iron"),
-                d.planning().subject());
-    }
-
-    @Test
-    void planningDecisionMatchesTheRouter() {
-        assertEquals(
-                PlanNeed.REQUIRED,
-                player("build a house and bring iron", false).planning().need());
-        assertEquals(PlanNeed.NONE, player("mine some iron", false).planning().need());
-        assertEquals(
-                PlanNeed.NONE, player("where is the village?", false).planning().need());
-        assertTrue(player("build a house and bring iron", false).wantPlanner());
-    }
-
-    @Test
-    void explicitPlanRequestWithOneVerbIsAGoal() {
-        RouteDecision d = player("make a plan to mine iron", false);
-        assertEquals(TurnMode.GOAL, d.mode());
-        assertTrue(d.wantPlanner());
-        // "Make a plan for the house" and "plan it step by step" in Russian.
-        assertEquals(TurnMode.GOAL, player("Составь план постройки дома", false).mode());
-        assertEquals(
-                TurnMode.GOAL, player("Распланируй, как построить дом", false).mode());
-    }
-
-    @Test
-    void oneWordIsOneKindOfWorkEvenWhenTwoStemsMatchIt() {
-        // "Get three cobblestones", "Get some stone", "Get iron ore": "добудь" matches both the gathering stem and the
-        // obtain verb, and used to count as two kinds of work, sending a one-step order to the planner.
-        for (String text : List.of("Добудь три булыжника.", "Добудь немного камня.", "Добудь железную руду.")) {
-            RouteDecision d = player(text, false);
-            assertEquals(TurnMode.ACTION, d.mode(), text);
-            assertFalse(d.wantPlanner(), text);
-            assertTrue(d.groups().contains(ToolGroup.GATHERING) && d.groups().contains(ToolGroup.OBTAIN), text);
-        }
-        // Two different words still make two kinds: "get stone and build a house".
-        assertEquals(TurnMode.GOAL, player("Добудь камня и построй дом", false).mode());
-    }
-
-    @Test
-    void bringingShowsTheHandOverTools() {
-        // "Bring me eight planks" in Russian: the planks were made and never handed over, because the giving tools
-        // were not visible in the turn.
-        for (String text : List.of("Принеси мне восемь досок.", "bring me some bread", "fetch me a pickaxe")) {
-            RouteDecision d = player(text, false);
-            assertEquals(TurnMode.ACTION, d.mode(), text);
-            assertTrue(d.groups().contains(ToolGroup.OBTAIN) && d.groups().contains(ToolGroup.INVENTORY), text);
-        }
-    }
-
-    @Test
-    void aPlanOrThenMarkerCountsOnlyAsAWholeWord() {
-        for (String text :
-                List.of("make some planks", "get me 10 oak planks", "plant some carrots", "strengthen the wall")) {
-            RouteDecision d = player(text, false);
-            assertEquals(TurnMode.ACTION, d.mode(), text);
-            assertFalse(d.wantPlanner(), text);
-        }
-        assertEquals(TurnMode.GOAL, player("plan the farm for me", false).mode());
     }
 
     @Test

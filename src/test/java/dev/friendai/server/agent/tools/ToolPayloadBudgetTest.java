@@ -42,21 +42,13 @@ import org.junit.jupiter.api.Test;
  */
 class ToolPayloadBudgetTest {
     /**
-     * Tools an ordinary action turn may send. The floor is the work controls, looking, moving and remembering; a
-     * matched kind of work adds its own group.
+     * Tools a player message may send. Every player message starts from the same bounded catalogue: the reading,
+     * movement, inventory and crew floor plus the queue controls and the two routing tools.
      */
     static final int ACTION_TOOLS = 52;
-    /** Model-facing bytes (name + description + schema) an ordinary action turn may send. */
+    /** Model-facing bytes (name + description + schema) a player message may send. */
     static final int ACTION_BYTES = 47_000;
-    /** The same for a multi-step order, which also loads the building and blueprint groups. */
-    static final int GOAL_TOOLS = 65;
-
-    static final int GOAL_BYTES = 47_500;
-    /** A greeting or a question: reading, remembering and the inventory, never a whole action catalogue. */
-    static final int CHAT_TOOLS = 50;
-
-    static final int CHAT_BYTES = 36_000;
-    /** News that needs no work, or an order the router does not recognize: the reading floor, nothing more. */
+    /** News that needs no work: the event floor, nothing more. */
     static final int LIGHT_TURN_TOOLS = 50;
 
     static final int LIGHT_TURN_BYTES = 36_000;
@@ -66,14 +58,12 @@ class ToolPayloadBudgetTest {
     static final int RECOVERY_BYTES = 64_000;
     /** Prompt bytes the per-tool guidance adds to the system prompt on an ordinary action turn. */
     static final int ACTION_NOTES = 6_000;
-    /** A conversational turn never carries this share of the whole registry's model-facing bytes. */
-    static final double CHAT_SHARE = 0.6;
 
     /** One turn's input: the words, whose turn it is, and whether a plan is blocked. */
     private record Script(String text, TurnKind turn, boolean blocked) {}
 
     private static final List<Script> SCRIPTS = List.of(
-            // Recognized orders, one kind of work and several.
+            // Orders in supported languages, one kind of work and several.
             new Script("mine some iron", TurnKind.PLAYER, false),
             new Script("Добудь три булыжника.", TurnKind.PLAYER, false),
             new Script("craft a wooden pickaxe", TurnKind.PLAYER, false),
@@ -86,8 +76,7 @@ class ToolPayloadBudgetTest {
             new Script("Спасибо!", TurnKind.PLAYER, false),
             new Script("where is the nearest village?", TurnKind.PLAYER, false),
             new Script("what are you doing?", TurnKind.PLAYER, false),
-            // Turns that used to send every group: news, an empty message, and an order in a language with no
-            // intent file, which the router cannot recognize at all.
+            // News, an empty message, and an order in a language with no intent file.
             new Script("", TurnKind.EVENT, false),
             new Script("the furnace finished", TurnKind.EVENT, false),
             new Script("", TurnKind.PLAYER, false),
@@ -110,7 +99,6 @@ class ToolPayloadBudgetTest {
         RouteDecision decision = router.route(new RouteSignals(
                 script.turn(),
                 script.text(),
-                false,
                 script.blocked(),
                 true,
                 false,
@@ -195,20 +183,14 @@ class ToolPayloadBudgetTest {
                         p.label() + " adds " + p.notes() + " bytes of tool notes, above " + limit.notes() + ": "
                                 + p.decision().groups());
             }
-            if (p.decision().mode() == TurnMode.CHAT) {
-                assertTrue(
-                        p.bytes() < full * CHAT_SHARE,
-                        p.label() + " sends " + p.bytes() + " of " + full + " bytes: "
-                                + p.decision().groups());
-            }
         }
+        assertTrue(full > 0, "the registry has tools");
     }
 
     private static Limit limitFor(TurnMode mode) {
         return switch (mode) {
             case ACTION -> new Limit(mode, ACTION_TOOLS, ACTION_BYTES, ACTION_NOTES);
-            case GOAL -> new Limit(mode, GOAL_TOOLS, GOAL_BYTES, ACTION_NOTES);
-            case CHAT -> new Limit(mode, CHAT_TOOLS, CHAT_BYTES, 0);
+            case CHAT -> throw new AssertionError("CHAT is no longer routed from player words");
             case EVENT -> new Limit(mode, LIGHT_TURN_TOOLS, LIGHT_TURN_BYTES, 0);
             case RECOVERY -> new Limit(mode, RECOVERY_TOOLS, RECOVERY_BYTES, 0);
         };
@@ -221,7 +203,7 @@ class ToolPayloadBudgetTest {
         List<Payload> payloads = payloads(new TurnRouter(IntentVocabulary.load()), builtins.catalog(), specs);
         Set<TurnMode> modes = payloads.stream().map(p -> p.decision().mode()).collect(Collectors.toSet());
         assertEquals(
-                Set.of(TurnMode.ACTION, TurnMode.GOAL, TurnMode.CHAT, TurnMode.EVENT, TurnMode.RECOVERY),
+                Set.of(TurnMode.ACTION, TurnMode.EVENT, TurnMode.RECOVERY),
                 modes,
                 "every routed mode must be measured here, or a widened branch ships unseen");
         for (Payload p : payloads) {
@@ -229,7 +211,7 @@ class ToolPayloadBudgetTest {
                 assertTrue(
                         p.tools().size() < specs.size() / 2,
                         p.label() + " sends " + p.tools().size() + " of " + specs.size()
-                                + " tools: a language without an intent file is not the whole registry");
+                                + " tools: a player message is not the whole registry");
             }
         }
     }
@@ -264,6 +246,7 @@ class ToolPayloadBudgetTest {
         assertTrue(
                 rules.contains("request_tools"),
                 "the prompt must say how a missing capability is loaded, or hiding a group is a dead end");
+        assertTrue(rules.contains("request_plan"), "the prompt must say how the model asks the planner for a plan");
     }
 
     private static TurnContext context() {

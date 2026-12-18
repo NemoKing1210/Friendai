@@ -463,6 +463,7 @@ public class ToolTests {
                 "skill_help",
                 "manage_skill",
                 "request_tools",
+                "request_plan",
                 "start_free_time",
                 "end_free_time",
                 "choose_activity",

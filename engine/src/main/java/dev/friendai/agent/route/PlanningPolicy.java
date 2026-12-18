@@ -3,20 +3,16 @@ package dev.friendai.agent.route;
 import dev.friendai.agent.plan.PlanSubject;
 
 /**
- * Decides, without a model call, whether this occasion deserves a plan and what it is about. The rules are one
- * ordered table so a new occasion is a new {@link PlanSubject} variant and one branch here, never a second
- * condition inside the turn loop.
+ * Decides, without reading the player's words, whether this occasion deserves a plan and what it is about. Every
+ * automatic rule is a typed event or a setting, never a phrase: a troubled plan, an unmet goal with no queued work,
+ * a free-time shift and the configured eagerness. A player order is planned only when
+ * {@code agent.plannerMode} is {@link PlannerMode#ALWAYS}; otherwise the model asks the planner itself.
  *
- * <p>The policy never decides authority: it may ask for an owner order or a goal plan only when the facts say the
- * caller is the owner, and it never asks for a plan on a chat turn.
+ * <p>The policy never decides authority: it may ask for a forced owner order only when the facts say the caller is
+ * the owner, and it never asks for a plan on a chat turn.
  */
 public final class PlanningPolicy {
     static final String NO_OCCASION = "no-plan-occasion";
-    static final String OWNER_LINE_FIRST = "owner-line-first";
-    static final String EXPLICIT_PLAN_REQUEST = "explicit-plan-request";
-    static final String PLAN_PROPOSAL = "plan-proposal";
-    static final String SEVERAL_KINDS = "several-kinds";
-    static final String COMPLEX_ORDER = "complex-order";
     static final String PLAN_TROUBLE = "plan-trouble";
     static final String GOAL_UNMET = "goal-unmet";
     static final String FREE_TIME_SHIFT = "free-time-shift";
@@ -30,31 +26,20 @@ public final class PlanningPolicy {
 
     /**
      * Decides the planning need under one eagerness setting. {@link PlannerMode#OFF} never asks about any subject;
-     * {@link PlannerMode#ALWAYS} also drafts a plan for an actionable owner order — an order turn whose owner text
-     * names a recognized kind of work, carries a complexity marker or asks for a plan — while a line with no
-     * recognized kind of work and no complexity marker still costs no planner request. An event turn has no player
-     * text, so a free-time shift or an unmet goal is decided by the ordinary rules.
+     * {@link PlannerMode#ALWAYS} forces an owner-order plan for every non-blank owner player message, whatever the
+     * words say, and leaves typed events to their own rules.
      */
     public PlanningDecision beforeTurn(PlanSignals signals, PlannerMode mode) {
         if (mode == PlannerMode.OFF) return PlanningDecision.none(PLANNER_OFF);
-        PlanningDecision automatic = automaticDecision(signals);
-        if (mode == PlannerMode.ALWAYS && !automatic.required()) {
+        if (signals == null || signals.mode() == TurnMode.CHAT) return PlanningDecision.none(NO_OCCASION);
+        if (mode == PlannerMode.ALWAYS) {
             PlanningDecision forced = forcedOwnerOrder(signals);
             if (forced != null) return forced;
         }
-        return automatic;
+        return automaticDecision(signals);
     }
 
     private PlanningDecision automaticDecision(PlanSignals signals) {
-        if (signals == null || signals.mode() == TurnMode.CHAT) return PlanningDecision.none(NO_OCCASION);
-        boolean ownerLine = isPlanWorthyOwnerLine(signals);
-        if (ownerLine) {
-            String reason = signals.mode() == TurnMode.RECOVERY && troubled(signals)
-                    ? OWNER_LINE_FIRST
-                    : ownerLineReason(signals);
-            return new PlanningDecision(
-                    PlanNeed.REQUIRED, new PlanSubject.OwnerOrder(signals.playerText()), reason, signals.proposeOnly());
-        }
         if (signals.mode() == TurnMode.RECOVERY && troubled(signals)) {
             return new PlanningDecision(
                     PlanNeed.REQUIRED,
@@ -76,43 +61,15 @@ public final class PlanningPolicy {
         return PlanningDecision.none(NO_OCCASION);
     }
 
-    /** The plan {@link PlannerMode#ALWAYS} forces for an actionable owner line, or null when there is no work named. */
+    /** The order {@link PlannerMode#ALWAYS} forces for an owner player message, or null when none applies. */
     private static PlanningDecision forcedOwnerOrder(PlanSignals signals) {
-        if (signals == null || signals.mode() == TurnMode.CHAT) return null;
-        boolean orderMode = signals.mode() == TurnMode.ACTION
-                || signals.mode() == TurnMode.GOAL
-                || signals.mode() == TurnMode.RECOVERY;
-        boolean namesWork =
-                signals.distinctKindsOfWork() > 0 || signals.complexMarker() || signals.explicitPlanRequest();
-        if (!orderMode
-                || !namesWork
-                || !signals.ownerCaller()
-                || signals.playerText().isBlank()) return null;
+        if (signals.mode() == TurnMode.EVENT || signals.mode() == TurnMode.CHAT) return null;
+        if (!signals.ownerCaller() || signals.playerText().isBlank()) return null;
         return new PlanningDecision(
                 PlanNeed.REQUIRED, new PlanSubject.OwnerOrder(signals.playerText()), PLANNER_ALWAYS);
     }
 
     private static boolean troubled(PlanSignals signals) {
         return signals.troubledPlanQueued() && !signals.budgetSpent();
-    }
-
-    private static boolean isPlanWorthyOwnerLine(PlanSignals signals) {
-        boolean orderMode = signals.mode() == TurnMode.ACTION
-                || signals.mode() == TurnMode.GOAL
-                || signals.mode() == TurnMode.RECOVERY;
-        return orderMode
-                && signals.ownerCaller()
-                && !signals.playerText().isBlank()
-                && (signals.proposeOnly()
-                        || signals.explicitPlanRequest()
-                        || signals.distinctKindsOfWork() >= TurnRouter.GOAL_SCORE
-                        || signals.complexMarker());
-    }
-
-    private static String ownerLineReason(PlanSignals signals) {
-        if (signals.proposeOnly()) return PLAN_PROPOSAL;
-        if (signals.explicitPlanRequest()) return EXPLICIT_PLAN_REQUEST;
-        if (signals.distinctKindsOfWork() >= TurnRouter.GOAL_SCORE) return SEVERAL_KINDS;
-        return COMPLEX_ORDER;
     }
 }

@@ -256,7 +256,7 @@ class CompanionBrainStreamTest {
     }
 
     @Test
-    void theFirstSafeSentenceSpeaksBeforeTheStreamCompletes() {
+    void theGuardedReplyIsStreamedOnceAfterTheStreamCompletes() {
         CompletableFuture<LlmResponse> pending = new CompletableFuture<>();
         StreamingLlmGateway gateway = new StreamingLlmGateway() {
             @Override
@@ -277,9 +277,9 @@ class CompanionBrainStreamTest {
 
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
 
-        assertEquals(
-                "Hello. There.",
-                speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat));
+        assertTrue(
+                speaker.streamed.isEmpty(),
+                "a player turn waits for the whole response before speaking: " + speaker.streamed);
         pending.complete(new LlmResponse("Hello. There.", List.of(), StopReason.END, null));
         assertEquals(
                 "Hello. There.",
@@ -394,16 +394,17 @@ class CompanionBrainStreamTest {
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "how are you?", BrainEvent.Source.CHAT));
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "what is new?", BrainEvent.Source.CHAT));
 
-        assertEquals(4, speaker.streamed.size(), speaker.streamed.toString());
+        assertEquals(2, speaker.streamed.size(), speaker.streamed.toString());
         for (int i = 0; i < speaker.streamed.size(); i++) {
             RecordingSpeaker.Streamed streamed = speaker.streamed.get(i);
             assertTrue(streamed.streamId() >= 1 && streamed.sessionId() >= 1, "a positive identity: " + streamed);
             assertEquals(streamed.streamId(), streamed.sessionId(), "one identity per request: " + streamed);
-            assertEquals(i % 2, streamed.sequence(), "each request restarts its sequence: " + streamed);
+            assertEquals(0, streamed.sequence(), "each reply starts its sequence at zero: " + streamed);
+            assertTrue(streamed.last(), streamed.toString());
         }
         assertNotEquals(
                 speaker.streamed.get(0).streamId(),
-                speaker.streamed.get(2).streamId(),
+                speaker.streamed.get(1).streamId(),
                 "a second reply must not reuse the first reply's stream: " + speaker.streamed);
     }
 
@@ -466,12 +467,15 @@ class CompanionBrainStreamTest {
         pending.complete(new LlmResponse("Hello. ```unfinished", List.of(), StopReason.END, null));
 
         assertEquals(
-                1,
+                0,
                 speaker.errors.stream()
                         .filter(m -> m.key().equals("friendai.voice.stream_incomplete"))
                         .count(),
-                "errors=" + speaker.errors + " streamed=" + speaker.streamed);
-        assertTrue(direct.contains("friendai.voice.stream_incomplete"), "direct=" + direct);
+                "no early sentence was sent, so no incomplete-stream notice is owed: " + speaker.errors);
+        assertTrue(
+                speaker.streamed.stream().noneMatch(frame -> frame.text().contains("```")),
+                "a fenced fragment is never spoken: " + speaker.streamed);
+        assertFalse(direct.contains("friendai.voice.stream_incomplete"), "direct=" + direct);
     }
 
     @Test
@@ -506,8 +510,7 @@ class CompanionBrainStreamTest {
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
 
         assertEquals(List.of(UserMessage.of("friendai.error.llm.parse")), speaker.errors);
-        assertEquals(1, speaker.streamed.size());
-        assertFalse(speaker.streamed.getFirst().last());
+        assertTrue(speaker.streamed.isEmpty(), "a missing completion speaks no delta: " + speaker.streamed);
         assertFalse(brain.isThinking());
 
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "again", BrainEvent.Source.CHAT));
@@ -537,14 +540,13 @@ class CompanionBrainStreamTest {
         RecordingSpeaker speaker = new RecordingSpeaker();
         CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker);
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
-        assertEquals(1, speaker.streamed.size());
+        assertTrue(speaker.streamed.isEmpty(), "nothing speaks before the stream completes");
         brain.cancel();
         late.getFirst().accept(new StreamDelta.Text("Third."));
         pending.complete(new LlmResponse("First. Second. Third.", List.of(), StopReason.END, null));
 
-        assertEquals(
-                "First. Second.",
-                speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat));
+        assertTrue(speaker.streamed.isEmpty(), "a cancelled stream speaks nothing");
+        assertTrue(speaker.said.isEmpty(), "a cancelled stream says nothing in chat");
     }
 
     @Test
@@ -600,7 +602,7 @@ class CompanionBrainStreamTest {
         CompletableFuture<LlmResponse> first = new CompletableFuture<>();
         gateway.answers.add(first);
         FlakySpeaker speaker = new FlakySpeaker();
-        speaker.failOnceAt.add(1L);
+        speaker.failOnceAt.add(0L);
         CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker);
 
         brain.post(said("hi"));
@@ -615,8 +617,8 @@ class CompanionBrainStreamTest {
         assertEquals(1, frames.stream().filter(RecordingSpeaker.Streamed::last).count(), frames.toString());
         assertTrue(
                 frames.stream().noneMatch(frame -> frame.text().contains("There")),
-                "the failed sentence is not retried: " + frames);
-        assertTrue(speaker.rejected.contains("1: There."), speaker.rejected.toString());
+                "the failed final sentence is not retried: " + frames);
+        assertTrue(speaker.rejected.contains("0:Hello. There."), speaker.rejected.toString());
 
         SpeechStreamBuffer buffer = new SpeechStreamBuffer();
         buffer.activate();
@@ -625,6 +627,7 @@ class CompanionBrainStreamTest {
                     frame.streamId(), frame.sessionId(), frame.sequence(), frame.text(), frame.last()));
         }
         assertFalse(buffer.incomplete(frames.getFirst().streamId()), "the client stream is completed");
+        assertFalse(brain.isThinking());
     }
 
     @Test

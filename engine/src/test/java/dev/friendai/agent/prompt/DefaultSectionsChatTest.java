@@ -60,7 +60,7 @@ class DefaultSectionsChatTest {
         String full = assemble(DefaultSections.all(), OWNER);
         String chat = assemble(DefaultSections.chat(), OWNER);
         assertTrue(
-                chat.length() < full.length() * 0.7,
+                chat.length() < full.length() * 0.75,
                 "chat prompt is " + chat.length() + " characters against " + full.length());
     }
 

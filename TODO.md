@@ -478,7 +478,7 @@ The expedition systems follow-up starts at item 275. Items 275–277 set the can
 
 The following work removes word and phrase matching from decisions about what the companion should do. The LLM interprets player language through the existing turn loop. Server code validates typed requests against current state and access. Explicit controls carry action IDs. Apply this rule to fallbacks and built-in instructions as well as the main path.
 
-- [ ] **283. Let the model choose how to handle player messages.**
+- [x] **283. Let the model choose how to handle player messages.**
 
   **Problem and files.** `engine/src/main/java/dev/friendai/agent/route/TurnRouter.java` and `IntentVocabulary.java` use `engine/src/main/resources/agent/intents_en.json` and `intents_ru.json` to select tool families, conversation mode and planning. Wording alone can change which capabilities a player can reach and whether the planner sees their request.
 

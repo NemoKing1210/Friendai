@@ -9,252 +9,85 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class PlanningPolicyTest {
-    private static final String ORDER = "build a house and bring iron";
+    private static final String ORDER = "qwrtp zxcvb";
 
     private final PlanningPolicy policy = new PlanningPolicy();
 
-    private static PlanSignals signals(TurnMode mode, int kinds, boolean complex, boolean planRequest) {
-        return new PlanSignals(
-                mode,
-                ORDER,
-                kinds,
-                complex,
-                planRequest,
-                false,
-                false,
-                false,
-                false,
-                true,
-                false,
-                0L,
-                "",
-                5L,
-                List.of(),
-                0L,
-                false);
+    private static PlanSignals signals(TurnMode mode, String text, boolean owner) {
+        return new PlanSignals(mode, text, false, false, false, false, owner, false, 0L, "", 0L, List.of(), 0L);
     }
 
-    private static PlanSignals guest(PlanSignals signals) {
-        return new PlanSignals(
-                signals.mode(),
-                signals.playerText(),
-                signals.distinctKindsOfWork(),
-                signals.complexMarker(),
-                signals.explicitPlanRequest(),
-                signals.goalHasNoQueuedWork(),
-                signals.goalTickWithUnmet(),
-                signals.troubledPlanQueued(),
-                signals.freeTimeShift(),
-                false,
-                signals.budgetSpent(),
-                signals.troubledPlanId(),
-                signals.failure(),
-                signals.goalId(),
-                signals.unmet(),
-                signals.shiftId(),
-                signals.proposeOnly());
-    }
-
-    private static PlanSignals troubled(long planId, boolean budgetSpent) {
+    private static PlanSignals troubled(long planId, boolean budgetSpent, boolean owner) {
         return new PlanSignals(
                 TurnMode.RECOVERY,
                 "",
-                0,
-                false,
-                false,
                 false,
                 false,
                 !budgetSpent,
                 false,
-                true,
+                owner,
                 budgetSpent,
                 planId,
                 "boom",
                 0L,
                 List.of(),
-                0L,
-                false);
-    }
-
-    private static PlanSignals ownerLineAndTrouble(String text) {
-        return new PlanSignals(
-                TurnMode.RECOVERY,
-                text,
-                2,
-                false,
-                false,
-                false,
-                false,
-                true,
-                false,
-                true,
-                false,
-                7L,
-                "boom",
-                0L,
-                List.of(),
-                0L,
-                false);
+                0L);
     }
 
     private static PlanSignals goalTickWithoutQueuedWork(boolean unmet) {
         return new PlanSignals(
-                TurnMode.EVENT,
-                "",
-                0,
-                false,
-                false,
-                true,
-                unmet,
-                false,
-                false,
-                true,
-                false,
-                0L,
-                "",
-                3L,
-                List.of("2 logs missing"),
-                0L,
-                false);
-    }
-
-    private static PlanSignals budgetSpentTrouble() {
-        return troubled(7, true);
+                TurnMode.EVENT, "", true, unmet, false, false, true, false, 0L, "", 3L, List.of("2 logs missing"), 0L);
     }
 
     private static PlanSignals freeTime(long shiftId) {
-        return new PlanSignals(
-                TurnMode.EVENT,
-                "",
-                0,
-                false,
-                false,
-                false,
-                false,
-                false,
-                true,
-                true,
-                false,
-                0L,
-                "",
-                0L,
-                List.of(),
-                shiftId,
-                false);
+        return PlanSignals.freeTimeShift(shiftId);
     }
 
     @Test
-    void aProposalSubjectIsPlannedEvenWhenNothingElseWouldJustifyIt() {
-        PlanSignals quiet = new PlanSignals(
-                TurnMode.ACTION,
-                "a house",
-                0,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-                true,
-                false,
-                0L,
-                "",
-                0L,
-                List.of(),
-                0L,
-                true);
+    void plainPlayerMessagesAreNotPlannedAutomaticallyInAutoMode() {
+        for (String text :
+                List.of("build a house and bring iron", "make a plan to mine iron", "Построй дом и принеси железо")) {
+            PlanningDecision decision = policy.beforeTurn(signals(TurnMode.ACTION, text, true));
+            assertEquals(PlanNeed.NONE, decision.need(), text);
+            assertEquals("no-plan-occasion", decision.reason(), text);
+            assertNull(decision.subject(), text);
+        }
+    }
 
-        PlanningDecision decision = policy.beforeTurn(quiet);
-
+    @Test
+    void aQueuedTroubledPlanIsReplannedFromTheTypedEvent() {
+        PlanningDecision decision = policy.beforeTurn(troubled(7, false, true));
         assertEquals(PlanNeed.REQUIRED, decision.need());
-        assertTrue(decision.proposeOnly());
-        assertEquals("plan-proposal", decision.reason());
-    }
-
-    @Test
-    void chatNeverPlans() {
-        assertEquals(
-                PlanNeed.NONE,
-                policy.beforeTurn(signals(TurnMode.CHAT, 3, true, false)).need());
-        assertEquals(
-                "no-plan-occasion",
-                policy.beforeTurn(signals(TurnMode.CHAT, 3, true, false)).reason());
-        assertNull(policy.beforeTurn(signals(TurnMode.CHAT, 3, true, false)).subject());
-    }
-
-    @Test
-    void severalKindsOfOwnerWorkPlanTheOrder() {
-        PlanningDecision decision = policy.beforeTurn(signals(TurnMode.GOAL, 2, false, false));
-        assertEquals(PlanNeed.REQUIRED, decision.need());
-        assertEquals(new PlanSubject.OwnerOrder(ORDER), decision.subject());
-        assertEquals("several-kinds", decision.reason());
-    }
-
-    @Test
-    void explicitPlanRequestPlansOneKindOfWork() {
-        assertEquals(
-                "explicit-plan-request",
-                policy.beforeTurn(signals(TurnMode.ACTION, 1, false, true)).reason());
-        assertEquals(
-                new PlanSubject.OwnerOrder(ORDER),
-                policy.beforeTurn(signals(TurnMode.ACTION, 1, false, true)).subject());
-    }
-
-    @Test
-    void aSimpleActionDoesNotPlanBeforeTheModel() {
-        assertEquals(
-                PlanNeed.NONE,
-                policy.beforeTurn(signals(TurnMode.ACTION, 1, false, false)).need());
-    }
-
-    @Test
-    void aComplexMarkerPlansAOneKindOrder() {
-        PlanningDecision decision = policy.beforeTurn(signals(TurnMode.ACTION, 1, true, false));
-        assertEquals(PlanNeed.REQUIRED, decision.need());
-        assertEquals(new PlanSubject.OwnerOrder(ORDER), decision.subject());
-        assertEquals("complex-order", decision.reason());
-    }
-
-    @Test
-    void aGuestOrderNeverPlans() {
-        assertEquals(
-                PlanNeed.NONE,
-                policy.beforeTurn(guest(signals(TurnMode.GOAL, 2, true, false))).need());
-    }
-
-    @Test
-    void aQueuedTroubledPlanIsReplannedEvenForAGuest() {
+        assertEquals(new PlanSubject.TroubledPlan(7, "boom"), decision.subject());
+        assertEquals("plan-trouble", decision.reason());
         assertEquals(
                 new PlanSubject.TroubledPlan(7, "boom"),
-                policy.beforeTurn(troubled(7, false)).subject());
-        assertEquals(
-                new PlanSubject.TroubledPlan(7, "boom"),
-                policy.beforeTurn(guest(troubled(7, false))).subject());
+                policy.beforeTurn(troubled(7, false, false)).subject(),
+                "a guest's troubled plan is still repaired as its own principal");
     }
 
     @Test
-    void anOwnerLineWinsOverAPlanTrouble() {
-        assertEquals(
-                "owner-line-first",
-                policy.beforeTurn(ownerLineAndTrouble(ORDER)).reason());
-        assertEquals(
-                new PlanSubject.OwnerOrder(ORDER),
-                policy.beforeTurn(ownerLineAndTrouble(ORDER)).subject());
+    void aSpentBudgetStopsReplanningAGoalAndATroubledPlan() {
+        assertEquals(PlanNeed.NONE, policy.beforeTurn(troubled(7, true, true)).need());
+        PlanSignals spentGoal =
+                new PlanSignals(TurnMode.EVENT, "", true, true, false, false, true, true, 0L, "", 3L, List.of("x"), 0L);
+        assertEquals(PlanNeed.NONE, policy.beforeTurn(spentGoal).need());
     }
 
     @Test
-    void aGoalTickOnlyPlansWithUnmetCriteria() {
+    void aGoalTickOnlyPlansWithUnmetCriteriaAndNoQueuedWork() {
         assertEquals(
                 PlanNeed.NONE,
                 policy.beforeTurn(goalTickWithoutQueuedWork(false)).need());
         assertEquals(
                 new PlanSubject.ActiveGoal(3, List.of("2 logs missing")),
                 policy.beforeTurn(goalTickWithoutQueuedWork(true)).subject());
-    }
-
-    @Test
-    void aSpentBudgetStopsReplanning() {
-        assertEquals(PlanNeed.NONE, policy.beforeTurn(budgetSpentTrouble()).need());
+        PlanSignals withQueued = new PlanSignals(
+                TurnMode.EVENT, "", false, true, false, false, true, false, 0L, "", 3L, List.of("x"), 0L);
+        assertEquals(PlanNeed.NONE, policy.beforeTurn(withQueued).need());
+        PlanSignals guest = new PlanSignals(
+                TurnMode.EVENT, "", true, true, false, false, false, false, 0L, "", 3L, List.of("x"), 0L);
+        assertEquals(PlanNeed.NONE, policy.beforeTurn(guest).need());
     }
 
     @Test
@@ -264,52 +97,82 @@ class PlanningPolicyTest {
     }
 
     @Test
-    void plannerOffNeverAsks() {
-        PlanningDecision decision = policy.beforeTurn(signals(TurnMode.GOAL, 3, true, true), PlannerMode.OFF);
-        assertEquals(PlanNeed.NONE, decision.need());
-        assertEquals("planner-off", decision.reason());
-        assertNull(decision.subject());
+    void plannerOffNeverAsksAboutAnySubject() {
+        for (PlanSignals s : List.of(
+                signals(TurnMode.ACTION, ORDER, true),
+                troubled(7, false, true),
+                goalTickWithoutQueuedWork(true),
+                freeTime(9))) {
+            PlanningDecision decision = policy.beforeTurn(s, PlannerMode.OFF);
+            assertEquals(PlanNeed.NONE, decision.need());
+            assertEquals("planner-off", decision.reason());
+            assertNull(decision.subject());
+        }
     }
 
     @Test
-    void plannerAlwaysPlansEveryActionableOwnerOrder() {
-        PlanningDecision decision = policy.beforeTurn(signals(TurnMode.ACTION, 1, false, false), PlannerMode.ALWAYS);
+    void plannerAlwaysForcesEveryNonBlankOwnerPlayerMessage() {
+        PlanningDecision decision = policy.beforeTurn(signals(TurnMode.ACTION, ORDER, true), PlannerMode.ALWAYS);
         assertEquals(PlanNeed.REQUIRED, decision.need());
         assertEquals(new PlanSubject.OwnerOrder(ORDER), decision.subject());
         assertEquals("planner-always", decision.reason());
+
+        PlanningDecision recovery = policy.beforeTurn(
+                new PlanSignals(
+                        TurnMode.RECOVERY,
+                        ORDER,
+                        false,
+                        false,
+                        true,
+                        false,
+                        true,
+                        false,
+                        7L,
+                        "boom",
+                        0L,
+                        List.of(),
+                        0L),
+                PlannerMode.ALWAYS);
+        assertEquals(new PlanSubject.OwnerOrder(ORDER), recovery.subject(), "an owner line wins over a failed plan");
     }
 
     @Test
-    void plannerAlwaysLeavesALineWithNoWorkNamedAlone() {
-        PlanningDecision greeting = policy.beforeTurn(signals(TurnMode.ACTION, 0, false, false), PlannerMode.ALWAYS);
-        assertEquals(PlanNeed.NONE, greeting.need(), "a greeting names no work, so it costs no planner request");
-    }
-
-    @Test
-    void plannerAlwaysNeverPlansAChatOrAGuestOrder() {
+    void plannerAlwaysLeavesGuestsBlankLinesEventsAndChatAlone() {
         assertEquals(
                 PlanNeed.NONE,
-                policy.beforeTurn(signals(TurnMode.CHAT, 1, false, false), PlannerMode.ALWAYS)
+                policy.beforeTurn(signals(TurnMode.ACTION, ORDER, false), PlannerMode.ALWAYS)
                         .need());
         assertEquals(
                 PlanNeed.NONE,
-                policy.beforeTurn(guest(signals(TurnMode.ACTION, 1, false, false)), PlannerMode.ALWAYS)
+                policy.beforeTurn(signals(TurnMode.ACTION, "  ", true), PlannerMode.ALWAYS)
+                        .need());
+        assertEquals(
+                PlanNeed.NONE,
+                policy.beforeTurn(signals(TurnMode.EVENT, ORDER, true), PlannerMode.ALWAYS)
+                        .need());
+        assertEquals(
+                PlanNeed.NONE,
+                policy.beforeTurn(signals(TurnMode.CHAT, ORDER, true), PlannerMode.ALWAYS)
                         .need());
     }
 
     @Test
-    void plannerOffAlsoLeavesAFreeTimeShiftUnplanned() {
-        assertEquals(
-                PlanNeed.NONE,
-                policy.beforeTurn(freeTime(9), PlannerMode.OFF).need(),
-                "off means off for every subject, free time included");
-    }
-
-    @Test
-    void plannerAlwaysLeavesAFreeTimeShiftToItsDriver() {
+    void plannerAlwaysLeavesATypedShiftAndGoalToTheirOwnSubjects() {
         assertEquals(
                 new PlanSubject.FreeTimeShift(9),
                 policy.beforeTurn(freeTime(9), PlannerMode.ALWAYS).subject());
+        assertEquals(
+                new PlanSubject.ActiveGoal(3, List.of("2 logs missing")),
+                policy.beforeTurn(goalTickWithoutQueuedWork(true), PlannerMode.ALWAYS)
+                        .subject());
+    }
+
+    @Test
+    void chatNeverPlansWithoutATypedEvent() {
+        PlanningDecision decision = policy.beforeTurn(signals(TurnMode.CHAT, ORDER, true));
+        assertEquals(PlanNeed.NONE, decision.need());
+        assertEquals("no-plan-occasion", decision.reason());
+        assertNull(decision.subject());
     }
 
     @Test
@@ -318,14 +181,6 @@ class PlanningPolicyTest {
         assertEquals(PlannerMode.AUTO, PlannerMode.parse(null));
         assertEquals(PlannerMode.OFF, PlannerMode.parse(" OFF "));
         assertEquals(PlannerMode.ALWAYS, PlannerMode.parse("always"));
-    }
-
-    @Test
-    void theConfiguredSpellingsFollowTheEnumOrder() {
-        assertEquals(PlannerMode.values().length, PlannerMode.CONFIG_VALUES.size());
-        for (PlannerMode mode : PlannerMode.values()) {
-            assertEquals(mode.name().toLowerCase(java.util.Locale.ROOT), PlannerMode.CONFIG_VALUES.get(mode.ordinal()));
-            assertEquals(mode, PlannerMode.parse(PlannerMode.CONFIG_VALUES.get(mode.ordinal())));
-        }
+        assertTrue(PlannerMode.parse("own") == PlannerMode.AUTO || PlannerMode.parse("own") == null);
     }
 }

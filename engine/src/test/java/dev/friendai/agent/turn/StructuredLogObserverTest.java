@@ -276,10 +276,10 @@ class StructuredLogObserverTest {
                 new DebugLogObserver(OWNER, COMPANION, "s1", pipeline(sink, LogLevel.INFO), "trace-1");
         observer.onTurnStart(2);
         observer.onRouteDecision(new RouteDecision(
-                TurnMode.GOAL,
+                TurnMode.ACTION,
                 Set.of(ToolGroup.BUILDING),
                 new PlanningDecision(PlanNeed.REQUIRED, new PlanSubject.OwnerOrder("build a house"), "several-kinds"),
-                "several kinds of work"));
+                "a player message"));
         observer.onPlannerAttempt(
                 new PlannerAttempt(new PlanSubject.OwnerOrder("build a house"), 1, "request", "", -1L, 0L));
         observer.onPlannerAttempt(
@@ -296,7 +296,7 @@ class StructuredLogObserverTest {
         LogRecord route = records.get(1);
         assertEquals(LogKind.PLANNER, route.kind());
         assertEquals(LogCategory.BRAIN, route.category());
-        assertEquals("GOAL", route.data().get("mode"));
+        assertEquals("ACTION", route.data().get("mode"));
         assertEquals("REQUIRED", route.data().get("need"));
         assertEquals("owner_order", route.data().get("subject"));
         assertEquals("several-kinds", route.data().get("planningReason"));

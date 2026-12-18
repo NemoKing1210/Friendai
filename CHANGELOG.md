@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
+- Your companion no longer relies on English or Russian keywords to decide what a message asks for: every message starts with the same small set of tools and the model itself chooses whether to answer, ask a question, call a tool, load more tool families, or ask the planner for a draft plan. The plan-first request goes through that same choice instead of fixed phrases.
 - A task in the Tasks tab can now be retried from its own row: open the row, press **Retry**, and that exact task runs again — a failed transfer carries on from the batch it already took, and an older row is never swapped for the newest job. A row that cannot run says why right under it.
 
 ### Fixed

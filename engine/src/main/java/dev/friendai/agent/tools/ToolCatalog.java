@@ -104,24 +104,18 @@ public final class ToolCatalog {
     }
 
     /**
-     * The groups a conversational turn starts with: looking, remembering and gesturing. No action group rides on a
-     * greeting, and a tool outside these groups is still one {@code request_tools} call away.
+     * The bounded catalogue every player message starts with now that routing does not read the words: look, move,
+     * remember, handle items, keep the crew and control the queue and goal. Every other group stays one
+     * {@code request_tools} call away, and the model itself chooses whether to answer, clarify, call a tool, unlock
+     * a family or ask the planner for a plan.
      */
-    public static Set<ToolGroup> conversationGroups() {
-        return EnumSet.of(ToolGroup.INFO, ToolGroup.MEMORY, ToolGroup.BODY);
+    public static Set<ToolGroup> playerGroups() {
+        Set<ToolGroup> groups = fallbackGroups();
+        groups.add(ToolGroup.QUEUE);
+        return groups;
     }
 
-    /** The groups a question with no action in it starts with: read the world, memory and the inventory. */
-    public static Set<ToolGroup> questionGroups() {
-        return EnumSet.of(ToolGroup.INFO, ToolGroup.MEMORY, ToolGroup.INVENTORY);
-    }
-
-    /**
-     * The groups an unrecognized action starts with: look, move, remember and handle items. The router prefers
-     * capability over token cost only up to this floor; every other group stays reachable through
-     * {@code request_tools}, which is why a language the intent vocabulary does not know no longer sends the whole
-     * registry.
-     */
+    /** The groups a player message starts with before any family is unlocked or requested. */
     public static Set<ToolGroup> fallbackGroups() {
         return EnumSet.of(ToolGroup.INFO, ToolGroup.MOVEMENT, ToolGroup.MEMORY, ToolGroup.INVENTORY, ToolGroup.TEAM);
     }
@@ -173,6 +167,7 @@ public final class ToolCatalog {
                 "look_around",
                 "get_inventory",
                 "request_tools",
+                "request_plan",
                 "find_place");
         group(
                 metas,

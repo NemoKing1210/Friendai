@@ -68,6 +68,7 @@ import org.slf4j.LoggerFactory;
 public final class CompanionBrain {
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/brain");
     private static final String REQUEST_TOOLS = "request_tools";
+    private static final String REQUEST_PLAN = "request_plan";
     private static final Set<String> OWNER_DIALOGUE_TOOLS = Set.of("set_companion_chatter", "share_items");
     private static final String TELL_TEAMMATE = "tell_teammate";
     private static final Set<String> CREW_READ_TOOLS = Set.of("get_inventory", "queue_show", "team_status");
@@ -248,6 +249,10 @@ public final class CompanionBrain {
     private final Map<UUID, PendingPlan> pendingPlans = new HashMap<>();
     /** True while this turn only presents a plan: no work, queue change or goal change may start. */
     private boolean proposalTurn;
+    /** The plan the model asked for this turn with request_plan, or null when it asked for none. */
+    private PlanSubject.OwnerOrder requestedPlan;
+
+    private boolean requestedPlanShowOnly;
 
     private record PendingPlan(PlanSubject.OwnerOrder order, PlanProposal proposal) {}
 
@@ -1112,7 +1117,6 @@ public final class CompanionBrain {
         RouteSignals turnSignals = new RouteSignals(
                 turnKind,
                 String.join("\n", turnPlayerTexts),
-                !goalView.isEmpty(),
                 planTrouble,
                 level == AccessLevel.OWNER,
                 ownsTroubledPlan,
@@ -1131,15 +1135,14 @@ public final class CompanionBrain {
                 : new RouteDecision(
                         TurnMode.EVENT, EnumSet.of(ToolGroup.TEAM), PlanningDecision.none("crew-talk"), "crew-talk");
         observe(o -> o.onRouteDecision(decision));
-        proposalTurn = decision.planning().proposeOnly();
+        proposalTurn = false;
         // Only an affirmative owner instruction may mint a spend scope. The words decide, not the route: a blocked
-        // plan, a fallback route, a question or a request to see a plan first must not read as consent to spend.
+        // plan, a fallback route, a question or a request to see a plan first must not read as consent to spend. The
+        // trading tools stay behind request_tools until the model unlocks them; the scope is the spending permission.
         turnCaller = tradingTurnPort.begin(
                 candidateCaller,
                 ownerInitiated
-                        && !proposalTurn
                         && decision.mode() != TurnMode.CHAT
-                        && decision.groups().contains(ToolGroup.TRADING)
                         && router.explicitlyRequestsTrading(String.join("\n", turnPlayerTexts)));
         String approvalNote = "";
         if (turnKind == TurnKind.PLAYER && !turnPlayerTexts.isEmpty()) {
@@ -1212,6 +1215,8 @@ public final class CompanionBrain {
         step = 0;
         diagnosticPages = 0;
         diagnosticAnswerOnly = false;
+        requestedPlan = null;
+        requestedPlanShowOnly = false;
         plannerNote = approvalNote;
         if (!approvalNote.isEmpty()) {
             // The owner approved the plan they were shown; it is queued and nothing else may replace it this turn.
@@ -1224,7 +1229,8 @@ public final class CompanionBrain {
             requestStep(generation);
             return;
         }
-        // A plan-worthy owner order, an unmet active goal and a failed plan are planned before the model answers.
+        // Typed occasions are planned before the model answers: an unmet active goal, a failed plan, and with
+        // plannerMode=always an owner player message. Otherwise the model asks the planner itself with request_plan.
         // A free-time shift is planned by its driver, not by the chat turn.
         PlanningDecision planning = decision.planning();
         if (planning.need() != PlanNeed.REQUIRED || planning.subject() == null) {
@@ -1242,7 +1248,7 @@ public final class CompanionBrain {
         } else if (planning.subject() instanceof PlanSubject.FreeTimeShift) {
             requestStep(generation);
         } else {
-            plan(generation, planning.subject(), "", planning.proposeOnly());
+            plan(generation, planning.subject(), "", false);
         }
     }
 
@@ -2005,6 +2011,8 @@ public final class CompanionBrain {
         boolean onlyQueueAdd = true;
         boolean onlyExhaustedDiagnostics = true;
         boolean crewLineSent = false;
+        // A show_only plan request is the whole response: nothing else may start while the proposal is pending.
+        boolean showOnlyRequest = calls.stream().anyMatch(call -> REQUEST_PLAN.equals(call.name()) && showsOnly(call));
         for (ToolCall call : calls) {
             ToolResult result;
             observe(o -> o.onToolCall(call));
@@ -2015,6 +2023,9 @@ public final class CompanionBrain {
                 // this call's, so it runs nothing and keeps its ordered place as an error result.
                 result = ToolResult.error("this tool call had no id, so it was not run");
                 LOGGER.debug("Refused an {} call with no id", call.name());
+            } else if (showOnlyRequest && !REQUEST_PLAN.equals(call.name())) {
+                result = ToolResult.error(
+                        "Only request_plan with show_only runs in this response; nothing else was done.");
             } else if (crewTurn != null && (!mayUseCrewTool(call.name()) || crewLineSent)) {
                 result = ToolResult.error("This crew conversation cannot take that action.");
             } else if (OWNER_DIALOGUE_TOOLS.contains(call.name()) && !mayUseOwnerDialogueTool()) {
@@ -2035,14 +2046,14 @@ public final class CompanionBrain {
                     if (DIAGNOSTIC_TOOLS.contains(call.name())) diagnosticPages++;
                     noteAttempt(call.name());
                     try {
-                        if ("trade_item".equals(call.name())
-                                && (decision.mode() == TurnMode.CHAT
-                                        || !decision.groups().contains(ToolGroup.TRADING))) {
+                        if ("trade_item".equals(call.name()) && decision.mode() == TurnMode.CHAT) {
                             result = ToolResult.error("trading is not available for this request");
                         } else {
                             result = REQUEST_TOOLS.equals(call.name())
                                     ? requestTools(call)
-                                    : tools.execute(call, turnCaller);
+                                    : REQUEST_PLAN.equals(call.name())
+                                            ? requestPlan(call)
+                                            : tools.execute(call, turnCaller);
                         }
                     } catch (RuntimeException e) {
                         LOGGER.warn("Tool {} threw", call.name(), e);
@@ -2070,16 +2081,25 @@ public final class CompanionBrain {
             endTurn();
             return;
         }
-        // Every call was admitted, so the held text describes work that really started; a refusal is never narrated
-        // by the response that produced it, because the next step has the real result and can answer truthfully.
-        if (spoken != null && !anyCallFailed) {
+        boolean planRequested = requestedPlan != null;
+        // Every call was admitted, so the held text describes work that really started; a refusal or a pending plan
+        // request is never narrated by the response that produced it, because the next step has the real result.
+        if (spoken != null && !anyCallFailed && !planRequested) {
             deliverTurnReply(spoken, raw);
         }
-        if (spoken != null && anyCallFailed && heldAssistant != null) {
+        if (spoken != null && (anyCallFailed || planRequested) && heldAssistant != null) {
             // The held sentence was just withheld from the owner, so it must not survive as something the companion
             // has already said: the next request keeps the call envelope and its ordered results, but replaces the
             // prose with the same silent sentinel a deliberately wordless turn uses.
             memory.amendText(heldAssistant, ReplyGuard.SILENT);
+        }
+        if (planRequested) {
+            PlanSubject.OwnerOrder subject = requestedPlan;
+            boolean showOnly = requestedPlanShowOnly;
+            requestedPlan = null;
+            requestedPlanShowOnly = false;
+            plan(gen, subject, "", showOnly);
+            return;
         }
         if (activityChosen) {
             // Free time's choice is the whole answer; the planner does the rest, so the turn costs one request.
@@ -2282,6 +2302,76 @@ public final class CompanionBrain {
                 .filter(g -> g != ToolGroup.CORE)
                 .map(g -> g.name().toLowerCase(java.util.Locale.ROOT))
                 .collect(Collectors.joining(", "));
+    }
+
+    /** Whether this call asks for a plan that is only shown, without starting anything. */
+    private static boolean showsOnly(ToolCall call) {
+        com.google.gson.JsonObject args = call.arguments();
+        return args != null
+                && args.has("show_only")
+                && args.get("show_only").isJsonPrimitive()
+                && args.get("show_only").getAsJsonPrimitive().isBoolean()
+                && args.get("show_only").getAsBoolean();
+    }
+
+    /**
+     * The model's explicit plan request. It records the objective and the show-only flag for the end of the response;
+     * the existing planner flow drafts and applies (or presents) the plan, then the model answers from its result.
+     */
+    private ToolResult requestPlan(ToolCall call) {
+        if (proposalTurn) {
+            return ToolResult.error(
+                    "This turn only presents a plan to the owner, so no work may start. Answer with the plan and wait.");
+        }
+        if (turnCaller == null || turnCaller.access() != AccessLevel.OWNER) {
+            return ToolResult.error("Only the owner can ask for a plan.");
+        }
+        if (agentSettings.get().plannerMode() == dev.friendai.agent.route.PlannerMode.OFF) {
+            return ToolResult.error("The planner is switched off (agent.plannerMode is off); plan the work "
+                    + "yourself with queue_add, or tell the owner.");
+        }
+        if (requestedPlan != null) {
+            return ToolResult.error("A plan was already requested in this turn; wait for its result.");
+        }
+        com.google.gson.JsonObject args = call.arguments();
+        if (args != null
+                && args.has("show_only")
+                && !args.get("show_only").isJsonNull()
+                && !(args.get("show_only").isJsonPrimitive()
+                        && args.get("show_only").getAsJsonPrimitive().isBoolean())) {
+            return ToolResult.error("show_only must be true or false.");
+        }
+        if (args != null
+                && args.has("objective")
+                && !args.get("objective").isJsonNull()
+                && !(args.get("objective").isJsonPrimitive()
+                        && args.get("objective").getAsJsonPrimitive().isString())) {
+            return ToolResult.error("objective must be a string.");
+        }
+        boolean showOnly = showsOnly(call);
+        String objective = args != null
+                        && args.has("objective")
+                        && args.get("objective").isJsonPrimitive()
+                        && args.get("objective").getAsJsonPrimitive().isString()
+                ? args.get("objective").getAsString().strip()
+                : "";
+        if (objective.isEmpty()) objective = String.join("\n", turnPlayerTexts).strip();
+        if (objective.length() > TurnRouter.MAX_TEXT) objective = objective.substring(0, TurnRouter.MAX_TEXT);
+        if (objective.isEmpty()) {
+            return ToolResult.error("request_plan needs an objective when the player has not given one.");
+        }
+        if (showOnly) {
+            proposalTurn = true;
+            // A plan only shown for approval carries no spending authority for the rest of the turn.
+            turnCaller = turnCaller.withTradingScope(null);
+        }
+        requestedPlan = new PlanSubject.OwnerOrder(objective);
+        requestedPlanShowOnly = showOnly;
+        return ToolResult.ok(
+                showOnly
+                        ? "The planner is drafting this plan to show the owner; nothing has started. Do not start any work."
+                        : "The planner is drafting a plan for this request; wait for its result before claiming or queuing "
+                                + "anything.");
     }
 
     /**

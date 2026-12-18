@@ -14,6 +14,7 @@ import dev.friendai.agent.goal.GoalStatus;
 import dev.friendai.agent.goal.GoalView;
 import dev.friendai.agent.goal.RiskClass;
 import dev.friendai.agent.llm.model.Message;
+import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.plan.PlanFailure;
 import dev.friendai.agent.plan.PlanProposal;
@@ -126,7 +127,8 @@ class CompanionBrainPlannerTest {
     @BeforeEach
     void setUp() {
         gateway = new FakeGateway();
-        tools = new FakeToolExecutor().offers("queue_add", "set_goal", "mine_blocks", "stay");
+        tools = new FakeToolExecutor()
+                .offers("queue_add", "set_goal", "mine_blocks", "stay", "request_plan", "request_tools");
         speaker = new RecordingSpeaker();
         port = new FakePort();
         brain = new CompanionBrain(
@@ -225,6 +227,7 @@ class CompanionBrainPlannerTest {
 
     @Test
     void plannerNoteIsShownOnlyOnce() {
+        plannerMode(PlannerMode.ALWAYS);
         gateway.enqueue(calls("", call("s1", "stay")));
         gateway.enqueue(text("Done."));
         brain.post(said(BUILD_AND_BRING));
@@ -279,6 +282,7 @@ class CompanionBrainPlannerTest {
 
     @Test
     void aPreTurnPlanIsShownOnceWithTheDoNotDuplicateRule() {
+        plannerMode(PlannerMode.ALWAYS);
         gateway.enqueue(text("Running it."));
 
         brain.post(said(BUILD_AND_BRING));
@@ -318,6 +322,7 @@ class CompanionBrainPlannerTest {
 
     @Test
     void stopWhilePlanningDropsTheProposalSilently() {
+        plannerMode(PlannerMode.ALWAYS);
         port.answer = new CompletableFuture<>();
         brain.post(said(BUILD_AND_BRING));
         assertTrue(brain.isThinking(), "waiting for the planner");
@@ -332,6 +337,7 @@ class CompanionBrainPlannerTest {
 
     @Test
     void failureWhilePlanningReachesTheModelBeforeApplyingTheProposal() {
+        plannerMode(PlannerMode.ALWAYS);
         port.answer = new CompletableFuture<>();
         gateway.enqueue(text("The route is blocked."));
         brain.post(said(BUILD_AND_BRING));
@@ -347,6 +353,7 @@ class CompanionBrainPlannerTest {
 
     @Test
     void aPlannedTurnRecordsItsRouteAndPlannerAnswer() {
+        plannerMode(PlannerMode.ALWAYS);
         List<String> recorded = new ArrayList<>();
         brain.setObserver(new BrainObserver() {
             @Override
@@ -372,6 +379,7 @@ class CompanionBrainPlannerTest {
 
     @Test
     void aStoppedTurnTellsThePlannerItWasCancelled() {
+        plannerMode(PlannerMode.ALWAYS);
         port.answer = new CompletableFuture<>();
         brain.post(said(BUILD_AND_BRING));
         assertTrue(!port.cancellation.getFirst().getAsBoolean(), "the planner works while the turn is live");
@@ -381,6 +389,7 @@ class CompanionBrainPlannerTest {
 
     @Test
     void plannerFailureFallsBackToTheModel() {
+        plannerMode(PlannerMode.ALWAYS);
         port.answer = CompletableFuture.failedFuture(new IllegalStateException("401 key sk-secret"));
         gateway.enqueue(text("I will do it myself."));
         brain.post(said(BUILD_AND_BRING));
@@ -394,6 +403,7 @@ class CompanionBrainPlannerTest {
 
     @Test
     void rejectedPlanIsReportedToTheModelAndItsReasonIsRecorded() {
+        plannerMode(PlannerMode.ALWAYS);
         port.applyResult = ToolResult.error("Invalid plan: step 1: unknown tool 'teleport'");
         List<PlannerAttempt> attempts = new ArrayList<>();
         brain.setObserver(new BrainObserver() {
@@ -546,6 +556,7 @@ class CompanionBrainPlannerTest {
 
     @Test
     void aPlanWorthyOrderIsPlannedBeforeTheFirstRequest() {
+        plannerMode(PlannerMode.ALWAYS);
         gateway.enqueue(text("On it."));
         brain.post(said("build a house and bring iron"));
         assertEquals(1, port.proposed.size(), "the planner is asked before the model");
@@ -566,6 +577,7 @@ class CompanionBrainPlannerTest {
 
     @Test
     void aFailedPlannerFallsBackToTheModel() {
+        plannerMode(PlannerMode.ALWAYS);
         port.answer = CompletableFuture.failedFuture(
                 new PlannerException(new PlanFailure(PlanFailure.Code.REQUEST_FAILED, "TIMEOUT", 1)));
         gateway.enqueue(text("I will do it step by step."));
@@ -578,12 +590,116 @@ class CompanionBrainPlannerTest {
 
     @Test
     void toolSetShrinkAtApplyFallsBackToTheModel() {
+        plannerMode(PlannerMode.ALWAYS);
         port.applyResult = ToolResult.error("access was revoked after the proposal");
         gateway.enqueue(text("I will plan it myself."));
         brain.post(said("build a house and bring iron"));
         String system = gateway.requests.get(0).system();
         assertTrue(system.contains("could not be queued"), system);
         assertTrue(system.contains("plan it yourself"), system);
+    }
+
+    private static ToolCall planRequest(String id, boolean showOnly) {
+        JsonObject args = new JsonObject();
+        if (showOnly) args.addProperty("show_only", true);
+        return new ToolCall(id, "request_plan", args, args.toString(), null);
+    }
+
+    private static List<Message> toolMessages(FakeGateway.Request request) {
+        return request.messages().stream().filter(m -> m.role() == Role.TOOL).toList();
+    }
+
+    @Test
+    void theModelAsksForAPlanWithRequestPlan() {
+        gateway.enqueue(calls("", planRequest("p1", false)));
+        gateway.enqueue(text("Plan queued."));
+
+        brain.post(said("do something complex"));
+
+        assertEquals(1, port.proposed.size(), "request_plan asks the planner once");
+        assertTrue(port.subjects.get(0) instanceof PlanSubject.OwnerOrder, "the model's request is the subject");
+        assertEquals("do something complex", ((PlanSubject.OwnerOrder) port.subjects.get(0)).text());
+        assertEquals(1, port.appliedFor.size(), "the drafted plan is applied through the existing planner port");
+        assertEquals(2, gateway.requests.size(), "the model answers from the planner result");
+        assertTrue(
+                gateway.requests.get(1).system().contains("a plan was queued (plan #5 added"),
+                gateway.requests.get(1).system());
+        assertTrue(
+                toolMessages(gateway.requests.get(1)).stream()
+                        .anyMatch(m -> "p1".equals(m.toolCallId()) && m.text().contains("planner is drafting")),
+                toolMessages(gateway.requests.get(1)).toString());
+        assertEquals(List.of("Plan queued."), speaker.said);
+    }
+
+    @Test
+    void requestPlanShowOnlyPresentsThePlanAndStartsNothing() {
+        gateway.enqueue(calls("", planRequest("p1", true)));
+        gateway.enqueue(text("Here is the plan to review."));
+
+        brain.post(said("make a plan for a house"));
+
+        assertEquals(1, port.proposed.size());
+        assertTrue(port.appliedFor.isEmpty(), "show_only never queues the plan");
+        assertEquals(2, gateway.requests.size());
+        assertTrue(
+                gateway.requests.get(1).system().contains("NOT queued"),
+                gateway.requests.get(1).system());
+        assertEquals(List.of("Here is the plan to review."), speaker.said);
+    }
+
+    @Test
+    void aShowOnlyRequestRefusesEveryOtherCallInTheSameResponse() {
+        gateway.enqueue(calls("", planRequest("p1", true), call("s1", "stay")));
+        gateway.enqueue(text("Here is the plan."));
+
+        brain.post(said("show me a plan first"));
+
+        assertTrue(tools.executed.isEmpty(), "nothing may start while a proposal is pending: " + tools.executed);
+        assertTrue(
+                toolMessages(gateway.requests.get(1)).stream()
+                        .anyMatch(m ->
+                                "s1".equals(m.toolCallId()) && m.text().contains("Only request_plan with show_only")),
+                toolMessages(gateway.requests.get(1)).toString());
+    }
+
+    @Test
+    void requestPlanIsRefusedForAGuestAndWhenThePlannerIsOff() {
+        UUID guest = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        gateway.enqueue(calls("", planRequest("p1", false)));
+        gateway.enqueue(text("I cannot plan that."));
+        brain.post(new BrainEvent.PlayerSaid(guest, "Bob", "plan something", BrainEvent.Source.CHAT));
+        assertTrue(port.proposed.isEmpty(), "a guest cannot ask for a plan");
+        assertTrue(
+                toolMessages(gateway.requests.get(1)).stream()
+                        .anyMatch(m -> m.text().contains("Only the owner can ask for a plan")),
+                toolMessages(gateway.requests.get(1)).toString());
+
+        plannerMode(PlannerMode.OFF);
+        gateway.enqueue(calls("", planRequest("p2", false)));
+        gateway.enqueue(text("The planner is off."));
+        brain.post(said("plan something"));
+        assertTrue(port.proposed.isEmpty(), "planner-off refuses the request without a provider call");
+        assertTrue(
+                toolMessages(gateway.requests.get(3)).stream()
+                        .anyMatch(m -> m.text().contains("planner is switched off")),
+                toolMessages(gateway.requests.get(3)).toString());
+    }
+
+    @Test
+    void aFailedPlanRequestFallsBackToTheModel() {
+        port.answer = CompletableFuture.failedFuture(
+                new PlannerException(new PlanFailure(PlanFailure.Code.REQUEST_FAILED, "TIMEOUT", 1)));
+        gateway.enqueue(calls("", planRequest("p1", false)));
+        gateway.enqueue(text("I will plan it step by step."));
+
+        brain.post(said("build a house and bring iron"));
+
+        assertEquals(1, port.proposed.size(), "the model chose to ask the planner");
+        assertEquals(2, gateway.requests.size());
+        String system = gateway.requests.get(1).system();
+        assertTrue(system.contains("no plan was drafted (REQUEST_FAILED)"), system);
+        assertTrue(system.contains("plan the next step yourself"), system);
+        assertEquals(List.of("I will plan it step by step."), speaker.said);
     }
 
     @Test

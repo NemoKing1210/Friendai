@@ -37,7 +37,7 @@ class CompanionBrainRepeatedCallTest {
     @BeforeEach
     void setUp() {
         gateway = new FakeGateway();
-        tools = new FakeToolExecutor().offers("mine_blocks");
+        tools = new FakeToolExecutor().offers("stay");
         speaker = new RecordingSpeaker();
         brain = new CompanionBrain(
                 () -> new Persona("Friendai", "friendly", "auto"),
@@ -50,8 +50,8 @@ class CompanionBrainRepeatedCallTest {
                 AccessResolver.of(OWNER, new HashSet<UUID>()::contains));
     }
 
-    private void failMineBlocks(int times) {
-        java.util.Deque<ToolResult> scripted = tools.results.computeIfAbsent("mine_blocks", name -> new ArrayDeque<>());
+    private void failStay(int times) {
+        java.util.Deque<ToolResult> scripted = tools.results.computeIfAbsent("stay", name -> new ArrayDeque<>());
         for (int i = 0; i < times; i++) {
             scripted.add(ToolResult.error("no minecraft:stone in reach"));
         }
@@ -69,13 +69,13 @@ class CompanionBrainRepeatedCallTest {
 
     @Test
     void anIdenticalFailingCallRunsTwiceAndItsErrorIsReused() {
-        failMineBlocks(3);
-        gateway.enqueue(calls("", call("c1", "mine_blocks"), call("c2", "mine_blocks"), call("c3", "mine_blocks")));
+        failStay(3);
+        gateway.enqueue(calls("", call("c1", "stay"), call("c2", "stay"), call("c3", "stay")));
         gateway.enqueue(text("I cannot break that from here."));
 
-        say("mine some stone");
+        say("stay here");
 
-        assertEquals(List.of("mine_blocks", "mine_blocks"), tools.executed, "the third identical call is not run");
+        assertEquals(List.of("stay", "stay"), tools.executed, "the third identical call is not run");
         List<Message> results = toolMessages(gateway.requests.get(1));
         assertEquals(3, results.size(), "every call keeps its own ordered tool message");
         assertEquals("no minecraft:stone in reach", results.get(0).text());
@@ -89,48 +89,45 @@ class CompanionBrainRepeatedCallTest {
 
     @Test
     void aChangedArgumentStillExecutes() {
-        failMineBlocks(3);
+        failStay(3);
         ToolCall stone = new ToolCall(
                 "c1",
-                "mine_blocks",
+                "stay",
                 JsonParser.parseString("{\"type\":\"minecraft:stone\"}").getAsJsonObject(),
                 "{\"type\":\"minecraft:stone\"}",
                 null);
         ToolCall iron = new ToolCall(
                 "c2",
-                "mine_blocks",
+                "stay",
                 JsonParser.parseString("{\"type\":\"minecraft:iron_ore\"}").getAsJsonObject(),
                 "{\"type\":\"minecraft:iron_ore\"}",
                 null);
         ToolCall again = new ToolCall(
                 "c3",
-                "mine_blocks",
+                "stay",
                 JsonParser.parseString("{\"type\":\"minecraft:stone\"}").getAsJsonObject(),
                 "{\"type\":\"minecraft:stone\"}",
                 null);
         gateway.enqueue(calls("", stone, iron, again));
         gateway.enqueue(text("Nothing found."));
 
-        say("mine some stone");
+        say("stay here");
 
-        assertEquals(List.of("mine_blocks", "mine_blocks", "mine_blocks"), tools.executed);
+        assertEquals(List.of("stay", "stay", "stay"), tools.executed);
     }
 
     @Test
     void aNewTurnForgetsTheEarlierFailures() {
-        failMineBlocks(2);
-        gateway.enqueue(calls("", call("c1", "mine_blocks"), call("c2", "mine_blocks")));
+        failStay(2);
+        gateway.enqueue(calls("", call("c1", "stay"), call("c2", "stay")));
         gateway.enqueue(text("It failed."));
-        say("mine some stone");
+        say("stay here");
         assertEquals(2, tools.executed.size());
 
-        gateway.enqueue(calls("", call("c3", "mine_blocks")));
+        gateway.enqueue(calls("", call("c3", "stay")));
         gateway.enqueue(text("Trying again."));
         say("try the stone again");
 
-        assertEquals(
-                List.of("mine_blocks", "mine_blocks", "mine_blocks"),
-                tools.executed,
-                "a new turn starts with a clean ledger");
+        assertEquals(List.of("stay", "stay", "stay"), tools.executed, "a new turn starts with a clean ledger");
     }
 }

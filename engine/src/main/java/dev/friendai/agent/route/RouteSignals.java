@@ -4,7 +4,8 @@ import dev.friendai.agent.turn.TurnKind;
 import java.util.List;
 
 /**
- * What the router may look at.
+ * What the router may look at. Every field is a typed fact or a setting; the player's words are only the objective
+ * text a forced owner plan or the model's own plan request may quote.
  *
  * @param playerText the joined player messages of the turn; empty on an event turn
  * @param planBlockedOrFailed the batch holds a failed or blocked plan event
@@ -23,7 +24,6 @@ import java.util.List;
 public record RouteSignals(
         TurnKind turn,
         String playerText,
-        boolean hasActiveGoal,
         boolean planBlockedOrFailed,
         boolean ownerCaller,
         boolean troubledPlanQueued,

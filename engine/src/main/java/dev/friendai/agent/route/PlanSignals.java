@@ -3,15 +3,13 @@ package dev.friendai.agent.route;
 import java.util.List;
 
 /**
- * The facts {@link PlanningPolicy} decides on. The mode is already resolved by {@link TurnRouter}, so the policy
- * never re-derives the question or advice branches; the subject ids travel here because the decision copies them
- * into a {@link dev.friendai.agent.plan.PlanSubject}.
+ * The typed facts {@link PlanningPolicy} decides on. Player words never decide an automatic plan: the mode is
+ * already resolved by {@link TurnRouter}, and a player message only plans automatically when the setting is
+ * {@link PlannerMode#ALWAYS}. The subject ids travel here because the decision copies them into a
+ * {@link dev.friendai.agent.plan.PlanSubject}.
  *
  * @param mode the turn mode the router chose
- * @param playerText the joined player messages of the turn, never null
- * @param distinctKindsOfWork how many unrelated kinds of work the player's verbs name
- * @param complexMarker the vocabulary recognized an order that usually needs several steps
- * @param explicitPlanRequest the player asked for a plan
+ * @param playerText the joined player messages of the turn, never null; the objective of a forced owner plan
  * @param goalHasNoQueuedWork the active goal has no plan or the plan has no pending work
  * @param goalTickWithUnmet the batch holds a goal tick whose criteria are still unmet
  * @param troubledPlanQueued the batch holds a failed or blocked plan this companion may replan
@@ -23,14 +21,10 @@ import java.util.List;
  * @param goalId the active goal's id, or zero
  * @param unmet the active goal's unmet criteria, never null
  * @param shiftId the free-time shift's id, or zero
- * @param proposeOnly the owner asked to see the plan without starting it, so a proposal is delivered, not queued
  */
 public record PlanSignals(
         TurnMode mode,
         String playerText,
-        int distinctKindsOfWork,
-        boolean complexMarker,
-        boolean explicitPlanRequest,
         boolean goalHasNoQueuedWork,
         boolean goalTickWithUnmet,
         boolean troubledPlanQueued,
@@ -41,8 +35,7 @@ public record PlanSignals(
         String failure,
         long goalId,
         List<String> unmet,
-        long shiftId,
-        boolean proposeOnly) {
+        long shiftId) {
     public PlanSignals {
         playerText = playerText == null ? "" : playerText;
         failure = failure == null ? "" : failure;
@@ -56,22 +49,6 @@ public record PlanSignals(
      */
     public static PlanSignals freeTimeShift(long shiftId) {
         return new PlanSignals(
-                TurnMode.EVENT,
-                "",
-                0,
-                false,
-                false,
-                false,
-                false,
-                false,
-                true,
-                true,
-                false,
-                0,
-                "",
-                0,
-                List.of(),
-                shiftId,
-                false);
+                TurnMode.EVENT, "", false, false, false, true, true, false, 0, "", 0, List.of(), shiftId);
     }
 }

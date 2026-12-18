@@ -305,6 +305,7 @@ public class CompanionControlTests {
         var server = h.getLevel().getServer();
         CompanionSessions brains = GameTestSupport.runtime(server).sessions();
         Script script = new Script()
+                .call("request_tools", "{\"group\":\"gathering\"}")
                 .call("mine_blocks", "{\"block\":\"minecraft:cherry_log\",\"count\":1}")
                 .text("On it")
                 .text("Done");

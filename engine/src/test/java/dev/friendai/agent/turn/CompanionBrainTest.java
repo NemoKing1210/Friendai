@@ -176,13 +176,20 @@ class CompanionBrainTest {
         return new dev.friendai.agent.llm.model.ToolCall(id, "request_tools", args, args.toString(), null);
     }
 
+    private static dev.friendai.agent.llm.model.ToolCall requestPlan(String id, boolean showOnly) {
+        JsonObject args = new JsonObject();
+        if (showOnly) args.addProperty("show_only", true);
+        return new dev.friendai.agent.llm.model.ToolCall(id, "request_plan", args, args.toString(), null);
+    }
+
     private static List<String> toolNames(FakeGateway.Request request) {
         return request.tools().stream().map(ToolSpec::name).toList();
     }
 
     private void routedToolbox(boolean routing) {
         tools.available.clear();
-        tools.available.addAll(List.of(spec("stop"), spec("stay"), spec("mine_blocks"), spec("request_tools")));
+        tools.available.addAll(
+                List.of(spec("stop"), spec("stay"), spec("mine_blocks"), spec("request_tools"), spec("request_plan")));
         brain.setAgentSettings(() -> new AgentSettings(
                 routing, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 0, 20, dev.friendai.agent.route.PlannerMode.AUTO));
     }
@@ -207,11 +214,13 @@ class CompanionBrainTest {
         routedToolbox(false);
         gateway.enqueue(text("Right here."));
         brain.post(said("where are you?"));
-        assertEquals(List.of("stop", "stay", "mine_blocks", "request_tools"), toolNames(gateway.requests.get(0)));
+        assertEquals(
+                List.of("stop", "stay", "mine_blocks", "request_tools", "request_plan"),
+                toolNames(gateway.requests.get(0)));
     }
 
     @Test
-    void chatTurnHidesActionGroups() {
+    void playerTurnHidesActionGroups() {
         routedToolbox(true);
         gateway.enqueue(text("Right here."));
         brain.post(said("where are you?"));
@@ -221,11 +230,14 @@ class CompanionBrainTest {
     }
 
     @Test
-    void actionTurnKeepsTheMatchedGroup() {
+    void aPlayerTurnStartsWithTheBoundedCatalogueWhateverTheWords() {
         routedToolbox(true);
         gateway.enqueue(text("On it."));
         brain.post(said("mine some stone"));
-        assertTrue(toolNames(gateway.requests.get(0)).contains("mine_blocks"));
+        List<String> sent = toolNames(gateway.requests.get(0));
+        assertTrue(sent.contains("stay"), "movement is in the player floor: " + sent);
+        assertFalse(sent.contains("mine_blocks"), "an action family is one request_tools call away: " + sent);
+        assertTrue(sent.contains("request_tools") && sent.contains("request_plan"), sent.toString());
     }
 
     @Test
@@ -432,9 +444,9 @@ class CompanionBrainTest {
     void aCallToAnOfferedToolAddsNoNote() {
         routedToolbox(true);
         tools.results
-                .computeIfAbsent("mine_blocks", name -> new java.util.ArrayDeque<>())
+                .computeIfAbsent("stay", name -> new java.util.ArrayDeque<>())
                 .add(dev.friendai.execution.tool.ToolResult.error("no such block nearby"));
-        gateway.enqueue(calls("", call("m1", "mine_blocks")));
+        gateway.enqueue(calls("", call("m1", "stay")));
         gateway.enqueue(text("Nothing to mine."));
 
         brain.post(said("mine some stone"));
@@ -1137,17 +1149,26 @@ class CompanionBrainTest {
     }
 
     @Test
-    void aProposalTurnNeverOpensASpendingScope() {
+    void aShowOnlyPlanRequestClearsThePendingSpendingScope() {
+        routedToolbox(true);
+        tools.available.add(spec("remember"));
         List<Boolean> initiated = new ArrayList<>();
         brain.setTradingTurnPort((caller, playerInitiated) -> {
             initiated.add(playerInitiated);
             return caller.withTradingScope(playerInitiated ? UUID.randomUUID() : null);
         });
+        gateway.enqueue(calls("", requestPlan("p1", true)));
+        gateway.enqueue(calls("", call("r1", "remember")));
         gateway.enqueue(text("Here is the plan."));
 
         brain.post(said("Make a plan to buy a map. Do nothing yet."));
 
-        assertEquals(List.of(false), initiated, "a plan the owner has not approved must not carry spending authority");
+        assertEquals(List.of(true), initiated, "the owner's words opened a scope for that turn");
+        assertEquals(1, tools.executeCallers.size(), "the follow-up model step runs one read-only call");
+        assertEquals(
+                null,
+                tools.executeCallers.getFirst().tradingScope(),
+                "a plan the owner has not approved must not carry spending authority");
     }
 
     @Test
@@ -1853,9 +1874,9 @@ class CompanionBrainTest {
     @Test
     void proseWithheldAfterAFailedCallIsNeverRememberedAsSpoken() {
         routedToolbox(true);
-        gateway.enqueue(calls("On my way to gather the stone.", call("m1", "mine_blocks")));
+        gateway.enqueue(calls("On my way to gather the stone.", call("m1", "stay")));
         gateway.enqueue(text("I could not gather the stone: no pickaxe here."));
-        tools.results.put("mine_blocks", new java.util.ArrayDeque<>(List.of(ToolResult.error("no pickaxe here"))));
+        tools.results.put("stay", new java.util.ArrayDeque<>(List.of(ToolResult.error("no pickaxe here"))));
 
         brain.post(said("gather some stone"));
         assertFalse(
@@ -1882,7 +1903,7 @@ class CompanionBrainTest {
     @Test
     void proseDeliveredWithASuccessfulCallStaysInTheHistory() {
         routedToolbox(true);
-        gateway.enqueue(calls("Heading out now.", call("m1", "mine_blocks")));
+        gateway.enqueue(calls("Heading out now.", call("m1", "stay")));
         gateway.enqueue(text("Done."));
 
         brain.post(said("gather some stone"));

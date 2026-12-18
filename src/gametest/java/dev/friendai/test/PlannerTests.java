@@ -138,9 +138,17 @@ public class PlannerTests {
                 "it hopped");
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    private static void alwaysPlan(GameTestHelper h) {
+        var state = GameTestSupport.runtime(h.getLevel().getServer());
+        var config = state.config();
+        config.agent.plannerMode = "always";
+        state.applyConfig(config);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100, environment = "friendai-gametest:planner_always")
     public void owner_stop_cancels_the_planner_and_drops_its_late_reply(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
+        alwaysPlan(h);
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
         var server = h.getLevel().getServer();
         var sessions = GameTestSupport.runtime(server).sessions();
@@ -198,9 +206,10 @@ public class PlannerTests {
                 .thenSucceed();
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400, environment = "friendai-gametest:planner_always")
     public void goal_turn_plans_through_the_planner(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
+        alwaysPlan(h);
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
         var server = h.getLevel().getServer();
         ServerRuntime state = GameTestSupport.runtime(server);
@@ -256,10 +265,22 @@ public class PlannerTests {
             return CompletableFuture.completedFuture(buildProposal());
         });
         java.util.List<String> prompts = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        java.util.Queue<LlmResponse> responses = new java.util.ArrayDeque<>(java.util.List.of(
+                new LlmResponse(
+                        "",
+                        java.util.List.of(new ToolCall(
+                                "p1",
+                                "request_plan",
+                                JsonParser.parseString("{\"show_only\":true}").getAsJsonObject(),
+                                "{\"show_only\":true}",
+                                null)),
+                        StopReason.TOOL_USE,
+                        new Usage(0, 0)),
+                new LlmResponse("Here is the plan.", java.util.List.of(), StopReason.END, new Usage(0, 0)),
+                new LlmResponse("Started.", java.util.List.of(), StopReason.END, new Usage(0, 0))));
         brains.setGatewayOverride(player.getUUID(), (system, messages, tools) -> {
             prompts.add(system);
-            return CompletableFuture.completedFuture(
-                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+            return CompletableFuture.completedFuture(responses.poll());
         });
         CompanionEntity c = CompanionManager.get(server).summon(player);
         long[] ticks = {0};
@@ -318,10 +339,24 @@ public class PlannerTests {
             return CompletableFuture.completedFuture(breadOnlyProposal());
         });
         java.util.List<String> prompts = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        java.util.Queue<LlmResponse> responses = new java.util.ArrayDeque<>(java.util.List.of(
+                new LlmResponse(
+                        "",
+                        java.util.List.of(new ToolCall(
+                                "p1",
+                                "request_plan",
+                                JsonParser.parseString("{\"show_only\":true}").getAsJsonObject(),
+                                "{\"show_only\":true}",
+                                null)),
+                        StopReason.TOOL_USE,
+                        new Usage(0, 0)),
+                new LlmResponse("[silent]", java.util.List.of(), StopReason.END, new Usage(0, 0))));
         brains.setGatewayOverride(player.getUUID(), (system, messages, tools) -> {
             prompts.add(system);
             return CompletableFuture.completedFuture(
-                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+                    responses.isEmpty()
+                            ? new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))
+                            : responses.poll());
         });
         CompanionEntity c = CompanionManager.get(server).summon(player);
         brains.post(
@@ -372,9 +407,10 @@ public class PlannerTests {
      * world is untouched. Once the transcript holds a delivered exchange, a line of the same shape is planned with
      * that dialogue as the evidence that resolves it.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600, environment = "friendai-gametest:planner_always")
     public void an_order_whose_reference_nothing_grounds_is_questioned_not_planned(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
+        alwaysPlan(h);
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
         var server = h.getLevel().getServer();
         ServerRuntime state = GameTestSupport.runtime(server);
@@ -447,9 +483,10 @@ public class PlannerTests {
      * A remembered place grounds "over there" only when it is in the companion's current dimension. A home in
      * another dimension proves nothing about where the owner means today.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600, environment = "friendai-gametest:planner_always")
     public void only_a_place_in_the_current_dimension_grounds_a_location_reference(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
+        alwaysPlan(h);
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
         var server = h.getLevel().getServer();
         ServerRuntime state = GameTestSupport.runtime(server);
@@ -521,9 +558,10 @@ public class PlannerTests {
      * The planner is the same admission path as queue_add: a proposal for an owner order that does not deliver what
      * the order asks for is refused before a job exists, and the model is told what is missing.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400, environment = "friendai-gametest:planner_always")
     public void a_planner_proposal_is_measured_against_the_owner_order(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
+        alwaysPlan(h);
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
         var server = h.getLevel().getServer();
         ServerRuntime state = GameTestSupport.runtime(server);
