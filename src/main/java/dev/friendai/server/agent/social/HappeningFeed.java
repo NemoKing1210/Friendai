@@ -4,11 +4,18 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.foundation.social.Happening;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.locale.Language;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
@@ -83,6 +90,7 @@ public final class HappeningFeed {
         if (!(player.level() instanceof ServerLevel level)) {
             return;
         }
+        String title = canonicalTitle(display.get().title());
         ServerRuntimeRegistry.find(level.getServer())
                 .ifPresent(runtime -> record(
                         runtime,
@@ -92,7 +100,36 @@ public final class HappeningFeed {
                                 Happening.Importance.HIGH,
                                 (int) level.getGameTime(),
                                 "advancement:" + holder.id(),
-                                "you earned " + display.get().title().getString())));
+                                "you earned " + title)));
+    }
+
+    private static final Map<String, String> ENGLISH = loadEnglish();
+
+    private static Map<String, String> loadEnglish() {
+        Map<String, String> translations = new HashMap<>();
+        try (InputStream stream = HappeningFeed.class.getResourceAsStream("/assets/minecraft/lang/en_us.json")) {
+            if (stream != null) Language.loadFromJson(stream, translations::put);
+        } catch (IOException ignored) {
+            // A missing language resource falls back to the translation key, never to the client's locale text.
+        }
+        return Map.copyOf(translations);
+    }
+
+    /**
+     * The canonical English title of an advancement, independent of the language of the client that awarded it.
+     * The durable owner memory and running prompt stay English; a player-facing presentation can localize the
+     * title again from the advancement id when it is shown.
+     */
+    private static String canonicalTitle(Component title) {
+        if (title.getContents() instanceof TranslatableContents translatable) {
+            String key = translatable.getKey();
+            String english = ENGLISH.get(key);
+            if (english != null && !english.isBlank()) return english;
+            if (translatable.getFallback() != null
+                    && !translatable.getFallback().isBlank()) return translatable.getFallback();
+            return key;
+        }
+        return title.getString();
     }
 
     private static void respawn(ServerPlayer player) {

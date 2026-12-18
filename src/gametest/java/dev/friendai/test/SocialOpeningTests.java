@@ -182,15 +182,19 @@ public class SocialOpeningTests {
 
         h.assertTrue(awarded, "the advancement should have been awarded");
         h.succeedWhen(() -> {
-            boolean recorded =
+            var entry =
                     runtime
                             .memory()
                             .book(owner.getUUID())
                             .journal(owner.getUUID())
                             .recent(compatibilityLimit())
                             .stream()
-                            .anyMatch(entry -> entry.key().startsWith("advancement:"));
-            h.assertTrue(recorded, "an announced advancement must reach the owner's journal");
+                            .filter(record -> record.key().equals("advancement:minecraft:story/mine_stone"))
+                            .findFirst()
+                            .orElse(null);
+            h.assertTrue(entry != null, "an announced advancement must reach the owner's journal");
+            h.assertValueEqual(
+                    entry.text(), "you earned Stone Age", "the stored sentence uses the canonical English title");
         });
     }
 
