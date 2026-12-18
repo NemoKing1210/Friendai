@@ -133,6 +133,30 @@ class MiningSafetyTest {
     }
 
     @Test
+    void sealFlagAcceptsASealableFluidNeighbourWhileTheDefaultStaysStrict() {
+        GridCellView water =
+                new GridCellView("#####/#####/#####", "#####/#####/#####", "...../.~.../.....", "...../...../.....");
+        Pos target = new Pos(1, 1, 1);
+        Node stance = new Node(3, 2, 1);
+
+        assertFalse(MiningSafety.canBreak(water, stance, target, Set.of()));
+        assertFalse(new MiningGoal(List.of(target), 4, 1.62, Set.of()).isGoal(stance, water));
+        assertTrue(MiningSafety.canBreak(water, stance, target, Set.of(), false, true));
+        assertTrue(
+                new MiningGoal(List.of(target), 4, 1.62, Set.of(), Set.of(), false, false, true).isGoal(stance, water));
+    }
+
+    @Test
+    void sealFlagNeverAcceptsFluidDirectlyBelowTheTarget() {
+        GridCellView lavaBelow =
+                new GridCellView("#####/#L###/#####", "#####/#####/#####", "...../...../.....", "...../...../.....");
+        Node stance = new Node(3, 2, 1);
+        Pos target = new Pos(1, 1, 1);
+
+        assertFalse(MiningSafety.canBreak(lavaBelow, stance, target, Set.of(), false, true));
+    }
+
+    @Test
     void aPlantOnSandIsATargetFromBesideIt() {
         // A dead bush on red sand: the block under the target falls, but breaking the plant moves nothing.
         GridCellView desert =

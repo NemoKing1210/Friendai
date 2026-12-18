@@ -1072,6 +1072,8 @@ public final class MineBlocksTask implements Task {
             case "friendai.mining.own_support_unsafe" -> "it is under the companion's feet and the drop is unsafe";
             case "friendai.mining.not_breakable" -> "it cannot be broken";
             case "friendai.mining.unsafe_passage" -> "the passage is unsafe to excavate";
+            case "friendai.mining.lava_ahead" -> "lava is beside the block and there is no block to seal it with";
+            case "friendai.mining.water_ahead" -> "water is beside the block and there is no block to seal it with";
             case "friendai.mining.unreachable" -> "the resource cannot be reached safely";
             case "friendai.mining.search_limit" -> "the mining search limit was reached";
             case "friendai.mining.inventory_full" -> "inventory full before the next drop";
@@ -1191,7 +1193,10 @@ public final class MineBlocksTask implements Task {
 
     @Override
     public long progressStamp() {
-        return mined;
+        // A target broken by the session counts as mined; the tunnel dug to reach the first target is material
+        // progress too, so a long staircase does not read as a stalled task.
+        long passageBlocks = miningSession == null ? 0L : miningSession.brokenBlocks();
+        return mined * 1_000_000L + passageBlocks;
     }
 
     /**

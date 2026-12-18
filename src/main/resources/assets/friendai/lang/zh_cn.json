@@ -783,6 +783,8 @@
   "friendai.menu.places.error.name_invalid": "地点名称长度必须为 1-%s 个字符。",
   "friendai.mining.unsafe_support": "我不能挖掉支撑着我或路线的方块。",
   "friendai.mining.lava_below": "我不会破坏 %s：它正下方就是岩浆。",
+  "friendai.mining.lava_ahead": "我不会破坏 %s：旁边有熔岩，而我没有方块可以堵住它。",
+  "friendai.mining.water_ahead": "我不会破坏 %s：旁边有水，而我没有方块可以堵住它。",
   "friendai.mining.server_protected": "%s 受服务器保护（出生点保护或世界规则）。",
   "friendai.mining.place_protected": "%s 位于主人要求我保护的地点内。",
   "friendai.mining.own_support_unsafe": "我脚下（%s）的方块正下方有不安全的落差。",

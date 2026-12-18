@@ -21,7 +21,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class PerceptionToolsTest {
-    private static final Set<String> TOOL_NAMES = Set.of("look_around", "player_view", "survey_area");
+    private static final Set<String> TOOL_NAMES =
+            Set.of("look_around", "player_view", "survey_area", "survey_underground");
 
     @Test
     void contributesOnlyPerceptionToolsWithOriginalAccessAndMetadata() {
@@ -37,7 +38,7 @@ class PerceptionToolsTest {
         assertEquals(TOOL_NAMES, names(tools.specs(AccessLevel.TRUSTED)));
         assertEquals(TOOL_NAMES, names(tools.specs(AccessLevel.OWNER)));
         assertEquals(
-                List.of("look_around", "player_view", "survey_area"),
+                List.of("look_around", "player_view", "survey_area", "survey_underground"),
                 contributions.catalogMetadata().stream()
                         .map(meta -> meta.name())
                         .toList());
@@ -79,6 +80,17 @@ class PerceptionToolsTest {
                 JsonParser.parseString("{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\","
                         + "\"description\":\"Map radius in blocks\",\"minimum\":3,\"maximum\":16}}}"),
                 spec(tools, "survey_area").parametersSchema());
+        assertEquals(
+                "Report a compact view of your surroundings: depth and facing, light, health and hunger, and the "
+                        + "nearest visible ores, lava and water with their direction and distance. It only reports what "
+                        + "a sight ray reaches, never a hidden block. Use it when underground or before choosing which "
+                        + "way to dig.",
+                spec(tools, "survey_underground").description());
+        assertEquals(
+                JsonParser.parseString("{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\","
+                        + "\"description\":\"How far around yourself to scan in blocks\",\"minimum\":4,"
+                        + "\"maximum\":10}}}"),
+                spec(tools, "survey_underground").parametersSchema());
     }
 
     @Test

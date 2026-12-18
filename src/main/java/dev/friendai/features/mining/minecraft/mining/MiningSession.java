@@ -3,6 +3,7 @@ package dev.friendai.features.mining.minecraft.mining;
 import dev.friendai.FriendaiMod;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.mining.ExplorationPlanner;
+import dev.friendai.features.mining.FluidSeal;
 import dev.friendai.features.mining.MiningBounds;
 import dev.friendai.features.mining.MiningGoal;
 import dev.friendai.features.mining.MiningPathPolicy;
@@ -121,6 +122,14 @@ public final class MiningSession {
     /** The catch platform under the target while it is built, and the ledger that records its blocks. */
     private CatchPlatform platform;
 
+    /** Plugs water or lava beside the current target before its first break. */
+    private FluidSealer sealer;
+
+    private BlockPos sealerTarget;
+    private List<Pos> sealerCells = List.of();
+    /** Target mining seals sealable fluid neighbours by default; excavation keeps its strict fluid refusal. */
+    private boolean sealFluid = true;
+
     private boolean catchChecked;
     private final PlacementLedger placements;
     private BlockPos target;
@@ -168,6 +177,15 @@ public final class MiningSession {
     }
 
     /**
+     * Turns fluid sealing before a target break on or off. On by default for resource mining: a target beside water
+     * or lava gets the fluid cell plugged with a carried block first, or is refused with the typed cause. Excavation
+     * turns it off because its own liquid rules refuse fluid-adjacent cells instead of filling them.
+     */
+    public void setFluidSealing(boolean enabled) {
+        this.sealFluid = enabled;
+    }
+
+    /**
      * Selects a batch and says whether a target one block forward and one block down is an intended step. An
      * excavation region planned its own passage, so its cells may be carved from the step above; a resource request
      * keeps the stricter floor rule and takes a side stance instead.
@@ -195,6 +213,9 @@ public final class MiningSession {
         this.excludedStances.clear();
         this.refusedExplorationSteps.clear();
         this.explorationRetryFrom = null;
+        this.sealer = null;
+        this.sealerTarget = null;
+        this.sealerCells = List.of();
         this.mustRelocateFromSupport =
                 this.targets.stream().anyMatch(pos -> pos.equals(blockPos(initialNode.support())));
         this.closeApproach = false;
@@ -370,6 +391,8 @@ public final class MiningSession {
             case "catch-refused", "platform-refused" -> "there is no safe place for the drops";
             case "break-blocked" -> "the break was refused";
             case "break-failed" -> "the break failed";
+            case "lava-ahead" -> "lava is beside the block and no carried block can seal it";
+            case "water-ahead" -> "water is beside the block and no carried block can seal it";
             default -> token;
         };
     }
@@ -536,6 +559,9 @@ public final class MiningSession {
             platform.stop();
             platform = null;
         }
+        sealer = null;
+        sealerTarget = null;
+        sealerCells = List.of();
         search = null;
         exploration = null;
         activeSteps = List.of();
@@ -597,8 +623,8 @@ public final class MiningSession {
             setPhase("extract");
             search = null;
             catchChecked = false;
-            if (!guard(context).allowTarget(context, target, stepDownTargets)) {
-                UserMessage reason = guard(context).targetFailure(context, target);
+            if (!guard(context).allowTarget(context, target, stepDownTargets, sealFluid)) {
+                UserMessage reason = guard(context).targetFailure(context, target, sealFluid);
                 if (reason.key().equals("friendai.mining.no_tool")
                         || reason.key().equals("friendai.mining.unsafe_passage")
                         || !companion.hands().canInteract(target)) {
@@ -915,6 +941,12 @@ public final class MiningSession {
     }
 
     private State tickExtraction(TaskContext context) {
+        if (sealFluid && !descent && target != null) {
+            State sealing = sealBeforeBreak(context);
+            if (sealing != null) {
+                return sealing;
+            }
+        }
         MiningRefusal supportRefusal = descent && target != null ? MiningRefusal.check(context, target, true) : null;
         boolean refused = target == null
                 || (descent ? supportRefusal != null : !guard(context).allowTarget(context, target, stepDownTargets));
@@ -1019,6 +1051,89 @@ public final class MiningSession {
                         : UserMessage.of("friendai.mining.unreachable"));
     }
 
+    /**
+     * Plugs the current target's fluid neighbours before the first break. Returns {@code WORKING} while a plug is
+     * being placed, a failed state with the typed refusal when the fluid cannot be sealed, or null once the target is
+     * dry and the ordinary break check may run.
+     */
+    private State sealBeforeBreak(TaskContext context) {
+        CellView view = ExcavationGuard.planningView(context, context.pathingConfig());
+        Pos at = plain(target);
+        FluidSeal.Plan plan = FluidSeal.plan(view, at, pos -> canSealFluid(context, pos));
+        if (plan.blocked()) {
+            return refuseFluid(context, plan);
+        }
+        if (!plan.needsSeal()) {
+            sealer = null;
+            sealerTarget = null;
+            sealerCells = List.of();
+            return null;
+        }
+        // A break already in progress must restart after the plug: the opening is about to change under its crack.
+        if (extraction != null) {
+            extraction.stop(context);
+            extraction = null;
+        }
+        if (sealer == null || !target.equals(sealerTarget) || !plan.cells().equals(sealerCells)) {
+            List<BlockPos> cells = new ArrayList<>(plan.cells().size());
+            for (Pos cell : plan.cells()) {
+                cells.add(blockPos(cell));
+            }
+            MaterialPicker materials = new MaterialPicker(
+                    context.pathingConfig(), context.breakList(), context.placeList(), context.materialReserve());
+            sealer = new FluidSealer(target, cells, materials);
+            sealerTarget = target;
+            sealerCells = List.copyOf(plan.cells());
+        }
+        FluidSealer.State state = sealer.tick(context);
+        if (state == FluidSealer.State.WORKING) {
+            setPhase("seal");
+            return State.WORKING;
+        }
+        if (state == FluidSealer.State.REFUSED) {
+            return refuseFluid(context, plan);
+        }
+        sealer = null;
+        sealerTarget = null;
+        sealerCells = List.of();
+        return null;
+    }
+
+    /** Whether the live block at a fluid neighbour can actually be replaced by a carried block. */
+    private boolean canSealFluid(TaskContext context, Pos pos) {
+        if (!context.pathingConfig().allowPlace()) {
+            return false;
+        }
+        BlockPos at = blockPos(pos);
+        if (!context.level().hasChunkAt(at) || !companion.hands().canInteract(at)) {
+            return false;
+        }
+        BlockState state = context.level().getBlockState(at);
+        return state.getDestroySpeed(context.level(), at) >= 0 && state.canBeReplaced();
+    }
+
+    /** Stops work on the target because its fluid neighbour cannot be sealed first, and types the cause. */
+    private State refuseFluid(TaskContext context, FluidSeal.Plan plan) {
+        if (extraction != null) {
+            extraction.stop(context);
+            extraction = null;
+        }
+        sealer = null;
+        sealerTarget = null;
+        sealerCells = List.of();
+        boolean lava = plan.fluid() == FluidSeal.Kind.LAVA;
+        String key = lava ? "friendai.mining.lava_ahead" : "friendai.mining.water_ahead";
+        diagnostic = lava ? "lava-ahead" : "water-ahead";
+        UserMessage refusal = UserMessage.of(key, target == null ? "" : coords(target));
+        if (target != null) {
+            excludedTargets.add(plain(target));
+        }
+        target = null;
+        search = null;
+        descent = false;
+        return retryPlan(context, refusal);
+    }
+
     /** A translated sentence for the owner, one per typed refusal; the model gets the English one elsewhere. */
     private static UserMessage ownerMessage(MiningRefusal refusal) {
         if (refusal == null) {
@@ -1029,6 +1144,10 @@ public final class MiningSession {
             case MiningRefusal.PlaceProtected p -> UserMessage.of("friendai.mining.place_protected", coords(p.pos()));
             case MiningRefusal.OwnSupport p -> UserMessage.of("friendai.mining.own_support_unsafe", coords(p.pos()));
             case MiningRefusal.LavaBelow p -> UserMessage.of("friendai.mining.lava_below", coords(p.pos()));
+            case MiningRefusal.FluidAhead f ->
+                UserMessage.of(
+                        f.fluid() == FluidSeal.Kind.LAVA ? "friendai.mining.lava_ahead" : "friendai.mining.water_ahead",
+                        coords(f.pos()));
             case MiningRefusal.Blacklisted p -> UserMessage.of("friendai.mining.not_breakable", coords(p.pos()));
             case MiningRefusal.Unbreakable p -> UserMessage.of("friendai.mining.not_breakable", coords(p.pos()));
             case MiningRefusal.OutOfReach p -> UserMessage.of("friendai.mining.unreachable");
@@ -1104,7 +1223,8 @@ public final class MiningSession {
                 supports,
                 excludedStances,
                 closeApproach,
-                stepDownTargets);
+                stepDownTargets,
+                sealFluid);
         MiningPathPolicy miningPolicy = new MiningPathPolicy(view, bounds, supports, CostModel.DEFAULTS);
         PathPolicy policy = (freshView, step) -> {
             // A body standing on one of its targets has to leave that cell before it can be mined, and the move

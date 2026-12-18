@@ -887,6 +887,155 @@ public class MiningTests {
         });
     }
 
+    @GameTest(structure = ARENA, maxTicks = 1200)
+    public void stoneBesideLavaIsSealedThenMined(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        encloseFluid(h, new BlockPos(5, 2, 2), Blocks.LAVA);
+        h.setBlock(new BlockPos(4, 2, 2), Blocks.STONE);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(Items.IRON_PICKAXE.getDefaultInstance());
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 4));
+        BlockPos target = h.absolutePos(new BlockPos(4, 2, 2));
+        BlockPos fluid = h.absolutePos(new BlockPos(5, 2, 2));
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, companion, target), "the target beside the lava should be visible");
+        Outcome outcome = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(outcome);
+        runner.start(new MineBlocksTask(BlockMatcher.parse("minecraft:stone").orElseThrow(), 1, 8), "mine_blocks");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(outcome.status != null, "mining did not finish: " + outcome.summary);
+            h.assertTrue(
+                    outcome.status == TaskStatus.SUCCESS,
+                    "stone beside lava was not mined after sealing: " + outcome.status + " " + outcome.summary);
+            h.assertTrue(h.getLevel().getBlockState(target).isAir(), "the target stayed solid: " + outcome.summary);
+            h.assertTrue(
+                    h.getLevel().getBlockState(fluid).is(Blocks.DIRT),
+                    "the lava was not plugged with a carried block: "
+                            + h.getLevel().getBlockState(fluid));
+            h.assertTrue(companion.inventory().countItem(Items.DIRT) == 3, "exactly one carried dirt seals one cell");
+            h.assertTrue(!companion.isInLava(), "the companion ended in lava");
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 800)
+    public void stoneBesideWaterWithoutSealMaterialIsRefused(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        encloseFluid(h, new BlockPos(5, 2, 2), Blocks.WATER);
+        h.setBlock(new BlockPos(4, 2, 2), Blocks.STONE);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(Items.IRON_PICKAXE.getDefaultInstance());
+        BlockPos target = h.absolutePos(new BlockPos(4, 2, 2));
+        BlockPos fluid = h.absolutePos(new BlockPos(5, 2, 2));
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, companion, target), "the target beside the water should be visible");
+        Outcome outcome = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(outcome);
+        runner.start(new MineBlocksTask(BlockMatcher.parse("minecraft:stone").orElseThrow(), 1, 8), "mine_blocks");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(outcome.status != null, "mining did not finish: " + outcome.summary);
+            h.assertTrue(
+                    outcome.status == TaskStatus.FAILED, "water beside the target must refuse: " + outcome.summary);
+            h.assertTrue(
+                    outcome.summary.toLowerCase(java.util.Locale.ROOT).contains("water"),
+                    "the refusal should name water: " + outcome.summary);
+            h.assertTrue(h.getLevel().getBlockState(target).is(Blocks.STONE), "the target was broken without a plug");
+            h.assertTrue(h.getLevel().getBlockState(fluid).is(Blocks.WATER), "the water cell changed");
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 3000)
+    public void miningProgressCountsPassageBlocksBeforeTheTarget(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 120, 16);
+        for (int x = 0; x <= 11; x++) {
+            for (int z = 3; z <= 9; z++) {
+                for (int y = 121; y <= 130; y++) h.setBlock(x, y, z, Blocks.STONE);
+            }
+        }
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 131, 6);
+        companion.inventory().addItem(Items.IRON_PICKAXE.getDefaultInstance());
+        companion.setOwner(java.util.UUID.randomUUID());
+        BlockPos ore = new BlockPos(7, 124, 6);
+        h.setBlock(ore, Blocks.IRON_ORE);
+        BlockPos absOre = h.absolutePos(ore);
+        BlockPos at = companion.blockPosition();
+        GameTestSupport.runtime(h.getLevel().getServer())
+                .resourceCandidates()
+                .observe(
+                        companion,
+                        new dev.friendai.features.knowledge.ResourceObservation(
+                                "minecraft:iron_ore",
+                                new dev.friendai.features.knowledge.ResourceObservation.Location(
+                                        h.getLevel().dimension().identifier().toString(),
+                                        new Pos(absOre.getX(), absOre.getY(), absOre.getZ())),
+                                new Pos(at.getX(), at.getY(), at.getZ()),
+                                h.getLevel().getServer().overworld().getGameTime()));
+        MineBlocksTask task =
+                new MineBlocksTask(BlockMatcher.parse("minecraft:iron_ore").orElseThrow(), 1, 16);
+        Outcome outcome = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(outcome);
+        runner.start(task, "mine_blocks");
+        long[] passageProgress = {0};
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (outcome.status == null && h.getLevel().getBlockState(absOre).is(Blocks.IRON_ORE)) {
+                passageProgress[0] = Math.max(passageProgress[0], task.progressStamp());
+            }
+            h.assertTrue(outcome.status != null, "mining did not finish: " + outcome.summary);
+            h.assertTrue(
+                    outcome.status == TaskStatus.SUCCESS,
+                    "iron was not mined: " + outcome.status + " " + outcome.summary);
+            h.assertTrue(
+                    passageProgress[0] > 0,
+                    "digging the staircase did not advance the progress stamp before the ore broke");
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 800)
+    public void protectedFluidNeighbourIsRefusedWithoutSpendingBlocks(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        encloseFluid(h, new BlockPos(5, 2, 2), Blocks.WATER);
+        h.setBlock(new BlockPos(4, 2, 2), Blocks.STONE);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(Items.IRON_PICKAXE.getDefaultInstance());
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 4));
+        BlockPos target = h.absolutePos(new BlockPos(4, 2, 2));
+        BlockPos fluid = h.absolutePos(new BlockPos(5, 2, 2));
+        companion.hands().overrideProtection(fluid::equals);
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, companion, target), "the target beside the water should be visible");
+        Outcome outcome = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(outcome);
+        runner.start(new MineBlocksTask(BlockMatcher.parse("minecraft:stone").orElseThrow(), 1, 8), "mine_blocks");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(outcome.status != null, "mining did not finish: " + outcome.summary);
+            h.assertTrue(outcome.status == TaskStatus.FAILED, "a protected fluid cell must refuse: " + outcome.summary);
+            h.assertTrue(h.getLevel().getBlockState(target).is(Blocks.STONE), "the target was broken anyway");
+            h.assertTrue(
+                    companion.inventory().countItem(Items.DIRT) == 4,
+                    "a refused seal spent carried blocks: " + outcome.summary);
+        });
+    }
+
+    /** A fluid pocket with a single face on the west, so it cannot flow into the target until the target breaks. */
+    private static void encloseFluid(GameTestHelper h, BlockPos cell, net.minecraft.world.level.block.Block fluid) {
+        h.setBlock(cell, fluid);
+        h.setBlock(cell.above(), Blocks.STONE);
+        h.setBlock(cell.east(), Blocks.STONE);
+        h.setBlock(cell.north(), Blocks.STONE);
+        h.setBlock(cell.south(), Blocks.STONE);
+    }
+
     @GameTest(structure = ARENA, maxTicks = 2400)
     public void valuableOreOverARavineIsCaughtAndTheBlockIsTakenBack(GameTestHelper h) {
         GameTestSupport.platformAt(h, 20, 8);

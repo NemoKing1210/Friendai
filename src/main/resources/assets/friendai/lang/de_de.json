@@ -783,6 +783,8 @@
   "friendai.menu.places.error.name_invalid": "Ein Ortsname muss 1-%s Zeichen lang sein.",
   "friendai.mining.unsafe_support": "Ich kann keinen Block abbauen, der mich oder den Weg trägt.",
   "friendai.mining.lava_below": "Ich baue %s nicht ab: direkt darunter ist Lava.",
+  "friendai.mining.lava_ahead": "Ich baue %s nicht ab: daneben ist Lava und ich habe keinen Block, um sie abzudichten.",
+  "friendai.mining.water_ahead": "Ich baue %s nicht ab: daneben ist Wasser und ich habe keinen Block, um es abzudichten.",
   "friendai.mining.server_protected": "%s ist durch den Server geschützt (Spawnschutz oder eine Weltregel).",
   "friendai.mining.place_protected": "%s liegt in einem Ort, den der Besitzer geschützt haben wollte.",
   "friendai.mining.own_support_unsafe": "Der Block unter meinen Füßen bei %s hat darunter einen unsicheren Fall.",

@@ -354,6 +354,7 @@ public final class ToolCatalog {
                 "player_view",
                 "describe_block",
                 "survey_area",
+                "survey_underground",
                 "find_target",
                 "find_structure",
                 "search_structure",
@@ -510,6 +511,10 @@ public final class ToolCatalog {
                 metas,
                 "search_hint",
                 "- Use search_hint only after look_around or survey_area gave you evidence: a direction, landmark, biome or rough area with one line of reason. It steers the next search; it never issues a waypoint, and a bad hint costs one leg.");
+        hint(
+                metas,
+                "survey_underground",
+                "- Use survey_underground underground, before choosing where to dig or when the way out is unclear: it lists the nearest visible ores, lava and water by relative direction with depth, light and health. It never shows a hidden block; use look_around for the full surroundings and survey_area for a top-down map.");
         hint(
                 metas,
                 "obtain_item",

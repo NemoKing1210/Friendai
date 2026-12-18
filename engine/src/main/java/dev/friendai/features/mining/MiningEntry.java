@@ -81,6 +81,15 @@ public final class MiningEntry {
      *     underfoot resource; see {@link MiningSafety#canBreak(CellView, Node, Pos, Set, boolean)}
      */
     public static Verdict check(CellView view, Pos target, Set<Pos> protectedSupports, boolean stepDown) {
+        return check(view, target, protectedSupports, stepDown, false);
+    }
+
+    /**
+     * The full form: {@code sealFluid} lets a caller that will plug water or lava beside or above the target accept a
+     * target the strict check calls unsafe.
+     */
+    public static Verdict check(
+            CellView view, Pos target, Set<Pos> protectedSupports, boolean stepDown, boolean sealFluid) {
         Objects.requireNonNull(view, "view");
         Objects.requireNonNull(target, "target");
         Set<Pos> supports = protectedSupports == null ? Set.of() : protectedSupports;
@@ -90,7 +99,7 @@ public final class MiningEntry {
         if (supports.contains(target)) {
             return Verdict.refused(Refusal.PROTECTED);
         }
-        if (!MiningSafety.safeTarget(view, target)) {
+        if (!MiningSafety.safeTarget(view, target, sealFluid)) {
             return Verdict.refused(Refusal.UNSAFE);
         }
         if (!view.at(target).breakable()) {
@@ -103,7 +112,7 @@ public final class MiningEntry {
                 continue;
             }
             standable = true;
-            if (MiningSafety.canBreak(view, stance, target, supports, stepDown)) {
+            if (MiningSafety.canBreak(view, stance, target, supports, stepDown, sealFluid)) {
                 return Verdict.ready(stance);
             }
         }

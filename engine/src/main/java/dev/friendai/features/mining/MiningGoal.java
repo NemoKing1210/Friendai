@@ -20,6 +20,7 @@ public final class MiningGoal implements PathGoal {
     private final Set<Node> excludedStances;
     private final boolean allowOccludedApproach;
     private final boolean stepDownTargets;
+    private final boolean sealFluid;
 
     public MiningGoal(List<Pos> targets, double reach, double eyeHeight, Set<Pos> protectedSupports) {
         this(targets, reach, eyeHeight, protectedSupports, Set.of());
@@ -53,6 +54,30 @@ public final class MiningGoal implements PathGoal {
             Set<Node> excludedStances,
             boolean allowOccludedApproach,
             boolean stepDownTargets) {
+        this(
+                targets,
+                reach,
+                eyeHeight,
+                protectedSupports,
+                excludedStances,
+                allowOccludedApproach,
+                stepDownTargets,
+                false);
+    }
+
+    /**
+     * @param sealFluid the caller will plug water or lava beside or above the target before the first break, so the
+     *     goal accepts such targets; see {@link MiningSafety#canBreak(CellView, Node, Pos, Set, boolean, boolean)}.
+     */
+    public MiningGoal(
+            List<Pos> targets,
+            double reach,
+            double eyeHeight,
+            Set<Pos> protectedSupports,
+            Set<Node> excludedStances,
+            boolean allowOccludedApproach,
+            boolean stepDownTargets,
+            boolean sealFluid) {
         this.targets = List.copyOf(targets);
         this.reach = reach;
         this.eyeHeight = eyeHeight;
@@ -60,6 +85,7 @@ public final class MiningGoal implements PathGoal {
         this.excludedStances = Set.copyOf(excludedStances);
         this.allowOccludedApproach = allowOccludedApproach;
         this.stepDownTargets = stepDownTargets;
+        this.sealFluid = sealFluid;
     }
 
     @Override
@@ -78,7 +104,7 @@ public final class MiningGoal implements PathGoal {
             double dy = target.y() + 0.5 - (node.y() + eyeHeight);
             double dz = target.z() + 0.5 - (node.z() + 0.5);
             if (dx * dx + dy * dy + dz * dz <= reach * reach
-                    && MiningSafety.canApproach(view, node, target, protectedSupports, stepDownTargets)) {
+                    && MiningSafety.canApproach(view, node, target, protectedSupports, stepDownTargets, sealFluid)) {
                 return Optional.of(target);
             }
         }
@@ -91,7 +117,7 @@ public final class MiningGoal implements PathGoal {
             return Optional.empty();
         }
         for (Pos target : targets) {
-            if (MiningSafety.canBreak(view, node, target, protectedSupports, stepDownTargets)
+            if (MiningSafety.canBreak(view, node, target, protectedSupports, stepDownTargets, sealFluid)
                     && new GoalReach(List.of(target), reach, eyeHeight).reachedTarget(node, view) != null) {
                 return Optional.of(target);
             }

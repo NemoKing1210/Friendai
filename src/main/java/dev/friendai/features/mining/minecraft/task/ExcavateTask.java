@@ -365,6 +365,9 @@ public final class ExcavateTask implements Task {
         }
         unloadedWait = 0;
         session = new MiningSession(c.companion(), bounds(), batch.size() + 128, 6_000, placements);
+        // Excavation keeps its strict fluid refusal: its liquid opt-in is allow_liquids, and a region must not be
+        // silently filled with plugs the owner did not ask for.
+        session.setFluidSealing(false);
         // A new batch starts a new stall window; ticks accumulated for the previous one say nothing about it.
         stallFallback.reset();
         // The geometry ordered these cells as a passage, so a forward-down cell is the next step of it, not an
@@ -481,6 +484,8 @@ public final class ExcavateTask implements Task {
             case "friendai.mining.own_support_unsafe" -> "a cell is under the companion and its drop is unsafe";
             case "friendai.mining.not_breakable" -> "a cell cannot be broken";
             case "friendai.mining.unsafe_passage" -> "the passage is unsafe";
+            case "friendai.mining.lava_ahead" -> "there is lava beside the cell and no block to seal it with";
+            case "friendai.mining.water_ahead" -> "there is water beside the cell and no block to seal it with";
             case "friendai.mining.unreachable" -> "a cell cannot be reached safely";
             case "friendai.mining.search_limit" -> "the search limit was reached";
             case "friendai.mining.inventory_full" -> "the inventory is full";

@@ -452,6 +452,7 @@ public class ToolTests {
                 "player_view",
                 "describe_block",
                 "survey_area",
+                "survey_underground",
                 "trust_player",
                 "untrust_player",
                 "show_inventory",

@@ -127,6 +127,9 @@ const RU = {
   "Catch platform": "Ловящая площадка",
   "Builds a block under a valuable drop over lava, a hole or the void, mines, then takes it back.":
     "Ставит блок под ценной добычей над лавой, ямой или пустотой, добывает и затем убирает его.",
+  "Fluid sealing": "Перекрытие жидкостей",
+  "Plugs water or lava beside a mining target with a carried block before breaking it, and refuses with the fluid named when nothing can plug it.":
+    "Затыкает воду или лаву рядом с целью добычи переносимым блоком до того, как её сломать, и отказывается с названием жидкости, если заткнуть нечем.",
 
   /* ---- Building ---- */
   "Building": "Строительство",
@@ -484,6 +487,7 @@ const RU = {
   "The block or entity a player pointed at when their chat or voice line was accepted is captured with the line, so a delayed answer still means that target; the live aim is shown beside it, and a mine order whose block changed is refused.": "Блок или сущность, на которые игрок указал в момент, когда его сообщение или голосовая фраза были приняты, сохраняются вместе с ней, поэтому запоздалый ответ всё ещё относится к той цели; текущий взгляд показан рядом, а заказ на добычу с изменившимся блоком отклоняется.",
   "Inspect one block.": "Осмотреть один блок.",
   "Survey a region.": "Обследовать область.",
+  "Report depth, facing, light, health and hunger with the nearest visible ores, lava and water by relative direction.": "Сообщить глубину, направление взгляда, свет, здоровье и голод с ближайшими видимыми рудами, лавой и водой по относительному направлению.",
   "Brief radius 8": "Краткий радиус 8",
   "Cheap default perception.": "Дешёвое восприятие по умолчанию.",
   "Detailed radius 16": "Подробный радиус 16",
