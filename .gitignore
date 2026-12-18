@@ -59,7 +59,8 @@ desktop.ini
 
 # Local tooling and planning files (never committed)
 /.env
-/.claude/
+/.claude/*
+!/.claude/agents/
 /.codex/
 /.opencode/
 /.superpowers/
