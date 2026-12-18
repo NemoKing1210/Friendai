@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- A plan shown for approval now carries a short preview generated from the validated proposal: the chosen build site, parts included or excluded, the source chest and item counts, so the owner can review or correct one detail before work starts.
 - The companion can explore a found ocean monument: it reaches the remembered place, dives with water breathing, brings back a requested item from its containers and returns to a safe exit, retreating when air, health or the way back runs out.
 - The companion can travel through an active End portal to the End and return through the exit portal; it remembers both portal sides, reports the exact place it arrived at and refuses plainly when no active portal or exit exists.
 - Operators can turn on an **Action overlay** in the companion menu: above each companion it shows what it is doing, why it is waiting and what it is thinking, so a long pause has a visible reason.

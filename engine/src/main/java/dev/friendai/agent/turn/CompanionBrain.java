@@ -1630,10 +1630,12 @@ public final class CompanionBrain {
         long proposalId = nextProposalId++;
         pendingPlans.put(turnCaller.uuid(), new PendingPlan(proposalId, scheduler.nowMillis(), order, proposal));
         observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "delivered", "", durationMs, 0L)));
+        String preview = dev.friendai.agent.plan.PlanPreview.summarize(proposal);
         plannerNote = "The owner asked to see the work before it starts; nothing has started. Proposed steps: "
                 + proposal.stepsJson()
                 + (proposal.rationale().isBlank() ? "" : "; rationale: " + proposal.rationale())
                 + (proposal.expectedOutcome().isBlank() ? "" : "; expected: " + proposal.expectedOutcome())
+                + (preview.isBlank() ? "" : ". " + preview)
                 + ". Describe them to the owner as a short numbered list and say that nothing has started yet."
                 + " Do not start or add anything; approval is their typed action on proposal #" + proposalId + ".";
     }

@@ -197,6 +197,45 @@ class CompanionBrainProposalTest {
         assertEquals(1, port.applied.size(), "a replay never queues again");
     }
 
+    private static PlanProposal chestProposal(int chestX) {
+        JsonObject args = new JsonObject();
+        args.addProperty("item", "minecraft:oak_planks");
+        args.addProperty("count", 4);
+        args.addProperty("x", chestX);
+        args.addProperty("y", 64);
+        args.addProperty("z", 0);
+        PlanDefinition plan = new PlanDefinition(List.of(new PlanNode.Action(
+                new QueuedStep("take_items", args, null, List.of(), GuardAction.WAIT, null, 1, List.of()))));
+        return new PlanProposal(plan, new JsonArray(), "", "");
+    }
+
+    @Test
+    void aNewProposalReplacesThePreviewAndInvalidatesTheOldApproval() {
+        port.answer = CompletableFuture.completedFuture(chestProposal(2));
+        showProposal("First plan.");
+        long first = brain.pendingPlanId(OWNER).orElseThrow();
+        assertTrue(
+                gateway.requests.get(1).system().contains("source chest at 2 64 0"),
+                "the preview is generated from the validated typed proposal");
+
+        port.answer = CompletableFuture.completedFuture(chestProposal(9));
+        gateway.enqueue(calls("", planRequest("p2", true)));
+        gateway.enqueue(text("Second plan."));
+        brain.post(said("No, use the other chest instead."));
+
+        long second = brain.pendingPlanId(OWNER).orElseThrow();
+        assertTrue(first != second, "a revised proposal gets a new identity");
+        String revised = gateway.requests.get(3).system();
+        assertTrue(revised.contains("source chest at 9 64 0"), "the revised preview names the new chest: " + revised);
+        assertFalse(revised.contains("source chest at 2 64 0"), "the old chest is no longer in the preview");
+        assertTrue(
+                brain.approvePendingPlan(owner(), first).contains("no plan proposal"),
+                "the old approval cannot start the revised proposal");
+        assertEquals(0, port.applied.size());
+        assertTrue(brain.approvePendingPlan(owner(), second).contains("The owner approved"));
+        assertEquals(1, port.applied.size(), "the current proposal is approved once");
+    }
+
     @Test
     void textAloneCannotApproveTheProposal() {
         showProposal("Here is the plan.");
