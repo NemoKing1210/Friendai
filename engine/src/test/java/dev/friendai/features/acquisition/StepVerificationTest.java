@@ -125,6 +125,24 @@ class StepVerificationTest {
     }
 
     @Test
+    void anExploreThatSeesTheSameSiteAgainIsNotProgress() {
+        ObtainStep explore = new ObtainStep.Explore("minecraft:cobblestone", false, 0);
+        Map<String, Integer> products = products();
+        Evidence before = new Evidence(products, 0, Set.of(11L));
+        Evidence same = new Evidence(products, 0, Set.of(11L));
+        Evidence replacement = new Evidence(products, 0, Set.of(12L));
+
+        assertFalse(StepVerification.progressed(explore, StepVerification.between(before, same, false)));
+        assertTrue(StepVerification.progressed(explore, StepVerification.between(before, replacement, false)));
+    }
+
+    private static Map<String, Integer> products() {
+        Map<String, Integer> products = new LinkedHashMap<>();
+        products.put("minecraft:cobblestone", 0);
+        return products;
+    }
+
+    @Test
     void aBagDifferenceOutsideTheStepProductsIsIgnored() {
         // A stack the step never touches moves the bag, but the step's own product map is what is compared.
         Map<String, Integer> before = new LinkedHashMap<>();

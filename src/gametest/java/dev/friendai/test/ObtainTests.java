@@ -2005,6 +2005,82 @@ public class ObtainTests {
         });
     }
 
+    /** A visible but protected stone is not a usable source; the accessible one beside it is mined. */
+    @GameTest(maxTicks = 1200, structure = GameTestArenas.ARENA_16)
+    public void protectedVisibleStoneIsSkippedForAnAccessibleOne(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) h.setBlock(x, 1, z, Blocks.DIRT);
+        }
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        CompanionManager.get(h.getLevel().getServer()).register(c);
+        h.setBlock(5, 2, 2, Blocks.STONE);
+        h.setBlock(7, 2, 2, Blocks.STONE);
+        BlockPos protectedAbs = h.absolutePos(new BlockPos(5, 2, 2));
+        BlockPos accessibleAbs = h.absolutePos(new BlockPos(7, 2, 2));
+        c.hands().overrideProtection(protectedAbs::equals);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, protectedAbs), "protected stone is visible");
+        h.assertTrue(GameTestSupport.observeVisible(h, c, accessibleAbs), "accessible stone is visible");
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.WOODEN_PICKAXE));
+        WorldFacts facts = WorldScan.scan(h.getLevel(), c, 64, false, true);
+        h.assertValueEqual(
+                facts.blocksNearby().getOrDefault("minecraft:stone", 0),
+                1,
+                "a protected visible stone is not counted as a usable local source");
+        Result result = new Result();
+        ExecutionCoordinator runner = obtain(c, result, obtainTask("minecraft:cobblestone", 1, false, true));
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status != null, "obtain should settle");
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.COBBLESTONE), 1, "the accessible stone was mined");
+            h.assertTrue(h.getLevel().getBlockState(protectedAbs).is(Blocks.STONE), "the protected stone is preserved");
+            h.assertTrue(
+                    h.getLevel().getBlockState(accessibleAbs).isAir(),
+                    "the accessible stone is gone: " + result.summary);
+        });
+    }
+
+    /** When every visible source is refused the order stops with the typed refusal and the 0/12 receipt. */
+    @GameTest(maxTicks = 1600, structure = GameTestArenas.ARENA_16)
+    public void allBlockedVisibleStoneEndsWithTypedReasonAndZeroReceipt(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) h.setBlock(x, 1, z, Blocks.DIRT);
+        }
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        CompanionManager.get(h.getLevel().getServer()).register(c);
+        h.setBlock(5, 2, 2, Blocks.STONE);
+        BlockPos protectedAbs = h.absolutePos(new BlockPos(5, 2, 2));
+        c.hands().overrideProtection(protectedAbs::equals);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, protectedAbs), "protected stone is visible");
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.WOODEN_PICKAXE));
+        Result result = new Result();
+        ObtainTask task = obtainTask("minecraft:cobblestone", 12, false, true, 4, 500, 16, 32, 80);
+        ExecutionCoordinator runner = obtain(c, result, task);
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null) return;
+            h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status + " " + result.summary);
+            h.assertTrue(
+                    result.summary.contains("unusable-source") || result.summary.contains("server protection"),
+                    "the failure names the typed refusal and candidate evidence: " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.COBBLESTONE), 0, "nothing was acquired");
+            TaskWorkResult work = task.workResult().orElseThrow();
+            TaskWorkResult.Line line = work.lines().stream()
+                    .filter(candidate -> candidate.itemId().equals("minecraft:cobblestone"))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("the requested item is missing from the result: " + work));
+            h.assertValueEqual(line.requested(), 12, "twelve cobblestone were requested");
+            h.assertValueEqual(line.verified(), 0, "the receipt credits nothing");
+            h.assertValueEqual(line.remaining(), 12, "the whole remainder is explicit");
+        });
+    }
+
     @GameTest(maxTicks = 600, structure = GameTestArenas.ARENA_16)
     public void alreadyHeldCountsAsObtained(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

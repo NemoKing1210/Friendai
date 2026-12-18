@@ -38,6 +38,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Mining no longer treats a visible block it is not allowed to use as a local source: the companion skips protected or otherwise refused stone, explores for an accessible one, or stops with the exact refusal and the full outstanding receipt instead of repeating the search.
 - Speaking to one companion no longer cancels another sibling's pending free-time decision; a late decision after a real interruption now settles quietly without an extra model request.
 - Free-time wood gathering now fells whole trees for a measured stock instead of repeating one-log climbs, gives the loop enough bounded attempts, and reports an exhausted repeat with the remaining-work remedy.
 - A free-time scouting plan is no longer refused because an item it might want later is not nearby: the bounded search runs first, and dependent gathering is judged against the world it actually found.

@@ -19,6 +19,7 @@ import dev.friendai.task.interact.PlaceSpot;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BlockMatcher;
+import dev.friendai.world.block.MiningRefusal;
 import dev.friendai.world.movement.MoveHelper;
 import dev.friendai.world.movement.Sight;
 import java.util.List;
@@ -65,6 +66,8 @@ public final class ExploreTask implements Task {
     private int branchSteps;
     private BlockPos previousFoot;
     private boolean failed;
+    /** Matching blocks that were visible but refused as unusable, with the reason, bounded for the report. */
+    private final java.util.Map<BlockPos, String> refused = new java.util.LinkedHashMap<>();
 
     private Spiral spiral;
     private Vec3 waypoint;
@@ -325,37 +328,78 @@ public final class ExploreTask implements Task {
         });
     }
 
+    /**
+     * Accepts only a matching block the companion can actually use: a visible candidate that is protected, on the
+     * break list, unbreakable, over lava or behind a tool refusal is skipped with its typed reason instead of ending
+     * the search on a target the miner would refuse. That lets the search keep walking until it reaches an accessible
+     * source, and an all-refused area reports the refusals instead of a generic miss.
+     */
     private boolean found(TaskContext context) {
         ServerLevel level = context.level();
         CompanionEntity companion = context.companion();
         var evidence = context.resources();
-        return evidence
-                .knownOrVisible(companion, target, down ? 6 : Math.min(16, maxRadius), MAX_SIGHT_CANDIDATES)
-                .stream()
-                .filter(level::hasChunkAt)
-                .filter(pos -> target.test(level.getBlockState(pos)) && Sight.canSee(level, companion, pos))
-                .findFirst()
-                .map(pos -> {
-                    BlockState state = level.getBlockState(pos);
-                    summary = "found " + BuiltInRegistries.BLOCK.getKey(state.getBlock()) + " at " + pos.getX() + " "
-                            + pos.getY() + " " + pos.getZ();
-                    evidence.observe(
-                            companion,
-                            new ResourceObservation(
-                                    BuiltInRegistries.BLOCK
-                                            .getKey(state.getBlock())
-                                            .toString(),
-                                    new ResourceObservation.Location(
-                                            level.dimension().identifier().toString(),
-                                            new Pos(pos.getX(), pos.getY(), pos.getZ())),
-                                    new Pos(
-                                            companion.blockPosition().getX(),
-                                            companion.blockPosition().getY(),
-                                            companion.blockPosition().getZ()),
-                                    level.getServer().overworld().getGameTime()));
-                    return true;
-                })
-                .orElse(false);
+        List<BlockPos> candidates =
+                evidence
+                        .knownOrVisible(companion, target, down ? 6 : Math.min(16, maxRadius), MAX_SIGHT_CANDIDATES)
+                        .stream()
+                        .filter(level::hasChunkAt)
+                        .filter(pos -> target.test(level.getBlockState(pos)) && Sight.canSee(level, companion, pos))
+                        .toList();
+        for (BlockPos pos : candidates) {
+            MiningRefusal refusal = MiningRefusal.check(context, pos, true);
+            if (refusal != null) {
+                if (refused.size() < 8) {
+                    refused.putIfAbsent(pos.immutable(), refusal.cause());
+                }
+                continue;
+            }
+            BlockState state = level.getBlockState(pos);
+            summary = "found " + BuiltInRegistries.BLOCK.getKey(state.getBlock()) + " at " + pos.getX() + " "
+                    + pos.getY() + " " + pos.getZ();
+            evidence.observe(
+                    companion,
+                    new ResourceObservation(
+                            BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
+                            new ResourceObservation.Location(
+                                    level.dimension().identifier().toString(),
+                                    new Pos(pos.getX(), pos.getY(), pos.getZ())),
+                            new Pos(
+                                    companion.blockPosition().getX(),
+                                    companion.blockPosition().getY(),
+                                    companion.blockPosition().getZ()),
+                            level.getServer().overworld().getGameTime()));
+            return true;
+        }
+        return false;
+    }
+
+    /** Bounded account of visible candidates the miner would refuse, naming the typed cause and one cell each. */
+    private String refusedNote() {
+        if (refused.isEmpty()) {
+            return "";
+        }
+        StringBuilder note = new StringBuilder();
+        note.append("; ").append(refused.size()).append(" visible candidate");
+        if (refused.size() != 1) note.append('s');
+        note.append(" refused (");
+        int shown = 0;
+        for (var entry : refused.entrySet()) {
+            if (shown++ > 0) note.append("; ");
+            if (shown > 3) {
+                note.append("and ").append(refused.size() - 2).append(" more");
+                break;
+            }
+            BlockPos at = entry.getKey();
+            note.append(entry.getValue())
+                    .append(" at ")
+                    .append(at.getX())
+                    .append(' ')
+                    .append(at.getY())
+                    .append(' ')
+                    .append(at.getZ());
+        }
+        note.append(") why=unusable-source");
+        return note.toString();
     }
 
     private TaskStatus finishFailure(TaskContext c) {
@@ -372,6 +416,7 @@ public final class ExploreTask implements Task {
         } else {
             summary = "no " + target.label() + " within " + maxRadius + " blocks";
         }
+        summary += refusedNote();
         if (miningSession != null) {
             String why = miningSession.debugReason();
             if (!why.isBlank()) {

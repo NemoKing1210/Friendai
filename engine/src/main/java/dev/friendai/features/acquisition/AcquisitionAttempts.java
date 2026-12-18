@@ -166,6 +166,8 @@ public final class AcquisitionAttempts {
         // this way must stop the acquisition instead of alternating until the step cap.
         String searchExhausted = wholeToken(cause, start, "search-exhausted");
         if (!searchExhausted.isEmpty()) return searchExhausted;
+        String unusable = wholeToken(cause, start, "unusable-source");
+        if (!unusable.isEmpty()) return unusable;
         if (!cause.startsWith("return-", start)) return "";
         int end = start;
         while (end < cause.length()) {

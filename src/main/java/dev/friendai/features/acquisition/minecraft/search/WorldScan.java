@@ -10,6 +10,7 @@ import dev.friendai.features.knowledge.ResourceKnowledge;
 import dev.friendai.perception.resource.ResourceCandidates;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.interact.ContainerAccess;
+import dev.friendai.world.block.MiningRefusal;
 import dev.friendai.world.item.FuelTimings;
 import dev.friendai.world.targeting.Threats;
 import java.util.LinkedHashMap;
@@ -84,8 +85,15 @@ public final class WorldScan {
         CompanionEntity companion = context.companion();
         ResourceCandidates evidence = context.resources();
         Map<String, Integer> blocks = new LinkedHashMap<>();
-        for (var observation : evidence.confirmedDirectSight(companion, radius))
+        for (var observation : evidence.confirmedDirectSight(companion, radius)) {
+            var at = observation.location().pos();
+            BlockPos pos = new BlockPos(at.x(), at.y(), at.z());
+            // A visible block the companion cannot use (protected, on the break list, over lava or unbreakable) is
+            // not a local source. Counting it made the planner mine the same refused block instead of exploring for
+            // an accessible one.
+            if (MiningRefusal.check(context, pos, true) != null) continue;
             blocks.merge(observation.blockId(), 1, Integer::sum);
+        }
         Map<String, Integer> mobs = countVisibleMobs(level, companion, MOB_RADIUS);
         Map<String, Integer> crops = countVisibleCrops(level, companion, evidence);
         Map<String, Integer> containerItems = containers ? countKnownContainerItems(context) : Map.of();

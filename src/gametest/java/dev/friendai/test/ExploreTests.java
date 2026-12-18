@@ -117,6 +117,62 @@ public final class ExploreTests {
         h.succeed();
     }
 
+    /** A visible protected source is skipped and the search reports the next usable one. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 80)
+    public void surfaceExploreSkipsProtectedVisibleSourceForAnAccessibleOne(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        h.setBlock(5, 2, 2, Blocks.ACACIA_LOG);
+        h.setBlock(9, 2, 2, Blocks.ACACIA_LOG);
+        BlockPos protectedAbs = h.absolutePos(new BlockPos(5, 2, 2));
+        companion.hands().overrideProtection(protectedAbs::equals);
+        h.assertTrue(GameTestSupport.observeVisible(h, companion, protectedAbs), "the protected log is visible");
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, companion, h.absolutePos(new BlockPos(9, 2, 2))),
+                "the accessible log is visible");
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 200, () -> false);
+        runner.setEventSink(result);
+        runner.start(
+                new ExploreTask(BlockMatcher.parse("#minecraft:logs").orElseThrow(), false, 0, 16, 128, 600),
+                "explore");
+        runner.tick();
+        h.assertTrue(
+                result.status == TaskStatus.SUCCESS,
+                "the accessible log is found: " + result.status + " " + result.summary);
+        BlockPos accessibleAbs = h.absolutePos(new BlockPos(9, 2, 2));
+        h.assertTrue(
+                result.summary.contains(accessibleAbs.getX() + " " + accessibleAbs.getY() + " " + accessibleAbs.getZ()),
+                "the accessible log is named: " + result.summary);
+        h.succeed();
+    }
+
+    /** An area whose only matching blocks are refused reports the typed reason instead of a generic miss. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 160)
+    public void anAllRefusedExploreReportsTheTypedRefusal(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        h.setBlock(5, 2, 2, Blocks.ACACIA_LOG);
+        BlockPos protectedAbs = h.absolutePos(new BlockPos(5, 2, 2));
+        companion.hands().overrideProtection(protectedAbs::equals);
+        h.assertTrue(GameTestSupport.observeVisible(h, companion, protectedAbs), "the protected log is visible");
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 200, () -> false);
+        runner.setEventSink(result);
+        runner.start(
+                new ExploreTask(BlockMatcher.parse("#minecraft:logs").orElseThrow(), false, 0, 16, 128, 20), "explore");
+        for (int i = 0; i < 60 && result.status == null; i++) runner.tick();
+        h.assertTrue(result.status == TaskStatus.FAILED, "the search fails honestly: " + result.status);
+        h.assertTrue(
+                result.summary.contains("unusable-source") && result.summary.contains("server protection"),
+                "the typed refusal and candidate evidence are reported: " + result.summary);
+        h.succeed();
+    }
+
     private static final class Result implements TaskEventSink {
         TaskStatus status;
         String summary;
