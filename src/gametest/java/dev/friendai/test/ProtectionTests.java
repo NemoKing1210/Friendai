@@ -163,6 +163,40 @@ public class ProtectionTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void autonomousMiningDoesNotSealInsideAProtectedPlace(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 295, 16);
+        CompanionEntity c = companionAt(h, 295);
+        rememberHome(h, c);
+        h.setBlock(new BlockPos(5, 296, 2), Blocks.STONE);
+        h.setBlock(new BlockPos(6, 296, 2), Blocks.LAVA);
+        h.setBlock(new BlockPos(6, 297, 2), Blocks.STONE);
+        h.setBlock(new BlockPos(7, 296, 2), Blocks.STONE);
+        h.setBlock(new BlockPos(6, 296, 1), Blocks.STONE);
+        h.setBlock(new BlockPos(6, 296, 3), Blocks.STONE);
+        c.inventory().addItem(Items.IRON_PICKAXE.getDefaultInstance());
+        c.inventory().addItem(new net.minecraft.world.item.ItemStack(Items.DIRT, 4));
+        BlockPos target = h.absolutePos(new BlockPos(5, 296, 2));
+
+        Run refused = autonomous(c, new MineBlockAtTask(target));
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    refused.result().status == TaskStatus.FAILED,
+                    "a place target beside lava must fail: " + refused.result().status + " "
+                            + refused.result().summary);
+            h.assertTrue(
+                    h.getBlockState(new BlockPos(5, 296, 2)).is(Blocks.STONE),
+                    "the protected target must stay: " + h.getBlockState(new BlockPos(5, 296, 2)) + " summary="
+                            + refused.result().summary);
+            h.assertTrue(
+                    h.getBlockState(new BlockPos(6, 296, 2)).is(Blocks.LAVA),
+                    "a protected place must not be modified by a fluid plug: "
+                            + h.getBlockState(new BlockPos(6, 296, 2)));
+            h.assertTrue(
+                    c.inventory().countItem(Items.DIRT) == 4, "no carried block may be spent in a protected place");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
     public void serverProtectionNamesTheServerAndNotAPlace(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         h.setBlock(new BlockPos(6, 2, 2), Blocks.PRISMARINE_BRICKS);

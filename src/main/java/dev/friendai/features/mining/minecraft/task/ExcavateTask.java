@@ -484,8 +484,8 @@ public final class ExcavateTask implements Task {
             case "friendai.mining.own_support_unsafe" -> "a cell is under the companion and its drop is unsafe";
             case "friendai.mining.not_breakable" -> "a cell cannot be broken";
             case "friendai.mining.unsafe_passage" -> "the passage is unsafe";
-            case "friendai.mining.lava_ahead" -> "there is lava beside the cell and no block to seal it with";
-            case "friendai.mining.water_ahead" -> "there is water beside the cell and no block to seal it with";
+            case "friendai.mining.lava_ahead" -> "there is lava beside or above the cell and it cannot be sealed";
+            case "friendai.mining.water_ahead" -> "there is water beside or above the cell and it cannot be sealed";
             case "friendai.mining.unreachable" -> "a cell cannot be reached safely";
             case "friendai.mining.search_limit" -> "the search limit was reached";
             case "friendai.mining.inventory_full" -> "the inventory is full";

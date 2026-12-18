@@ -1,4 +1,4 @@
-package dev.friendai.features.mining;
+package dev.friendai.foundation.mining;
 
 import dev.friendai.foundation.spatial.Cell;
 import dev.friendai.foundation.spatial.CellView;
@@ -37,10 +37,6 @@ public final class FluidSeal {
             cells = List.copyOf(cells);
         }
 
-        public boolean empty() {
-            return cells.isEmpty();
-        }
-
         public boolean blocked() {
             return blockedAt != null;
         }
@@ -57,7 +53,6 @@ public final class FluidSeal {
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(sealable, "sealable");
         List<Pos> cells = new ArrayList<>();
-        Kind blockedKind = null;
         Pos blockedAt = null;
         Kind anyKind = null;
         for (int[] direction : SIDES) {
@@ -71,17 +66,13 @@ public final class FluidSeal {
             }
             if (!sealable.test(neighbor)) {
                 if (blockedAt == null) {
-                    blockedKind = kind;
                     blockedAt = neighbor;
                 }
                 continue;
             }
             cells.add(neighbor);
         }
-        if (blockedAt != null) {
-            return new Plan(cells, blockedKind, blockedAt);
-        }
-        return new Plan(cells, anyKind, null);
+        return new Plan(cells, anyKind, blockedAt);
     }
 
     private static Kind kindOf(Cell cell) {

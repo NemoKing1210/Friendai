@@ -1,6 +1,7 @@
-package dev.friendai.features.mining.minecraft.mining;
+package dev.friendai.world.block;
 
 import dev.friendai.task.TaskContext;
+import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.world.movement.MaterialPicker;
 import java.util.List;
 import java.util.Optional;
@@ -47,6 +48,10 @@ public final class FluidSealer {
     }
 
     public State tick(TaskContext c) {
+        if (PlaceGuard.protects(c, target)) {
+            failure = "the target is in a protected place";
+            return State.REFUSED;
+        }
         while (index < cells.size()) {
             BlockPos cell = cells.get(index);
             if (sealed(c.level(), cell)) {
@@ -54,7 +59,7 @@ public final class FluidSealer {
                 waited = 0;
                 continue;
             }
-            if (!c.companion().hands().canInteract(cell)) {
+            if (PlaceGuard.protects(c, cell) || !c.companion().hands().canInteract(cell)) {
                 failure = "the fluid cell is protected";
                 return State.REFUSED;
             }
@@ -63,7 +68,7 @@ public final class FluidSealer {
                 failure = "nothing to build against";
                 return State.REFUSED;
             }
-            if (!c.companion().hands().canInteract(anchor.pos())) {
+            if (PlaceGuard.protects(c, anchor.pos()) || !c.companion().hands().canInteract(anchor.pos())) {
                 failure = "the anchor is protected";
                 return State.REFUSED;
             }

@@ -387,6 +387,7 @@ const CODE = {
   "~Tool selection": ["src/main/java/dev/friendai/world/block/MiningToolView.java"],
   "~Safe digging": ["engine/src/main/java/dev/friendai/features/mining/MiningSafety.java"],
   "~Catch platform": ["src/main/java/dev/friendai/features/mining/minecraft/mining/CatchPlatform.java"],
+  "~Fluid sealing": ["engine/src/main/java/dev/friendai/foundation/mining/FluidSeal.java", "src/main/java/dev/friendai/world/block/FluidSealer.java", "src/main/java/dev/friendai/features/mining/minecraft/mining/MiningSession.java"],
   "~Blueprint parser": ["engine/src/main/java/dev/friendai/features/construction/blueprint/BlueprintParser.java"],
   "~Resumable builds": ["src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java"],
   "~Fake-player hands": ["src/main/java/dev/friendai/task/interact/CompanionHands.java"],

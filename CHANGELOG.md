@@ -6,7 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-- Companions now plug water or lava above or beside a block they are about to mine with a carried building block, then take the block safely; when they carry nothing that can seal it, they refuse and name the fluid instead of flooding or burning the opening. `excavate` keeps its strict fluid refusal unless liquids are allowed.
+- In survival, companions now plug water or lava above or beside a block they are about to mine with a carried building block, then take the block safely; when they carry nothing that can seal it, they refuse and name the fluid instead of flooding or burning the opening. `excavate` keeps its strict fluid refusal unless liquids are allowed.
 - The new `survey_underground` tool gives the companion a compact read of its surroundings: depth, facing, light, health, hunger and the nearest visible ores, lava and water by relative direction, never a hidden block.
 - Long mining approaches that tunnel before reaching the ore now count as progress, so the companion is not stopped as stalled while it digs the way in.
 - Companions now reserve the tree, block or farm cell they are working on, so a crew spreads across separate targets instead of swinging at the same tree or block; when every nearby target is claimed, a companion waits briefly instead of taking a sibling's target.

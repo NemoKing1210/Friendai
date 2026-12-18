@@ -34,6 +34,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.VineBlock;
 
 public class MiningTests {
@@ -906,6 +907,12 @@ public class MiningTests {
 
         h.succeedWhen(() -> {
             runner.tick();
+            if (h.getLevel().getBlockState(target).isAir()) {
+                h.assertTrue(
+                        h.getLevel().getBlockState(fluid).is(Blocks.DIRT),
+                        "the target broke before the lava was sealed: "
+                                + h.getLevel().getBlockState(fluid));
+            }
             h.assertTrue(outcome.status != null, "mining did not finish: " + outcome.summary);
             h.assertTrue(
                     outcome.status == TaskStatus.SUCCESS,
@@ -917,6 +924,138 @@ public class MiningTests {
                             + h.getLevel().getBlockState(fluid));
             h.assertTrue(companion.inventory().countItem(Items.DIRT) == 3, "exactly one carried dirt seals one cell");
             h.assertTrue(!companion.isInLava(), "the companion ended in lava");
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 1200)
+    public void stoneBesideWaterIsSealedThenMined(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        encloseFluid(h, new BlockPos(5, 2, 2), Blocks.WATER);
+        h.setBlock(new BlockPos(4, 2, 2), Blocks.STONE);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(Items.IRON_PICKAXE.getDefaultInstance());
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 4));
+        BlockPos target = h.absolutePos(new BlockPos(4, 2, 2));
+        BlockPos fluid = h.absolutePos(new BlockPos(5, 2, 2));
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, companion, target), "the target beside the water should be visible");
+        Outcome outcome = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(outcome);
+        runner.start(new MineBlocksTask(BlockMatcher.parse("minecraft:stone").orElseThrow(), 1, 8), "mine_blocks");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(outcome.status != null, "mining did not finish: " + outcome.summary);
+            h.assertTrue(
+                    outcome.status == TaskStatus.SUCCESS,
+                    "stone beside water was not mined after sealing: " + outcome.status + " " + outcome.summary);
+            h.assertTrue(h.getLevel().getBlockState(target).isAir(), "the target stayed solid: " + outcome.summary);
+            h.assertTrue(
+                    h.getLevel().getBlockState(fluid).is(Blocks.DIRT),
+                    "the water was not plugged with a carried block: "
+                            + h.getLevel().getBlockState(fluid));
+            h.assertTrue(companion.inventory().countItem(Items.DIRT) == 3, "exactly one carried dirt seals one cell");
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 1200)
+    public void mineBlockAtSealsLavaBesideThePointedBlock(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        encloseFluid(h, new BlockPos(5, 2, 2), Blocks.LAVA);
+        h.setBlock(new BlockPos(4, 2, 2), Blocks.STONE);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(Items.IRON_PICKAXE.getDefaultInstance());
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 4));
+        BlockPos target = h.absolutePos(new BlockPos(4, 2, 2));
+        BlockPos fluid = h.absolutePos(new BlockPos(5, 2, 2));
+        Outcome outcome = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(outcome);
+        runner.start(new MineBlockAtTask(target), "mine_block_at");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(outcome.status != null, "mining did not finish: " + outcome.summary);
+            h.assertTrue(
+                    outcome.status == TaskStatus.SUCCESS,
+                    "pointed stone beside lava was not mined after sealing: " + outcome.status + " " + outcome.summary);
+            h.assertTrue(h.getLevel().getBlockState(target).isAir(), "the pointed target stayed solid");
+            h.assertTrue(
+                    h.getLevel().getBlockState(fluid).is(Blocks.DIRT),
+                    "the lava beside the pointed block was not plugged: "
+                            + h.getLevel().getBlockState(fluid));
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 800)
+    public void waterloggedNeighbourIsRefusedWithoutPlacingAPlug(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        h.setBlock(new BlockPos(4, 2, 2), Blocks.STONE);
+        h.setBlock(new BlockPos(5, 2, 2), Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.WATERLOGGED, true));
+        h.setBlock(new BlockPos(6, 2, 2), Blocks.STONE);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(Items.IRON_PICKAXE.getDefaultInstance());
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 4));
+        BlockPos target = h.absolutePos(new BlockPos(4, 2, 2));
+        BlockPos fluid = h.absolutePos(new BlockPos(5, 2, 2));
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, companion, target), "the target beside the slab should be visible");
+        Outcome outcome = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(outcome);
+        runner.start(new MineBlocksTask(BlockMatcher.parse("minecraft:stone").orElseThrow(), 1, 8), "mine_blocks");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(outcome.status != null, "mining did not finish: " + outcome.summary);
+            h.assertTrue(
+                    outcome.status == TaskStatus.FAILED, "a waterlogged neighbour must refuse: " + outcome.summary);
+            h.assertTrue(
+                    outcome.summary.contains("cannot be replaced"),
+                    "the refusal should name the unreplaceable fluid cell: " + outcome.summary);
+            h.assertTrue(h.getLevel().getBlockState(target).is(Blocks.STONE), "the target was broken anyway");
+            h.assertTrue(
+                    h.getLevel().getBlockState(fluid).is(Blocks.STONE_SLAB)
+                            && h.getLevel().getBlockState(fluid).getValue(SlabBlock.WATERLOGGED),
+                    "the waterlogged slab changed: " + h.getLevel().getBlockState(fluid));
+            h.assertTrue(
+                    companion.inventory().countItem(Items.DIRT) == 4,
+                    "a refused waterlogged seal spent blocks: " + outcome.summary);
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 1200)
+    public void tooFewBlocksForTwoFluidNeighboursPlacesNoPlug(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        h.setBlock(new BlockPos(4, 2, 2), Blocks.STONE);
+        // Two enclosed fluid pockets, one on each side of the target; the companion stands to the north with a clear
+        // view.
+        encloseFluid(h, new BlockPos(5, 2, 2), Blocks.WATER);
+        encloseFluid(h, new BlockPos(3, 2, 2), Blocks.LAVA);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 4, 2, 0);
+        companion.inventory().addItem(Items.IRON_PICKAXE.getDefaultInstance());
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 1));
+        BlockPos target = h.absolutePos(new BlockPos(4, 2, 2));
+        BlockPos fluid = h.absolutePos(new BlockPos(5, 2, 2));
+        h.assertTrue(GameTestSupport.observeVisible(h, companion, target), "the target should be visible");
+        Outcome outcome = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(outcome);
+        runner.start(new MineBlocksTask(BlockMatcher.parse("minecraft:stone").orElseThrow(), 1, 8), "mine_blocks");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(outcome.status != null, "mining did not finish: " + outcome.summary);
+            h.assertTrue(outcome.status == TaskStatus.FAILED, "one block cannot seal two fluids: " + outcome.summary);
+            h.assertTrue(h.getLevel().getBlockState(target).is(Blocks.STONE), "the target was broken");
+            h.assertTrue(
+                    h.getLevel().getBlockState(fluid).is(Blocks.WATER),
+                    "a partial plug was placed with too few blocks: "
+                            + h.getLevel().getBlockState(fluid));
+            h.assertTrue(
+                    companion.inventory().countItem(Items.DIRT) == 1,
+                    "a partial seal spent the only carried block: " + outcome.summary);
         });
     }
 

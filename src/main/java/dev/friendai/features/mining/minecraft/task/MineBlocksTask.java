@@ -1009,7 +1009,8 @@ public final class MineBlocksTask implements Task {
                     reportInventoryFull(c);
                     return TaskStatus.FAILED;
                 }
-                breaker = new BlockBreaker(candidates, matcher::test, true, true, false, false, placements);
+                breaker = new BlockBreaker(candidates, matcher::test, true, true, false, false, placements)
+                        .withFluidSealing();
                 return TaskStatus.RUNNING;
             }
             if (miningSession == null) {
@@ -1031,7 +1032,8 @@ public final class MineBlocksTask implements Task {
             reportInventoryFull(c);
             return TaskStatus.FAILED;
         }
-        breaker = new BlockBreaker(candidates, matcher::test, true, true, !placedOnly, false, placements);
+        breaker = new BlockBreaker(candidates, matcher::test, true, true, !placedOnly, false, placements)
+                .withFluidSealing();
         return TaskStatus.RUNNING;
     }
 
@@ -1072,8 +1074,8 @@ public final class MineBlocksTask implements Task {
             case "friendai.mining.own_support_unsafe" -> "it is under the companion's feet and the drop is unsafe";
             case "friendai.mining.not_breakable" -> "it cannot be broken";
             case "friendai.mining.unsafe_passage" -> "the passage is unsafe to excavate";
-            case "friendai.mining.lava_ahead" -> "lava is beside the block and there is no block to seal it with";
-            case "friendai.mining.water_ahead" -> "water is beside the block and there is no block to seal it with";
+            case "friendai.mining.lava_ahead" -> "lava is beside or above the block and it cannot be sealed";
+            case "friendai.mining.water_ahead" -> "water is beside or above the block and it cannot be sealed";
             case "friendai.mining.unreachable" -> "the resource cannot be reached safely";
             case "friendai.mining.search_limit" -> "the mining search limit was reached";
             case "friendai.mining.inventory_full" -> "inventory full before the next drop";

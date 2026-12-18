@@ -284,7 +284,7 @@ public final class MineBlockAtTask implements Task {
             return TaskStatus.FAILED;
         }
         platform = plan.platform();
-        breaker = new BlockBreaker(pos, this::stillTarget);
+        breaker = new BlockBreaker(pos, this::stillTarget).withFluidSealing();
         return TaskStatus.RUNNING;
     }
 
@@ -320,7 +320,7 @@ public final class MineBlockAtTask implements Task {
                     // The caller named this exact block, and the drop is safe: step off it by breaking it.
                     supportRetry = true;
                     breaker.stop(c);
-                    breaker = new BlockBreaker(pos, this::stillTarget, true, true);
+                    breaker = new BlockBreaker(pos, this::stillTarget, true, true).withFluidSealing();
                     return TaskStatus.RUNNING;
                 }
                 return stopped(c, state, refusal);
@@ -548,8 +548,8 @@ public final class MineBlockAtTask implements Task {
             case "friendai.mining.own_support_unsafe" -> "a vein cell is under the companion and its drop is unsafe";
             case "friendai.mining.not_breakable" -> "a vein cell cannot be broken";
             case "friendai.mining.unsafe_passage" -> "the passage to a vein cell is unsafe";
-            case "friendai.mining.lava_ahead" -> "lava is beside a vein cell and there is no block to seal it with";
-            case "friendai.mining.water_ahead" -> "water is beside a vein cell and there is no block to seal it with";
+            case "friendai.mining.lava_ahead" -> "lava is beside or above a vein cell and it cannot be sealed";
+            case "friendai.mining.water_ahead" -> "water is beside or above a vein cell and it cannot be sealed";
             case "friendai.mining.unreachable" -> "a vein cell cannot be reached safely";
             case "friendai.mining.search_limit" -> "the vein search limit was reached";
             case "friendai.mining.inventory_full" -> "the inventory is full";

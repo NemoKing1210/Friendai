@@ -1,4 +1,4 @@
-package dev.friendai.features.mining;
+package dev.friendai.foundation.mining;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -83,6 +83,21 @@ class FluidSealTest {
         Cell cell = water.at(waterCell);
 
         assertEquals(Cell.Kind.WATER, cell.kind());
-        assertTrue(FluidSeal.plan(water, TARGET, pos -> pos.equals(waterCell)).needsSeal());
+        FluidSeal.Plan plan = FluidSeal.plan(water, TARGET, pos -> !pos.equals(waterCell));
+        assertTrue(plan.blocked(), "a water cell the caller cannot replace must block the seal");
+        assertEquals(waterCell, plan.blockedAt());
+        assertEquals(FluidSeal.Kind.WATER, plan.fluid());
+    }
+
+    @Test
+    void aBlockedWaterCellStillReportsLavaWhenAnyLavaIsInvolved() {
+        GridCellView mixed = new GridCellView("###/###/###", ".#./.#~/.#.", ".../.L./...");
+        Pos waterCell = new Pos(2, 1, 1);
+
+        FluidSeal.Plan plan = FluidSeal.plan(mixed, TARGET, pos -> !pos.equals(waterCell));
+
+        assertTrue(plan.blocked());
+        assertEquals(waterCell, plan.blockedAt());
+        assertEquals(FluidSeal.Kind.LAVA, plan.fluid(), "lava takes priority in the report even when water blocks");
     }
 }
