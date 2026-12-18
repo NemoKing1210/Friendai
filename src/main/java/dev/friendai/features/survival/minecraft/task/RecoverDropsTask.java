@@ -2,9 +2,9 @@ package dev.friendai.features.survival.minecraft.task;
 
 import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionEntity;
-import dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.foundation.places.PortalRoutePolicy;
+import dev.friendai.task.PortalTrips;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -118,7 +118,7 @@ public final class RecoverDropsTask implements Task {
                 abandon(c, "I can't reach my things in " + death.dimension() + " from " + here + " through a portal");
                 return;
             }
-            travel = new TravelThroughPortalTask(death.dimension(), true);
+            travel = PortalTrips.toDimension(death.dimension(), true);
             travel.start(c);
             return;
         }

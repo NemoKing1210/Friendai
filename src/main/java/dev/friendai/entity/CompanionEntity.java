@@ -35,6 +35,7 @@ import dev.friendai.server.execution.ExecutionHold;
 import dev.friendai.server.execution.HoldReason;
 import dev.friendai.server.execution.persistence.TaskPersistenceCoordinator;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
+import dev.friendai.task.Task;
 import dev.friendai.task.TaskExecutionPort;
 import dev.friendai.task.interact.CompanionHands;
 import dev.friendai.world.food.EatingController;
@@ -394,6 +395,11 @@ public class CompanionEntity extends PathfinderMob {
 
     public ExecutionCoordinator executionCoordinator() {
         return executionCoordinator;
+    }
+
+    /** The task currently running on this companion, for feature code that must not name the server coordinator. */
+    public @Nullable Task currentTask() {
+        return executionCoordinator.current().orElse(null);
     }
 
     public TaskExecutionPort taskExecution() {

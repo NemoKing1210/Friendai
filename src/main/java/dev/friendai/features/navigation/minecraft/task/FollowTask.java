@@ -198,7 +198,7 @@ public final class FollowTask implements Task {
         Pos selfCell = new Pos(here.getX(), here.getY(), here.getZ());
         for (CompanionEntity sibling : manager.loadedForOwner(self.ownerUuid())) {
             if (sibling == self || !sibling.isAlive()) continue;
-            var active = sibling.executionCoordinator().current().orElse(null);
+            var active = sibling.currentTask();
             if (active == null) continue;
             String type = active.type();
             if ("stay".equals(type)) continue;

@@ -3,25 +3,32 @@ package dev.friendai.features.acquisition.minecraft.task;
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.DebugTarget;
 import dev.friendai.entity.CompanionEntity;
-import dev.friendai.features.inventory.minecraft.task.TakeItemsTask;
 import dev.friendai.features.knowledge.search.MonumentExpeditionPolicy;
 import dev.friendai.features.knowledge.search.StructureMarkers;
-import dev.friendai.features.survival.minecraft.selfcare.SelfCareItems;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.interact.ContainerAccess;
+import dev.friendai.task.interact.ContainerTakeRun;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.movement.MoveHelper;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -49,7 +56,7 @@ public final class ExploreOceanMonumentTask implements Task {
     private BlockPos exit;
     private MoveHelper approach;
     private MoveHelper retreat;
-    private Task take;
+    private ContainerTakeRun take;
     private boolean reached;
     private boolean retreating;
     private boolean returningWithLoot;
@@ -166,7 +173,14 @@ public final class ExploreOceanMonumentTask implements Task {
             return TaskStatus.RUNNING;
         }
         if (take == null) {
-            take = new TakeItemsTask(matcher, count, null);
+            take = new ContainerTakeRun(
+                    matcher,
+                    count,
+                    null,
+                    context -> ContainerAccess.withdrawals(context, matcher::accepts, 16),
+                    true,
+                    () -> "no storage container with " + matcher.label() + " within 16 blocks",
+                    new LinkedHashSet<>());
             take.start(c);
         }
         TaskStatus status = take.tick(c);
@@ -183,8 +197,27 @@ public final class ExploreOceanMonumentTask implements Task {
 
     private MonumentExpeditionPolicy.Facts facts(TaskContext c, CompanionEntity companion) {
         boolean active = companion.hasEffect(MobEffects.WATER_BREATHING);
-        boolean supply = SelfCareItems.stock(companion.inventory()).waterBreathingPotions() > 0;
+        boolean supply = hasWaterBreathingPotion(companion);
         return new MonumentExpeditionPolicy.Facts(active, supply, companion.getAirSupply(), safeExit(c.level(), exit));
+    }
+
+    /** Whether a carried drinkable potion grants water breathing without a harmful effect. */
+    private static boolean hasWaterBreathingPotion(CompanionEntity companion) {
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            ItemStack stack = companion.inventory().getItem(i);
+            if (!stack.is(Items.POTION)) continue;
+            PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
+            if (contents == null) continue;
+            boolean breath = false;
+            boolean harmful = false;
+            for (MobEffectInstance instance : contents.getAllEffects()) {
+                MobEffectCategory category = instance.getEffect().value().getCategory();
+                if (category == MobEffectCategory.HARMFUL) harmful = true;
+                if (instance.getEffect().is(MobEffects.WATER_BREATHING)) breath = true;
+            }
+            if (breath && !harmful) return true;
+        }
+        return false;
     }
 
     private void startRetreat(String reason) {

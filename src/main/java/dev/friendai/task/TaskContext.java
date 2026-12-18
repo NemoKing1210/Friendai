@@ -317,6 +317,11 @@ public record TaskContext(
         return runtime().coordination();
     }
 
+    /** Block positions a loaded sibling currently targets; kept off the server type in feature signatures. */
+    public java.util.Set<net.minecraft.core.BlockPos> claimedBlockPositions(CompanionEntity self) {
+        return runtime().coordination().claimedBlockPositions(self);
+    }
+
     public SearchHintStore searchHints() {
         return runtime().searchHints();
     }

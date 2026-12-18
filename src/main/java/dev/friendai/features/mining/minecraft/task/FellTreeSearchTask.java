@@ -132,7 +132,7 @@ public final class FellTreeSearchTask implements Task {
                 .filter(tree -> !treesOnly || tree.kind() != TreeFinder.Kind.LOG_STRUCTURE)
                 .toList();
         if (!found.isEmpty() && c.companion().ownerUuid() != null) {
-            java.util.Set<BlockPos> claimed = c.coordination().claimedBlockPositions(c.companion());
+            java.util.Set<BlockPos> claimed = c.claimedBlockPositions(c.companion());
             if (!claimed.isEmpty()) {
                 java.util.List<TreeFinder.TreeInfo> unclaimed = found.stream()
                         .filter(tree -> !claimed.contains(tree.base())

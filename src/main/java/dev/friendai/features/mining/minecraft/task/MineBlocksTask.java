@@ -848,7 +848,7 @@ public final class MineBlocksTask implements Task {
         }
         candidates = legal;
         if (!candidates.isEmpty() && c.companion().ownerUuid() != null) {
-            java.util.Set<BlockPos> claimed = c.coordination().claimedBlockPositions(c.companion());
+            java.util.Set<BlockPos> claimed = c.claimedBlockPositions(c.companion());
             if (!claimed.isEmpty()) {
                 java.util.List<BlockPos> unclaimed = new java.util.ArrayList<>();
                 for (BlockPos pos : candidates) {
