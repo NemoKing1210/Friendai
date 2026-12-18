@@ -1,16 +1,13 @@
 {
   "modmenu.nameTranslation.friendai": "Friendai",
   "modmenu.descriptionTranslation.friendai": "Um companheiro de IA com quem você pode jogar e conversar — por chat ou por voz.",
-
   "friendai.error.config.unknown_provider": "Provedor desconhecido: %s",
   "friendai.error.access": "Você não tem acesso a isso.",
   "friendai.error.config.needs_base_url": "O provedor %s precisa de uma URL base",
   "friendai.error.config.no_route": "Nenhuma regra de roteamento para o modelo %s",
   "friendai.config.test.ok_tools": "Conectado: a chamada de ferramentas funciona",
   "friendai.config.test.ok_text": "Conectado, mas o modelo respondeu com texto em vez de chamar a ferramenta",
-
   "friendai.error.config.profile_missing": "Perfil '%s' não encontrado",
-
   "friendai.error.llm.auth": "Não é possível conectar ao provedor: chave de API inválida.",
   "friendai.error.llm.rate_limit": "O provedor está limitando as requisições, tente novamente mais tarde.",
   "friendai.error.llm.timeout": "O provedor não respondeu a tempo.",
@@ -21,7 +18,6 @@
   "friendai.error.config": "Erro de configuração: %s",
   "friendai.error.unknown": "Algo deu errado, veja o log para mais detalhes.",
   "friendai.protocol.version_mismatch": "As versões do protocolo do Friendai não coincidem. O servidor e o cliente precisam da mesma versão do mod.",
-
   "entity.friendai.companion": "Companheiro",
   "friendai.command.summoned": "%s chegou.",
   "friendai.command.summon_other_dimension": "Seu companheiro está em outra dimensão. Use \"Teleportar até mim\" no menu do companheiro para trazê-lo para cá.",
@@ -57,7 +53,6 @@
   "friendai.agent.request_too_large": "O pedido é grande demais para o modelo (%s tokens acima de um limite de %s). Encurte a mensagem ou limpe o chat.",
   "friendai.agent.step_limit": "Acabei me enrolando. O que você quer que eu faça agora?",
   "friendai.agent.reply_truncated": "Minha resposta foi cortada antes de eu fazer qualquer coisa. Peça de novo, talvez em partes menores.",
-
   "friendai.command.stopped": "Parado.",
   "friendai.command.leader_none": "Você ainda não tem companheiros.",
   "friendai.command.leader_current": "Seu líder é %s.",
@@ -182,7 +177,6 @@
   "friendai.command.place.source.structure": "estrutura",
   "friendai.command.place.source.farm": "fazenda",
   "friendai.command.place.source.mine": "mina",
-
   "friendai.config.title": "Configurações do Friendai",
   "friendai.config.category.provider": "Provedor",
   "friendai.config.category.companion": "Companheiro",
@@ -260,7 +254,6 @@
   "friendai.config.voice.language": "Idioma da fala",
   "friendai.config.voice.device": "Microfone",
   "friendai.config.voice.device.default": "Padrão do sistema",
-
   "key.category.friendai.main": "Friendai",
   "key.friendai.push_to_talk": "Aperte para falar",
   "friendai.config.voice.model.summary": "%s · %s MB de download · %s · %s · licença %s",
@@ -276,8 +269,8 @@
   "friendai.voice.hud.transcribing": "Transcrevendo…",
   "friendai.voice.hud.sent": "Enviado ao seu companheiro",
   "friendai.voice.hud.listening": "Escutando a palavra de ativação…",
-
-  "friendai.voice.stream_incomplete": "A resposta foi interrompida; o final não chegou.",  "friendai.voice.error.no_model": "Modelo de fala não baixado — Configurações → Voz",
+  "friendai.voice.stream_incomplete": "A resposta foi interrompida; o final não chegou.",
+  "friendai.voice.error.no_model": "Modelo de fala não baixado — Configurações → Voz",
   "friendai.voice.error.no_key": "Nenhuma chave de API definida para o reconhecimento de fala.",
   "friendai.voice.error.no_folder": "Nenhum ID de pasta do Yandex definido para o reconhecimento de fala.",
   "friendai.voice.error.unsupported_language": "Este idioma não é suportado pelo provedor de fala selecionado.",
@@ -291,7 +284,6 @@
   "friendai.voice.error.auth": "O serviço de fala rejeitou a chave de API.",
   "friendai.voice.error.quota": "O serviço de fala está ocupado ou a cota se esgotou. Tente novamente mais tarde.",
   "friendai.voice.error.network": "Não foi possível alcançar o serviço de fala.",
-
   "friendai.voice.chat_line": "[🎤 %s] %s",
   "friendai.voice.need_companion": "Convoque seu companheiro primeiro: /friendai summon",
   "friendai.voice.error.model_corrupt": "O arquivo do modelo está corrompido, tente novamente.",
@@ -407,10 +399,10 @@
   "friendai.menu.tab.tasks": "Tarefas",
   "friendai.menu.tab.memory": "Memória",
   "friendai.menu.tab.places": "Lugares",
-
   "friendai.menu.tab.map": "Mapa",
   "friendai.menu.map.empty": "Nenhum terreno explorado ainda.",
-  "friendai.menu.map.count": "%s células · %s locais · %s caminhos",  "friendai.menu.tab.log": "Registro",
+  "friendai.menu.map.count": "%s células · %s locais · %s caminhos",
+  "friendai.menu.tab.log": "Registro",
   "friendai.menu.tab.debug": "Depuração",
   "friendai.menu.tab.appearance": "Aparência",
   "friendai.menu.appearance.name": "Nome",
@@ -787,7 +779,6 @@
   "friendai.menu.places.error.ambiguous": "Vários lugares correspondem a %s: %s.",
   "friendai.menu.places.error.name_taken": "\"%s\" já dá nome a outro lugar.",
   "friendai.menu.places.error.name_invalid": "Um nome de lugar deve ter de 1 a %s caracteres.",
-
   "friendai.mining.unsafe_support": "Não posso minerar um bloco que me sustenta ou sustenta a rota.",
   "friendai.mining.lava_below": "Não vou quebrar %s: há lava logo abaixo.",
   "friendai.mining.server_protected": "%s está protegido pelo servidor (proteção do ponto de renascimento ou uma regra do mundo).",
@@ -843,9 +834,6 @@
   "friendai.roster.create.limit": "Você já tem o máximo de companheiros que este servidor permite.",
   "friendai.roster.full": "%s de %s companheiros",
   "friendai.roster.unlimited": "%s companheiros, sem limite",
-  "friendai.menu.skills.saved": "Habilidade salva.",
-  "friendai.menu.skills.invalid": "Não é possível aplicar esta alteração. Verifique permissões, limites e a versão atual.",
-  "friendai.menu.skills.exported": "Habilidade exportada.",
   "friendai.menu.skills.saved": "Habilidade salva.",
   "friendai.menu.skills.invalid": "Não é possível aplicar esta alteração. Verifique permissões, limites e a versão atual.",
   "friendai.menu.skills.exported": "Habilidade exportada.",
@@ -1276,5 +1264,7 @@
   "friendai.menu.crew.state.queued": "na fila",
   "friendai.menu.crew.state.done": "concluído",
   "friendai.menu.crew.state.partial": "parcial",
-  "friendai.menu.crew.state.blocked": "bloqueado"
+  "friendai.menu.crew.state.blocked": "bloqueado",
+  "friendai.menu.history.open_request": "Open request",
+  "friendai.menu.transcript.unavailable": "Request %s is no longer available."
 }

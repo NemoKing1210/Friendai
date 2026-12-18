@@ -52,6 +52,12 @@ final class ScrollView {
         return (int) (screenY - y + offset);
     }
 
+    /** Moves the view so content offset {@code offset} is at the top, clamped on the next begin. */
+    void scrollTo(int offset) {
+        this.offset = Math.max(0, offset);
+        pinned = false;
+    }
+
     void end(GuiGraphicsExtractor g) {
         g.disableScissor();
         Ui.scrollbar(g, x + w - 3, y, h, contentHeight, offset, h);

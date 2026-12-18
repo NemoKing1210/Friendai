@@ -77,6 +77,8 @@ final class MemoryTab extends StatefulMenuTab {
     private record TranscriptLine(long id, String who, String age, List<FormattedCharSequence> lines, int height) {}
 
     private List<TranscriptLine> transcriptRows = List.of();
+    private long focusTranscriptLine = -1L;
+    private long missingTranscriptLine = -1L;
     private List<MemoryView.TranscriptRow> builtTranscriptFor = List.of();
 
     @Override
@@ -649,6 +651,13 @@ final class MemoryTab extends StatefulMenuTab {
         Ui.text(g, font, counter, headLeft + headWidth - font.width(counter), counterY, Ui.DIM);
     }
 
+    /** Requests the transcript view and scrolls to one stable line id; a missing line shows a bounded notice. */
+    void focusTranscript(long lineId) {
+        focusTranscriptLine = lineId;
+        missingTranscriptLine = -1L;
+        model.selectTranscript();
+    }
+
     private void drawTranscriptHeader(GuiGraphicsExtractor g, Font font) {
         int y = sideTop + (ROW - font.lineHeight) / 2;
         Ui.text(g, font, Component.translatable("friendai.menu.transcript.title"), headLeft, y, Ui.TEXT);
@@ -691,8 +700,28 @@ final class MemoryTab extends StatefulMenuTab {
             return;
         }
         int total = 0;
+        int focusOffset = -1;
         for (TranscriptLine row : transcriptRows) {
+            if (focusTranscriptLine > 0 && row.id() == focusTranscriptLine) focusOffset = total;
             total += row.height() + GAP;
+        }
+        if (focusTranscriptLine > 0) {
+            if (focusOffset >= 0) {
+                factsView.scrollTo(focusOffset);
+                missingTranscriptLine = -1L;
+            } else {
+                missingTranscriptLine = focusTranscriptLine;
+            }
+            focusTranscriptLine = -1L;
+        }
+        if (missingTranscriptLine > 0) {
+            Ui.text(
+                    g,
+                    font,
+                    Component.translatable("friendai.menu.transcript.unavailable", "#" + missingTranscriptLine),
+                    listLeft + 2,
+                    listTop + listHeight - font.lineHeight - 3,
+                    Ui.DIM);
         }
         factsView.begin(g, listLeft, listTop, listWidth, listHeight, total);
         int y = factsView.top();

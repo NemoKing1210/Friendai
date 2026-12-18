@@ -52,6 +52,8 @@ final class TasksTab extends StatefulMenuTab {
     private FlatButton retryButton;
 
     private TaskRecord retryRow;
+    private FlatButton requestButton;
+    private TaskRecord requestRow;
     private FlatButton crewStop;
     private boolean crewStopWanted;
 
@@ -105,6 +107,7 @@ final class TasksTab extends StatefulMenuTab {
             detail = null;
         }
         syncRetryButton(records);
+        syncRequestButton(records);
         syncCrew();
     }
 
@@ -167,6 +170,32 @@ final class TasksTab extends StatefulMenuTab {
                     Component.translatable("friendai.menu.history.retry_named", TaskArgs.title(retryRow.toolName())));
         }
         if (!retryable) retryButton.setWidth(0);
+    }
+
+    private void syncRequestButton(List<TaskRecord> records) {
+        if (requestButton == null) {
+            requestButton = host.add(new FlatButton(
+                    0,
+                    0,
+                    0,
+                    BUTTON_HEIGHT,
+                    Component.translatable("friendai.menu.history.open_request"),
+                    Ui.ACCENT,
+                    this::openRequest));
+        }
+        requestRow = records.stream()
+                .filter(record -> record.id() == openHistoryId && record.sourceRequestId() > 0)
+                .findFirst()
+                .orElse(null);
+        boolean visible = requestRow != null && CompanionRequests.serverSupported() && !state.isStale();
+        requestButton.visible = visible;
+        requestButton.active = visible;
+        if (!visible) requestButton.setWidth(0);
+    }
+
+    private void openRequest() {
+        if (requestRow == null) return;
+        host.openTranscript(requestRow.sourceRequestId());
     }
 
     /** Sends the retry for the row the owner opened, naming that row rather than whatever started last. */
@@ -233,14 +262,32 @@ final class TasksTab extends StatefulMenuTab {
                     .withRingWidth(Math.max(1, openWidth))
                     .place(openLeft, y, openWidth, height, listTop, listBottom);
         }
-        if (retryButton == null || retryRow == null || index >= drawnHistory.size()) return;
-        if (drawnHistory.get(index).id() != retryRow.id()) return;
-        // The button sits in the band the opened row keeps below its own text, so it acts on the row it names.
+        boolean hasRetry = retryButton != null
+                && retryRow != null
+                && index < drawnHistory.size()
+                && drawnHistory.get(index).id() == retryRow.id();
+        boolean hasRequest = requestButton != null
+                && requestRow != null
+                && index < drawnHistory.size()
+                && drawnHistory.get(index).id() == requestRow.id();
+        if (!hasRetry && !hasRequest) return;
+        // The buttons sit in the band the opened row keeps below its own text, so they act on the row they name.
         int textHeight = height - (BUTTON_HEIGHT + 6) - answerHeight();
         int width = Math.min(openWidth - 2 * PAD, Math.max(60, openWidth / 2));
-        retryButton.setWidth(width);
-        retryButton.setX(openLeft + PAD);
-        retryButton.setY(y + textHeight + 2);
+        if (hasRetry) {
+            retryButton.setWidth(hasRequest ? Math.max(40, (width - 4) / 2) : width);
+            retryButton.setX(openLeft + PAD);
+            retryButton.setY(y + textHeight + 2);
+        } else if (retryButton != null) {
+            retryButton.setWidth(0);
+        }
+        if (hasRequest) {
+            requestButton.setWidth(hasRetry ? Math.max(40, (width - 4) / 2) : width);
+            requestButton.setX(hasRetry ? openLeft + PAD + retryButton.getWidth() + 4 : openLeft + PAD);
+            requestButton.setY(y + textHeight + 2);
+        } else if (requestButton != null) {
+            requestButton.setWidth(0);
+        }
     }
 
     /** Keeps a row reached with the keyboard inside the list, so Tab can walk every history row without a wheel. */

@@ -1,16 +1,13 @@
 {
   "modmenu.nameTranslation.friendai": "Friendai",
   "modmenu.descriptionTranslation.friendai": "可以一起玩、也能聊天的 AI 伙伴——支持文字或语音。",
-
   "friendai.error.config.unknown_provider": "未知的提供方：%s",
   "friendai.error.access": "你无权访问该内容。",
   "friendai.error.config.needs_base_url": "提供方 %s 需要设置 base URL",
   "friendai.error.config.no_route": "模型 %s 没有路由规则",
   "friendai.config.test.ok_tools": "已连接：工具调用正常",
   "friendai.config.test.ok_text": "已连接，但模型用文字回复，没有调用工具",
-
   "friendai.error.config.profile_missing": "配置档“%s”不存在",
-
   "friendai.error.llm.auth": "无法连接提供方：API 密钥无效。",
   "friendai.error.llm.rate_limit": "提供方正在限制请求频率，请稍后再试。",
   "friendai.error.llm.timeout": "提供方未及时响应。",
@@ -21,7 +18,6 @@
   "friendai.error.config": "设置错误：%s",
   "friendai.error.unknown": "出了点问题，详情请查看日志。",
   "friendai.protocol.version_mismatch": "Friendai 协议版本不匹配。服务端和客户端需要使用相同的模组版本。",
-
   "entity.friendai.companion": "伙伴",
   "friendai.command.summoned": "%s 来了。",
   "friendai.command.summon_other_dimension": "你的伙伴在另一个维度。可在伙伴菜单中使用“传送到我身边”把它带过来。",
@@ -57,7 +53,6 @@
   "friendai.agent.request_too_large": "请求超出模型上限（超出 %s 个标记，上限 %s）。请缩短消息或清空聊天。",
   "friendai.agent.step_limit": "我刚才有点卡住了。接下来想让我做什么？",
   "friendai.agent.reply_truncated": "我的回答还没说完就断了，所以什么也没做成。请再问一次，可以分几次说。",
-
   "friendai.command.stopped": "已停止。",
   "friendai.command.leader_none": "你还没有同伴。",
   "friendai.command.leader_current": "你的首领是 %s。",
@@ -182,7 +177,6 @@
   "friendai.command.place.source.structure": "结构",
   "friendai.command.place.source.farm": "农田",
   "friendai.command.place.source.mine": "矿洞",
-
   "friendai.config.title": "Friendai 设置",
   "friendai.config.category.provider": "提供方",
   "friendai.config.category.companion": "伙伴",
@@ -260,7 +254,6 @@
   "friendai.config.voice.language": "语音语言",
   "friendai.config.voice.device": "麦克风",
   "friendai.config.voice.device.default": "系统默认",
-
   "key.category.friendai.main": "Friendai",
   "key.friendai.push_to_talk": "按键说话",
   "friendai.config.voice.model.summary": "%s · 下载 %s MB · %s · %s · 许可证 %s",
@@ -276,8 +269,8 @@
   "friendai.voice.hud.transcribing": "转写中…",
   "friendai.voice.hud.sent": "已发送给你的伙伴",
   "friendai.voice.hud.listening": "正在等待唤醒词…",
-
-  "friendai.voice.stream_incomplete": "回复中断，后面的内容没有收到。",  "friendai.voice.error.no_model": "语音模型尚未下载 — 设置 → 语音",
+  "friendai.voice.stream_incomplete": "回复中断，后面的内容没有收到。",
+  "friendai.voice.error.no_model": "语音模型尚未下载 — 设置 → 语音",
   "friendai.voice.error.no_key": "尚未为语音识别设置 API 密钥。",
   "friendai.voice.error.no_folder": "尚未为语音识别设置 Yandex 文件夹 ID。",
   "friendai.voice.error.unsupported_language": "所选语音提供方不支持此语言。",
@@ -291,7 +284,6 @@
   "friendai.voice.error.auth": "语音服务拒绝了该 API 密钥。",
   "friendai.voice.error.quota": "语音服务繁忙或配额已用尽，请稍后再试。",
   "friendai.voice.error.network": "无法连接到语音服务。",
-
   "friendai.voice.chat_line": "[🎤 %s] %s",
   "friendai.voice.need_companion": "请先召唤你的伙伴：/friendai summon",
   "friendai.voice.error.model_corrupt": "模型文件已损坏，请重试。",
@@ -407,10 +399,10 @@
   "friendai.menu.tab.tasks": "任务",
   "friendai.menu.tab.memory": "记忆",
   "friendai.menu.tab.places": "地点",
-
   "friendai.menu.tab.map": "地图",
   "friendai.menu.map.empty": "尚未探索地形。",
-  "friendai.menu.map.count": "%s 格 · %s 地点 · %s 道路",  "friendai.menu.tab.log": "日志",
+  "friendai.menu.map.count": "%s 格 · %s 地点 · %s 道路",
+  "friendai.menu.tab.log": "日志",
   "friendai.menu.tab.debug": "调试",
   "friendai.menu.tab.appearance": "外观",
   "friendai.menu.appearance.name": "名称",
@@ -787,7 +779,6 @@
   "friendai.menu.places.error.ambiguous": "有多个地点与 %s 匹配：%s。",
   "friendai.menu.places.error.name_taken": "“%s”已被另一个地点使用。",
   "friendai.menu.places.error.name_invalid": "地点名称长度必须为 1-%s 个字符。",
-
   "friendai.mining.unsafe_support": "我不能挖掉支撑着我或路线的方块。",
   "friendai.mining.lava_below": "我不会破坏 %s：它正下方就是岩浆。",
   "friendai.mining.server_protected": "%s 受服务器保护（出生点保护或世界规则）。",
@@ -1273,5 +1264,7 @@
   "friendai.menu.crew.state.queued": "排队中",
   "friendai.menu.crew.state.done": "完成",
   "friendai.menu.crew.state.partial": "部分完成",
-  "friendai.menu.crew.state.blocked": "受阻"
+  "friendai.menu.crew.state.blocked": "受阻",
+  "friendai.menu.history.open_request": "Open request",
+  "friendai.menu.transcript.unavailable": "Request %s is no longer available."
 }

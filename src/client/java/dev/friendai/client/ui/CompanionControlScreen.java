@@ -201,6 +201,13 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         return getFocused();
     }
 
+    @Override
+    public void openTranscript(long lineId) {
+        if (lineId <= 0) return;
+        if (pages.selected != Page.MEMORY) selectPage(Page.MEMORY);
+        if (currentTab() instanceof MemoryTab memory) memory.focusTranscript(lineId);
+    }
+
     private boolean operator() {
         return viewState.snapshot().map(CompanionSnapshot::operator).orElse(false);
     }

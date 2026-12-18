@@ -1,16 +1,13 @@
 {
   "modmenu.nameTranslation.friendai": "Friendai",
   "modmenu.descriptionTranslation.friendai": "ШІ-компаньйон, з яким можна грати й розмовляти — у чаті чи голосом.",
-
   "friendai.error.config.unknown_provider": "Невідомий провайдер: %s",
   "friendai.error.access": "У вас немає доступу до цього.",
   "friendai.error.config.needs_base_url": "Для провайдера %s потрібна базова URL-адреса",
   "friendai.error.config.no_route": "Немає правила маршрутизації для моделі %s",
   "friendai.config.test.ok_tools": "З'єднання є: виклик інструментів працює",
   "friendai.config.test.ok_text": "З'єднання є, але модель відповіла текстом замість виклику інструмента",
-
   "friendai.error.config.profile_missing": "Профіль «%s» не знайдено",
-
   "friendai.error.llm.auth": "Не вдалося підключитися до провайдера: неправильний API-ключ.",
   "friendai.error.llm.rate_limit": "Провайдер обмежує кількість запитів, спробуйте трохи пізніше.",
   "friendai.error.llm.timeout": "Провайдер не відповів вчасно.",
@@ -21,7 +18,6 @@
   "friendai.error.config": "Помилка налаштувань: %s",
   "friendai.error.unknown": "Щось пішло не так, подробиці в журналі.",
   "friendai.protocol.version_mismatch": "Версії протоколу Friendai не збігаються. На сервері й клієнті має бути одна версія мода.",
-
   "entity.friendai.companion": "Компаньйон",
   "friendai.command.summoned": "%s тут.",
   "friendai.command.summon_other_dimension": "Ваш компаньйон в іншому вимірі. Скористайтеся пунктом «Телепортувати до мене» в меню компаньйона, щоб перенести його сюди.",
@@ -57,7 +53,6 @@
   "friendai.agent.request_too_large": "Запит завеликий для моделі (%s токенів понад ліміт %s). Скоротіть повідомлення або очистіть чат.",
   "friendai.agent.step_limit": "Я тут трохи застряг. За що взятися далі?",
   "friendai.agent.reply_truncated": "Моя відповідь обірвалася, і я нічого не встиг зробити. Попроси ще раз, можливо, частинами.",
-
   "friendai.command.stopped": "Зупинено.",
   "friendai.command.leader_none": "У вас ще немає компаньйонів.",
   "friendai.command.leader_current": "Зараз головний — %s.",
@@ -182,7 +177,6 @@
   "friendai.command.place.source.structure": "споруда",
   "friendai.command.place.source.farm": "ферма",
   "friendai.command.place.source.mine": "шахта",
-
   "friendai.config.title": "Налаштування Friendai",
   "friendai.config.category.provider": "Провайдер",
   "friendai.config.category.companion": "Компаньйон",
@@ -260,7 +254,6 @@
   "friendai.config.voice.language": "Мова мовлення",
   "friendai.config.voice.device": "Мікрофон",
   "friendai.config.voice.device.default": "Системний за замовчуванням",
-
   "key.category.friendai.main": "Friendai",
   "key.friendai.push_to_talk": "Натисни, щоб говорити",
   "friendai.config.voice.model.summary": "%s · %s МБ завантаження · %s · %s · ліцензія %s",
@@ -276,8 +269,8 @@
   "friendai.voice.hud.transcribing": "Розшифрування…",
   "friendai.voice.hud.sent": "Надіслано компаньйону",
   "friendai.voice.hud.listening": "Слухаю слово активації…",
-
-  "friendai.voice.stream_incomplete": "Відповідь обірвалася; продовження не надійшло.",  "friendai.voice.error.no_model": "Мовну модель не завантажено — Налаштування → Голос",
+  "friendai.voice.stream_incomplete": "Відповідь обірвалася; продовження не надійшло.",
+  "friendai.voice.error.no_model": "Мовну модель не завантажено — Налаштування → Голос",
   "friendai.voice.error.no_key": "Для розпізнавання мовлення не задано API-ключ.",
   "friendai.voice.error.no_folder": "Для розпізнавання мовлення не задано ідентифікатор теки Yandex.",
   "friendai.voice.error.unsupported_language": "Ця мова не підтримується вибраним провайдером мовлення.",
@@ -291,7 +284,6 @@
   "friendai.voice.error.auth": "Сервіс мовлення відхилив API-ключ.",
   "friendai.voice.error.quota": "Сервіс мовлення зайнятий або квоту вичерпано. Спробуйте пізніше.",
   "friendai.voice.error.network": "Не вдалося зв'язатися із сервісом мовлення.",
-
   "friendai.voice.chat_line": "[🎤 %s] %s",
   "friendai.voice.need_companion": "Спершу викличте компаньйона: /friendai summon",
   "friendai.voice.error.model_corrupt": "Файл моделі пошкоджено, спробуйте ще раз.",
@@ -407,10 +399,10 @@
   "friendai.menu.tab.tasks": "Завдання",
   "friendai.menu.tab.memory": "Пам'ять",
   "friendai.menu.tab.places": "Місця",
-
   "friendai.menu.tab.map": "Карта",
   "friendai.menu.map.empty": "Дослідженої місцевості ще немає.",
-  "friendai.menu.map.count": "%s клітинок · %s місць · %s доріг",  "friendai.menu.tab.log": "Журнал",
+  "friendai.menu.map.count": "%s клітинок · %s місць · %s доріг",
+  "friendai.menu.tab.log": "Журнал",
   "friendai.menu.tab.debug": "Налагодження",
   "friendai.menu.tab.appearance": "Вигляд",
   "friendai.menu.appearance.name": "Ім'я",
@@ -787,7 +779,6 @@
   "friendai.menu.places.error.ambiguous": "Кілька місць відповідають %s: %s.",
   "friendai.menu.places.error.name_taken": "«%s» уже є назвою іншого місця.",
   "friendai.menu.places.error.name_invalid": "Назва місця має містити від 1 до %s символів.",
-
   "friendai.mining.unsafe_support": "Я не можу добувати блок, на якому тримаюся сам або тримається маршрут.",
   "friendai.mining.lava_below": "Я не ламатиму %s: безпосередньо під ним лава.",
   "friendai.mining.server_protected": "%s захищено сервером (захист точки появи або правило світу).",
@@ -1273,5 +1264,7 @@
   "friendai.menu.crew.state.queued": "у черзі",
   "friendai.menu.crew.state.done": "готово",
   "friendai.menu.crew.state.partial": "частково",
-  "friendai.menu.crew.state.blocked": "заблоковано"
+  "friendai.menu.crew.state.blocked": "заблоковано",
+  "friendai.menu.history.open_request": "Open request",
+  "friendai.menu.transcript.unavailable": "Request %s is no longer available."
 }

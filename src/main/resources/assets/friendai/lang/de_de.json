@@ -1,16 +1,13 @@
 {
   "modmenu.nameTranslation.friendai": "Friendai",
   "modmenu.descriptionTranslation.friendai": "Ein KI-Gefährte zum Spielen und Reden – per Chat oder Sprache.",
-
   "friendai.error.config.unknown_provider": "Unbekannter Anbieter: %s",
   "friendai.error.access": "Du hast darauf keinen Zugriff.",
   "friendai.error.config.needs_base_url": "Anbieter %s benötigt eine Basis-URL",
   "friendai.error.config.no_route": "Keine Weiterleitungsregel für Modell %s",
   "friendai.config.test.ok_tools": "Verbunden: Tool-Aufrufe funktionieren",
   "friendai.config.test.ok_text": "Verbunden, aber das Modell hat mit Text statt mit einem Tool-Aufruf geantwortet",
-
   "friendai.error.config.profile_missing": "Profil „%s“ nicht gefunden",
-
   "friendai.error.llm.auth": "Keine Verbindung zum Anbieter möglich: ungültiger API-Schlüssel.",
   "friendai.error.llm.rate_limit": "Der Anbieter begrenzt gerade die Anfragen, versuch es etwas später noch einmal.",
   "friendai.error.llm.timeout": "Der Anbieter hat nicht rechtzeitig geantwortet.",
@@ -21,7 +18,6 @@
   "friendai.error.config": "Einstellungsfehler: %s",
   "friendai.error.unknown": "Etwas ist schiefgelaufen, Details stehen im Log.",
   "friendai.protocol.version_mismatch": "Die Friendai-Protokollversionen stimmen nicht überein. Server und Client brauchen dieselbe Mod-Version.",
-
   "entity.friendai.companion": "Gefährte",
   "friendai.command.summoned": "%s ist hier.",
   "friendai.command.summon_other_dimension": "Dein Gefährte ist in einer anderen Dimension. Nutze „Zu mir teleportieren“ im Gefährtenmenü, um ihn herzuholen.",
@@ -57,7 +53,6 @@
   "friendai.agent.request_too_large": "Die Anfrage ist zu groß für das Modell (%s Token über dem Limit von %s). Kürze die Nachricht oder leere den Chat.",
   "friendai.agent.step_limit": "Ich bin da gerade nicht weitergekommen. Was soll ich als Nächstes tun?",
   "friendai.agent.reply_truncated": "Meine Antwort wurde abgeschnitten, bevor ich etwas tun konnte. Frag mich noch einmal, vielleicht in kleineren Stücken.",
-
   "friendai.command.stopped": "Gestoppt.",
   "friendai.command.leader_none": "Du hast noch keine Begleiter.",
   "friendai.command.leader_current": "Dein Anführer ist %s.",
@@ -182,7 +177,6 @@
   "friendai.command.place.source.structure": "Struktur",
   "friendai.command.place.source.farm": "Farm",
   "friendai.command.place.source.mine": "Mine",
-
   "friendai.config.title": "Friendai-Einstellungen",
   "friendai.config.category.provider": "Anbieter",
   "friendai.config.category.companion": "Gefährte",
@@ -260,7 +254,6 @@
   "friendai.config.voice.language": "Sprache der Aufnahme",
   "friendai.config.voice.device": "Mikrofon",
   "friendai.config.voice.device.default": "Systemstandard",
-
   "key.category.friendai.main": "Friendai",
   "key.friendai.push_to_talk": "Push-to-Talk",
   "friendai.config.voice.model.summary": "%s · %s MB Download · %s · %s · Lizenz %s",
@@ -276,8 +269,8 @@
   "friendai.voice.hud.transcribing": "Wird transkribiert…",
   "friendai.voice.hud.sent": "An deinen Gefährten gesendet",
   "friendai.voice.hud.listening": "Warte auf das Wachwort…",
-
-  "friendai.voice.stream_incomplete": "Die Antwort wurde unterbrochen; der Rest kam nicht an.",  "friendai.voice.error.no_model": "Sprachmodell nicht heruntergeladen – Einstellungen → Sprache",
+  "friendai.voice.stream_incomplete": "Die Antwort wurde unterbrochen; der Rest kam nicht an.",
+  "friendai.voice.error.no_model": "Sprachmodell nicht heruntergeladen – Einstellungen → Sprache",
   "friendai.voice.error.no_key": "Für die Spracherkennung ist kein API-Schlüssel gesetzt.",
   "friendai.voice.error.no_folder": "Für die Spracherkennung ist keine Yandex-Ordner-ID gesetzt.",
   "friendai.voice.error.unsupported_language": "Diese Sprache wird vom gewählten Sprachanbieter nicht unterstützt.",
@@ -291,7 +284,6 @@
   "friendai.voice.error.auth": "Der Sprachdienst hat den API-Schlüssel abgelehnt.",
   "friendai.voice.error.quota": "Der Sprachdienst ist ausgelastet oder das Kontingent ist erschöpft. Versuch es später noch einmal.",
   "friendai.voice.error.network": "Der Sprachdienst war nicht erreichbar.",
-
   "friendai.voice.chat_line": "[🎤 %s] %s",
   "friendai.voice.need_companion": "Beschwöre zuerst deinen Gefährten: /friendai summon",
   "friendai.voice.error.model_corrupt": "Die Modelldatei ist beschädigt, versuch es noch einmal.",
@@ -407,10 +399,10 @@
   "friendai.menu.tab.tasks": "Aufgaben",
   "friendai.menu.tab.memory": "Erinnerung",
   "friendai.menu.tab.places": "Orte",
-
   "friendai.menu.tab.map": "Karte",
   "friendai.menu.map.empty": "Noch kein erkundetes Gelände.",
-  "friendai.menu.map.count": "%s Zellen · %s Orte · %s Wege",  "friendai.menu.tab.log": "Log",
+  "friendai.menu.map.count": "%s Zellen · %s Orte · %s Wege",
+  "friendai.menu.tab.log": "Log",
   "friendai.menu.tab.debug": "Debug",
   "friendai.menu.tab.appearance": "Aussehen",
   "friendai.menu.appearance.name": "Name",
@@ -787,7 +779,6 @@
   "friendai.menu.places.error.ambiguous": "Mehrere Orte passen zu %s: %s.",
   "friendai.menu.places.error.name_taken": "„%s“ ist bereits der Name eines anderen Ortes.",
   "friendai.menu.places.error.name_invalid": "Ein Ortsname muss 1-%s Zeichen lang sein.",
-
   "friendai.mining.unsafe_support": "Ich kann keinen Block abbauen, der mich oder den Weg trägt.",
   "friendai.mining.lava_below": "Ich baue %s nicht ab: direkt darunter ist Lava.",
   "friendai.mining.server_protected": "%s ist durch den Server geschützt (Spawnschutz oder eine Weltregel).",
@@ -843,9 +834,6 @@
   "friendai.roster.create.limit": "Du hast bereits die höchste Zahl an Begleitern, die dieser Server erlaubt.",
   "friendai.roster.full": "%s von %s Begleitern",
   "friendai.roster.unlimited": "%s Begleiter, kein Limit",
-  "friendai.menu.skills.saved": "Skill gespeichert.",
-  "friendai.menu.skills.invalid": "Diese Änderung kann nicht übernommen werden. Prüfe Rechte, Limits und die aktuelle Version.",
-  "friendai.menu.skills.exported": "Skill exportiert.",
   "friendai.menu.skills.saved": "Skill gespeichert.",
   "friendai.menu.skills.invalid": "Diese Änderung kann nicht übernommen werden. Prüfe Rechte, Limits und die aktuelle Version.",
   "friendai.menu.skills.exported": "Skill exportiert.",
@@ -1276,5 +1264,7 @@
   "friendai.menu.crew.state.queued": "wartet",
   "friendai.menu.crew.state.done": "fertig",
   "friendai.menu.crew.state.partial": "läuft",
-  "friendai.menu.crew.state.blocked": "blockiert"
+  "friendai.menu.crew.state.blocked": "blockiert",
+  "friendai.menu.history.open_request": "Open request",
+  "friendai.menu.transcript.unavailable": "Request %s is no longer available."
 }

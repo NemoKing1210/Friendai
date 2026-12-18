@@ -91,6 +91,7 @@ import dev.friendai.server.execution.tools.TaskToolRuntime;
 import dev.friendai.server.instructions.SkillService;
 import dev.friendai.task.TaskStatus;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -1748,6 +1749,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         companion.executionCoordinator().setEventSink(new TaskEventSink() {
             private long teamExecution;
             private long teamJob;
+            private final Map<Long, Long> requestByExecution = new HashMap<>();
 
             @Override
             public void onFinished(int id, String toolName, TaskStatus status, String summary) {
@@ -1788,8 +1790,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     long execution) {
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.finish; this callback keeps history and speech only.
-                record.accept(new TaskRecord(
-                        id, toolName, disposition, summary, workResult, sourceRequestId(owner, companion)));
+                Long captured = execution > 0L ? requestByExecution.remove(execution) : null;
+                long sourceRequest = captured != null ? captured : sourceRequestId(owner, companion);
+                record.accept(new TaskRecord(id, toolName, disposition, summary, workResult, sourceRequest));
                 boolean ok = disposition == TaskDisposition.SUCCESS;
                 if (ok && companion.owner().isPresent()) {
                     // A direct job that succeeded while the owner was there is shared work; a free-time shift is a
@@ -1828,8 +1831,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 if (!isCurrent(session, companion)) return;
                 // The structured lifecycle producer owns task.cancel; this callback keeps history and speech only.
                 agent.cancelled(execution);
-                record.accept(new TaskRecord(
-                        id, toolName, TaskDisposition.CANCELLED, reason, sourceRequestId(owner, companion)));
+                Long captured = execution > 0L ? requestByExecution.remove(execution) : null;
+                long sourceRequest = captured != null ? captured : sourceRequestId(owner, companion);
+                record.accept(new TaskRecord(id, toolName, TaskDisposition.CANCELLED, reason, sourceRequest));
                 postFromSession(session, companion, owner, new BrainEvent.TaskCancelled(id, toolName, reason));
             }
 
@@ -1987,8 +1991,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             @Override
             public void onDiagnostic(dev.friendai.execution.log.TaskLogEvent event) {
                 if (!isCurrent(session, companion) || event == null) return;
-                if (dev.friendai.foundation.diagnostics.LogEvents.TASK_START.equals(event.event()))
-                    agent.started(event.context().execution());
+                if (dev.friendai.foundation.diagnostics.LogEvents.TASK_START.equals(event.event())) {
+                    long execution = event.context().execution();
+                    if (execution > 0L) requestByExecution.put(execution, sourceRequestId(owner, companion));
+                    agent.started(execution);
+                }
                 if (dev.friendai.foundation.diagnostics.LogEvents.TASK_CANCEL.equals(event.event())
                         || dev.friendai.foundation.diagnostics.LogEvents.TASK_FINISH.equals(event.event())
                                 && "start_failed".equals(event.facts().get("reason")))

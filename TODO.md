@@ -638,7 +638,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** A held planner response and a held ordinary model response show distinct statuses to the owner. On completion, failure or cancellation the status clears, and a late response cannot restore it. Test the transitions with held futures and verify the resulting status in the control tab.
 
-- [ ] **303. Open the source request from a task.**
+- [x] **303. Open the source request from a task.**
 
   **Existing behavior and gap.** `src/client/java/dev/friendai/client/ui/TasksTab.java` expands work history by job ID. `src/client/java/dev/friendai/client/ui/MemoryTab.java` renders the conversation, and `engine/src/main/java/dev/friendai/features/memory/transcript/TranscriptEntry.java` gives each line a stable ID and an audience. `engine/src/main/java/dev/friendai/execution/history/TaskRecord.java` carries no link to the request, so the owner has to match a task to the conversation manually.
 

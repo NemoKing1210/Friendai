@@ -62,6 +62,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A companion yielding in a one-cell passage can now back out along its approach when there is no room to step aside.
 - Companions can now board an empty boat or minecart with `ride_to`, travel to a destination across water or rails, and dismount safely; occupied seats are refused and interruption releases control.
 - Task history records now keep a bounded reference to the owner request transcript line that started the work.
+- Task history rows now offer an "Open request" action that jumps to the original owner message in the memory transcript, or says when that line is no longer available.
 
 ## [0.254.0] - 2026-12-18
 

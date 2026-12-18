@@ -24,6 +24,9 @@ interface MenuTab {
          * for the roster again and shows the new or removed tab at once instead of on the next page request.
          */
         void rosterChanged();
+
+        /** Opens the memory view at one transcript line, or shows that the line is no longer available. */
+        void openTranscript(long lineId);
     }
 
     void init(Host host, int left, int top, int width, int height);
