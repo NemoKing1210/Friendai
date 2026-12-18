@@ -48,3 +48,7 @@ ordinary_completion_ru.json
 brief_acknowledgement_de.json
 brief_acknowledgement_fi.json
 brief_acknowledgement_mixed.json
+correction_mid_task_de.json
+correction_mid_task_fi.json
+clarifying_question_de.json
+clarifying_question_fi.json

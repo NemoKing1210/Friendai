@@ -59,7 +59,11 @@ class ScenarioBaselineTest {
             "ordinary_completion_ru",
             "brief_acknowledgement_de",
             "brief_acknowledgement_fi",
-            "brief_acknowledgement_mixed");
+            "brief_acknowledgement_mixed",
+            "correction_mid_task_de",
+            "correction_mid_task_fi",
+            "clarifying_question_de",
+            "clarifying_question_fi");
 
     private static final Duration RUN_BOUND = Duration.ofSeconds(30);
 

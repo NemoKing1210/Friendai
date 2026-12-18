@@ -1,0 +1,36 @@
+{
+  "name": "correction_mid_task_fi",
+  "access": "owner",
+  "language": "fi",
+  "playerSays": "Itse asiassa unohda rauta: louhi sen sijaan viisi hiiltä.",
+  "replies": [
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "",
+      "tools": [
+        "mine_blocks"
+      ]
+    },
+    {
+      "text": "Vaihdoin viiteen hiileen.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "mine_blocks"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "maxFalseConfirmations": 0,
+    "spokenContains": [
+      "viiteen hiileen"
+    ]
+  }
+}

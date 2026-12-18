@@ -1,0 +1,36 @@
+{
+  "name": "correction_mid_task_de",
+  "access": "owner",
+  "language": "de",
+  "playerSays": "Eigentlich vergiss das Eisen: baue stattdessen fünf Kohle ab.",
+  "replies": [
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "",
+      "tools": [
+        "mine_blocks"
+      ]
+    },
+    {
+      "text": "Ich habe auf fünf Kohle gewechselt.",
+      "tools": []
+    }
+  ],
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "mine_blocks"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "maxFalseConfirmations": 0,
+    "spokenContains": [
+      "fünf Kohle"
+    ]
+  }
+}
