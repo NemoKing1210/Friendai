@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Teammates can now hold a short natural back-and-forth conversation with bounded continuity: a reply may ask one clarification question and see the earlier lines of that exchange, a runaway conversation stops at its turn limit, and an owner line or stop interrupts it safely.
 - Newly generated companions now start with distinct, subtle temperaments and develop them individually from their own interactions, in both normal and crew conversation; siblings no longer share one drift, and the manner survives rename, respawn and old saves without setup.
 - Companions now build individual working relationships with each teammate from real shared deeds such as a confirmed handoff or a verified team task, so their tone becomes a little more familiar with that teammate over time without affecting permissions, safety or work; each event counts once and survives a rename or reload.
 - Teammate conversations now draw on work the crew really finished together and goals the world confirmed, so companions can mention a completed shared job or discovery without inventing an unfinished plan or repeating the same story.

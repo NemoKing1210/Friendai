@@ -629,6 +629,61 @@ public class TeamDelegationTests {
         });
     }
 
+    /** A question, a clarification question and a final reply carry context and stay bounded to the pair. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void teammatesHoldABoundedMultiTurnConversation(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "crew-thread", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "ThreadSecond").body().orElseThrow();
+        CompanionEntity other = manager.create(owner, "ThreadThird").body().orElseThrow();
+        List<String> workerPrompts = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<String> leaderPrompts = java.util.Collections.synchronizedList(new ArrayList<>());
+        runtime.sessions().setGatewayOverride(worker.companionId().orElseThrow(), (system, messages, tools) -> {
+            workerPrompts.add(system + "\n" + messages);
+            JsonObject args = new JsonObject();
+            args.addProperty("name", leader.getName().getString());
+            args.addProperty("message", "How many should I bring?");
+            args.addProperty("expects_reply", true);
+            ToolCall call = new ToolCall("clarify", "tell_teammate", args, args.toString(), null);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("", List.of(call), StopReason.TOOL_USE, new Usage(0, 0)));
+        });
+        runtime.sessions().setGatewayOverride(leader.companionId().orElseThrow(), (system, messages, tools) -> {
+            leaderPrompts.add(system + "\n" + messages);
+            JsonObject args = new JsonObject();
+            args.addProperty("name", worker.getName().getString());
+            args.addProperty("message", "Bring eight, thanks.");
+            args.addProperty("expects_reply", false);
+            ToolCall call = new ToolCall("final", "tell_teammate", args, args.toString(), null);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("", List.of(call), StopReason.TOOL_USE, new Usage(0, 0)));
+        });
+        // The leader starts with a question that expects one answer.
+        JsonObject first = new JsonObject();
+        first.addProperty("name", worker.getName().getString());
+        first.addProperty("message", "Could you bring the wood?");
+        first.addProperty("expects_reply", true);
+        h.assertFalse(run(runtime, leader, "tell_teammate", first, owner).error(), "the first question is sent");
+        h.succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            worker.executionCoordinator().tick();
+            other.executionCoordinator().tick();
+            h.assertTrue(
+                    workerPrompts.stream().anyMatch(prompt -> prompt.contains("Could you bring the wood?")),
+                    "the worker sees the question: " + workerPrompts);
+            h.assertTrue(
+                    leaderPrompts.stream().anyMatch(prompt -> prompt.contains("How many should I bring?")),
+                    "the leader sees the clarification: " + leaderPrompts);
+            h.assertTrue(
+                    leaderPrompts.stream().anyMatch(prompt -> prompt.contains("Could you bring the wood?")),
+                    "the lead sees the earlier exchange context: " + leaderPrompts);
+        });
+    }
+
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void aWorkerWithoutAProviderGivesTheLocalizedAcknowledgement(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

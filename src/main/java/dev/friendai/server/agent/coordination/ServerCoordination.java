@@ -14,6 +14,7 @@ import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.coordination.HelpRequestBook;
 import dev.friendai.agent.coordination.SiblingClaims;
 import dev.friendai.agent.coordination.TeamAssignment;
+import dev.friendai.agent.coordination.TeammateConversations;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
@@ -72,6 +73,8 @@ public final class ServerCoordination {
     private final ServerRuntime runtime;
     private final HelpRequestBook requests = new HelpRequestBook();
     private final HandoffBook handoffs = new HandoffBook();
+    /** Bounded multi-turn teammate exchanges, one bounded register per owner. */
+    private final Map<UUID, TeammateConversations> teammateConversations = new LinkedHashMap<>();
 
     public ServerCoordination(ServerRuntime runtime) {
         this.runtime = java.util.Objects.requireNonNull(runtime);
@@ -599,25 +602,50 @@ public final class ServerCoordination {
         var brain = runtime.sessions().brainOf(from);
         var question = brain.flatMap(value -> value.activeTeammateQuestion());
         var opening = brain.flatMap(value -> value.activeTeammateOpening());
-        if (question.isPresent()
-                && (expectsReply || !target.id().equals(question.get().senderId()))) {
+        if (question.isPresent() && !target.id().equals(question.get().senderId())) {
             return ToolResult.error("answer the teammate who asked with expects_reply false");
         }
         if (opening.isPresent() && !target.id().equals(opening.get().targetId())) {
             return ToolResult.error("speak to the selected teammate");
         }
-        // A bounded answer to a real question or to a direct assignment closes its exchange even when the owner has
-        // used the shared opening budget; unsolicited chatter keeps the per-owner six-per-window limit.
+        text = dev.friendai.agent.coordination.TeammateAddress.address(
+                runtime.sessions().redactor().apply(text), target.name());
+        TeammateConversations.Decision exchange =
+                conversations(owner).send(from, target.id(), nameOf(from), text, expectsReply, clock());
+        if (!exchange.allowed()) {
+            return ToolResult.error(exchange.error());
+        }
+        // A bounded answer or follow-up inside a real exchange, or the answer to a direct assignment, bypasses the
+        // owner's unsolicited chatter window; new small talk still keeps the per-owner six-per-window limit.
         boolean assignmentReply = question.isEmpty() && consumeAssignmentReply(from, target.id());
         if (question.isEmpty() && !assignmentReply && !allowTeamMessage(owner)) {
             return ToolResult.error("too many teammate messages right now; wait a moment");
         }
-        text = dev.friendai.agent.coordination.TeammateAddress.address(
-                runtime.sessions().redactor().apply(text), target.name());
         CompanionSpeaker.teammateLine(sender, listener, text, hearing);
         runtime.sessions()
-                .post(owner, target.id(), new BrainEvent.TeammateSaid(from, nameOf(from), text, clock(), expectsReply));
+                .post(
+                        owner,
+                        target.id(),
+                        new BrainEvent.TeammateSaid(
+                                from, nameOf(from), text, clock(), exchange.expectsReply(), exchange.priorLines()));
         return ToolResult.ok("told " + target.name());
+    }
+
+    private TeammateConversations conversations(UUID owner) {
+        if (teammateConversations.size() > 64 && !teammateConversations.containsKey(owner)) {
+            var oldest = teammateConversations.keySet().iterator();
+            oldest.next();
+            oldest.remove();
+        }
+        return teammateConversations.computeIfAbsent(owner, ignored -> new TeammateConversations());
+    }
+
+    /** The owner spoke or gave an urgent instruction: open teammate exchanges stop before anything else runs. */
+    public void interruptConversations(UUID owner) {
+        TeammateConversations exchanges = teammateConversations.get(owner);
+        if (exchanges != null) {
+            exchanges.clear();
+        }
     }
 
     private boolean isLiveBody(CompanionEntity body, CompanionId id) {

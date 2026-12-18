@@ -421,12 +421,24 @@ public sealed interface BrainEvent {
     }
 
     /** A received crew line. Only a question can open a turn; an answer is a terminal observation. */
-    record TeammateSaid(CompanionId senderId, String senderName, String text, long tick, boolean expectsReply)
+    record TeammateSaid(
+            CompanionId senderId,
+            String senderName,
+            String text,
+            long tick,
+            boolean expectsReply,
+            java.util.List<String> priorLines)
             implements BrainEvent {
         public static final int MAX_TEXT = 200;
+        public static final int MAX_PRIOR_LINES = 6;
+        public static final int MAX_PRIOR_CHARS = 600;
 
         public TeammateSaid(CompanionId senderId, String senderName, String text, long tick) {
-            this(senderId, senderName, text, tick, false);
+            this(senderId, senderName, text, tick, false, java.util.List.of());
+        }
+
+        public TeammateSaid(CompanionId senderId, String senderName, String text, long tick, boolean expectsReply) {
+            this(senderId, senderName, text, tick, expectsReply, java.util.List.of());
         }
 
         public TeammateSaid {
@@ -437,6 +449,7 @@ public sealed interface BrainEvent {
             if (text.length() > MAX_TEXT) {
                 text = text.substring(0, MAX_TEXT);
             }
+            priorLines = priorLines == null ? java.util.List.of() : java.util.List.copyOf(priorLines);
         }
 
         @Override

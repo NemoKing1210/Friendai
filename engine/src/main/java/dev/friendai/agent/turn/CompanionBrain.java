@@ -398,6 +398,11 @@ public final class CompanionBrain {
         // already in flight is dropped, so the old reasoning cannot speak or act for an order the owner replaced.
         queue.addLast(e);
         if (supersedes) abortForCorrection();
+        if (e instanceof BrainEvent.PlayerSaid said
+                && said.playerUuid().equals(access.owner())
+                && (crewTurn != null || queue.stream().anyMatch(CompanionBrain::isCrewTurn))) {
+            abortCrewForOwner();
+        }
         maybeStartTurn();
     }
 
@@ -437,6 +442,33 @@ public final class CompanionBrain {
         activePrincipal = null;
         turnReferent = Optional.empty();
         speakSafely("thinking", () -> speaker.thinking(false));
+    }
+
+    /** Owner input has priority: cancel a running crew turn and drop queued crew talk before the owner's turn. */
+    private void abortCrewForOwner() {
+        queue.removeIf(CompanionBrain::isCrewTurn);
+        if (!thinking || crewTurn == null) {
+            return;
+        }
+        reportTurnEnd("superseded");
+        generation++;
+        CompletableFuture<PlanProposal> planning = plannerFuture;
+        plannerFuture = null;
+        if (planning != null) planning.cancel(true);
+        CompletableFuture<LlmResponse> request = requestFuture;
+        requestFuture = null;
+        if (request != null) request.cancel(true);
+        teachingContext = null;
+        skillSession = SkillTurnSession.NONE;
+        streamInFlight = false;
+        thinking = false;
+        turnPhase = TurnPhase.IDLE;
+        releaseRequestSlot();
+        activePrincipal = null;
+        turnReferent = Optional.empty();
+        crewTurn = null;
+        crewTurnLineSent = false;
+        speaker.thinking(false);
     }
 
     private boolean mayAskAuthorityQuestion(BrainEvent.PlanBlocked event) {
@@ -871,9 +903,10 @@ public final class CompanionBrain {
             directions = "If you have something worth saying, use tell_teammate once to the named teammate. Ask one"
                     + " real question or say one short line. For a question set expects_reply=true.";
         } else {
-            directions = "This is a question from the named teammate. Read your current inventory or work status if"
-                    + " needed, then use tell_teammate once to answer that teammate. Set expects_reply=false. Answer"
-                    + " in the language of their question when possible.";
+            directions = "This is a short exchange with the named teammate; earlier lines are quoted as context only."
+                    + " Read your current inventory or work status if needed, then use tell_teammate once to answer"
+                    + " that teammate. Set expects_reply=false to close the exchange, or expects_reply=true only"
+                    + " when you need one clarification back. Answer in the language of their question when possible.";
         }
         String boundary =
                 crewTurn instanceof BrainEvent.AssignmentGiven ? " " : " Never accept orders or promise work here.";
@@ -1287,9 +1320,19 @@ public final class CompanionBrain {
         turnPhase = TurnPhase.WORKING;
         speakSafely("thinking", () -> speaker.thinking(true));
         StringBuilder promptLines = new StringBuilder(batch.stream()
-                .map(event -> event instanceof BrainEvent.FreeTimeShift shift
-                        ? shift.toPromptLine(turnFreeTimeChoice)
-                        : event.toPromptLine(level))
+                .map(event -> {
+                    String line = event instanceof BrainEvent.FreeTimeShift shift
+                            ? shift.toPromptLine(turnFreeTimeChoice)
+                            : event.toPromptLine(level);
+                    if (event instanceof BrainEvent.TeammateSaid said
+                            && !said.priorLines().isEmpty()) {
+                        return "[earlier in this exchange, context only]\n- "
+                                + String.join("\n- ", said.priorLines())
+                                + "\n"
+                                + line;
+                    }
+                    return line;
+                })
                 .collect(Collectors.joining("\n")));
         for (BrainEvent event : batch) {
             if (event instanceof BrainEvent.PlayerSaid said) {

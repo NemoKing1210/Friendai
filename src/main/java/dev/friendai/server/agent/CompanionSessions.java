@@ -731,6 +731,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 CompanionId addressed =
                         target != null ? target : primaryId(owner).orElse(null);
                 freeTime.ownerActivity(owner, addressed, FreeTimeDriver.now());
+                dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                        .ifPresent(runtime -> runtime.coordination().interruptConversations(owner));
                 session(owner)
                         .profileObserver()
                         .observe(

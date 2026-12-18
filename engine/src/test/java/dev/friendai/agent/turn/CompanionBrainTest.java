@@ -1537,6 +1537,54 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aFollowUpCrewTurnCarriesTheExchangeContextAndAllowsOneClarification() {
+        tools.offers("tell_teammate", "get_inventory");
+        var said = new BrainEvent.TeammateSaid(
+                new dev.friendai.foundation.companion.CompanionId(GUEST),
+                "Ada",
+                "How many logs should I bring?",
+                44,
+                true,
+                List.of("You: Bring the wood.", "Ada: How many?"));
+        gateway.enqueue(calls("", crewCall("clarify", "Eight logs.")));
+
+        brain.post(said);
+
+        String prompt = gateway.requests.getFirst().messages().stream()
+                .map(Message::text)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertTrue(prompt.contains("Bring the wood."), "earlier exchange context reaches the model: " + prompt);
+        assertTrue(prompt.contains("How many?"), prompt);
+        assertTrue(gateway.requests.getFirst().system().contains("expects_reply=true"), "clarification stays bounded");
+        assertEquals(List.of("tell_teammate"), tools.executed);
+        assertEquals(1, gateway.requests.size(), "one answer request, then the crew turn ends");
+        assertFalse(brain.isThinking());
+    }
+
+    @Test
+    void ownerSpeechPreemptsAPendingCrewTurn() {
+        tools.offers("tell_teammate", "get_inventory");
+        CompletableFuture<LlmResponse> crewReply = gateway.enqueuePending();
+        brain.post(new BrainEvent.TeammateSaid(
+                new dev.friendai.foundation.companion.CompanionId(GUEST), "Ada", "Can you help?", 45, true));
+        gateway.enqueue(text("Yes, for you."));
+
+        brain.post(said("Come here."));
+        crewReply.complete(calls("", crewCall("late", "A late crew line.")));
+
+        assertEquals(2, gateway.requests.size(), "the crew request was cancelled and the owner's request ran");
+        assertTrue(
+                gateway.requests.getLast().messages().stream()
+                        .map(Message::text)
+                        .filter(java.util.Objects::nonNull)
+                        .anyMatch(text -> text.contains("Come here.")),
+                "the owner turn took priority");
+        assertTrue(tools.executed.isEmpty(), "the late crew line never ran");
+        assertEquals(List.of("Yes, for you."), speaker.said);
+    }
+
+    @Test
     void anOversizedCrewAnswerGetsOneCorrectiveRound() {
         tools.offers("tell_teammate", "get_inventory");
         tools.results
