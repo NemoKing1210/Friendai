@@ -346,7 +346,7 @@ const CODE = {
   "memory_overview": ["src/main/java/dev/friendai/features/memory/minecraft/tool/SelfTools.java"],
   "compress_memory": ["src/main/java/dev/friendai/features/memory/minecraft/tool/SelfTools.java"],
   "reset_manner": ["src/main/java/dev/friendai/features/memory/minecraft/tool/SelfTools.java"],
-  "share_items": ["src/main/java/dev/friendai/features/coordination/minecraft/task/HandoffTasks.java"],
+  "share_items": ["src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java", "src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java"],
   "set_companion_chatter": ["src/main/java/dev/friendai/features/memory/minecraft/tool/SelfTools.java"],
   "remember_place": ["src/main/java/dev/friendai/features/places/minecraft/tool/PlaceTools.java"],
   "go_to_place": ["src/main/java/dev/friendai/features/places/minecraft/tool/PlaceTools.java", "src/main/java/dev/friendai/features/places/minecraft/task/GoToPlaceTask.java"],

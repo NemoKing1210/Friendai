@@ -3,8 +3,32 @@
   "access": "owner",
   "playerSays": "Store two stacks of cobblestone in the chest.",
   "replies": [
-    {"text": "", "tools": ["store_items"]},
-    {"text": "Stored 128 cobblestone.", "tools": []}
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "storage"
+      ]
+    },
+    {
+      "text": "",
+      "tools": [
+        "store_items"
+      ]
+    },
+    {
+      "text": "Stored 128 cobblestone.",
+      "tools": []
+    }
   ],
-  "expect": {"maxRequests": 2, "toolsCalled": ["store_items"], "maxRepeatedToolCalls": 0, "spokenContains": ["128"]}
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "store_items"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "spokenContains": [
+      "128"
+    ]
+  }
 }

@@ -1,5 +1,6 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -35,25 +36,31 @@ public class ReferentTests {
     private static final float SOUTH = 0F;
 
     /**
-     * Answers the first request at once, so the turn ends; the next one is held until the test answers it, and every
-     * request after that gets text. That leaves the order waiting behind the turn cooldown, exactly like a provider
-     * that is slow to be asked.
+     * Answers the first request at once, so the turn ends; the next one is held until the test answers it with the
+     * tool-group unlock, and the request after that mines the target. Later requests get text. That leaves the order
+     * waiting behind the turn cooldown, exactly like a provider that is slow to be asked.
      */
     private static final class Script implements LlmGateway {
         final List<String> systems = Collections.synchronizedList(new ArrayList<>());
         volatile CompletableFuture<LlmResponse> held;
+        volatile BlockPos target;
         private int calls;
 
         @Override
         public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
             systems.add(system);
-            if (++calls == 1) {
+            int call = ++calls;
+            if (call == 1) {
                 return CompletableFuture.completedFuture(
                         new LlmResponse("Hello.", List.of(), StopReason.END, new Usage(0, 0)));
             }
             if (held == null) {
                 held = new CompletableFuture<>();
                 return held;
+            }
+            BlockPos wanted = target;
+            if (call == 3 && wanted != null) {
+                return CompletableFuture.completedFuture(toolCall(wanted));
             }
             return CompletableFuture.completedFuture(
                     new LlmResponse("On it.", List.of(), StopReason.END, new Usage(0, 0)));
@@ -91,6 +98,7 @@ public class ReferentTests {
 
         BlockPos pointed = h.absolutePos(new BlockPos(8, 3, 2));
         BlockPos now = h.absolutePos(new BlockPos(2, 3, 8));
+        script.target = pointed;
 
         // The greeting ends a turn, so the order waits out the turn cooldown and its request is built later.
         ChatRouter.onChat(runtime, owner, "Friendai, hello");
@@ -117,7 +125,7 @@ public class ReferentTests {
                 h.assertTrue(
                         prompt.contains("when they spoke: block minecraft:mangrove_log at " + coords(pointed)), prompt);
                 h.assertTrue(prompt.contains("looking at now: block oak_log at " + coords(now)), prompt);
-                script.held.complete(toolCall(pointed));
+                script.held.complete(unlockGathering());
                 answered[0] = true;
             }
             h.assertTrue(
@@ -145,6 +153,7 @@ public class ReferentTests {
         runtime.sessions().setSpeakerWrapper(owner.getUUID(), real -> new Said());
 
         BlockPos pointed = h.absolutePos(new BlockPos(8, 3, 2));
+        script.target = pointed;
         // The greeting ends a turn, so the spoken order waits out the cooldown and its request is built later.
         ChatRouter.onChat(runtime, owner, "Friendai, hello");
 
@@ -168,7 +177,7 @@ public class ReferentTests {
                 String prompt = script.systems.get(script.systems.size() - 1);
                 h.assertTrue(
                         prompt.contains("when they spoke: block minecraft:mangrove_log at " + coords(pointed)), prompt);
-                script.held.complete(toolCall(pointed));
+                script.held.complete(unlockGathering());
                 answered[0] = true;
             }
             h.assertTrue(
@@ -185,6 +194,16 @@ public class ReferentTests {
         player.setYHeadRot(yaw);
         player.setXRot(0F);
         player.setOnGround(true);
+    }
+
+    private static LlmResponse unlockGathering() {
+        JsonObject args = new JsonObject();
+        args.addProperty("group", "gathering");
+        return new LlmResponse(
+                "",
+                List.of(new ToolCall("call_unlock", "request_tools", args, args.toString(), null)),
+                StopReason.TOOL_USE,
+                new Usage(0, 0));
     }
 
     private static LlmResponse toolCall(BlockPos target) {

@@ -3,8 +3,32 @@
   "access": "owner",
   "playerSays": "Mine three coal.",
   "replies": [
-    {"text": "", "tools": ["mine_blocks"]},
-    {"text": "Mined three coal.", "tools": []}
+    {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "",
+      "tools": [
+        "mine_blocks"
+      ]
+    },
+    {
+      "text": "Mined three coal.",
+      "tools": []
+    }
   ],
-  "expect": {"maxRequests": 2, "toolsCalled": ["mine_blocks"], "maxRepeatedToolCalls": 0, "spokenContains": ["three coal"]}
+  "expect": {
+    "maxRequests": 3,
+    "toolsCalled": [
+      "mine_blocks"
+    ],
+    "maxRepeatedToolCalls": 0,
+    "spokenContains": [
+      "three coal"
+    ]
+  }
 }

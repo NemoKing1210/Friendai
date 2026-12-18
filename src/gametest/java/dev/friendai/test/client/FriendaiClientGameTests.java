@@ -107,7 +107,7 @@ public final class FriendaiClientGameTests implements FabricClientGameTest {
             if (child instanceof AbstractButton button
                     && button.active
                     && button.visible
-                    && button.getMessage().getString().equals(label)) return button;
+                    && button.getMessage().getString().replaceFirst("^★ ", "").equals(label)) return button;
         }
         return null;
     }

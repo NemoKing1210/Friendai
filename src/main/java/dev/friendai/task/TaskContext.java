@@ -19,10 +19,12 @@ import dev.friendai.features.mining.MiningRuntimeSettings;
 import dev.friendai.features.placements.minecraft.PlacedService;
 import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.features.survival.minecraft.FoodSubtaskFactory;
+import dev.friendai.features.survival.minecraft.task.EatTask;
 import dev.friendai.features.trading.TradeAuthority;
 import dev.friendai.features.trading.TradeBook;
 import dev.friendai.features.trading.minecraft.trading.*;
 import dev.friendai.foundation.diagnostics.LogContext;
+import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.spatial.BlockList;
 import dev.friendai.foundation.spatial.PathingConfig;
 import dev.friendai.foundation.spatial.TickWorkBudget;
@@ -47,6 +49,7 @@ import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.ChunkPos;
 
 public record TaskContext(
@@ -243,6 +246,21 @@ public record TaskContext(
     public void debug(String text) {
         if (execution != null) execution.debug(text);
     }
+
+    /**
+     * Logs one diagnostic line into another owner's debug log, for a task that reports an outcome to both sides of a
+     * handoff. The companion menu's Log tab reads the same ring; nothing is sent to chat.
+     */
+    public void debugForOwner(UUID owner, String text) {
+        if (owner == null || level == null || level.getServer() == null) return;
+        runtime().sessions().debug().logOf(owner).add(LogKind.TASK, text);
+    }
+
+    /** The shared one-item eating task, composed here so a feature task never imports another feature's task. */
+    public Task eatTask(Item item) {
+        return new EatTask(item);
+    }
+
     /** Posts a task progress notice through the active execution boundary. */
     public void notice(String text) {
         if (execution != null) execution.notice(text);

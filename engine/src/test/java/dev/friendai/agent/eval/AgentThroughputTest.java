@@ -16,13 +16,13 @@ import org.junit.jupiter.api.Test;
 class AgentThroughputTest {
 
     @Test
-    void a_stone_tools_order_runs_three_model_steps_without_the_planner() throws IOException {
+    void a_stone_tools_order_runs_four_model_steps_without_the_planner() throws IOException {
         Outcome result = run("stone_tools_from_forest");
         assertEquals(
                 0,
                 result.plannerCalls(),
                 "a set_goal followed by a failed tool call must not reach the planner; the model repairs itself");
-        assertEquals(3, result.requests(), "one request per model step: mine, obtain, reply");
+        assertEquals(4, result.requests(), "one request per model step: discover, mine, obtain, reply");
         assertEquals(
                 List.of("set_goal", "mine_blocks", "obtain_items"),
                 result.toolCalls(),

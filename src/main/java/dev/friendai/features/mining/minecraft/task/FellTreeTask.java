@@ -384,7 +384,11 @@ public final class FellTreeTask implements Task {
             case CUT -> cut(c);
             case CLEANUP -> cleanup(c);
             case SWEEP -> sweep(c);
-            case DONE -> pendingStatus != null ? pendingStatus : TaskStatus.FAILED;
+            case DONE -> {
+                // A drop taken at the feet on this tick must reach the work result before the task reports success.
+                measurePickup(c);
+                yield pendingStatus != null ? pendingStatus : TaskStatus.FAILED;
+            }
         };
     }
 
@@ -900,6 +904,8 @@ public final class FellTreeTask implements Task {
 
     private TaskStatus sweep(TaskContext c) {
         if (sweep.tick(c) == DropCollector.State.DONE) {
+            // The last drop may have entered the bag on this tick, after the top-of-tick measurement.
+            measurePickup(c);
             boolean leftBehind = !sweep.leftovers().isEmpty() && sweepRounds + 1 < MAX_SWEEP_ROUNDS;
             sweep = null;
             if (leftBehind) {

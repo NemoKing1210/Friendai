@@ -337,7 +337,8 @@ public class OwnerViewTests {
         h.setBlock(8, 3, 2, Blocks.OAK_LOG);
         h.setBlock(2, 3, 8, Blocks.STONE);
         ServerPlayer owner = lookingEast(h, 2.5, 2, 2.5);
-        CompanionEntity companion = companionFor(h, owner);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 6, 2, 6);
+        companion.setOwner(owner.getUUID());
         BlockPos logAt = h.absolutePos(new BlockPos(8, 3, 2));
         BlockPos stoneAt = h.absolutePos(new BlockPos(2, 3, 8));
         java.util.Optional<dev.friendai.agent.turn.UtteranceReferent> spoken = OwnerFocusBuilder.capture(owner);

@@ -16,6 +16,8 @@ import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.ProviderRegistry;
 import dev.friendai.agent.plan.LlmPlanner;
+import dev.friendai.agent.plan.PlanFailure;
+import dev.friendai.agent.plan.PlannerException;
 import dev.friendai.agent.plan.PlannerInput;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.llm.http.HttpTransport;
@@ -122,18 +124,17 @@ class LlmClientTest {
     }
 
     @Test
-    void plannerDeadlineAbortsTheOldHttpResponseAndUsesTheRetry() throws Exception {
+    void plannerDeadlineAbortsTheOldHttpResponseWithoutARetry() throws Exception {
         var abandoned = slowResponse(200);
-        server.enqueue(200, """
-                {"choices":[{"message":{"content":"{\\"rationale\\":\\"retry\\",\\"steps\\":[{\\"tool\\":\\"jump\\"}]}"},"finish_reason":"stop"}]}
-                """);
         LlmPlanner planner = new LlmPlanner(() -> client, text -> text, 1, 12, 8192, 49152);
 
-        assertEquals(
-                "retry",
-                planner.propose(plannerInput()).get(5, TimeUnit.SECONDS).rationale());
+        ExecutionException error = assertThrows(
+                ExecutionException.class, () -> planner.propose(plannerInput()).get(5, TimeUnit.SECONDS));
+
+        PlanFailure failure = ((PlannerException) error.getCause()).failure();
+        assertEquals(PlanFailure.Code.TIMEOUT, failure.code());
         assertAborted(abandoned);
-        assertEquals(2, server.requests().size());
+        assertEquals(1, server.requests().size(), "the whole deadline is spent, so the request is not sent again");
     }
 
     @Test

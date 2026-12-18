@@ -5,6 +5,13 @@
   "playerSays": "Добудь три угля.",
   "replies": [
     {
+      "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
       "text": "Сейчас.",
       "tools": [
         "mine_blocks"
@@ -16,7 +23,7 @@
     }
   ],
   "expect": {
-    "maxRequests": 2,
+    "maxRequests": 3,
     "toolsCalled": [
       "mine_blocks"
     ],

@@ -18,7 +18,7 @@ class ScenarioRunnerTest {
                 null,
                 null,
                 null,
-                List.of(new Scenario.Reply("On it.", List.of("mine_blocks")), new Scenario.Reply(reply, List.of())),
+                List.of(new Scenario.Reply("On it.", List.of("go_to")), new Scenario.Reply(reply, List.of())),
                 new Scenario.Expectations(null, null, null, null, null, null, null, null, 0, null, null),
                 false,
                 "en",
@@ -28,7 +28,7 @@ class ScenarioRunnerTest {
                 null,
                 null,
                 null,
-                List.of(new Scenario.ToolScript("mine_blocks", true, "no pickaxe")));
+                List.of(new Scenario.ToolScript("go_to", true, "no reachable path")));
     }
 
     @Test
@@ -75,7 +75,7 @@ class ScenarioRunnerTest {
                 null,
                 null,
                 null,
-                List.of(new Scenario.Reply("On it.", List.of("mine_blocks")), new Scenario.Reply("Done.", List.of())),
+                List.of(new Scenario.Reply("On it.", List.of("go_to")), new Scenario.Reply("Done.", List.of())),
                 new Scenario.Expectations(null, null, null, null, null, null, null, null, 0, null, null),
                 false,
                 "en",

@@ -17,7 +17,6 @@ import dev.friendai.features.knowledge.search.SearchPlanner;
 import dev.friendai.features.knowledge.search.SearchSession;
 import dev.friendai.features.knowledge.search.StructurePolicy;
 import dev.friendai.features.knowledge.search.TargetKind;
-import dev.friendai.features.survival.minecraft.task.EatTask;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.perception.resource.CaveEntranceObservation;
 import dev.friendai.task.Task;
@@ -497,7 +496,7 @@ public final class SearchResourceTask implements Task {
             if (stack.isEmpty() || stack.get(net.minecraft.core.component.DataComponents.FOOD) == null) {
                 return false;
             }
-            eating = new EatTask(stack.getItem());
+            eating = context.eatTask(stack.getItem());
             eating.start(context);
         }
         TaskStatus status = eating.tick(context);

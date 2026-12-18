@@ -4,7 +4,6 @@ import dev.friendai.agent.coordination.HandoffRun;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.task.TaskContext;
 import java.util.UUID;
-import net.minecraft.server.MinecraftServer;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -15,18 +14,9 @@ public final class HandoffText {
 
     /** Records the outcome for the involved owners, once when the owner is shared. */
     public static void notifyOwners(TaskContext c, HandoffRun run, String key, Object... args) {
-        send(c.level().getServer(), run.fromOwner(), key, args);
-        if (!run.betweenTeammates()) send(c.level().getServer(), run.toOwner(), key, args);
-    }
-
-    private static void send(@Nullable MinecraftServer server, UUID owner, String key, Object... args) {
-        if (server == null || owner == null) return;
         String detail = key + " " + java.util.Arrays.toString(args);
-        dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
-                .ifPresent(runtime -> runtime.sessions()
-                        .debug()
-                        .logOf(owner)
-                        .add(dev.friendai.foundation.diagnostics.LogKind.TASK, detail));
+        c.debugForOwner(run.fromOwner(), detail);
+        if (!run.betweenTeammates()) c.debugForOwner(run.toOwner(), detail);
         dev.friendai.FriendaiMod.LOGGER.info("Handoff outcome: {}", detail);
     }
 

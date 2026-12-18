@@ -5,6 +5,13 @@
   "replies": [
     {
       "text": "",
+      "tools": [],
+      "unlocks": [
+        "gathering"
+      ]
+    },
+    {
+      "text": "",
       "tools": [
         "mine_blocks"
       ]
@@ -15,7 +22,7 @@
     }
   ],
   "expect": {
-    "maxRequests": 2,
+    "maxRequests": 3,
     "toolsCalled": [
       "mine_blocks"
     ],
