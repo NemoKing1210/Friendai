@@ -314,6 +314,75 @@ public class AnimalTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void tamesHorseAndSaddlesItForOwner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "horse-owner", 2, 2, 2, true);
+        net.minecraft.server.level.ServerPlayer owner = ownerOnline.player();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 2);
+        c.setOwner(owner.getUUID());
+        net.minecraft.world.entity.animal.equine.Horse horse = h.spawn(EntityTypes.HORSE, 5, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.SADDLE, 1));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new TameTask("horse", 1), "tame_animal");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("minecraft:horse"), "summary was " + result.summary);
+            h.assertTrue(result.summary.contains("saddled it"), "summary was " + result.summary);
+            h.assertTrue(horse.isTamed(), "horse not tamed");
+            h.assertTrue(horse.isSaddled(), "horse not saddled");
+            h.assertTrue(horse.getOwnerReference() != null, "no owner reference");
+            h.assertValueEqual(horse.getOwnerReference().getUUID(), owner.getUUID(), "owner");
+            h.assertValueEqual(c.inventory().countItem(Items.SADDLE), 0, "exactly one saddle consumed");
+            h.assertTrue(horse.getPassengers().isEmpty(), "the fake rider dismounts after taming");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void tameHorseSkipsOccupiedAndOthersHorses(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "horse-owner-skip", 2, 2, 2, true);
+        net.minecraft.server.level.ServerPlayer owner = ownerOnline.player();
+        net.minecraft.server.level.ServerPlayer other = GameTestSupport.mockPlayerAt(h, 5, 2, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 2);
+        c.setOwner(owner.getUUID());
+        c.inventory().addItem(new ItemStack(Items.SADDLE, 1));
+        net.minecraft.world.entity.animal.equine.Horse occupied = h.spawn(EntityTypes.HORSE, 5, 2, 4);
+        var rider = h.spawn(EntityTypes.SHEEP, 5, 2, 4);
+        rider.startRiding(occupied);
+        net.minecraft.world.entity.animal.equine.Horse otherOwned = h.spawn(EntityTypes.HORSE, 6, 2, 5);
+        otherOwned.setTamed(true);
+        otherOwned.setOwner(other);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new TameTask("horse", 1), "tame_animal");
+        runner.tick();
+        h.assertValueEqual(result.status, TaskStatus.FAILED, "status");
+        h.assertValueEqual(result.summary, "no untamed horse nearby", "summary");
+        h.assertFalse(occupied.isTamed(), "an occupied horse is not tamed");
+        h.assertValueEqual(
+                otherOwned.getOwnerReference().getUUID(), other.getUUID(), "another owner's horse is preserved");
+        h.assertValueEqual(c.inventory().countItem(Items.SADDLE), 1, "the saddle is untouched");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void tameHorseWithoutSaddleRefusesBeforeTaming(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        net.minecraft.world.entity.animal.equine.Horse horse = h.spawn(EntityTypes.HORSE, 5, 2, 4);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new TameTask("horse", 1), "tame_animal");
+        runner.tick();
+        h.assertValueEqual(result.status, TaskStatus.FAILED, "status");
+        h.assertValueEqual(result.summary, "I have no minecraft:saddle to ready a horse", "summary");
+        h.assertFalse(horse.isTamed(), "the horse was not tamed without a saddle");
+        h.succeed();
+    }
+
     @GameTest
     public void tameSkipsOthersPets(GameTestHelper h) {
         for (int x = 0; x < 16; x++) {

@@ -444,6 +444,8 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] "Go fishing" by a river: catches arrive, the rod wears out.
 - [ ] Honey from a hive with a campfire below; a hive without one is refused.
 
+- [ ] With a wild horse and one saddle carried, ask the companion to tame the horse for you: it approaches, tames the horse for you rather than itself, equips the saddle, and another owner's or occupied horse is left untouched.
+
 ## Fire
 
 - [ ] "Put that fire out": the companion walks over, pours a bucket, the fire goes out, the bucket comes back and no water is left behind.

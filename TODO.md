@@ -350,7 +350,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** A plain rocket has the intended flight duration directly from the carried ingredients and consumes each stack exactly once. A supported trim changes the expected component and preserves enchantment and wear. An incomplete selection gives a recipe-specific refusal.
 
-- [ ] **271. Tame and ready a horse for the owner.**
+- [x] **271. Tame and ready a horse for the owner.**
 
   **Problem and entry points.** `src/main/java/dev/friendai/features/animals/minecraft/task/TameTask.java:25` only tames wolves, cats and parrots. `src/main/java/dev/friendai/features/interaction/minecraft/task/MountTask.java:27` confirms attachment without establishing horse ownership or saddle readiness.
 

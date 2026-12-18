@@ -62,9 +62,9 @@ public final class AnimalTools implements FeatureToolContributor {
                 (c, a) -> new MilkTask(a.get("count").getAsInt(), milkFrom(a))));
         registry.registerTask(task(
                 "tame_animal",
-                "Tame a wolf, cat or parrot for the owner using the right food.",
+                "Tame a wolf, cat, parrot or horse for the owner. Wolves, cats and parrots take food; a horse is tamed by riding it, and a carried saddle is equipped when one is present.",
                 SchemaBuilder.object()
-                        .enumeration("target", "Which animal to tame", "wolf", "cat", "parrot")
+                        .enumeration("target", "Which animal to tame", "wolf", "cat", "parrot", "horse")
                         .integer("count", "How many to tame", 1, 4)
                         .required("target")
                         .build(),

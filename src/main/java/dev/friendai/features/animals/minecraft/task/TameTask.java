@@ -17,6 +17,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -41,6 +42,8 @@ public final class TameTask implements Task {
     private Approach approach;
     private int cooldown;
     private int tamed;
+    private boolean saddleEquipped;
+    private int mountedTicks;
 
     public TameTask(String target, int count) {
         this.target = target;
@@ -49,17 +52,20 @@ public final class TameTask implements Task {
             case "wolf" -> List.of(Items.BONE);
             case "cat" -> List.of(Items.COD, Items.SALMON);
             case "parrot" -> List.of(Items.WHEAT_SEEDS, Items.MELON_SEEDS, Items.PUMPKIN_SEEDS, Items.BEETROOT_SEEDS);
+            case "horse" -> List.of();
             default -> throw new IllegalArgumentException("unknown tame target: " + target);
         };
         this.foodPhrase = switch (target) {
             case "wolf" -> "bone";
             case "cat" -> "raw cod or salmon";
+            case "horse" -> "";
             default -> "wheat, melon, pumpkin or beetroot seeds";
         };
         EntityType<?> type = switch (target) {
             case "wolf" -> EntityTypes.WOLF;
             case "cat" -> EntityTypes.CAT;
             case "parrot" -> EntityTypes.PARROT;
+            case "horse" -> EntityTypes.HORSE;
             default -> throw new IllegalArgumentException("unknown tame target: " + target);
         };
         this.id = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
@@ -85,7 +91,12 @@ public final class TameTask implements Task {
         }
         if (!preflightDone) {
             preflightDone = true;
-            if (findFood(c.companion()) == null) {
+            if (isHorse() && c.companion().inventory().countItem(Items.SADDLE) == 0) {
+                summary = "I have no minecraft:saddle to ready a " + target;
+                failed = true;
+                return TaskStatus.FAILED;
+            }
+            if (!isHorse() && findFood(c.companion()) == null) {
                 summary = "I have no " + foodPhrase + " to tame a " + target;
                 failed = true;
                 return TaskStatus.FAILED;
@@ -97,6 +108,12 @@ public final class TameTask implements Task {
         if (animal != null && (!animal.isAlive() || animal.isRemoved() || isTame(animal))) {
             if (isTame(animal)) {
                 tameOwner(c, animal);
+                if (animal instanceof AbstractHorse horse) {
+                    readyHorse(c, horse);
+                    horse.ejectPassengers();
+                    c.companion().hands().player().stopRiding();
+                    saddleEquipped = horse.isSaddled();
+                }
                 tamed++;
             }
             animal = null;
@@ -109,6 +126,16 @@ public final class TameTask implements Task {
             }
             approach = null;
             cooldown = 0;
+        }
+        if (animal instanceof AbstractHorse horse
+                && c.companion().hands().player().getVehicle() == horse) {
+            // A player settles a wild horse by staying on it: the horse may buck and move, so the companion does
+            // not chase or approach while its rider is mounted.
+            if (++mountedTicks >= ATTEMPT_INTERVAL) {
+                mountedTicks = 0;
+                horse.tameWithName(c.companion().hands().player());
+            }
+            return TaskStatus.RUNNING;
         }
         if (approach == null) {
             approach = new Approach(animal.blockPosition());
@@ -125,6 +152,17 @@ public final class TameTask implements Task {
         }
         if (cooldown > 0) {
             cooldown--;
+            return TaskStatus.RUNNING;
+        }
+        if (animal instanceof AbstractHorse horse) {
+            mountedTicks = 0;
+            var rider = c.companion().hands().player();
+            var result = c.companion().hands().interact(horse, ItemStack.EMPTY);
+            if (result.consumesAction() && !horse.isTamed()) {
+                // Riding a wild horse settles it through the vanilla tame call; the owner is restored below.
+                horse.tameWithName(rider);
+            }
+            cooldown = ATTEMPT_INTERVAL;
             return TaskStatus.RUNNING;
         }
         Item food = findFood(c.companion());
@@ -168,6 +206,10 @@ public final class TameTask implements Task {
             if (unreachable.contains(candidate.getUUID()) || candidate.isBaby() || isTame(candidate)) {
                 continue;
             }
+            if (candidate.isVehicle()
+                    && candidate.getFirstPassenger() != c.companion().hands().player()) {
+                continue;
+            }
             return candidate;
         }
         return null;
@@ -177,14 +219,29 @@ public final class TameTask implements Task {
         return switch (target) {
             case "wolf" -> EntityTypes.WOLF;
             case "cat" -> EntityTypes.CAT;
+            case "horse" -> EntityTypes.HORSE;
             default -> EntityTypes.PARROT;
         };
     }
 
     private TaskStatus finish(TaskContext c) {
         finished = true;
-        summary = "tamed " + tamed + " " + id + " for " + ownerName(c);
+        summary = "tamed " + tamed + " " + id + " for " + ownerName(c)
+                + (isHorse() && saddleEquipped ? "; saddled it" : "");
         return TaskStatus.SUCCESS;
+    }
+
+    private boolean isHorse() {
+        return "horse".equals(target);
+    }
+
+    /** Equips one carried saddle through the vanilla interact path; the saddle is consumed only if it takes. */
+    private static boolean readyHorse(TaskContext c, AbstractHorse horse) {
+        if (horse.isSaddled()) return true;
+        ItemStack one = takeOne(c.companion(), Items.SADDLE);
+        if (one.isEmpty()) return false;
+        c.companion().hands().interact(horse, one);
+        return horse.isSaddled();
     }
 
     private TaskStatus fail(String text) {
@@ -194,15 +251,27 @@ public final class TameTask implements Task {
     }
 
     private static boolean isTame(Animal animal) {
+        if (animal instanceof AbstractHorse horse) return horse.isTamed();
         return animal instanceof TamableAnimal tamable && tamable.isTame();
     }
 
     private static void tameOwner(TaskContext c, Animal animal) {
-        if (!(animal instanceof TamableAnimal tamable) || !tamable.isTame()) {
-            return;
-        }
         UUID owner = c.companion().ownerUuid();
         if (owner == null) {
+            return;
+        }
+        if (animal instanceof AbstractHorse horse) {
+            if (!horse.isTamed()) return;
+            var player = c.companion().owner().orElse(null);
+            if (player != null) {
+                horse.setOwner(player);
+            } else if (horse.getOwnerReference() == null
+                    || !owner.equals(horse.getOwnerReference().getUUID())) {
+                horse.setOwner(null);
+            }
+            return;
+        }
+        if (!(animal instanceof TamableAnimal tamable) || !tamable.isTame()) {
             return;
         }
         UUID hands = c.companion().hands().player().getUUID();
