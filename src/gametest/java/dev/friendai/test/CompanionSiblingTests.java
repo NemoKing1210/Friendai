@@ -654,6 +654,28 @@ public class CompanionSiblingTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void twoFollowersClearAPassageWithoutBothWaiting(GameTestHelper h) {
+        int floor = 120;
+        Pair pair = twoCompanions(h, floor);
+        Vec3 firstAt = h.absoluteVec(new Vec3(4.5, floor + 1, 4.5));
+        Vec3 secondAt = h.absoluteVec(new Vec3(5.5, floor + 1, 4.5));
+        pair.first().teleportTo(firstAt.x, firstAt.y, firstAt.z);
+        pair.second().teleportTo(secondAt.x, secondAt.y, secondAt.z);
+        pair.first().executionCoordinator().start(new FollowTask(true), "follow");
+        pair.second().executionCoordinator().start(new FollowTask(true), "follow");
+        boolean[] cleared = {false};
+        h.succeedWhen(() -> {
+            pair.first().executionCoordinator().tick();
+            pair.second().executionCoordinator().tick();
+            if (Math.abs(pair.first().getZ() - firstAt.z) > 0.5
+                    || Math.abs(pair.second().getZ() - secondAt.z) > 0.5) {
+                cleared[0] = true;
+            }
+            h.assertTrue(cleared[0], "one follower should step aside so the pair can clear the passage");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void revokingTrustStopsEveryWorkersJob(GameTestHelper h) {
         Pair pair = twoCompanions(h, 80);

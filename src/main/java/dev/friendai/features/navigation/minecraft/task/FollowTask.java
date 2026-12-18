@@ -201,11 +201,12 @@ public final class FollowTask implements Task {
             var active = sibling.executionCoordinator().current().orElse(null);
             if (active == null) continue;
             String type = active.type();
-            if ("follow".equals(type) || "stay".equals(type)) continue;
+            if ("stay".equals(type)) continue;
+            boolean otherWorking = !"follow".equals(type);
             BlockPos at = sibling.blockPosition();
             Pos otherCell = new Pos(at.getX(), at.getY(), at.getZ());
             if (!SiblingYield.obstructs(selfCell, otherCell)) continue;
-            var other = new SiblingYield.Sibling(sibling.getUUID(), otherCell, true);
+            var other = new SiblingYield.Sibling(sibling.getUUID(), otherCell, otherWorking);
             if (SiblingYield.yields(self.getUUID(), false, other)) return other;
         }
         return null;
