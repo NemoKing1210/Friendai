@@ -764,6 +764,19 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aTrialChamberTaskRefusesWithoutASpawner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.combat.minecraft.task.CompleteTrialChamberTask(
+                h.absolutePos(new BlockPos(8, 2, 8)));
+        task.start(context);
+        h.assertTrue(task.tick(context) == TaskStatus.FAILED, "a missing spawner must refuse");
+        h.assertTrue(task.resultSummary().contains("trial spawner"), task.resultSummary());
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
