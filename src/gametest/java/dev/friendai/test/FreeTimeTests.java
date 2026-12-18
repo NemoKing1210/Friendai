@@ -2463,14 +2463,14 @@ public class FreeTimeTests {
     }
 
     /**
-     * The same wish with the planner off and a fixed template for its own words: the companion gathers wood, which
-     * answers what the owner said, instead of the general agenda's meal plan.
+     * A free-form wish is not guessed from its words when no planner answer exists: the shift ends with the honest
+     * refusal and queues no unrelated work.
      */
     @GameTest(
             structure = GameTestArenas.ARENA_16,
             environment = "friendai-gametest:free_time_planner_off",
             maxTicks = 600)
-    public void aWishTheCompanionCanCarryOutIsQueuedWithoutAPlanner(GameTestHelper h) {
+    public void aFreeFormWishWithoutAPlannerEndsWithAnHonestRefusal(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         MockOwner owner = mockOwner(h);
         drainSystemMessages(owner.channel());
@@ -2480,23 +2480,16 @@ public class FreeTimeTests {
         off.agent.plannerMode = "off";
         runtime.applyConfig(off);
         companion.inventory().addItem(new ItemStack(Items.IRON_AXE, 1));
-        // The planner-off path is synchronous: the wish's own template is queued before start returns.
+        // The planner-off path is synchronous: the wish is settled before start returns.
         var started = driver(h).start(companion, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "chop some wood");
-        long[] planId = {started.shift() == null ? 0 : started.shift().planId()};
-        h.assertTrue(planId[0] != 0, "the wish has a plan of its own: " + started);
-        var plan = companion
-                .executionCoordinator()
-                .queue()
-                .plan(planId[0])
-                .orElseThrow(() -> new IllegalStateException("the wish plan is in the queue: "
-                        + companion.executionCoordinator().queue().plans()));
-        h.assertTrue(plan.goal().contains("chop some wood"), "the plan carries the wish as its goal: " + plan.goal());
-        h.assertTrue(
-                plan.definition() != null
-                        && plan.definition().executableActions().stream()
-                                .anyMatch(step -> step.tool().equals("fell_tree")),
-                "the plan gathers wood, as the wish asked: " + plan.definition());
-        driver(h).stop(owner.player().getUUID(), "test over");
-        h.succeed();
+        h.assertTrue(started.shift() == null, "a free-form wish is not guessed into a plan: " + started);
+        h.assertValueEqual(companion.executionCoordinator().queue().planCount(), 0, "no guessed plan is queued");
+        h.succeedWhen(() -> {
+            List<Component> messages = drainSystemMessages(owner.channel());
+            h.assertTrue(
+                    messages.stream().anyMatch(line -> containsTranslation(line, "friendai.freetime.no_plan.wish")),
+                    "the wish ends with the refusal line: " + messages);
+            driver(h).stop(owner.player().getUUID(), "test over");
+        });
     }
 }

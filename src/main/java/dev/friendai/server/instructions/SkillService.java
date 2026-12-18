@@ -127,9 +127,7 @@ public final class SkillService implements AutoCloseable {
                     EnumSet.of(turn == TurnKind.PLAYER ? InstructionSkill.Kind.CHAT : InstructionSkill.Kind.EVENT);
             if (freeTime) kinds.add(InstructionSkill.Kind.FREE_TIME);
             if (planning) kinds.add(InstructionSkill.Kind.PLANNING);
-            if (taskId.contains("build") || taskId.contains("place")) kinds.add(InstructionSkill.Kind.BUILDING);
-            if (combat || taskId.contains("attack") || taskId.contains("combat"))
-                kinds.add(InstructionSkill.Kind.COMBAT);
+            if (combat) kinds.add(InstructionSkill.Kind.COMBAT);
             boolean owns = caller != null && caller.access() == AccessLevel.OWNER && owner.equals(caller.uuid());
             CompanionProfile stored = owns ? profiles.profile(owner) : CompanionProfile.EMPTY;
             OwnerProfile profile = stored.ownerProfile();

@@ -86,7 +86,7 @@ class SkillSelectorTest {
         var builtins = BuiltinSkills.load(getClass().getClassLoader());
         var context = context(AccessLevel.OWNER, "Сделай мне и себе каменные инструменты");
         // The shipped budgets: agent.promptBudget 24,000 and skills.promptBudget 4,096.
-        var selected = SkillSelector.select(builtins, context, Set.of(), 24000, 4096);
+        var selected = SkillSelector.select(builtins, context, Set.of("builtin:smart-planning"), 24000, 4096);
         assertTrue(
                 selected.skills().stream().anyMatch(s -> s.id().equals("builtin:smart-planning")),
                 selected.skills().stream().map(InstructionSkill::id).toList().toString());
@@ -100,7 +100,11 @@ class SkillSelectorTest {
     void smartPlanningTeachesBatchedMaterialsAndStrictOwnerDeliveryInsideTheSkillSlice() {
         var builtins = BuiltinSkills.load(getClass().getClassLoader());
         var selected = SkillSelector.select(
-                builtins, context(AccessLevel.OWNER, "Сделай мне каменный набор инструментов"), Set.of(), 24000, 4096);
+                builtins,
+                context(AccessLevel.OWNER, "Сделай мне каменный набор инструментов"),
+                Set.of("builtin:smart-planning"),
+                24000,
+                4096);
         var planning = selected.skills().stream()
                 .filter(s -> s.id().equals("builtin:smart-planning"))
                 .findFirst()
@@ -214,30 +218,27 @@ class SkillSelectorTest {
     }
 
     @Test
-    void eachCataloguedProcedureIsSelectedByItsOwnTrigger() {
+    void wordsNeverSelectAProcedureButAnExplicitIdOrDeclaredKindDoes() {
         var all = BuiltinSkills.load(getClass().getClassLoader());
-        Map<String, String> triggers = Map.ofEntries(
-                Map.entry("builtin:planning-recovery", "that failed again"),
-                Map.entry("builtin:navigation-and-terrain", "find a route to the hill"),
-                Map.entry("builtin:mining-and-drops", "mine_block on that ore"),
-                Map.entry("builtin:self-care", "I am hungry"),
-                Map.entry("builtin:exploration", "go explore the valley"),
-                Map.entry("builtin:combat-tactics", "a mob is near"),
-                Map.entry("builtin:storage-and-crafting", "put it in the chest"),
-                Map.entry("builtin:social-and-privacy", "keep this privacy"),
-                Map.entry("builtin:mistake-repair", "that was a mistake"));
-        for (var entry : triggers.entrySet()) {
-            var selected = SkillSelector.select(
-                    all, context(AccessLevel.OWNER, entry.getValue(), Set.of()), Set.of(), 24000, 4096);
-            assertTrue(
-                    selected.skills().stream().anyMatch(s -> s.id().equals(entry.getKey())),
-                    entry.getKey() + " was not selected by its trigger in " + ids(selected));
-            var unrelated =
-                    SkillSelector.select(all, context(AccessLevel.OWNER, "hello", Set.of()), Set.of(), 24000, 4096);
-            assertTrue(
-                    unrelated.skills().stream().noneMatch(s -> s.id().equals(entry.getKey())),
-                    entry.getKey() + " reached an unrelated turn: " + ids(unrelated));
-        }
+        var phrase = SkillSelector.select(
+                all,
+                context(AccessLevel.OWNER, "that failed again, mine_block on that ore and keep this privacy", Set.of()),
+                Set.of(),
+                24000,
+                4096);
+        assertTrue(
+                phrase.skills().stream()
+                        .noneMatch(s -> s.source() == InstructionSkill.Source.BUILTIN
+                                && !s.id().equals("builtin:verification")),
+                "trigger words must not select guidance: " + ids(phrase));
+        var explicit = SkillSelector.select(
+                all, context(AccessLevel.OWNER, "hello", Set.of()), Set.of("builtin:mining-and-drops"), 24000, 4096);
+        assertTrue(
+                ids(explicit).contains("builtin:mining-and-drops"),
+                ids(explicit).toString());
+        var combat = SkillSelector.select(
+                all, context(AccessLevel.OWNER, "hello", Set.of(InstructionSkill.Kind.COMBAT)), Set.of(), 24000, 4096);
+        assertTrue(ids(combat).contains("builtin:combat-tactics"), ids(combat).toString());
     }
 
     @Test
@@ -258,29 +259,42 @@ class SkillSelectorTest {
     @Test
     void theWholeCatalogueFitsEveryTurnKindInsideTheShippedSlice() {
         var all = BuiltinSkills.load(getClass().getClassLoader());
-        record Case(String name, Set<InstructionSkill.Kind> kinds, String message, Set<String> expected) {}
+        record Case(
+                String name,
+                Set<InstructionSkill.Kind> kinds,
+                String message,
+                Set<String> explicit,
+                Set<String> expected) {}
         var cases = List.of(
-                new Case("planning", Set.of(InstructionSkill.Kind.PLANNING), "", Set.of("builtin:smart-planning")),
+                new Case(
+                        "planning",
+                        Set.of(InstructionSkill.Kind.PLANNING),
+                        "",
+                        Set.of(),
+                        Set.of("builtin:smart-planning")),
                 new Case(
                         "free time",
                         Set.of(InstructionSkill.Kind.FREE_TIME, InstructionSkill.Kind.PLANNING),
                         "",
+                        Set.of(),
                         Set.of("builtin:autonomy")),
-                new Case("chat", Set.of(InstructionSkill.Kind.CHAT), "", Set.of("builtin:memory-discipline")),
+                new Case("chat", Set.of(InstructionSkill.Kind.CHAT), "", Set.of(), Set.of("builtin:memory-discipline")),
                 new Case(
                         "combat",
                         Set.of(InstructionSkill.Kind.COMBAT),
                         "",
+                        Set.of(),
                         Set.of("builtin:survival", "builtin:combat-tactics")),
                 new Case(
                         "outcome",
                         Set.of(InstructionSkill.Kind.EVENT),
                         "completed work outcome: SHIFT_FAILURE: no plan. If a reusable procedure was learned,"
                                 + " manage_skill may save it.",
+                        Set.of("builtin:skill-authoring"),
                         Set.of("builtin:skill-authoring", "builtin:memory-discipline")));
         for (var turn : cases) {
             var selected = SkillSelector.select(
-                    all, context(AccessLevel.OWNER, turn.message(), turn.kinds()), Set.of(), 24000, 4096);
+                    all, context(AccessLevel.OWNER, turn.message(), turn.kinds()), turn.explicit(), 24000, 4096);
             var selectedIds = ids(selected);
             assertTrue(
                     selectedIds.contains("builtin:verification"), turn.name() + " lost verification: " + selectedIds);
@@ -289,7 +303,7 @@ class SkillSelectorTest {
                     turn.name() + " misses " + turn.expected() + " in " + selectedIds);
             assertTrue(selected.renderedChars() <= 4096, turn.name() + " chars " + selected.renderedChars());
             var tight = SkillSelector.select(
-                    all, context(AccessLevel.OWNER, turn.message(), turn.kinds()), Set.of(), 24000, 2400);
+                    all, context(AccessLevel.OWNER, turn.message(), turn.kinds()), turn.explicit(), 24000, 2400);
             assertTrue(tight.renderedChars() <= 2400, turn.name() + " tight chars " + tight.renderedChars());
             assertTrue(
                     tight.skills().stream().anyMatch(s -> s.id().equals("builtin:verification")),
@@ -309,7 +323,7 @@ class SkillSelectorTest {
                         AccessLevel.OWNER,
                         "[event] plan #2 needs a decision at job #2 (obtain_item): stuck at mine 1 spruce_log",
                         Set.of(InstructionSkill.Kind.EVENT)),
-                Set.of(),
+                Set.of("builtin:planning-recovery"),
                 24000,
                 2400);
         var recoveryIds = ids(recovery);
@@ -335,7 +349,7 @@ class SkillSelectorTest {
                         AccessLevel.OWNER,
                         "reach the portal\nstage: light the portal\nproblem: failed: the flint and steel is missing",
                         Set.of(InstructionSkill.Kind.PLANNING)),
-                Set.of(),
+                Set.of("builtin:planning-recovery"),
                 24000,
                 4096);
         var planningIds = ids(selected);

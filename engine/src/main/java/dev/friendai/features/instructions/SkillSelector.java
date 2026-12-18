@@ -28,8 +28,8 @@ public final class SkillSelector {
         if (explicit.contains(s.id())) return 0;
         if (s.alwaysOn()) return 1;
         if (s.id().equals("builtin:first-contact") && c.profileIncomplete()) return 2;
-        String text = normalize(c.message() + " " + c.taskId());
-        if (s.triggers().stream().anyMatch(t -> text.contains(normalize(t)))) return 2;
+        // Instruction eligibility comes from declared turn/task context or an explicit id, never from a word inside
+        // the owner's message: a translation, paraphrase or accidental substring cannot choose guidance.
         return s.turnKinds().stream().anyMatch(c.kinds()::contains) ? 3 : 4;
     }
 

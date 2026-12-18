@@ -17,6 +17,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
+- Instruction guidance is now selected only from declared turn context or an explicit skill choice, never from trigger words in a message; a free-form wish with no planner answer now ends with an honest refusal instead of guessing a template from its wording.
 - When the owner revises a partly delivered request or switches the material, the companion now credits only what was actually handed over for that exact item and keeps the outstanding count rather than repeating accepted deliveries.
 - An objective whose completion is a one-time expedition result, such as an activated portal or a defeated dragon, is now kept as durable typed evidence and recognized again after a reload without repeating the effect.
 - Showing or approving a plan and opening a trading budget now need an explicit owner action: chat or voice words can no longer approve a plan or authorise spending. The owner approves a shown plan with `/friendai plan approve <id>` and confirms trades through the typed trading menu.

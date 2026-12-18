@@ -996,16 +996,11 @@ public final class FreeTimeDriver {
      * different request; the owner hears why instead of watching unrelated work.
      */
     private Optional<List<ReflexStep>> wishPlan(Shift shift, AutonomyFacts f) {
-        if (shift == null || shift.goal() == null || shift.goal().isBlank()) return Optional.empty();
-        Map<String, ToolGroup> groups = new LinkedHashMap<>();
-        taskTools.forEach(
-                (name, definition) -> groups.put(name, definition.catalogMeta().group()));
-        return WishPlans.plan(
-                WishPlans.groupsWanted(shift.goal()),
-                f,
-                config.get().autonomy.toSettings(),
-                ProgressionLadder.evaluate(f),
-                groups);
+        // A free-form wish is interpreted by the model through the planner. Guessing a template from words here
+        // made a paraphrase pick work the owner never asked for; when no planner answer exists, the shift ends
+        // with the honest refusal instead. Deterministic offline activities stay available through the structured
+        // director choice.
+        return Optional.empty();
     }
 
     /** The line the owner hears when their own wish could not be turned into a plan at all. */
