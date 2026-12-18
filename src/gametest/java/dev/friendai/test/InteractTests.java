@@ -848,6 +848,30 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aChangedVaultFailsBeforeUsingTheKey(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos vault = new BlockPos(8, 2, 8);
+        h.setBlock(vault, Blocks.VAULT);
+        GameTestSupport.onlinePlayer(h, "vault-change-owner", 6, 2, 8, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 8, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.TRIAL_KEY, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.OpenVaultTask(h.absolutePos(vault));
+        task.start(context);
+        h.setBlock(vault, Blocks.AIR);
+        h.assertTrue(task.tick(context) == TaskStatus.FAILED, "changed vault must fail");
+        h.assertTrue(task.resultSummary().contains("no vault"), task.resultSummary());
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(
+                        c.inventory(),
+                        dev.friendai.task.inventory.ItemMatcher.parse("minecraft:trial_key")
+                                .orElseThrow()),
+                1,
+                "a changed vault consumes no key");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
