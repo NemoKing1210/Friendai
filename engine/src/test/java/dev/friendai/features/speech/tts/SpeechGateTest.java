@@ -22,6 +22,14 @@ class SpeechGateTest {
     }
 
     @Test
+    void aCrewLineAddressedToTheOwnerIsNotSpokenForAnotherNearbyPlayer() {
+        UUID owner = UUID.randomUUID();
+        UUID nearbyPlayer = UUID.randomUUID();
+        assertTrue(SpeechGate.shouldSpeak(owner, owner, false, false));
+        assertFalse(SpeechGate.shouldSpeak(owner, nearbyPlayer, false, false));
+    }
+
+    @Test
     void staysSilentWhileRecording() {
         assertFalse(SpeechGate.shouldSpeak(SELF, SELF, true, true));
     }

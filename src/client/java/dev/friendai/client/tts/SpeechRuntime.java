@@ -319,13 +319,11 @@ public final class SpeechRuntime {
      * spoken. A missing translation is skipped instead of reading the key aloud.
      */
     public static void onCompanionTextSpeech(ClientSessionId expectedSession, CompanionTextSpeechView payload) {
-        String text;
-        try {
-            text = Components.of(payload.message()).getString();
-        } catch (RuntimeException missing) {
-            return;
-        }
-        if (text == null || text.isBlank() || text.equals(payload.message().key())) {
+        String text = dev.friendai.features.speech.tts.LocalizedSpeech.resolve(
+                        payload.message(),
+                        key -> net.minecraft.locale.Language.getInstance().getOrDefault(key, ""))
+                .orElse(null);
+        if (text == null) {
             return;
         }
         speak(

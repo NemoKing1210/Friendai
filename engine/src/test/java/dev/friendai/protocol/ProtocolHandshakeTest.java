@@ -50,6 +50,27 @@ final class ProtocolHandshakeTest {
     }
 
     @Test
+    void localizedSpeechIsEnabledOnlyWhenBothPeersNegotiateIt() {
+        ProtocolCapabilities both = ProtocolCapabilities.friendai()
+                .negotiatedWith(ProtocolCapabilities.of("friendai:speech", ProtocolCapabilities.SPEECH_LOCALIZED));
+        assertTrue(both.supports(ProtocolCapabilities.SPEECH_LOCALIZED));
+
+        ProtocolServerSession session = ProtocolServerSession.start(0, ProtocolCapabilities.friendai(), true, true);
+        session.accept(new ProtocolAccept(1, ProtocolCapabilities.of("friendai:speech")), 0);
+        assertTrue(session.allowsFamily(ProtocolFamily.SPEECH));
+        assertFalse(
+                session.supports(ProtocolCapabilities.SPEECH_LOCALIZED),
+                "an older client gets only the plain speech copy, never operation 131");
+
+        ProtocolServerSession localized = ProtocolServerSession.start(0, ProtocolCapabilities.friendai(), true, true);
+        localized.accept(
+                new ProtocolAccept(
+                        1, ProtocolCapabilities.of("friendai:speech", ProtocolCapabilities.SPEECH_LOCALIZED)),
+                0);
+        assertTrue(localized.supports(ProtocolCapabilities.SPEECH_LOCALIZED));
+    }
+
+    @Test
     void rejectsInvalidCapabilityNamesDuplicatesAndOversizedLists() {
         assertThrows(
                 IllegalArgumentException.class, () -> ProtocolCapabilities.of("friendai:control", "friendai:control"));
