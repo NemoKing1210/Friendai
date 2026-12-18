@@ -17,6 +17,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
+- The companion can now make player-style melee attacks through its fake-player hands, so vanilla Player-only damage rules such as the dragon hurt filter are satisfied when the companion fights such a target.
 - Order admission now falls back to the typed item, site and dimension criteria the model recorded when the owner line is outside the English word lists, so translated and paraphrased orders receive the same quantity, material and location checks.
 - Owner-level settings now apply to every loaded companion of the owner: toggling Companion outline or creative mode updates all siblings, and creative mode can be changed while any sibling is selected.
 - Coordinates in companion replies are no longer filtered by English or Russian question phrases: the model decides when a reply needs them, so translated and paraphrased location questions work the same way.

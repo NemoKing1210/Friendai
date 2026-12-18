@@ -194,6 +194,21 @@ public final class CompanionHands {
     }
 
     /**
+     * One real player-style attack from the companion's position and reach. The fake player, not the mob, is the
+     * attacking Player entity, so vanilla damage rules such as the dragon's Player-only hurt filter apply exactly
+     * as they do for an owner standing in the same place.
+     */
+    public boolean attack(Entity target) {
+        if (target == null || target.level() != companion.level() || !target.isAlive()) return false;
+        Vec3 center = target.getBoundingBox().getCenter();
+        if (companion.getEyePosition().distanceTo(center) > 4.5) return false;
+        FakePlayer hands = handsPlayer();
+        sync(hands, center);
+        hands.attack(target);
+        return true;
+    }
+
+    /**
      * Right-clicks in the air with the stack in the fake player's hand and aims at {@code aim} — how a player places
      * water, drinks milk or throws a potion. Whatever is left in the fake player's hands comes back to the
      * companion, so a refused use never loses the item.

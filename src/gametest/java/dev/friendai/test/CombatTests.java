@@ -1264,6 +1264,17 @@ public class CombatTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void companionHandsDamageTheRealDragonAsAPlayer(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        var dragon = h.spawn(EntityTypes.ENDER_DRAGON, 3, 2, 2);
+        float before = dragon.getHealth();
+        h.assertTrue(c.hands().attack(dragon), "the dragon is within melee reach");
+        h.assertTrue(dragon.getHealth() < before, "the Player-owned attack damaged the dragon: " + dragon.getHealth());
+        h.succeed();
+    }
+
     /** A one-block glass cell with a head-height window: visible, but the mob cannot walk out. */
     private static void glassPen(GameTestHelper h, int cx, int cz) {
         for (int x = cx - 1; x <= cx + 1; x++) {
