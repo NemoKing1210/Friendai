@@ -1281,4 +1281,17 @@ public sealed interface Guard
         j.add("conditions", rows);
         return j;
     }
+    /** Whether this guard or any nested condition needs the owner's presence in the world. */
+    static boolean needsOwnerPresence(Guard guard) {
+        if (guard == null) return false;
+        return switch (guard) {
+            case OwnerWithin ignored -> true;
+            case OwnerOnline ignored -> true;
+            case OwnerOffline ignored -> true;
+            case AllOf group -> group.conditions().stream().anyMatch(Guard::needsOwnerPresence);
+            case AnyOf group -> group.conditions().stream().anyMatch(Guard::needsOwnerPresence);
+            case Not negated -> needsOwnerPresence(negated.condition());
+            default -> false;
+        };
+    }
 }

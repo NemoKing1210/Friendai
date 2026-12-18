@@ -556,6 +556,54 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
      * away, the owner's stop, the server-wide switch, and finally a temporary hold such as combat. Empty while work
      * may run.
      */
+    /**
+     * Whether any live queued work explicitly waits for the owner's presence (same world and within reach). Such a
+     * plan keeps its own independent earlier steps running while the owner is away; the guarded steps hold on their
+     * own instead of suspending the whole runner.
+     */
+    public boolean hasOwnerGuardedWork() {
+        var queue = queue();
+        for (Job job : queue.jobs()) {
+            if (!JobQueue.terminal(job)
+                    && job.guards().stream().anyMatch(dev.friendai.execution.queue.Guard::needsOwnerPresence)) {
+                return true;
+            }
+        }
+        for (PlanRecord plan : queue.plans()) {
+            if (plan.definition() != null && hasOwnerGuard(plan.definition().nodes())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasOwnerGuard(List<PlanNode> nodes) {
+        for (PlanNode node : nodes) {
+            switch (node) {
+                case PlanNode.Action action -> {
+                    if (action.step().guards().stream()
+                            .anyMatch(dev.friendai.execution.queue.Guard::needsOwnerPresence)) {
+                        return true;
+                    }
+                }
+                case PlanNode.Conditional branch -> {
+                    if (dev.friendai.execution.queue.Guard.needsOwnerPresence(branch.condition())
+                            || hasOwnerGuard(branch.thenNodes())
+                            || hasOwnerGuard(branch.elseNodes())) {
+                        return true;
+                    }
+                }
+                case PlanNode.Repeat repeat -> {
+                    if (dev.friendai.execution.queue.Guard.needsOwnerPresence(repeat.until())
+                            || hasOwnerGuard(repeat.body())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     public String holdReason() {
         if (manualPause) return "manual_pause";
         if (companion.owner().isEmpty()) return "owner_away";

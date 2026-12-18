@@ -941,7 +941,15 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         // The collected facts and the session itself stay: the session's task-event sink is what routes an
         // offline free-time result to the driver, and a goal's evidence must survive a logout.
         goalOutcomes.forget(owner);
-        suspendEvery(owner);
+        boolean allowOffline = config != null && config.autonomy.whileOffline;
+        for (CompanionEntity companion : CompanionManager.get(server).loadedForOwner(owner)) {
+            if (allowOffline && companion.executionCoordinator().hasOwnerGuardedWork()) {
+                // Independent steps may finish; steps guarded by owner presence wait for the meeting on their own.
+                continue;
+            }
+            if (companion.creativeMode()) companion.executionCoordinator().cancelForCapabilityChange();
+            companion.executionCoordinator().suspend();
+        }
     }
 
     /** The owner came back to a still-loaded companion. */

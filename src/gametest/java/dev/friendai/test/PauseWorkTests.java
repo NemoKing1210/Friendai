@@ -19,6 +19,7 @@ import dev.friendai.features.interaction.minecraft.task.WaitTask;
 import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.server.execution.ExecutionCoordinator;
+import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -207,6 +208,98 @@ public class PauseWorkTests {
                     now.distanceTo(target) <= 2.0,
                     "a resumed companion did not finish walking: " + now + " vs " + target);
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void ownerGuardedStepWaitsWhileIndependentStepFinishes(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "presence-owner", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        var coordinator = companion.executionCoordinator();
+        coordinator.resume();
+        int[] handover = {0};
+        var added = coordinator
+                .queue()
+                .addPlan(
+                        "gather then hand over",
+                        List.of(
+                                new QueuedStep(
+                                        "gather",
+                                        new JsonObject(),
+                                        null,
+                                        List.of(),
+                                        GuardAction.WAIT,
+                                        FailurePolicy.ASK,
+                                        1,
+                                        List.of()),
+                                new QueuedStep(
+                                        "handover",
+                                        new JsonObject(),
+                                        null,
+                                        List.of(new dev.friendai.execution.queue.Guard.OwnerWithin(8)),
+                                        GuardAction.WAIT,
+                                        FailurePolicy.ASK,
+                                        1,
+                                        List.of(1))),
+                        PlanOptions.DEFAULT);
+        var jobs = coordinator.queue().jobsOfPlan(added.planId());
+        coordinator.registerFactory(jobs.get(0).id(), context -> new WaitTask(10));
+        coordinator.registerFactory(jobs.get(1).id(), context -> finishingTask("handover", handover));
+        coordinator.wakeQueue();
+        for (int i = 0; i < 2; i++) coordinator.tick();
+        Vec3 far = h.absoluteVec(new Vec3(14.5, 2, 14.5));
+        owner.teleportTo(far.x, far.y, far.z);
+        runtime.sessions().onOwnerLeft(owner.getUUID());
+        h.assertFalse(
+                coordinator.suspended(),
+                "an owner-guarded plan keeps its independent step running while the owner is away");
+        for (int i = 0; i < 40; i++) coordinator.tick();
+        h.assertValueEqual(handover[0], 0, "the owner-guarded handover waits until the owner is within reach");
+        h.assertTrue(coordinator.queue().plan(added.planId()).isPresent(), "the plan still holds the handover");
+        Vec3 near = h.absoluteVec(new Vec3(2.5, 2, 2.5));
+        owner.teleportTo(near.x, near.y, near.z);
+        runtime.sessions().onOwnerJoined(owner.getUUID());
+        coordinator.wakeQueue();
+        for (int i = 0; i < 20 && handover[0] == 0; i++) coordinator.tick();
+        h.assertTrue(handover[0] > 0, "the handover runs once the owner is back within reach");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void ownerGuardedStepStillSuspendsWhenOfflineWorkIsDisabled(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "presence-owner-off", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var config = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        config.autonomy.whileOffline = false;
+        runtime.applyConfig(config);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        var coordinator = companion.executionCoordinator();
+        coordinator.resume();
+        var added = coordinator
+                .queue()
+                .addPlan(
+                        "guarded",
+                        List.of(new QueuedStep(
+                                "handover",
+                                new JsonObject(),
+                                null,
+                                List.of(new dev.friendai.execution.queue.Guard.OwnerWithin(8)),
+                                GuardAction.WAIT,
+                                FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        PlanOptions.DEFAULT);
+        long job = coordinator.queue().jobsOfPlan(added.planId()).getFirst().id();
+        coordinator.registerFactory(job, context -> finishingTask("handover", new int[1]));
+        runtime.sessions().onOwnerLeft(owner.getUUID());
+        h.assertTrue(coordinator.suspended(), "offline work disabled still suspends owner work");
+        h.succeed();
     }
 
     @GameTest(maxTicks = 40)

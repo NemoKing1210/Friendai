@@ -614,7 +614,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** With two nearby chests, a body-language GameTest verifies that the companion points at the selected one. For an entrance outside the player's view, the companion can offer to guide the player to a verified approach. A replaced or missing target produces no misleading gesture, and chat and voice variants require no fixed phrasing.
 
-- [ ] **300. Separate work the companion can finish alone from steps that need the owner.**
+- [x] **300. Separate work the companion can finish alone from steps that need the owner.**
 
   **Problem and files.** `src/main/java/dev/friendai/server/agent/CompanionSessions.java` controls join and leave behavior, and `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java` activates queued work. `engine/src/main/java/dev/friendai/execution/queue/QueueHold.java` carries hold conditions. The owner can step away while a job contains both independent work and steps that require a meeting or joint travel.
 
