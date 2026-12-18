@@ -566,7 +566,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** The indicated chest alone is affected, an unresolved reference causes no transfer, a late result cannot undo the owner's correction and the final inventory matches the amended order. A factual follow-up is grounded in those observations without requiring any particular phrasing.
 
-- [ ] **294. Remember which owner agreements still apply.**
+- [x] **294. Remember which owner agreements still apply.**
 
   **Problem and files.** `engine/src/main/java/dev/friendai/features/memory/MemoryBook.java` holds owner memory. `src/main/java/dev/friendai/features/memory/minecraft/tool/MemoryTools.java` exposes memory operations, and `engine/src/main/java/dev/friendai/features/memory/retrieval/MemoryRetriever.java` selects context. The companion needs to distinguish a one-off instruction, a temporary exception, an ongoing preference and the owner's later withdrawal of that preference.
 

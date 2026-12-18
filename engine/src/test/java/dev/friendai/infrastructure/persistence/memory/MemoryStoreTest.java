@@ -218,4 +218,41 @@ class MemoryStoreTest {
         bad.close();
         assertTrue(bad.status(A).dirty());
     }
+
+    @Test
+    void standingAgreementSurvivesReloadAndWithdrawalStaysWithdrawn() {
+        MemoryStore store = new MemoryStore(dir, () -> 0);
+        MemoryBook book = store.book(A);
+        Fact agreement = book.addFact(
+                Subject.player(A),
+                Category.PROMISE,
+                "Set aside half the iron until I say otherwise",
+                A,
+                "Alice",
+                0,
+                MemoryLimits.DEFAULTS);
+        book.addFact(
+                Subject.WORLD,
+                Category.NOTE,
+                "This job may use the reserved half of the iron",
+                A,
+                "Alice",
+                0,
+                MemoryLimits.DEFAULTS);
+        store.flushAll();
+        store.close();
+
+        MemoryStore reloaded = new MemoryStore(dir, () -> 0);
+        assertTrue(reloaded.book(A).facts(Subject.player(A)).stream()
+                .anyMatch(fact ->
+                        fact.category() == Category.PROMISE && fact.text().contains("half the iron")));
+        assertTrue(reloaded.book(A).removeFact(agreement.id()));
+        reloaded.flushAll();
+        reloaded.close();
+
+        MemoryStore afterWithdrawal = new MemoryStore(dir, () -> 0);
+        assertFalse(afterWithdrawal.book(A).allFacts().stream().anyMatch(fact -> fact.category() == Category.PROMISE));
+        assertTrue(afterWithdrawal.book(A).allFacts().stream().anyMatch(fact -> fact.category() == Category.NOTE));
+        afterWithdrawal.close();
+    }
 }
