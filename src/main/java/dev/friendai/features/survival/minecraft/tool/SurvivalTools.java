@@ -91,7 +91,9 @@ public final class SurvivalTools implements FeatureToolContributor {
                         (c, a) -> new RecoverDropsTask(),
                         true,
                         metadata("recover_drops"))
-                // The walk back is a movement task; it re-finds the live drops before collecting them.
+                // The walk back re-finds the live drops before collecting them; after a portal crossing the new
+                // body restores the same errand and continues from the live death record.
+                .withCheckpoint("recover_drops", (state, context) -> Optional.of(new RecoverDropsTask()))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registerInstant(
                 registry,

@@ -2,7 +2,9 @@ package dev.friendai.features.survival.minecraft.task;
 
 import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask;
 import dev.friendai.features.survival.DeathRecord;
+import dev.friendai.foundation.places.PortalRoutePolicy;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -58,6 +60,7 @@ public final class RecoverDropsTask implements Task {
     private int expectedStacks;
     private @Nullable DropCollector collector;
     private @Nullable Approach journey;
+    private @Nullable Task travel;
     private boolean arrived;
     private boolean failed;
     private long startedAt;
@@ -89,10 +92,6 @@ public final class RecoverDropsTask implements Task {
             return;
         }
         DeathRecord death = open.get();
-        if (!death.dimension().equals(c.level().dimension().identifier().getPath())) {
-            abandon(c, "my things are still in " + death.dimension() + ", and I am not there");
-            return;
-        }
         if (death.drops().unrecoverable()) {
             abandon(c, "my things burnt or fell where I cannot reach them");
             return;
@@ -113,6 +112,16 @@ public final class RecoverDropsTask implements Task {
             abandon(c, "the place I died is on fire or full of lava");
             return;
         }
+        String here = c.level().dimension().identifier().getPath();
+        if (!death.dimension().equals(here)) {
+            if (PortalRoutePolicy.routeKind(here, death.dimension()).isEmpty()) {
+                abandon(c, "I can't reach my things in " + death.dimension() + " from " + here + " through a portal");
+                return;
+            }
+            travel = new TravelThroughPortalTask(death.dimension(), true);
+            travel.start(c);
+            return;
+        }
         double away = companion.position().distanceTo(Vec3.atCenterOf(target));
         if (away > MAX_REACH) {
             abandon(c, "where I died is too far to walk from here");
@@ -124,6 +133,18 @@ public final class RecoverDropsTask implements Task {
     public TaskStatus tick(TaskContext c) {
         if (failed) {
             return TaskStatus.FAILED;
+        }
+        if (travel != null) {
+            TaskStatus status = travel.tick(c);
+            if (status == TaskStatus.RUNNING) return TaskStatus.RUNNING;
+            String reason = travel.resultSummary();
+            travel = null;
+            if (status == TaskStatus.FAILED) {
+                abandon(
+                        c,
+                        reason == null || reason.isBlank() ? "I can't reach the dimension my things are in" : reason);
+                return TaskStatus.FAILED;
+            }
         }
         if (target == null || owner == null) {
             summary = "no drops to recover";
@@ -187,12 +208,21 @@ public final class RecoverDropsTask implements Task {
 
     @Override
     public void stop(TaskContext c) {
+        if (travel != null) {
+            travel.stop(c);
+            travel = null;
+        }
         if (journey != null) {
             journey.stop(c);
         }
         if (collector != null) {
             collector.stop(c);
         }
+    }
+
+    @Override
+    public String saveData() {
+        return target == null || owner == null || failed ? null : "recover";
     }
 
     @Override

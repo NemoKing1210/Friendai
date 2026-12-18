@@ -25,6 +25,7 @@ import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.features.survival.minecraft.task.RecoverDropsTask;
 import dev.friendai.infrastructure.config.ServerConfig;
@@ -37,6 +38,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -163,6 +165,135 @@ public class RecoveryTests {
                             + ", drop alive " + drop.isAlive() + " at " + drop.blockPosition() + ", open "
                             + store.openDrops(owner.getUUID()).isPresent());
             h.assertTrue(store.openDrops(owner.getUUID()).isEmpty(), "a finished recovery clears the record");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 4000)
+    public void recoversAcrossDimensionsThroughThePairedPortal(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "recovery-crossing", 2, 2, 2, true)
+                .player();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 10);
+        UUID ownerId = owner.getUUID();
+        c.setOwner(ownerId);
+        c.inventory().addItem(new ItemStack(Items.OBSIDIAN, 10));
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 16));
+        c.inventory().addItem(new ItemStack(Items.FLINT_AND_STEEL, 1));
+        TaskStatus[] outbound = {null};
+        ExecutionCoordinator outboundRunner = new ExecutionCoordinator(c, () -> 1800, () -> false);
+        outboundRunner.setEventSink(new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String toolName, TaskStatus status, String text) {
+                outbound[0] = status;
+            }
+
+            @Override
+            public void onCancelled(int id, String toolName, String reason) {
+                outbound[0] = TaskStatus.FAILED;
+            }
+        });
+        outboundRunner.start(new TravelThroughPortalTask("the_nether"), "travel_through_portal");
+        boolean[] started = {false};
+        h.succeedWhen(() -> {
+            if (!started[0]) {
+                if (outbound[0] == null) {
+                    outboundRunner.tick();
+                    return;
+                }
+                h.assertTrue(outbound[0] == TaskStatus.SUCCESS, "outbound crossing: " + outbound[0]);
+                CompanionEntity arrived = CompanionManager.get(h.getLevel().getServer())
+                        .find(ownerId)
+                        .orElseThrow();
+                h.assertTrue(
+                        arrived.level().dimension().identifier().toString().equals("minecraft:the_nether"),
+                        "companion reached " + arrived.level().dimension().identifier());
+                BlockPos site = h.absolutePos(new BlockPos(10, 2, 10));
+                ItemEntity drop = new ItemEntity(
+                        h.getLevel(),
+                        site.getX() + 0.5,
+                        site.getY() + 0.5,
+                        site.getZ() + 0.5,
+                        new ItemStack(Items.DIAMOND, 2));
+                h.getLevel().addFreshEntity(drop);
+                CompanionCarryData.get(h.getLevel().getServer())
+                        .record(
+                                ownerId,
+                                new net.minecraft.nbt.CompoundTag(),
+                                new DeathRecord(
+                                        "overworld",
+                                        site.getX(),
+                                        site.getY(),
+                                        site.getZ(),
+                                        "test",
+                                        "test",
+                                        h.getLevel().getGameTime(),
+                                        new DeathRecord.Drops(List.of(drop.getUUID()), List.of("2 diamonds"), false),
+                                        null));
+                arrived.executionCoordinator().start(new RecoverDropsTask(), "recover_drops");
+                started[0] = true;
+                return;
+            }
+            CompanionEntity body =
+                    CompanionManager.get(h.getLevel().getServer()).find(ownerId).orElse(null);
+            if (body == null) return;
+            if (!body.level().dimension().identifier().toString().equals("minecraft:overworld")) return;
+            h.assertTrue(
+                    body.inventory().countItem(Items.DIAMOND) >= 2,
+                    "the cross-dimension recovery brought the diamonds back; body at " + body.blockPosition());
+            h.assertTrue(
+                    CompanionCarryData.get(h.getLevel().getServer())
+                            .openDrops(ownerId)
+                            .isEmpty(),
+                    "the recovered death record is cleared");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void anEndDeathWithoutAPortalReturnsASpecificBlocker(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "recovery-end-blocker", 2, 2, 2, true)
+                .player();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        UUID ownerId = owner.getUUID();
+        c.setOwner(ownerId);
+        CompanionCarryData store = CompanionCarryData.get(h.getLevel().getServer());
+        store.record(
+                ownerId,
+                new net.minecraft.nbt.CompoundTag(),
+                new DeathRecord(
+                        "the_end",
+                        0,
+                        64,
+                        0,
+                        "test",
+                        "test",
+                        h.getLevel().getGameTime(),
+                        new DeathRecord.Drops(List.of(), List.of("1 diamond"), false),
+                        null));
+        TaskStatus[] status = {null};
+        String[] summary = {""};
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 60, () -> false);
+        runner.setEventSink(new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String toolName, TaskStatus finished, String text) {
+                status[0] = finished;
+                summary[0] = text;
+            }
+
+            @Override
+            public void onCancelled(int id, String toolName, String reason) {
+                status[0] = TaskStatus.FAILED;
+                summary[0] = reason;
+            }
+        });
+        runner.start(new RecoverDropsTask(), "recover_drops");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (status[0] == null) return;
+            h.assertTrue(status[0] == TaskStatus.FAILED, "status " + status[0] + ": " + summary[0]);
+            h.assertTrue(
+                    summary[0].contains("no active End portal"), "the blocker names the missing portal: " + summary[0]);
+            h.assertTrue(store.openDrops(ownerId).isEmpty(), "an impossible retrieval ends automatic retries");
         });
     }
 

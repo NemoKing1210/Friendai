@@ -59,13 +59,15 @@ public final class RecoveryReflex {
             return;
         }
         DeathRecord death = open.get();
-        if (death.drops().unrecoverable()
-                || !death.dimension()
-                        .equals(companion.level().dimension().identifier().getPath())) {
+        if (death.drops().unrecoverable()) {
             return;
         }
-        double away = companion.position().distanceTo(Vec3.atCenterOf(new BlockPos(death.x(), death.y(), death.z())));
-        boolean nearby = away <= NEARBY_RADIUS;
+        boolean sameDimension = death.dimension()
+                .equals(companion.level().dimension().identifier().getPath());
+        double away = sameDimension
+                ? companion.position().distanceTo(Vec3.atCenterOf(new BlockPos(death.x(), death.y(), death.z())))
+                : Double.MAX_VALUE;
+        boolean nearby = sameDimension && away <= NEARBY_RADIUS;
         boolean allowedWide = companion.autonomyEnabled();
         if (!nearby && !allowedWide) {
             return;

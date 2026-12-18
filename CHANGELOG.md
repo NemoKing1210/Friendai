@@ -17,6 +17,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
+- The companion can now recover dropped items across dimensions: it travels through a real portal back to the death site, resumes the recovery after the body replacement, and reports a specific blocker and stops retrying when no usable portal route exists.
 - Instruction guidance is now selected only from declared turn context or an explicit skill choice, never from trigger words in a message; a free-form wish with no planner answer now ends with an honest refusal instead of guessing a template from its wording.
 - When the owner revises a partly delivered request or switches the material, the companion now credits only what was actually handed over for that exact item and keeps the outstanding count rather than repeating accepted deliveries.
 - An objective whose completion is a one-time expedition result, such as an activated portal or a defeated dragon, is now kept as durable typed evidence and recognized again after a reload without repeating the effect.

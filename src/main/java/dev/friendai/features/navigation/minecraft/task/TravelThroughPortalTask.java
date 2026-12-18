@@ -101,8 +101,16 @@ public final class TravelThroughPortalTask implements Task {
     private String sourceDimension = "";
     private String outboundName = "";
 
+    private final boolean ownerApproved;
+
     public TravelThroughPortalTask(String targetDimension) {
+        this(targetDimension, false);
+    }
+
+    /** A recovery trip carries the owner's standing consent to fetch their companion's dropped things. */
+    public TravelThroughPortalTask(String targetDimension, boolean ownerApproved) {
         this.targetDimension = targetDimension == null ? "" : targetDimension.strip();
+        this.ownerApproved = ownerApproved;
     }
 
     @Override
@@ -184,7 +192,7 @@ public final class TravelThroughPortalTask implements Task {
                         && landingAvailable(
                                 c.level(), targetLevel, c.companion().position()),
                 // An owner's order carries consent; free time does not, so a self-started trip is refused.
-                !c.autonomous(),
+                !c.autonomous() || ownerApproved,
                 settings.allowExpeditions() && settings.chunkLoadingEnabled(),
                 hasMaterials(c.companion()),
                 c.companion().ownerUuid() != null);
