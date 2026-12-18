@@ -3,6 +3,7 @@ package dev.friendai.features.acquisition.minecraft.task;
 import dev.friendai.features.acquisition.ObtainStep;
 import dev.friendai.features.acquisition.ResourceCandidate;
 import dev.friendai.features.acquisition.minecraft.search.DropIndex;
+import dev.friendai.features.acquisition.minecraft.search.ResourceResolver;
 import dev.friendai.world.block.BlockMatcher;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -67,6 +68,27 @@ final class StepEvidence {
             default -> {}
         }
         return blocks;
+    }
+
+    /** A step's planned blocks together with the source blocks resolved for it. */
+    static Set<String> blocks(ObtainStep step, Set<String> resolved) {
+        Set<String> blocks = blocks(step);
+        if (step instanceof ObtainStep.Explore && resolved != null) {
+            blocks.addAll(resolved);
+        }
+        return blocks;
+    }
+
+    /**
+     * The blocks that count as the step's target in {@code level}. An Explore names a planned block, but the search
+     * may resolve it to a source block through the recipe chain (cobblestone to stone); both the planned block and
+     * every resolved source block count as evidence of that search.
+     */
+    static Set<String> blocks(ObtainStep step, ServerLevel level) {
+        if (!(step instanceof ObtainStep.Explore explore) || level == null) {
+            return blocks(step);
+        }
+        return blocks(step, ResourceResolver.resolve(level, explore.block()).blockIds());
     }
 
     /**

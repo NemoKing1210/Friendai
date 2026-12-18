@@ -652,7 +652,7 @@ public final class ObtainTask implements Task {
      */
     private StepVerification.Evidence evidenceOf(
             ServerLevel level, ObtainStep step, Map<String, Integer> bag, WorldFacts facts) {
-        Set<String> blocks = StepEvidence.blocks(step);
+        Set<String> blocks = StepEvidence.blocks(step, level);
         Set<Long> sites = StepEvidence.sites(blocks, facts.resourceCandidates());
         int visible = StepEvidence.blocksInSight(blocks, facts.blocksNearby());
         return StepVerification.Evidence.of(bag, StepEvidence.products(step, item, level), visible, sites);
