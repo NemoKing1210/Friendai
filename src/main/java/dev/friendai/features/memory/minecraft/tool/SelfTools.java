@@ -98,6 +98,9 @@ public final class SelfTools implements FeatureToolContributor {
                                 .integer("turn", "Only records of this turn", 0, Integer.MAX_VALUE)
                                 .integer("task", "Only records of this task", 0, Integer.MAX_VALUE)
                                 .integer("before", "Only records with an id smaller than this", 0, Integer.MAX_VALUE)
+                                .string(
+                                        "before_boot",
+                                        "Optional boot id paired with before when continuing across restarts")
                                 .string("trace", "Only records of this trace token")
                                 .integer("execution", "Only records of this execution id", 0, Integer.MAX_VALUE)
                                 .integer("request", "Only records of this request id", 0, Integer.MAX_VALUE)
@@ -355,6 +358,10 @@ public final class SelfTools implements FeatureToolContributor {
             long turn = args.has("turn") ? args.get("turn").getAsLong() : 0L;
             long task = args.has("task") ? args.get("task").getAsLong() : 0L;
             long before = args.has("before") ? args.get("before").getAsLong() : 0L;
+            String beforeBoot =
+                    args.has("before_boot") && !args.get("before_boot").isJsonNull()
+                            ? args.get("before_boot").getAsString()
+                            : "";
             String query = args.has("query") && !args.get("query").isJsonNull()
                     ? args.get("query").getAsString()
                     : "";
@@ -381,6 +388,7 @@ public final class SelfTools implements FeatureToolContributor {
                             execution,
                             request),
                     before,
+                    beforeBoot,
                     limit,
                     newest,
                     self.resultBudget(),

@@ -185,6 +185,72 @@ class LogSearchTest {
     }
 
     @Test
+    void twoBootsWithOverlappingSequencesOrderByTimeAndCarryBootIdentity(@TempDir Path dir) throws IOException {
+        Path root = dir.resolve("owners").resolve(OWNER.toString());
+        Path sessionDir = root.resolve(LogNames.dayDir(NOW));
+        Files.createDirectories(sessionDir);
+        writeBootFile(
+                sessionDir.resolve("session-100000-aaaa.jsonl"),
+                "aaaa",
+                NOW - 60_000L,
+                List.of(
+                        timed(1, NOW - 50_000L, "old one"),
+                        timed(2, NOW - 49_000L, "old two"),
+                        timed(3, NOW - 48_000L, "old three")));
+        writeBootFile(
+                sessionDir.resolve("session-110000-bbbb.jsonl"),
+                "bbbb",
+                NOW - 10_000L,
+                List.of(
+                        timed(1, NOW - 9_000L, "new one"),
+                        timed(2, NOW - 8_000L, "new two"),
+                        timed(3, NOW - 7_000L, "new three")));
+
+        String page = search(root, LogFilter.all(), 0L, 2, true, 100_000);
+        assertTrue(page.contains("new three"), "the newest boot is first: " + page);
+        assertTrue(page.contains("new two"), page);
+        assertFalse(page.contains("old three"), page);
+        assertTrue(page.contains("boot=bbbb"), "search results identify the boot: " + page);
+        assertTrue(page.contains("before=2 before_boot=bbbb"), page);
+        String older = search(root, LogFilter.all(), 2L, 10, true, 100_000);
+        assertTrue(older.contains("new one"), "remaining records of the newest boot stay in order: " + older);
+        assertTrue(older.contains("old three"), "the older boot follows it: " + older);
+    }
+
+    private static LogRecord timed(long seq, long at, String message) {
+        return new LogRecord(
+                seq,
+                at,
+                LogLevel.INFO,
+                LogCategory.TASK,
+                null,
+                LogEvents.TASK_START,
+                OWNER,
+                null,
+                "s",
+                1L,
+                0L,
+                0L,
+                0L,
+                "",
+                0L,
+                -1L,
+                message,
+                Map.of(),
+                null);
+    }
+
+    private static void writeBootFile(Path file, String boot, long started, List<LogRecord> records)
+            throws IOException {
+        StringBuilder text = new StringBuilder();
+        text.append(LogJson.encodeHeader(new dev.friendai.foundation.diagnostics.LogFileHeader(
+                        1, boot, "world", "0.305.0", "26.3", OWNER, "Alex", "normal", List.of("task"), started)))
+                .append('\n');
+        for (LogRecord record : records) text.append(LogJson.encode(record)).append('\n');
+        Files.writeString(file, text.toString(), StandardCharsets.UTF_8);
+    }
+
+    @Test
     void maxCharsCutsTheBodyAndKeepsTheContinuation(@TempDir Path dir) throws IOException {
         Path root = dir.resolve("owners").resolve(OWNER.toString());
         day(root, NOW, List.of(record(1, LogLevel.INFO, 1, "x".repeat(300))));

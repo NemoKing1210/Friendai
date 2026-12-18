@@ -148,6 +148,17 @@ class LogScanTest {
     }
 
     @Test
+    void scanCarriesTheFileHeaderBootAndSourceIdentity(@TempDir Path dir) throws IOException {
+        Path file = write(dir, List.of(record(1, LogLevel.INFO, 1, "one")));
+        LogScanResult result = LogScan.scan(file, ScanLimits.DEFAULT, LogFilter.all(), 10, false);
+        assertEquals("7f3c", result.boot());
+        assertTrue(result.headerPresent());
+        assertEquals("boot-7f3c.jsonl", result.source());
+        assertEquals("7f3c", result.records().getFirst().boot());
+        assertEquals("boot-7f3c.jsonl", result.records().getFirst().source());
+    }
+
+    @Test
     void aMissingFileIsEmpty(@TempDir Path dir) {
         LogScanResult result = LogScan.scan(dir.resolve("nope.jsonl"), ScanLimits.DEFAULT, LogFilter.all(), 10, false);
         assertEquals(List.of(), result.records());

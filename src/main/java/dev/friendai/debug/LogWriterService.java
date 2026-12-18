@@ -611,7 +611,9 @@ public final class LogWriterService implements LogSink, AutoCloseable {
                 record.durationMs(),
                 record.message(),
                 record.data(),
-                record.error());
+                record.error(),
+                record.boot(),
+                record.source());
     }
 
     private LogRecord redact(LogRecord record) {
@@ -646,7 +648,9 @@ public final class LogWriterService implements LogSink, AutoCloseable {
                 record.durationMs(),
                 redactor.apply(record.message()),
                 data,
-                error);
+                error,
+                record.boot(),
+                record.source());
     }
 
     private Path pathFor(LogRecord record) {

@@ -316,9 +316,14 @@ public final class IncidentTimeline {
 
     static String groupOf(LogRecord record) {
         String trace = record.data().get("trace");
-        if (trace != null && !trace.isBlank()) return trace;
-        String session = record.session() == null || record.session().isBlank() ? "file" : record.session();
-        return "legacy:" + session;
+        String base;
+        if (trace != null && !trace.isBlank()) {
+            base = trace;
+        } else {
+            String session = record.session() == null || record.session().isBlank() ? "file" : record.session();
+            base = "legacy:" + session;
+        }
+        return record.boot() == null || record.boot().isBlank() ? base : "boot:" + record.boot() + ":" + base;
     }
 
     /** Collapses one line, removes the Markdown markers a provider or player could inject, and bounds the text. */

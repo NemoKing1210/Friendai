@@ -70,7 +70,9 @@ public final class LogJson {
                             : longValue(object, "durationMs"),
                     string(object, "msg"),
                     data(object),
-                    error(object)));
+                    error(object),
+                    string(object, "boot"),
+                    string(object, "source")));
         } catch (RuntimeException invalid) {
             return Optional.empty();
         }
@@ -163,6 +165,8 @@ public final class LogJson {
             object.add("data", data);
         }
         object.addProperty("msg", cap(record.message(), LogLimits.MAX_MESSAGE_CHARS, truncated));
+        if (!record.boot().isBlank()) object.addProperty("boot", cap(record.boot(), 64, truncated));
+        if (!record.source().isBlank()) object.addProperty("source", cap(record.source(), 160, truncated));
         if (record.error() != null) {
             JsonObject error = new JsonObject();
             error.addProperty("type", cap(record.error().type(), LogLimits.MAX_ERROR_TYPE_CHARS, truncated));

@@ -49,7 +49,9 @@ public final class LogPipeline {
                 redacted.durationMs(),
                 redacted.message(),
                 redacted.data(),
-                redacted.error());
+                redacted.error(),
+                redacted.boot(),
+                redacted.source());
         accept(ring, record);
         LogSettings current = settings.get();
         if (current != null && current.allows(record)) {
@@ -123,6 +125,8 @@ public final class LogPipeline {
                 record.durationMs(),
                 redactor.apply(record.message()),
                 data,
-                error);
+                error,
+                record.boot(),
+                record.source());
     }
 }

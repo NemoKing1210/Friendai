@@ -51,7 +51,9 @@ public final class LogRecordBounds {
                 record.durationMs(),
                 message,
                 data,
-                error);
+                error,
+                record.boot(),
+                record.source());
     }
 
     private static Map<String, String> boundData(Map<String, String> data) {

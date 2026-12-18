@@ -25,10 +25,22 @@ public final class LogScan {
         } catch (IOException unreadable) {
             return new LogScanResult(List.of(), false, true, 0L, 0L);
         }
+        String source = file.getFileName() == null ? "" : file.getFileName().toString();
         int tailBytes = (int) Math.min(length, Math.max(1, limits.maxBytes()));
         boolean truncated = length > tailBytes;
         String tail;
+        String headerLine = "";
         try (RandomAccessFile handle = new RandomAccessFile(file.toFile(), "r")) {
+            if (length > 0) {
+                int headBytes = (int) Math.min(length, 64 * 1024L);
+                handle.seek(0);
+                byte[] head = new byte[headBytes];
+                handle.readFully(head);
+                String headText = new String(head, StandardCharsets.UTF_8);
+                int newline = headText.indexOf('\n');
+                headerLine = newline < 0 ? headText : headText.substring(0, newline);
+                if (headerLine.endsWith("\r")) headerLine = headerLine.substring(0, headerLine.length() - 1);
+            }
             handle.seek(length - tailBytes);
             byte[] bytes = new byte[tailBytes];
             handle.readFully(bytes);
@@ -36,6 +48,10 @@ public final class LogScan {
         } catch (IOException unreadable) {
             return new LogScanResult(List.of(), truncated, true, 0L, 0L);
         }
+        LogFileHeader header = LogJson.decodeHeader(headerLine).orElse(null);
+        String headerBoot = header == null ? "" : header.boot();
+        long started = header == null ? 0L : header.started();
+        boolean headerPresent = header != null;
         if (length > tailBytes) {
             int firstBreak = tail.indexOf('\n');
             tail = firstBreak < 0 ? "" : tail.substring(firstBreak + 1);
@@ -53,12 +69,17 @@ public final class LogScan {
                 skipped = true;
                 continue;
             }
+            record = record.withScope(headerBoot, source);
+            if (!headerPresent && !record.boot().isEmpty()) headerBoot = record.boot();
             decoded++;
             kept.addLast(record);
             while (kept.size() > limits.maxRecords()) {
                 kept.removeFirst();
                 truncated = true;
             }
+        }
+        if (headerBoot.isEmpty() && !kept.isEmpty()) {
+            headerBoot = kept.getFirst().boot();
         }
         if (decoded > limits.maxRecords()) {
             truncated = true;
@@ -88,6 +109,7 @@ public final class LogScan {
                 newest = Math.max(newest, record.seq());
             }
         }
-        return new LogScanResult(matching, truncated, skipped, oldest, newest);
+        return new LogScanResult(
+                matching, truncated, skipped, oldest, newest, headerBoot, source, headerPresent, started);
     }
 }

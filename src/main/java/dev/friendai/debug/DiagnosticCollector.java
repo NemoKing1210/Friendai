@@ -4,7 +4,10 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.companion.view.TeamPlanView;
 import dev.friendai.features.memory.transcript.TranscriptEntry;
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.companion.CompanionRoster;
 import dev.friendai.foundation.diagnostics.DebugLog;
 import dev.friendai.foundation.diagnostics.DiagnosticRedaction;
 import dev.friendai.foundation.diagnostics.LogEntry;
@@ -24,6 +27,7 @@ import net.minecraft.server.level.ServerPlayer;
 public final class DiagnosticCollector {
     private static final int LOG_LIMIT = 200;
     private static final int CHAT_LIMIT = 200;
+    private static final int MAX_ROSTER_ROWS = 32;
     private static final Gson PRETTY = new GsonBuilder().setPrettyPrinting().create();
 
     private DiagnosticCollector() {}
@@ -32,7 +36,18 @@ public final class DiagnosticCollector {
             ServerRuntime runtime, ServerPlayer owner, boolean includeChat, UnaryOperator<String> redactor) {
         Map<String, String> files = new LinkedHashMap<>();
         ServerConfig config = runtime.config();
-        CompanionEntity companion = runtime.companions().find(owner.getUUID()).orElse(null);
+        var roster = runtime.companions().roster().roster();
+        List<CompanionRoster.Entry> members = new java.util.ArrayList<>();
+        for (CompanionRoster.Entry entry : roster.all()) {
+            if (entry.owner().equals(owner.getUUID()) && entry.state() != CompanionRoster.State.RETIRED) {
+                members.add(entry);
+            }
+            if (members.size() >= MAX_ROSTER_ROWS) break;
+        }
+        CompanionEntity companion = roster.primaryId(owner.getUUID())
+                .flatMap(id -> runtime.companions().findById(id))
+                .or(() -> runtime.companions().find(owner.getUUID()))
+                .orElse(null);
         List<LogEntry> logs = runtime.sessions()
                 .debug()
                 .logOf(owner.getUUID())
@@ -97,6 +112,150 @@ public final class DiagnosticCollector {
                     .append(runtime.placeService().book(companion).all().size())
                     .append('\n');
         }
+        var ownerView = roster.ownerView(owner.getUUID());
+        summary.append("roster: counted ")
+                .append(ownerView.counted())
+                .append(", published ")
+                .append(ownerView.published())
+                .append(", reserved ")
+                .append(ownerView.reserved())
+                .append(", primary ")
+                .append(ownerView.primary().map(CompanionId::toString).orElse("none"))
+                .append(", shown ")
+                .append(members.size())
+                .append('\n');
+        List<Map<String, Object>> memberRows = new java.util.ArrayList<>();
+        StringBuilder rosterText = new StringBuilder();
+        StringBuilder queueText = new StringBuilder();
+        for (CompanionRoster.Entry entry : members) {
+            CompanionEntity body = runtime.companions().findById(entry.id()).orElse(null);
+            boolean leader = entry.id().equals(ownerView.primary().orElse(null));
+            String state = body == null ? "unloaded" : "loaded";
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", entry.id().toString());
+            row.put("name", entry.name());
+            row.put("state", entry.state().name());
+            row.put("presence", state);
+            row.put("leader", leader);
+            summary.append("roster member: ")
+                    .append(entry.name())
+                    .append(" (")
+                    .append(entry.id())
+                    .append(") state=")
+                    .append(entry.state())
+                    .append(" body=")
+                    .append(state)
+                    .append(leader ? " leader" : "")
+                    .append('\n');
+            rosterText
+                    .append(entry.name())
+                    .append(" | ")
+                    .append(entry.id())
+                    .append(" | ")
+                    .append(entry.state())
+                    .append(" | ")
+                    .append(state)
+                    .append(leader ? " | leader" : "")
+                    .append('\n');
+            queueText
+                    .append("# ")
+                    .append(entry.name())
+                    .append(" (")
+                    .append(entry.id())
+                    .append(") ")
+                    .append(state)
+                    .append('\n');
+            if (body == null) {
+                summary.append("  position: unknown (body not loaded; no chunk was loaded)\n");
+                summary.append("  active task: unknown\n");
+                summary.append("  queue: unknown\n");
+                row.put("position", "unknown");
+                row.put("task", "unknown");
+                row.put("queue", "unknown");
+                queueText.append("unknown (body not loaded)\n");
+            } else {
+                summary.append("  position: ")
+                        .append(body.blockPosition())
+                        .append(" in ")
+                        .append(body.level().dimension().identifier())
+                        .append("\n");
+                summary.append("  health: ")
+                        .append(body.getHealth())
+                        .append(", food ")
+                        .append(body.syncedFood())
+                        .append('\n');
+                summary.append("  active task: ")
+                        .append(body.executionCoordinator().currentToolName())
+                        .append('\n');
+                summary.append("  queue: ")
+                        .append(body.executionCoordinator().queueSummary())
+                        .append('\n');
+                row.put("position", body.blockPosition().toShortString());
+                row.put("dimension", body.level().dimension().identifier().toString());
+                row.put("health", body.getHealth());
+                row.put("food", body.syncedFood());
+                row.put("task", body.executionCoordinator().currentToolName());
+                row.put("queue", body.executionCoordinator().queueSummary());
+                queueText.append(body.executionCoordinator().queueSummary()).append('\n');
+                for (var queueRow : body.executionCoordinator().queueRows()) {
+                    queueText.append(queueRow).append('\n');
+                }
+            }
+            memberRows.add(row);
+        }
+        TeamPlanView team = runtime.coordination().teamPlan(owner.getUUID());
+        summary.append("team plan: present=")
+                .append(team.present())
+                .append(", active=")
+                .append(team.active())
+                .append(", complete=")
+                .append(team.complete())
+                .append(", workers=")
+                .append(team.workers())
+                .append(", requested=")
+                .append(team.requested())
+                .append(", verified=")
+                .append(team.verified())
+                .append(", remaining=")
+                .append(team.remaining())
+                .append(", blocked=")
+                .append(team.blocked())
+                .append('\n');
+        StringBuilder teamText = new StringBuilder();
+        for (TeamPlanView.Row row : team.rows()) {
+            summary.append("  team ")
+                    .append(row.worker())
+                    .append(": state=")
+                    .append(row.state())
+                    .append(" item=")
+                    .append(row.itemId())
+                    .append(" verified=")
+                    .append(row.verified())
+                    .append("/")
+                    .append(row.requested())
+                    .append(row.blocked() ? " blocked" : "")
+                    .append('\n');
+            teamText.append(row.worker())
+                    .append(" | ")
+                    .append(row.itemId())
+                    .append(" | ")
+                    .append(row.verified())
+                    .append('/')
+                    .append(row.requested())
+                    .append(" | ")
+                    .append(row.state())
+                    .append(" | ")
+                    .append(row.blocked() ? "blocked" : "")
+                    .append('\n');
+        }
+        Map<String, Object> rosterJson = new LinkedHashMap<>();
+        rosterJson.put("counted", ownerView.counted());
+        rosterJson.put("published", ownerView.published());
+        rosterJson.put("reserved", ownerView.reserved());
+        rosterJson.put("primary", ownerView.primary().map(CompanionId::toString).orElse(""));
+        rosterJson.put("members", memberRows);
+        files.put("roster.json", PRETTY.toJson(rosterJson));
+        files.put("team.txt", teamText.toString());
         summary.append("memory: ")
                 .append(runtime.memory().book(owner.getUUID()).allFacts().size())
                 .append(" facts, ")
@@ -113,12 +272,17 @@ public final class DiagnosticCollector {
         String configJson = PRETTY.toJson(JsonParser.parseString(new Gson().toJson(config)));
         files.put("config.json", PRETTY.toJson(DiagnosticRedaction.maskConfig(JsonParser.parseString(configJson))));
 
-        if (companion != null) {
+        if (!queueText.isEmpty()) {
+            files.put("queue.txt", queueText.toString());
+        } else if (companion != null) {
             String queue = companion.executionCoordinator().queueSummary() + "\n"
                     + companion.executionCoordinator().queueRows().stream()
                             .map(row -> row.toString())
                             .collect(Collectors.joining("\n"));
             files.put("queue.txt", queue);
+        }
+        if (rosterText.length() > 0) {
+            files.put("roster.txt", rosterText.toString());
         }
         files.put(
                 "tasks.json",

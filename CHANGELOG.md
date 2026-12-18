@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Durable logs now carry boot and source identity through searches, digests and incident reports, so equal sequence numbers from different game restarts cannot be mixed; diagnostic exports include every roster member with unloaded bodies labeled and the shared team plan, keep the newest records within the excerpt budget, and report scanned versus written counts.
+
 - Site clearance now treats natural grass, podzol, mycelium and mud as natural ground, so an ordinary house can be built on a grassy plot; explicit `clear_site=false` and player structures are still respected.
 - Builder, harvesting, fishing and other nested tasks now pass real measured progress and waits up to their parent, following crews keep a stable formation spot through small owner turns, and emailed-style transliterated teammate openings are normalized once instead of repeating the name.
 - Worker assignment acknowledgements now reflect the real job state: a task that already failed, finished or was stopped no longer gets an unconditional "I'll take it" line, and client log records receive unique increasing sequence numbers.

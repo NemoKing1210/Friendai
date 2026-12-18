@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,10 +28,13 @@ public final class LogDigest {
     public static String render(
             LogFileHeader header, List<LogRecord> records, long dropped, boolean skippedLine, int maxChars) {
         List<LogRecord> ordered = new ArrayList<>(records == null ? List.of() : records);
-        ordered.sort((left, right) -> Long.compare(left.seq(), right.seq()));
-        Map<Long, LogRecord> bySeq = new HashMap<>();
+        ordered.sort(Comparator.comparingLong(LogRecord::timeMillis)
+                .thenComparingLong(LogRecord::seq)
+                .thenComparing(LogRecord::boot)
+                .thenComparing(LogRecord::source));
+        Map<String, LogRecord> bySeq = new HashMap<>();
         for (LogRecord record : ordered) {
-            bySeq.put(record.seq(), record);
+            bySeq.put(scopeKey(record, record.seq()), record);
         }
 
         StringBuilder text = new StringBuilder();
@@ -120,16 +124,20 @@ public final class LogDigest {
         return bound(text.toString(), maxChars);
     }
 
-    private static List<LogRecord> chain(LogRecord error, Map<Long, LogRecord> bySeq) {
+    private static List<LogRecord> chain(LogRecord error, Map<String, LogRecord> bySeq) {
         List<LogRecord> chain = new ArrayList<>();
         LogRecord cursor = error;
         while (cursor != null && chain.size() < MAX_CHAIN) {
             chain.add(0, cursor);
             long cause = cursor.cause();
             if (cause == 0 || cause == cursor.seq()) break;
-            cursor = bySeq.get(cause);
+            cursor = bySeq.get(scopeKey(cursor, cause));
         }
         return chain;
+    }
+
+    private static String scopeKey(LogRecord record, long seq) {
+        return record.boot() + "|" + record.source() + "|" + seq;
     }
 
     private static void line(StringBuilder text, LogRecord record, int depth) {

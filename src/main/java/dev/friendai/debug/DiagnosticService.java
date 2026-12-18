@@ -147,12 +147,12 @@ public final class DiagnosticService implements AutoCloseable {
         if (!partialReason.isEmpty()) {
             incident = "partial: " + partialReason + "\n" + incident;
         }
-        String events = events(scan.records());
-        String manifest = manifest(snapshot, result, flushError, flushStatus, partialReason, scan, timeline);
+        Events events = events(scan.records());
+        String manifest = manifest(snapshot, result, flushError, flushStatus, partialReason, scan, timeline, events);
 
         Map<String, String> files = new LinkedHashMap<>(base);
         files.put("manifest.json", manifest);
-        files.put("events.jsonl", events);
+        files.put("events.jsonl", events.text());
         files.put("incident.md", incident);
         try {
             return DiagnosticBundleWriter.write(root, files, redactor);
@@ -172,17 +172,26 @@ public final class DiagnosticService implements AutoCloseable {
         };
     }
 
-    private static String events(List<LogRecord> records) {
-        StringBuilder out = new StringBuilder();
+    private record Events(String text, int written, boolean truncated) {}
+
+    /**
+     * Selects the newest complete records that fit the excerpt budget, keeping chronological order. A late failure is
+     * therefore preserved while the manifest states exactly how many examined records were omitted.
+     */
+    private static Events events(List<LogRecord> records) {
+        java.util.ArrayDeque<String> selected = new java.util.ArrayDeque<>();
         int bytes = 0;
-        for (LogRecord record : records) {
-            String line = LogJson.encode(record);
+        for (int i = records.size() - 1; i >= 0; i--) {
+            String line = LogJson.encode(records.get(i));
             int size = line.getBytes(StandardCharsets.UTF_8).length + 1;
-            if (bytes + size > MAX_EXCERPT_BYTES) break;
-            out.append(line).append('\n');
+            if (bytes + size > MAX_EXCERPT_BYTES) {
+                return new Events(
+                        String.join("\n", selected) + (selected.isEmpty() ? "" : "\n"), selected.size(), true);
+            }
+            selected.addFirst(line);
             bytes += size;
         }
-        return out.toString();
+        return new Events(selected.isEmpty() ? "" : String.join("\n", selected) + "\n", selected.size(), false);
     }
 
     private static String manifest(
@@ -192,7 +201,8 @@ public final class DiagnosticService implements AutoCloseable {
             String flushStatus,
             String partialReason,
             Scan scan,
-            IncidentTimeline timeline) {
+            IncidentTimeline timeline,
+            Events events) {
         JsonObject manifest = new JsonObject();
         manifest.addProperty("schema", LogJson.SCHEMA);
         manifest.addProperty("created", System.currentTimeMillis());
@@ -207,7 +217,9 @@ public final class DiagnosticService implements AutoCloseable {
         JsonArray categories = new JsonArray();
         for (String category : snapshot.categories()) categories.add(category);
         manifest.add("categories", categories);
-        manifest.addProperty("records", scan.records().size());
+        manifest.addProperty("records", events.written());
+        manifest.addProperty("records_scanned", scan.records().size());
+        manifest.addProperty("events_truncated", events.truncated());
         manifest.addProperty("scan_limited", scan.truncated());
         manifest.addProperty("flush", flushStatus);
         manifest.addProperty("flush_error", flushError);
@@ -251,7 +263,7 @@ public final class DiagnosticService implements AutoCloseable {
             truncated |= result.truncated();
             records.addAll(result.records());
         }
-        records.sort(Comparator.comparingLong(LogRecord::seq));
+        records.sort(Comparator.comparingLong(LogRecord::timeMillis).thenComparingLong(LogRecord::seq));
         if (records.size() > MAX_RECORDS) {
             truncated = true;
             records = new ArrayList<>(records.subList(records.size() - MAX_RECORDS, records.size()));
