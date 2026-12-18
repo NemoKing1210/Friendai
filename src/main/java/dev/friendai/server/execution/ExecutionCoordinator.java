@@ -1075,6 +1075,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
         queueDriver.addFactory(job.id(), factory);
         prepare.accept(job.id());
+        LogContext queuedContext = invocationContext;
+        long queuedJob = job.id();
+        String queuedTool = job.tool();
+        emit(sink -> sink.onDiagnostic(TaskLogEvents.queueAdd(queuedContext, 0L, queuedJob, queuedTool, "direct")));
         noteDirectStarted(job.id(), job.tool());
         wakeQueue();
         if (activeTask() == null || activeTask().defaultActivity() || movementOrder(activeTask())) startNextQueued();
@@ -1123,6 +1127,19 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
         for (int i = 0; i < stepFactories.size(); i++)
             queueDriver.addFactory(added.jobIds().get(i), stepFactories.get(i));
+        emit(sink -> sink.onDiagnostic(TaskLogEvents.planStart(
+                invocationContext,
+                added.planId(),
+                steps.isEmpty() ? "" : steps.getFirst().tool(),
+                steps.size(),
+                "queued")));
+        for (long jobId : added.jobIds()) {
+            queueDriver
+                    .queue()
+                    .job(jobId)
+                    .ifPresent(job -> emit(sink -> sink.onDiagnostic(
+                            TaskLogEvents.queueAdd(invocationContext, added.planId(), jobId, job.tool(), "plan"))));
+        }
         prepare.accept(added.planId());
         wakeQueue();
         if (activeTask() == null || activeTask().defaultActivity() || movementOrder(activeTask())) startNextQueued();
@@ -1170,6 +1187,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         long startDistance = queueDriver.totalTravelledDistance();
         long planId = queueDriver.enqueueStructuredPlan(goal, definition, options, startTick, startDistance);
         queueDriver.addStructuredFactories(planId, stepFactories);
+        emit(sink -> sink.onDiagnostic(TaskLogEvents.planStart(
+                invocationContext, planId, "", definition.nodes().size(), "structured")));
+        for (var job : queueDriver.queue().jobsOfPlan(planId)) {
+            emit(sink ->
+                    sink.onDiagnostic(TaskLogEvents.queueAdd(invocationContext, planId, job.id(), job.tool(), "plan")));
+        }
         prepare.accept(planId);
         wakeQueue();
         if (activeTask() == null || activeTask().defaultActivity() || movementOrder(activeTask())) startNextQueued();
@@ -1936,6 +1959,21 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             Task task = resumed != null ? resumed : factory.create(activationContext);
             queueDriver.markRunning(job.id());
             queueDriver.removeAwaitingDecision(job.planId());
+            LogContext activatedContext = job.diagnostic();
+            long activatedPlan = job.planId();
+            long activatedJob = job.id();
+            String activatedTool = job.tool();
+            String activationReason = resumed == null ? "activation" : "resume";
+            emit(sink -> sink.onDiagnostic(TaskLogEvents.queueActivate(
+                    activatedContext, activatedPlan, activatedJob, activatedTool, activationReason)));
+            if (activatedPlan > 0) {
+                long order = job.order();
+                int step = (int) queueDriver.queue().jobsOfPlan(activatedPlan).stream()
+                        .filter(other -> other.order() <= order)
+                        .count();
+                emit(sink -> sink.onDiagnostic(
+                        TaskLogEvents.planStep(activatedContext, activatedPlan, activatedJob, activatedTool, step)));
+            }
             activeTasks.start(
                     task,
                     new TaskStartContext(

@@ -1,5 +1,6 @@
 package dev.friendai.execution.log;
 
+import dev.friendai.execution.TaskDisposition;
 import dev.friendai.foundation.diagnostics.LogCategory;
 import dev.friendai.foundation.diagnostics.LogContext;
 import dev.friendai.foundation.diagnostics.LogEvents;
@@ -362,6 +363,92 @@ public final class TaskLogEvents {
                 tool,
                 "blocked " + tool + ": " + (reason == null ? "" : reason),
                 Map.of("remaining", Integer.toString(remaining)));
+    }
+
+    private static LogContext scoped(LogContext base, long plan, long job) {
+        LogContext value = base == null ? LogContext.NONE : base;
+        return new LogContext(value.trace(), value.turn(), plan, job, 0L, 0L, 0L, 0L, value.toolCall(), value.cause());
+    }
+
+    private static TaskLogEvent queueLifecycle(
+            LogContext base, String event, long plan, long job, String tool, String status, Map<String, String> facts) {
+        if (tool == null || tool.isBlank()) throw new IllegalArgumentException("tool name is required");
+        Map<String, String> bounded = new LinkedHashMap<>();
+        if (facts != null) bounded.putAll(facts);
+        bounded.put("plan", Long.toString(Math.max(0L, plan)));
+        bounded.put("job", Long.toString(Math.max(0L, job)));
+        return new TaskLogEvent(
+                scoped(base, Math.max(0L, plan), Math.max(0L, job)),
+                TaskLogEvent.Parent.INVOCATION,
+                event,
+                tool,
+                status,
+                -1L,
+                bounded);
+    }
+
+    /** A job admitted to a queue, with its plan and local job identity. */
+    public static TaskLogEvent queueAdd(LogContext base, long plan, long job, String tool, String reason) {
+        Map<String, String> facts = new LinkedHashMap<>();
+        if (reason != null && !reason.isBlank()) facts.put("reason", reason);
+        return queueLifecycle(base, LogEvents.QUEUE_ADD, plan, job, tool, "queued", facts);
+    }
+
+    /** A queued job beginning its activation. */
+    public static TaskLogEvent queueActivate(LogContext base, long plan, long job, String tool, String reason) {
+        Map<String, String> facts = new LinkedHashMap<>();
+        if (reason != null && !reason.isBlank()) facts.put("reason", reason);
+        return queueLifecycle(base, LogEvents.QUEUE_ACTIVATE, plan, job, tool, "activated", facts);
+    }
+
+    /** A plan admitted with a bounded step count. */
+    public static TaskLogEvent planStart(LogContext base, long plan, String tool, int steps, String reason) {
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put("steps", Integer.toString(Math.max(0, steps)));
+        if (reason != null && !reason.isBlank()) facts.put("reason", reason);
+        return new TaskLogEvent(
+                scoped(base, plan, 0L),
+                TaskLogEvent.Parent.INVOCATION,
+                LogEvents.PLAN_START,
+                tool == null ? "" : tool,
+                "queued",
+                -1L,
+                facts);
+    }
+
+    /** One plan step activation with its local job identity. */
+    public static TaskLogEvent planStep(LogContext base, long plan, long job, String tool, int step) {
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put("step", Integer.toString(Math.max(0, step)));
+        return queueLifecycle(base, LogEvents.PLAN_STEP, plan, job, tool, "step", facts);
+    }
+
+    public static LogRecord planFinish(
+            UUID owner,
+            UUID companion,
+            String session,
+            long plan,
+            String tool,
+            TaskDisposition disposition,
+            String summary) {
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put(
+                "disposition",
+                disposition == null ? "unknown" : disposition.name().toLowerCase(java.util.Locale.ROOT));
+        facts.put("summary", summary == null ? "" : summary);
+        return record(
+                disposition == TaskDisposition.SUCCESS ? LogLevel.INFO : LogLevel.WARN,
+                LogCategory.QUEUE,
+                LogEvents.PLAN_FINISH,
+                owner,
+                companion,
+                session,
+                0L,
+                plan,
+                0L,
+                tool == null ? "" : tool,
+                "plan #" + plan + " finished: " + (disposition == null ? "unknown" : disposition),
+                facts);
     }
 
     public static LogRecord restore(UUID owner, UUID companion, String session, String message) {

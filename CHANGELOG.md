@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- The log now records plan admission, plan step, plan finish, queue add and queue activation events, and nested acquisition spans carry the child task’s measured result and the parent’s verified-or-unchanged verdict instead of a generic success marker.
+
 - Durable logs now carry boot and source identity through searches, digests and incident reports, so equal sequence numbers from different game restarts cannot be mixed; diagnostic exports include every roster member with unloaded bodies labeled and the shared team plan, keep the newest records within the excerpt budget, and report scanned versus written counts.
 
 - Site clearance now treats natural grass, podzol, mycelium and mud as natural ground, so an ordinary house can be built on a grassy plot; explicit `clear_site=false` and player structures are still respected.

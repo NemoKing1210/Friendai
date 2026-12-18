@@ -122,6 +122,29 @@ class TaskLogEventsTest {
     }
 
     @Test
+    void planAndQueueLifecycleEventsCarryTheirLocalIdentity() {
+        var base = new dev.friendai.foundation.diagnostics.LogContext("t", 4L, 0L, 0L, 0L, 0L, 0L, 0L, "call", 9L);
+        TaskLogEvent start = TaskLogEvents.planStart(base, 12L, "mine_block_at", 3, "queued");
+        assertEquals(LogEvents.PLAN_START, start.event());
+        assertEquals(12L, start.context().plan());
+        assertEquals("3", start.facts().get("steps"));
+        TaskLogEvent add = TaskLogEvents.queueAdd(base, 12L, 4L, "mine_block_at", "plan");
+        assertEquals(LogEvents.QUEUE_ADD, add.event());
+        assertEquals(12L, add.context().plan());
+        assertEquals(4L, add.context().job());
+        assertEquals(9L, add.context().cause());
+        TaskLogEvent step = TaskLogEvents.planStep(base, 12L, 4L, "mine_block_at", 1);
+        assertEquals(LogEvents.PLAN_STEP, step.event());
+        assertEquals("1", step.facts().get("step"));
+        LogRecord finish = TaskLogEvents.planFinish(
+                OWNER, COMPANION, "s", 12L, "mine_block_at", dev.friendai.execution.TaskDisposition.SUCCESS, "done");
+        assertEquals(LogEvents.PLAN_FINISH, finish.event());
+        assertEquals(LogCategory.QUEUE, finish.category());
+        assertEquals(12L, finish.plan());
+        assertEquals("success", finish.data().get("disposition"));
+    }
+
+    @Test
     void anEmptyToolNameIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> TaskLogEvents.start(OWNER, COMPANION, "s", 1L, 0L, 0L, " "));
     }

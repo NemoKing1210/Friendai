@@ -461,12 +461,30 @@ public final class ObtainTask implements Task {
             ResourceCandidates.Verification visitVerification = currentVisitVerification != null
                     ? currentVisitVerification.get()
                     : dev.friendai.perception.resource.ResourceCandidates.Verification.PENDING;
+            Optional<TaskWorkResult> childResult = current.workResult();
+            String childKind = current.type();
             safeTerminate(current, childContext == null ? c : childContext);
             if (span != null) {
+                java.util.Map<String, String> spanFacts = new java.util.LinkedHashMap<>();
+                spanFacts.put("child", childKind == null ? "" : childKind);
+                spanFacts.put(
+                        "step",
+                        currentStep == null
+                                ? ""
+                                : currentStep.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT));
+                spanFacts.put("summary", subSummary == null ? "" : subSummary);
+                if (visitVerification != ResourceCandidates.Verification.PENDING) {
+                    spanFacts.put("sourceVerification", visitVerification.name().toLowerCase(java.util.Locale.ROOT));
+                }
+                childResult.ifPresent(result -> {
+                    spanFacts.put("work", result.compact());
+                    spanFacts.put("workReason", result.reasonCode());
+                    if (!result.blocker().isBlank()) spanFacts.put("workBlocker", result.blocker());
+                });
                 span.finish(
                         status.name().toLowerCase(java.util.Locale.ROOT),
                         status == TaskStatus.SUCCESS ? "child_succeeded" : "child_failed",
-                        java.util.Map.of());
+                        spanFacts);
                 span = null;
             }
             childContext = null;
@@ -542,8 +560,19 @@ public final class ObtainTask implements Task {
             ObtainStep step = settledStep;
             settledStep = null;
             StepVerification.Evidence now = evidenceOf(level, step, bag, facts);
-            if (StepVerification.progressed(
-                    step, StepVerification.between(settledEvidence, now, settledVisitPresent))) {
+            boolean progressed = StepVerification.progressed(
+                    step, StepVerification.between(settledEvidence, now, settledVisitPresent));
+            java.util.Map<String, String> verdictFacts = new java.util.LinkedHashMap<>();
+            verdictFacts.put("step", step.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT));
+            verdictFacts.put("stepNumber", Integer.toString(stepsRun + 1));
+            verdictFacts.put("verified", Boolean.toString(progressed));
+            verdictFacts.put("have", Integer.toString(have(companion)));
+            verdictFacts.put("visitPresent", Boolean.toString(settledVisitPresent));
+            c.decision(
+                    dev.friendai.foundation.diagnostics.LogEvents.OUTCOME_CHECK,
+                    progressed ? "child_effect_verified" : "child_effect_unchanged",
+                    verdictFacts);
+            if (progressed) {
                 stepsRun++;
                 verifiedProgress++;
                 history.add(pastText(step));

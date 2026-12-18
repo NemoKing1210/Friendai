@@ -1984,6 +1984,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     TaskDisposition disposition,
                     String summary,
                     Optional<TaskWorkResult> workResult) {
+                emitTask(dev.friendai.execution.log.TaskLogEvents.planFinish(
+                        owner, companion.getUUID(), logSession, planId, "", disposition, summary));
                 if (!isCurrent(session, companion)) return;
                 // A settled plan starts fresh if its id is ever reused, and its budget entry stops growing.
                 session.planReplans().settled(planId);
