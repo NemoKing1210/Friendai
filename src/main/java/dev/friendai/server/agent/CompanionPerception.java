@@ -75,13 +75,15 @@ public final class CompanionPerception implements PerceptionSource {
         String crewWork = "";
         String strengths = "";
         try {
-            var runtime = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server).orElse(null);
+            var runtime = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                    .orElse(null);
             if (runtime != null) {
                 if (self.equals(leader)) {
                     teamSummary = runtime.coordination().teamSummary(owner);
                 }
                 crewWork = runtime.coordination().crewWorkSummary(owner, self);
-                strengths = runtime.memory().book(owner).companionExperience(self).strengths();
+                strengths = dev.friendai.agent.coordination.WorkExperience.strengths(
+                        runtime.memory().book(owner).companionExperience(self));
             }
         } catch (RuntimeException unavailable) {
             teamSummary = "";
