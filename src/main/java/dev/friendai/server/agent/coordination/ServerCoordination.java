@@ -347,8 +347,12 @@ public final class ServerCoordination {
     private static final int MAX_STATUS_ROWS = 8;
 
     private final Map<UUID, MessageWindow> teamMessageWindows = new LinkedHashMap<>();
+    /** One bounded reply the named worker still owes the leader who assigned it work. */
+    private final Map<CompanionId, PendingAssignmentReply> pendingAssignmentReplies = new LinkedHashMap<>();
 
     private record MessageWindow(long startedTick, int used) {}
+
+    private record PendingAssignmentReply(CompanionId leader, long expiresAtTick) {}
 
     /**
      * Starts one divisible crew order from the body that answered it. The split is decided once, from the owner's own
@@ -602,8 +606,10 @@ public final class ServerCoordination {
         if (opening.isPresent() && !target.id().equals(opening.get().targetId())) {
             return ToolResult.error("speak to the selected teammate");
         }
-        // A bounded answer to a real question closes its exchange even when the owner has used the opening budget.
-        if (question.isEmpty() && !allowTeamMessage(owner)) {
+        // A bounded answer to a real question or to a direct assignment closes its exchange even when the owner has
+        // used the shared opening budget; unsolicited chatter keeps the per-owner six-per-window limit.
+        boolean assignmentReply = question.isEmpty() && consumeAssignmentReply(from, target.id());
+        if (question.isEmpty() && !assignmentReply && !allowTeamMessage(owner)) {
             return ToolResult.error("too many teammate messages right now; wait a moment");
         }
         text = runtime.sessions().redactor().apply(text);
@@ -721,6 +727,7 @@ public final class ServerCoordination {
         String summary = spokenOrder.isEmpty()
                 ? "a queued task"
                 : runtime.sessions().redactor().apply(spokenOrder);
+        expectAssignmentReply(target.id(), leader);
         runtime.sessions().post(owner, target.id(), new BrainEvent.AssignmentGiven(leader, nameOf(leader), summary));
         return ToolResult.ok("assigned " + name + " to " + target.name());
     }
@@ -731,6 +738,7 @@ public final class ServerCoordination {
      */
     public void assignmentReplyMissing(CompanionEntity worker, BrainEvent.AssignmentGiven assignment) {
         if (worker == null || assignment == null || worker.ownerUuid() == null) return;
+        worker.companionId().ifPresent(pendingAssignmentReplies::remove);
         CompanionEntity leader =
                 runtime.companions().findById(assignment.fromId()).orElse(null);
         if (leader == null || leader.isRemoved() || !leader.isAlive()) return;
@@ -870,6 +878,27 @@ public final class ServerCoordination {
             }
         }
         return stopped;
+    }
+
+    /** Records the one reply a worker owes for an assignment; it expires if the worker never answers. */
+    private void expectAssignmentReply(CompanionId worker, CompanionId leader) {
+        if (worker == null || leader == null) return;
+        long now = clock();
+        pendingAssignmentReplies.values().removeIf(reply -> reply.expiresAtTick() <= now);
+        pendingAssignmentReplies.put(worker, new PendingAssignmentReply(leader, now + TEAM_MESSAGE_WINDOW_TICKS));
+    }
+
+    /** Consumes the worker's one assignment reply when it answers the assigning leader, not for wider chatter. */
+    private boolean consumeAssignmentReply(CompanionId worker, CompanionId target) {
+        PendingAssignmentReply pending = pendingAssignmentReplies.get(worker);
+        if (pending == null) return false;
+        if (pending.expiresAtTick() <= clock()) {
+            pendingAssignmentReplies.remove(worker);
+            return false;
+        }
+        if (!pending.leader().equals(target)) return false;
+        pendingAssignmentReplies.remove(worker);
+        return true;
     }
 
     private boolean allowTeamMessage(UUID owner) {
@@ -1042,6 +1071,7 @@ public final class ServerCoordination {
         int hearing = runtime.config().chat.hearingRadius;
         CompanionSpeaker.teammateLine(
                 speaker, worker, UserMessage.of("friendai.team.assignment_request", nameOf(workerId)), hearing);
+        expectAssignmentReply(workerId, run.speaker);
         runtime.sessions()
                 .post(
                         run.owner,

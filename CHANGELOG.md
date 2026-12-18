@@ -22,6 +22,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A companion now answers a task assignment even after the crew's owner-wide message window is full, while unsolicited teammate chatter stays limited to six messages per window.
 - A deep-mining refusal now says how much pickaxe durability is carried against what the trip needs and how many more stone pickaxes to bring, so the companion asks for the right count instead of repeating a one-pickaxe order it already has.
 - Mining that stops at its time or block limit now records the target or exploration depth, the budget cause, the remaining candidates, the broken/max block count and the elapsed ticks in both its decision record and log warning instead of only “none”.
 - A cave search that scans a passage and finds nothing now records the inspected viewpoint, says the cave scan ended without evidence, and continues with a mining leg when your pickaxe and budget allow instead of stopping early with a misleading “0 viewpoints” exhaustion.

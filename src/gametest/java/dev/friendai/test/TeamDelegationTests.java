@@ -529,6 +529,85 @@ public class TeamDelegationTests {
         }
     }
 
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void aWorkerAcknowledgesAnAssignmentWhenTheOwnerWindowIsFull(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "assign-window-full", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Second").body().orElseThrow();
+        CompanionEntity worker = manager.create(owner, "Third").body().orElseThrow();
+        h.setBlock(new BlockPos(5, 2, 5), Blocks.BIRCH_LOG);
+
+        for (int i = 1; i <= 6; i++) {
+            JsonObject chat = new JsonObject();
+            chat.addProperty("name", "Second");
+            chat.addProperty("message", "owner-window-" + i);
+            chat.addProperty("expects_reply", false);
+            ToolResult sent = run(runtime, leader, "tell_teammate", chat, owner);
+            h.assertFalse(sent.error(), "message " + i + " fills the owner window: " + sent.content());
+        }
+        JsonObject seventh = new JsonObject();
+        seventh.addProperty("name", "Second");
+        seventh.addProperty("message", "owner-window-7");
+        h.assertTrue(
+                run(runtime, leader, "tell_teammate", seventh, owner).error(),
+                "unsolicited chatter is still throttled when the window is full");
+        JsonObject workerChat = new JsonObject();
+        workerChat.addProperty("name", "Second");
+        workerChat.addProperty("message", "worker-unsolicited");
+        h.assertTrue(
+                run(runtime, worker, "tell_teammate", workerChat, owner).error(),
+                "the worker's unsolicited chatter is throttled before the assignment");
+
+        String leaderName = leader.getName().getString();
+        List<String> systems = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.concurrent.atomic.AtomicInteger turns = new java.util.concurrent.atomic.AtomicInteger();
+        runtime.sessions().setGatewayOverride(worker.companionId().orElseThrow(), (system, messages, tools) -> {
+            turns.incrementAndGet();
+            systems.add(system);
+            JsonObject args = new JsonObject();
+            args.addProperty("name", leaderName);
+            args.addProperty("message", "worker-window-reply-346");
+            args.addProperty("expects_reply", false);
+            ToolCall call = new ToolCall("reply-1", "tell_teammate", args, args.toString(), null);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("", List.of(call), StopReason.TOOL_USE, new Usage(0, 0)));
+        });
+        JsonObject inner = new JsonObject();
+        inner.addProperty("block", "minecraft:birch_log");
+        inner.addProperty("count", 1);
+        ToolResult assigned = run(runtime, leader, "assign_task", assignArgs("Third", "mine_blocks", inner), owner);
+        h.assertFalse(assigned.error(), "the assignment is admitted: " + assigned.content());
+
+        List<net.minecraft.network.chat.Component> seen = new ArrayList<>();
+        h.succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            second.executionCoordinator().tick();
+            worker.executionCoordinator().tick();
+            ownerOnline.channel().flushOutbound();
+            seen.addAll(ownerOnline.drainSystemMessages());
+            h.assertTrue(
+                    seen.stream().anyMatch(message -> message.getString().contains("worker-window-reply-346")),
+                    "the worker's assignment reply reaches the owner: " + seen);
+            h.assertFalse(
+                    seen.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")),
+                    "the worker's own reply replaces the localized fallback");
+            h.assertTrue(
+                    systems.stream().anyMatch(system -> system.contains("assigned you")),
+                    "the worker saw the assignment prompt: " + systems);
+            h.assertValueEqual(turns.get(), 1, "the assignment reply succeeded on its first attempt: " + systems);
+            JsonObject after = new JsonObject();
+            after.addProperty("name", "Second");
+            after.addProperty("message", "owner-window-8");
+            h.assertTrue(
+                    run(runtime, leader, "tell_teammate", after, owner).error(),
+                    "the reply does not refill or widen the unsolicited window");
+        });
+    }
+
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void aWorkerWithoutAProviderGivesTheLocalizedAcknowledgement(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
