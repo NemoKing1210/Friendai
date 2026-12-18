@@ -36,6 +36,7 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.trading.TradingTurnPort;
+import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.limits.RequestGate;
 import dev.friendai.foundation.text.UserMessage;
@@ -178,6 +179,9 @@ public final class CompanionBrain {
     private final Map<UUID, Long> lastAcceptedGuestMessage = new HashMap<>();
     private Caller turnCaller;
     private boolean thinking;
+    /** What the running turn is doing, for the menu; meaningful only while {@link #thinking} is true. */
+    private TurnPhase turnPhase = TurnPhase.IDLE;
+
     private boolean cooldownScheduled;
     private boolean hasFinishedTurn;
     /** The current turn already reported its one terminal outcome; later paths must not report again. */
@@ -406,6 +410,7 @@ public final class CompanionBrain {
         skillSession = SkillTurnSession.NONE;
         streamInFlight = false;
         thinking = false;
+        turnPhase = TurnPhase.IDLE;
         releaseRequestSlot();
         activePrincipal = null;
         turnReferent = Optional.empty();
@@ -556,10 +561,20 @@ public final class CompanionBrain {
             thinking = false;
             speakSafely("thinking", () -> speaker.thinking(false));
         }
+        turnPhase = TurnPhase.IDLE;
     }
 
     public boolean isThinking() {
         return thinking;
+    }
+
+    /**
+     * What the running turn is waiting on, for the menu. A turn that is not thinking is idle, whatever phase the
+     * last transition left behind, so a stop, a failure and a correction all clear it without another reset. The
+     * cooldown between turns is idle too: it waits on the clock, not on a provider.
+     */
+    public TurnPhase turnPhase() {
+        return thinking ? turnPhase : TurnPhase.IDLE;
     }
 
     /** A turn is pending while a request runs, events wait, or the post-turn cooldown has not elapsed. */
@@ -1198,6 +1213,7 @@ public final class CompanionBrain {
         visibleGroups.addAll(decision.groups());
         offeredTools = Set.of();
         thinking = true;
+        turnPhase = TurnPhase.WORKING;
         speakSafely("thinking", () -> speaker.thinking(true));
         String lines = batch.stream().map(event -> event.toPromptLine(level)).collect(Collectors.joining("\n"));
         if (recoveryPaused) {
@@ -1445,6 +1461,7 @@ public final class CompanionBrain {
             future = CompletableFuture.failedFuture(e);
         }
         plannerFuture = future;
+        turnPhase = TurnPhase.PLANNING;
         CompletableFuture<PlanProposal> handle = future;
         future.whenComplete((proposal, error) -> scheduler.execute(() -> {
             if (plannerFuture == handle) {
@@ -1453,6 +1470,8 @@ public final class CompanionBrain {
             if (gen != generation) {
                 return;
             }
+            // The proposal is in: whatever happens next happens on this thread, not at the provider.
+            turnPhase = TurnPhase.WORKING;
             long durationMs = (System.nanoTime() - started) / 1_000_000L;
             if (hasPendingFailure()) {
                 observe(o -> o.onPlannerAttempt(
@@ -1662,6 +1681,8 @@ public final class CompanionBrain {
         } catch (RuntimeException e) {
             future = CompletableFuture.failedFuture(e);
         }
+        // The request is out: the turn now waits at the provider, not in local work.
+        turnPhase = TurnPhase.WAITING_REPLY;
         future.whenComplete((response, error) -> scheduler.execute(() -> guardedResponse(gen, response, error)));
     }
 
@@ -1915,6 +1936,8 @@ public final class CompanionBrain {
             }
             return;
         }
+        // The answer is in: the rest of the turn is local work, so the menu stops saying it waits for a reply.
+        turnPhase = TurnPhase.WORKING;
         // The authoritative response has arrived: an early delta still queued behind it must not speak.
         streamInFlight = false;
         if (response != null) {
@@ -2422,6 +2445,7 @@ public final class CompanionBrain {
         reportTurnEnd(turnReplyDelivered ? "delivered" : "silent");
         teachingContext = null;
         thinking = false;
+        turnPhase = TurnPhase.IDLE;
         releaseRequestSlot();
         if (clearConversationOnTurnEnd) {
             clearConversationOnTurnEnd = false;

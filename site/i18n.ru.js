@@ -585,6 +585,7 @@ const RU = {
   "Pause, resume or defer the first plan from the menu.": "Пауза, продолжение или отсрочка первого плана из меню.",
   "Hold reason": "Причина простоя",
   "The Control tab says why nothing runs: your pause, owner away, your stop, or a temporary hold such as combat.": "Вкладка «Контроль» объясняет, почему ничего не выполняется: ваша пауза, хозяин не в игре, ваша остановка или временное удержание, например бой.",
+  "While a turn waits on a provider, the Control tab names which one: preparing a plan, or waiting for the reply. Local work shows as thinking and an idle companion shows nothing.": "Пока ход ждёт провайдера, вкладка «Контроль» говорит, какого именно: готовится план или ожидается ответ. Локальная работа показывается как «думает», а свободный компаньон не показывает ничего."
   "Appearance": "Внешний вид",
   "Name, a random bundled outfit color for each new companion, and custom skins.": "Имя, случайный цвет одежды у каждого нового компаньона и возможность загрузить свой скин.",
   "Traders": "Торговцы",

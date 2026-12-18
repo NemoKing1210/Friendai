@@ -114,6 +114,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Pause, quit to the title and rejoin: the button still reads Resume and no new work starts until it is pressed.
 - [ ] Stop a companion that is working on a goal from the menu, chat or `/friendai stop`, then quit to the title and rejoin: no planner request or new task starts by itself, the Control tab reads "Stopped by you", and only your next order resumes work.
 - [ ] The Control tab names the hold while nothing runs: "Paused by you" after the menu pause, "Owner away" for a companion whose owner is not in the game, "Stopped by you" after a stop, and "In combat" while it fights. Releasing the hold removes the row.
+- [ ] With a provider that answers slowly (or `agent.plannerMode=always`, which makes every order ask the planner first), watch the Control tab during one order: it first reads "Preparing a plan…", then "Waiting for the reply…", and the row goes away the moment the answer arrives, on a stop, and on a provider failure. A short turn that never waits long enough shows only "Thinking…" in the header.
 - [ ] Send it on a long walk and interrupt it mid-route with an urgent order (or let a mob attack it): the companion stops where it stands instead of sliding on, and when the urgent work ends it continues the walk from that spot and reaches the destination once.
 - [ ] `/friendai pause` and the menu button agree in both directions.
 
