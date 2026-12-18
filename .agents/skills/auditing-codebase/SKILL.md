@@ -9,7 +9,7 @@ description: Use when the maintainer asks for a code audit or review sweep of th
 
 A code audit reads, reasons and reports; it changes nothing. Find defects, wrong logic, per-tick cost and wasted work across the whole codebase, prove each finding in the code, and hand the maintainer a ranked report with proposals. Code, `TODO.md`, the guides and configuration are edited only after the maintainer approves a proposal — and that edit belongs to its own task, not to this run.
 
-`AGENTS.md` supplies the review lens: rules 1–12 ("Rules that keep it working") plus the failure modes it lists. `ARCHITECTURE.md` names what owns each part of a flow, `GLOSSARY.md` the terms.
+`AGENTS.md` supplies the review lens: rules 1–13 ("Rules that keep it working"). `ARCHITECTURE.md` names what owns each part of a flow, `GLOSSARY.md` the terms.
 
 ## Read-only contract
 
@@ -60,7 +60,7 @@ A full pass covers every row. Adjust the rows by what the changed-since diff tou
 One read-only subagent per area, all independent areas dispatched in one batch on a cheap model. Each brief is self-contained:
 
 - the paths it owns, and "read-only: change nothing";
-- rules 1–12 of `AGENTS.md` as the lens, plus the failure modes list and the area's `ARCHITECTURE.md` sections;
+- rules 1–13 of `AGENTS.md` as the lens, plus the area's `ARCHITECTURE.md` sections;
 - the finding schema below, and "return findings only, one block per finding";
 - an instruction to mark uncertainty instead of guessing: "I could not confirm" is an acceptable result.
 
@@ -92,7 +92,7 @@ Every finding, in the report and in the chat summary, is one row of these fields
 | Field | Content |
 |---|---|
 | `area` | the row above it belongs to |
-| `severity` | `blocker` (crash, data loss, a broken rule 1–12), `major` (wrong behavior, false reporting, unbounded per-tick cost), `minor` (real but contained), `nit` (low value) |
+| `severity` | `blocker` (crash, data loss, a broken rule 1–13), `major` (wrong behavior, false reporting, unbounded per-tick cost), `minor` (real but contained), `nit` (low value) |
 | `category` | `bug`, `wrong-logic`, `perf`, `improvement`, `test-gap`, `docs` |
 | `location` | `path:line` (plus `uncommitted` when it is in the working tree) |
 | `evidence` | what the code shows, quoted minimally |

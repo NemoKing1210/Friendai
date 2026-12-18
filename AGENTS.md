@@ -8,6 +8,8 @@ The mod is **not client-only**: the server owns the companion entity, the brain,
 
 **Which file says what.** `AGENTS.md` is the canonical rulebook for agents; `CONTRIBUTING.md` is a short human-facing summary that must not add rules — when the two disagree, `AGENTS.md` wins and `CONTRIBUTING.md` is fixed; `ARCHITECTURE.md` is the reference half (package map, runtime flows, data, protocol) and `GLOSSARY.md` defines the terms. Conditional procedures live in `.agents/skills/`: they are read only when the task calls for them.
 
+**Keep this file a rulebook.** Rules live here; reference detail that a rule points at (package maps, runtime flows, inventories) belongs in `ARCHITECTURE.md`, in one copy. Before adding a rule or section, check that it is not already stated elsewhere, and link instead of repeating.
+
 **Changing this guide is its own docs commit.** A rule change needs the maintainer's agreement, a `docs:` commit that says why, and no code riding along; never edit a rule to match a shortcut you just took.
 
 **The guide is checked.** `scripts/check-docs.sh` fails on a relative link to a missing path, on a `#anchor` that no heading in that file produces, and on a table row whose cell count differs from its header's; CI's `Docs links` job runs it and `CI gate` requires that job. Run it after you rename a heading, move a file, add a link or edit a table.
@@ -25,7 +27,7 @@ The mod is **not client-only**: the server owns the companion entity, the brain,
 
 **Taking a task from `TODO.md`?** Read "Working from TODO.md" and the [`executing-todo-items`](.agents/skills/executing-todo-items/SKILL.md) skill: most items need a spec and a plan before any code.
 
-**Contents:** [Working from TODO.md](#working-from-todomd) · [Commands](#commands) · [Project map](#project-map) · [Rules that keep it working](#rules-that-keep-it-working) · [When to stop and ask](#when-to-stop-and-ask) · [Mixins](#mixins) · [Language and localization](#language-and-localization) · [Formatting](#formatting) · [Testing](#testing) · [Minecraft API notes](#minecraft-api-notes-263) · [Common recipes](#common-recipes) · [Failure modes we have already seen](#failure-modes-we-have-already-seen) · [Debugging with logs](#debugging-with-logs) · [Troubleshooting](#troubleshooting) · [Working with subagents](#working-with-subagents) · [Parallel sessions](#parallel-sessions) · [Git and repository hygiene](#git-and-repository-hygiene) · [Branches and pull requests](#branches-and-pull-requests) · [Versioning](#versioning) · [Changelog](#changelog) · [Definition of done](#definition-of-done)
+**Contents:** [Working from TODO.md](#working-from-todomd) · [Commands](#commands) · [Project map](#project-map) · [Rules that keep it working](#rules-that-keep-it-working) · [When to stop and ask](#when-to-stop-and-ask) · [Mixins](#mixins) · [Language and localization](#language-and-localization) · [Formatting](#formatting) · [Testing](#testing) · [Minecraft API notes](#minecraft-api-notes-263) · [Common recipes](#common-recipes) · [Debugging with logs](#debugging-with-logs) · [Working with subagents](#working-with-subagents) · [Parallel sessions](#parallel-sessions) · [Git and repository hygiene](#git-and-repository-hygiene) · [Branches and pull requests](#branches-and-pull-requests) · [Versioning](#versioning) · [Changelog](#changelog) · [Definition of done](#definition-of-done)
 
 ## Working from TODO.md
 
@@ -94,19 +96,16 @@ The first build downloads Minecraft and takes minutes; later builds take seconds
 | Path | What it is |
 |---|---|
 | `engine/src/main/java/dev/friendai/` | Game-independent library: `foundation/`, `execution/`, `agent/`, `features/`, `infrastructure/`. No Minecraft, Fabric, optional UI or native audio imports. |
-| `engine/src/test/`, `engine/src/testFixtures/` | Pure engine tests and reusable pure fakes/fixtures. |
-| `src/main/java/dev/friendai/` | Common + server code, including Minecraft/server adapters. |
-| `src/client/java/dev/friendai/client/` | Client-only code (Loom split source set). |
-| `src/test/java/dev/friendai/` | JUnit 5 tests for root adapters; `testutil` holds root-only helpers. |
-| `src/gametest/java/dev/friendai/test/`, `src/gametest/resources/` | Fabric GameTests (mod id `friendai-gametest`), their entrypoints and structures. |
-| `src/main/resources/` | `fabric.mod.json`, `assets/friendai/lang/`, icon, GUI sprites. |
+| `engine/src/test/`, `engine/src/testFixtures/`, `src/test/`, `src/gametest/` | Pure engine tests and reusable fakes, root adapter tests, and Fabric GameTests (mod id `friendai-gametest`). Source sets are detailed in `ARCHITECTURE.md`. |
+| `src/main/java/dev/friendai/`, `src/client/java/dev/friendai/client/` | Common/server and client-only Minecraft adapters. `src/main/resources/` holds `fabric.mod.json`, `assets/friendai/lang/` and GUI sprites. |
 | `build.gradle`, `engine/build.gradle`, `gradle.properties` | Loom + engine setup, dependencies and all versions including `mod_version`. |
 | `scripts/`, `.github/workflows/`, `.githooks/` | Docs/release/gametest scripts, CI, and the local `commit-msg` hook (enable with `git config core.hooksPath .githooks`). |
 | `docs/superpowers/{specs,plans}/` | Local design specs and plans. **Git-ignored**; read for context, never commit. |
 | `architecture/` | Tracked build, dependency and migration inventories and rules. |
 | `test-builds/`, `run/`, `build/`, `logs/`, `.gradle/`, `config/` | Local artifacts; git-ignored. |
 | `index.html`, `site/` | The capability map: `site/app.js` holds the data, `site/style.css` the look, `site/i18n.ru.js` the Russian text. Keep it current (see Definition of done). |
-| `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `GLOSSARY.md` | Rules, reference, the human summary and the term list. |
+| `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `README.md` | Rules, reference, the human summary, the term list and the player-facing guide. |
+| `TODO.md`, `CHANGELOG.md`, `MANUAL_CHECKLIST.md` | The work list, the player-facing history and the checks automation cannot cover. |
 
 **The rest of the map and every runtime flow live in `ARCHITECTURE.md`:** source sets, the **Where to start** table, the dependency rule, every package, one chat turn, the task lifecycle, the menu, configuration, speech in and out, persistence, the network protocol and access rules. Read it before changing a package you have not touched. Add or move a package either guide names, and update it in the same commit.
 
@@ -185,6 +184,7 @@ The detailed GameTest mechanics — arenas, chunk loading, `TaskTrace`, shard is
 - **At merge to `main`** CI (`.github/workflows/ci.yml`) runs all unit tests and GameTests on every pull request, merge-queue entry and push. The required `CI gate` must pass; `Commit lint gate` checks commits and the PR title.
 - **Report which groups or full suite ran, their actual results, and the status of CI.** Triage failures with evidence before widening the change.
 - **A world change is exercised once before the commit.** Unit tests prove logic, not that a task runs: a change to a `Task`, `ExecutionCoordinator`, the entity, a builder or a menu is run once — a filtered GameTest class, or a real `runClient`/`runServer` session — and the report says what was run. Compiling is not running.
+- **A client-side UI change is checked with `runClientGameTest` or a scenario in `MANUAL_CHECKLIST.md`.** A settings screen, companion menu, HUD or renderer change states what was run and what could not be verified (GUI) in the report.
 
 ### Batch the loop: write everything, run once
 
@@ -245,22 +245,6 @@ The step-by-step versions are in `CONTRIBUTING.md`; these are the invariants.
 - **Change persistence:** start from `OwnerFileStore`/`StoreCodec`; bound and version the codec; older and future formats stay untouched; keep atomic replace, backup recovery and protection from overwrite; add round-trip/unsupported/failure tests; update the persistence table in `ARCHITECTURE.md`.
 - **Upgrade Minecraft, Fabric or Java:** change versions only in `gradle.properties` and keep `fabric.mod.json` ranges in step; run `genSources` and re-check every moved name; boot the game for every mixin-affected area; run the covering tests; treat it as breaking (a MINOR bump while `0.x`).
 
-## Failure modes we have already seen
-
-- **Guessed a Minecraft or Fabric name.** Look it up with `javap` or the decompiled sources; never accept a variant that happens to compile.
-- **Trusted the compiler for a mixin.** `defaultRequire: 1` fails at boot; load the game.
-- **Repeated full runs for a known failure.** Reproduce with the smallest group and batch the fixes.
-- **Built a second mechanism.** A parallel queue, store, registry or turn loop beside the existing one.
-- **Staged everything.** `git add -A` swept another session's files into a commit; name your paths.
-- **Let a test pass on the first run.** Break the guarded line once and watch the red.
-- **Left debug output behind.** A `System.out.println` in product code, a commented-out block, an unused field.
-- **Edited the guide to match the shortcut.** The rule bent to the code instead of the code to the rule.
-- **Added an attribution line.** `Co-Authored-By` and generated-with footers are forbidden here.
-- **Treated a foreign error as yours.** A file you never touched fails because another session is mid-edit; check `git status`, report it, do not patch it.
-- **Committed local state.** `docs/`, `run/`, `test-builds/`, `build/` or a downloaded model.
-- **Reported a test jar the game could not see.** `exportTestJar` writes `test-builds/` only; `deployTestJar` is what reaches `mods/`.
-- **Closed a TODO item quietly.** A skipped item needs its one-line `**Skipped:**` note and a report.
-
 ## Debugging with logs
 
 Every world owns `<world>/friendai/logs/` with `server/<date>/boot-<boot>.jsonl` and `owners/<uuid>/<date>/session-*.jsonl`; the client tree and world index stay in `<gameDir>/logs/friendai/`. Records are JSONL; follow `cause` back to the turn or task that started a failure. For a structured pass over these files and the launcher logs, follow the [`analyzing-logs`](.agents/skills/analyzing-logs/SKILL.md) skill.
@@ -269,21 +253,6 @@ Every world owns `<world>/friendai/logs/` with `server/<date>/boot-<boot>.jsonl`
 - `normal` records metadata only and is the dedicated-server default; `detailed` adds prompt/reply/tool bodies after redaction. Do not raise the level on a server carrying other people's chat without their knowledge.
 - **Never paste a bundle or a `detailed` file into an issue unread** — it can contain coordinates, inventory facts and prompt/reply text.
 - The full path table, retention bounds, event table and `jq`/PowerShell recipes are in `README.md`, "Logs".
-
-## Troubleshooting
-
-| Symptom | Likely cause / fix |
-|---|---|
-| `Dependency requires at least JVM runtime version 25` | Gradle is on an older JDK. Set `JAVA_HOME` to a JDK 25. |
-| Windows file lock or Gradle lock timeout | Another session is running `runGameTest`/`runClient` or a build. Wait; never delete lock files or kill Java processes. |
-| Compile error in a file you did not touch | Another session's work in progress. Check `git status`/`git diff` and report it. |
-| GameTest fails only in the full run | Shared world or timing. Re-run that test filtered; note it as flaky rather than changing unrelated code. |
-| A mob freezes, a fight never lands a second hit, a companion stops arriving | The entity left the force-loaded chunks; use `GameTestSupport.platform`/`platformAt`/`enclose`. |
-| `LangFilesTest` fails | Missing key, placeholder mismatch, or a key built by concatenation. |
-| `spotlessCheck` fails on files you did not touch | Another session's uncommitted work. Format and commit only your own files. |
-| A Minecraft/Fabric name does not compile | Look it up in decompiled sources or `javap`; do not guess. |
-| A GameTest class does not run | It is missing from `fabric-gametest` entrypoints or from a shard. |
-| The settings screen is missing | YACL is not installed; the mod still works through the config files. |
 
 ## Working with subagents
 
@@ -334,14 +303,14 @@ Commit and push from the worktree, then `git worktree remove ../Friendai-<task>`
 
 - Read your own diff (`git diff` and `git diff --cached`) file by file, as if reviewing someone else's change.
 - Remove debug prints, commented-out code, stray `TODO`/`FIXME`, unused imports and fields.
-- Re-check rules 1–12 where the change touches them: server-thread access, layer imports, key handling, synced client data and per-tick cost.
+- Re-check the rules in "Rules that keep it working" where the change touches them: server-thread access, layer imports, key handling, synced client data, per-tick cost and diagnostics.
 - Read every new user-facing string in every language and every new log line for secrets.
 - Confirm the index holds only your files (`git status`); never stage another session's work.
 
 ## Branches and pull requests
 
 - **One branch per task, cut from an up-to-date `main`.** Name it `<type>/<slug>`, using the conventional commit type and, for a `TODO.md` item, its number: `feat/37-retry-last`. Do not mix unrelated work.
-- **Code and resource changes land through a pull request.** Push the branch and open a PR with a conventional title. Its body states what changed, why, the tests you ran with their real result, the version and the test-jar path, and what you could not verify.
+- **Unless the maintainer asks for direct commits to `main`, code and resource changes land through a pull request.** Push the branch and open a PR with a conventional title. Its body states what changed, why, the tests you ran with their real result, the version and the test-jar path, and what you could not verify.
 - **A red check is triaged, not bypassed.** Fix it or report it as unrelated with evidence; never merge on a red or pending `CI gate`, and never enable auto-merge on your own.
 - **Do not merge a pull request unless the maintainer asked for that specific merge.** Do not force-push a branch with an open PR; add commits instead.
 - **A docs-only or one-line chore may go straight to `main` when the maintainer asks.** Anything that changes the shipped jar takes the branch path.
@@ -378,17 +347,14 @@ The single source of truth is `mod_version` in `gradle.properties` ([Semantic Ve
 
 ## Definition of done
 
-1. **Code must compile before it is committed.** Tests are optional for a commit, compilation is not: run `./gradlew assemble verifyModArtifact` with `JAVA_HOME` on JDK 25 and read its result. A docs-only change needs neither the build nor the tests. Formatting is part of this gate.
+1. **Code must compile before it is committed.** Run `./gradlew assemble verifyModArtifact` with `JAVA_HOME` on JDK 25 and read its result. A docs-only change needs neither the build nor the tests. Formatting is part of this gate. The full suite is left to CI; run the covering group from "Testing" when logic or the world changes, and never claim a test passed without having run it.
 2. Commit coherent changes after verification at the scope in "Testing"; report actual unit-test counts and GameTest results.
-3. New player-facing strings exist in every shipped language file.
-4. New behavior has a test that pins it and would fail without the change; bugs get a regression test.
-5. Layer boundaries are respected (no Minecraft imports in the pure layers).
-6. `mod_version` is bumped according to "Versioning", or the report states why no bump is needed.
-7. Anything you could not verify (real provider, real microphone, GUI) is stated plainly.
-8. **The task is committed.** Your changed files are in git before you report the work as done. A file that also holds another session's edits stays uncommitted, and you say so. For a multi-step task, the commits follow the batches you finished.
-9. `test-builds/friendai-<version>.jar` is refreshed, and you give its path and version. When the maintainer will load the build, it is also deployed with `deployTestJar`/`assemble` and the report quotes the deployed path.
-10. **The capability map stays current.** When a change adds, renames, removes or materially changes something `index.html` shows, update `site/app.js` in the same commit, matching the surrounding entries: tools/skills in `CATS` (`name|description`), the turn flow (`FLOW`), stored data (`MEM_CARDS`), layers/packages/rules (`ARCH_CARDS`, `ARCH_FLOW`). Add the Russian text to `site/i18n.ru.js` (keys are the exact English strings). Open the page once and check that the affected graph renders without overlaps. If nothing it shows changed, no edit is needed.
-11. **The changelog line is in.** A change that alters the shipped mod has its `CHANGELOG.md` line under `Unreleased` or the new version heading, in the same commit as the version bump.
+3. New behavior has a test that pins it and would fail without the change; bugs get a regression test. Layer boundaries are respected (no Minecraft imports in the pure layers).
+4. `mod_version` is bumped according to "Versioning", or the report states why no bump is needed.
+5. Anything you could not verify (real provider, real microphone, GUI) is stated plainly.
+6. **The task is committed.** Your changed files are in git before you report the work as done. A file that also holds another session's edits stays uncommitted, and you say so. For a multi-step task, the commits follow the batches you finished.
+7. `test-builds/friendai-<version>.jar` is refreshed with `exportTestJar`/`assemble`; give its path and version. When the maintainer will load the build, deploy it with `deployTestJar`/`assemble` and quote the deployed path.
+8. Work through "What to update with a change" below for every row that applies: `ARCHITECTURE.md`, the capability map, language files, `CHANGELOG.md`, `README.md`, GameTest registration and `MANUAL_CHECKLIST.md`.
 
 **The task report.** Close every task with this report, in this order, each line carrying only what a reviewer needs:
 
@@ -408,7 +374,7 @@ A docs-only or `ci:` change says so instead of inventing a version and a jar lin
 | Change | Update in the same commit |
 |---|---|
 | A package, class, flow or persistence record | `ARCHITECTURE.md` — its package map, runtime flow or persistence table |
-| A tool, skill, turn-flow step, stored data or layer rule | `site/app.js`, plus `site/i18n.ru.js` for every new or changed string |
+| A tool, skill, turn-flow step, stored data or layer rule | `site/app.js`, matching the surrounding entries: tools/skills in `CATS` (`name`/`description`), the turn flow in `FLOW`, stored data in `MEM_CARDS`, layers/packages/rules in `ARCH_CARDS` and `ARCH_FLOW`; add the Russian text to `site/i18n.ru.js` (keys are the exact English strings) and open the page once to check the affected graph renders without overlaps. If nothing it shows changed, no edit is needed. |
 | Player-facing text | `en_us.json`, and every file in `assets/friendai/lang/` mirrors it |
 | Shipped behavior, feature or fix | `CHANGELOG.md` under `Unreleased` |
 | A provider, config key, command or player-visible limit | `README.md` when user-visible |

@@ -9,7 +9,7 @@ summary and must not add rules — when they disagree, `AGENTS.md` wins.
 
 ## Ground rules
 
-- Repository content is English. Player-facing text uses translation keys from `en_us.json`, mirrored in `ru_ru.json`.
+- Repository content is English. Player-facing text uses translation keys from `en_us.json`, mirrored in every shipped language file.
 - `engine/` has no Minecraft, Fabric, optional UI or native audio dependencies. Keep game adapters in root source sets.
 - Only the server thread touches the world. Async server work hops back with `server.execute`; client work hops back
   with `Minecraft.getInstance().execute`.
