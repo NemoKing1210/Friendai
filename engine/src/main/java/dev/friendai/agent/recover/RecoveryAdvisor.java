@@ -25,6 +25,14 @@ public final class RecoveryAdvisor {
 
     private static final String TIMES = "×";
 
+    /**
+     * A pickaxe refusal carries the durability carried against what the stage needs and how many stone pickaxes to
+     * bring; a refusal written before those amounts falls back to the bare advice.
+     */
+    private static final Pattern PICKAXE_REFUSAL = Pattern.compile(
+            "not ready for resource search: need [^()]*pickaxe(?: \\(carried (\\d+) of (\\d+) durability[^)]*,"
+                    + " (\\d+) short, bring (\\d+) more pickaxe(?:s)?, (\\d+) in total\\))?.*");
+
     private static final List<Rule> RULES = List.of(
             new Rule(
                     Pattern.compile("i need (\\d+) blocks? of dirt or cobblestone to climb the ([a-z0-9_:./-]+) tree"),
@@ -184,13 +192,6 @@ public final class RecoveryAdvisor {
                     List.of("search_resource for the material", "try another source or a new area"),
                     false),
             new Rule(
-                    Pattern.compile("not ready for resource search: need .*pickaxe"),
-                    FailureKind.NO_TOOL,
-                    0,
-                    "no suitable pickaxe",
-                    List.of("obtain_item minecraft:stone_pickaxe", "craft_item minecraft:stone_pickaxe"),
-                    false),
-            new Rule(
                     Pattern.compile("fallback descents capped at \\d+"),
                     FailureKind.UNREACHABLE,
                     0,
@@ -271,6 +272,10 @@ public final class RecoveryAdvisor {
      */
     public Diagnosis diagnose(String tool, String failureText, Set<String> alreadyTried) {
         String text = failureText == null ? "" : failureText.toLowerCase(Locale.ROOT);
+        Matcher pickaxe = PICKAXE_REFUSAL.matcher(text);
+        if (pickaxe.find()) {
+            return pickaxeDiagnosis(pickaxe, alreadyTried);
+        }
         for (Rule rule : RULES) {
             Matcher m = rule.pattern().matcher(text);
             if (!m.find()) {
@@ -313,6 +318,28 @@ public final class RecoveryAdvisor {
             return new Diagnosis(rule.kind(), detail, remedies, repeated, needsPlayer);
         }
         return new Diagnosis(FailureKind.UNKNOWN, "unclear cause", List.of(), 0, false);
+    }
+
+    private static Diagnosis pickaxeDiagnosis(Matcher m, Set<String> alreadyTried) {
+        boolean hasAmounts = m.group(1) != null;
+        String detail =
+                hasAmounts ? "no suitable pickaxe (short " + m.group(3) + " durability)" : "no suitable pickaxe";
+        List<String> candidates = hasAmounts
+                ? List.of(
+                        "obtain_item minecraft:stone_pickaxe count " + m.group(5),
+                        "craft_item minecraft:stone_pickaxe count " + m.group(4))
+                : List.of("obtain_item minecraft:stone_pickaxe", "craft_item minecraft:stone_pickaxe");
+        List<String> remedies = new ArrayList<>();
+        int repeated = 0;
+        for (String remedy : candidates) {
+            if (alreadyTried.contains(remedy)) {
+                repeated++;
+            } else {
+                remedies.add(remedy);
+            }
+        }
+        boolean exhausted = remedies.isEmpty();
+        return new Diagnosis(FailureKind.NO_TOOL, detail, remedies, repeated, exhausted);
     }
 
     private static boolean buildTool(String tool) {

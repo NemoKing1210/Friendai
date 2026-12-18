@@ -185,6 +185,9 @@ public final class ExpeditionKitPolicy {
     /** The acquisition tool kind name a pickaxe serves; knowledge names it as text so it does not own acquisition. */
     public static final String PICKAXE_TOOL = "PICKAXE";
 
+    /** Blocks one fresh stone pickaxe can break; recovery advises stone tools, so the shortfall is sized in them. */
+    private static final int STONE_PICKAXE_DURABILITY = 131;
+
     private static final String FIRE_RESISTANCE = "minecraft:fire_resistance";
     private static final String WATER_BREATHING = "minecraft:water_breathing";
 
@@ -258,23 +261,36 @@ public final class ExpeditionKitPolicy {
             return null;
         }
         long capacity = 0L;
+        int carriedPickaxes = 0;
         for (Stack stack : facts.carried()) {
-            if (!stack.isTool(PICKAXE_TOOL) || !stack.harvestsTarget() || stack.count() <= 0) {
+            if (!eligiblePickaxe(stack)) {
                 continue;
             }
             capacity += (long) Math.max(0, stack.remainingDurability()) * stack.count();
+            carriedPickaxes += stack.count();
         }
         Stack offhand = facts.worn().get(SLOT_OFFHAND);
-        if (offhand != null && offhand.isTool(PICKAXE_TOOL) && offhand.harvestsTarget() && offhand.count() > 0) {
+        if (eligiblePickaxe(offhand)) {
             capacity += (long) Math.max(0, offhand.remainingDurability()) * offhand.count();
+            carriedPickaxes += offhand.count();
         }
-        if (capacity >= stage.pickaxeDurability()) {
+        int required = stage.pickaxeDurability();
+        if (capacity >= required) {
             return null;
         }
-        return stage == Stage.MINE_SHALLOW
-                ? "need a suitable pickaxe with " + stage.pickaxeDurability() + " durability left in total"
-                : "need a suitable durable pickaxe (" + stage.pickaxeDurability()
-                        + " durability in total for deep mining)";
+        int shortfall = (int) (required - capacity);
+        int additional =
+                (int) Math.max(1L, ((long) shortfall + STONE_PICKAXE_DURABILITY - 1) / STONE_PICKAXE_DURABILITY);
+        int total = carriedPickaxes + additional;
+        String tool = additional == 1 ? "pickaxe" : "pickaxes";
+        String stageName = stage == Stage.MINE_SHALLOW ? "shallow mining" : "deep mining";
+        String need = stage == Stage.MINE_SHALLOW ? "need a suitable pickaxe" : "need a suitable durable pickaxe";
+        return need + " (carried " + capacity + " of " + required + " durability for " + stageName + ", " + shortfall
+                + " short, bring " + additional + " more " + tool + ", " + total + " in total)";
+    }
+
+    private static boolean eligiblePickaxe(Stack stack) {
+        return stack != null && stack.count() > 0 && stack.isTool(PICKAXE_TOOL) && stack.harvestsTarget();
     }
 
     /**

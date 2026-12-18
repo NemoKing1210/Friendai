@@ -916,6 +916,39 @@ public final class ResourceSearchTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void oneStonePickaxeRefusalNamesTheShortfallAndAdviceCount(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().setItem(0, Items.STONE_PICKAXE.getDefaultInstance());
+
+        var result = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
+                .bind(companion)
+                .execute(
+                        searchCall("minecraft:iron_ore", "mine", "local"),
+                        new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
+
+        h.assertTrue(!result.error(), "tool call should start a task that can report its readiness reason");
+        String summary = companion
+                .executionCoordinator()
+                .current()
+                .map(task -> task.resultSummary())
+                .orElse("");
+        h.assertTrue(summary.contains("carried 131 of 160 durability"), summary);
+        h.assertTrue(summary.contains("29 short"), summary);
+        h.assertTrue(summary.contains("bring 1 more pickaxe, 2 in total"), summary);
+        var diagnosis = new dev.friendai.agent.recover.RecoveryAdvisor().diagnose("search_resource", summary, Set.of());
+        h.assertTrue(
+                diagnosis.remedies().contains("obtain_item minecraft:stone_pickaxe count 2"),
+                diagnosis.remedies().toString());
+        h.assertTrue(
+                diagnosis.remedies().contains("craft_item minecraft:stone_pickaxe count 1"),
+                diagnosis.remedies().toString());
+        h.succeed();
+    }
+
     /**
      * A pickaxe in the offhand is usable: the tool selector swaps it into the main hand before the first swing, the
      * way a player swaps it, so departure counts it instead of refusing.

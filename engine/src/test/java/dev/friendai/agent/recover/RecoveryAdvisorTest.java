@@ -83,13 +83,15 @@ class RecoveryAdvisorTest {
 
         Diagnosis pickaxe = advisor.diagnose(
                 "search_resource",
-                "not ready for resource search: need a suitable durable pickaxe (160 durability in total for deep mining)",
+                "not ready for resource search: need a suitable durable pickaxe (carried 131 of 160 durability"
+                        + " for deep mining, 29 short, bring 1 more pickaxe, 2 in total)",
                 Set.of());
         assertEquals(FailureKind.NO_TOOL, pickaxe.kind());
-        assertEquals("no suitable pickaxe", pickaxe.detail());
-        assertTrue(
-                pickaxe.remedies().getFirst().startsWith("obtain_item "),
-                pickaxe.remedies().toString());
+        assertTrue(pickaxe.detail().contains("29"), pickaxe.detail());
+        assertEquals(
+                List.of("obtain_item minecraft:stone_pickaxe count 2", "craft_item minecraft:stone_pickaxe count 1"),
+                pickaxe.remedies());
+        assertFalse(pickaxe.needsPlayer());
 
         Diagnosis cap = advisor.diagnose(
                 "excavate",
@@ -116,6 +118,48 @@ class RecoveryAdvisorTest {
         assertTrue(
                 stuck.remedies().stream().anyMatch(r -> r.startsWith("search_resource ")),
                 stuck.remedies().toString());
+    }
+
+    @Test
+    void pickaxeAdviceAsksForTheTotalAndAdditionalCountsFromTheShortfall() {
+        Diagnosis none = advisor.diagnose(
+                "search_resource",
+                "not ready for resource search: need a suitable durable pickaxe (carried 0 of 160 durability"
+                        + " for deep mining, 160 short, bring 2 more pickaxes, 2 in total)",
+                Set.of());
+        assertEquals(
+                List.of("obtain_item minecraft:stone_pickaxe count 2", "craft_item minecraft:stone_pickaxe count 2"),
+                none.remedies());
+
+        Diagnosis worn = advisor.diagnose(
+                "search_resource",
+                "not ready for resource search: need a suitable durable pickaxe (carried 10 of 160 durability"
+                        + " for deep mining, 150 short, bring 2 more pickaxes, 3 in total)",
+                Set.of());
+        assertEquals(
+                List.of("obtain_item minecraft:stone_pickaxe count 3", "craft_item minecraft:stone_pickaxe count 2"),
+                worn.remedies());
+
+        Diagnosis repeated = advisor.diagnose(
+                "search_resource",
+                "not ready for resource search: need a suitable durable pickaxe (carried 10 of 160 durability"
+                        + " for deep mining, 150 short, bring 2 more pickaxes, 3 in total)",
+                Set.of("obtain_item minecraft:stone_pickaxe count 3"));
+        assertEquals(List.of("craft_item minecraft:stone_pickaxe count 2"), repeated.remedies());
+        assertEquals(1, repeated.repeatedRemedies());
+    }
+
+    @Test
+    void anOldPickaxeRefusalWithoutAmountsStillAdvisesObtainingOne() {
+        Diagnosis pickaxe = advisor.diagnose(
+                "search_resource",
+                "not ready for resource search: need a suitable durable pickaxe (160 durability in total for deep mining)",
+                Set.of());
+        assertEquals(FailureKind.NO_TOOL, pickaxe.kind());
+        assertEquals("no suitable pickaxe", pickaxe.detail());
+        assertEquals(
+                List.of("obtain_item minecraft:stone_pickaxe", "craft_item minecraft:stone_pickaxe"),
+                pickaxe.remedies());
     }
 
     @Test

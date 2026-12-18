@@ -113,6 +113,43 @@ class ExpeditionKitPolicyTest {
     }
 
     @Test
+    void oneStonePickaxeRefusalNamesTheCarriedShortfallAndHowManyMoreToBring() {
+        var facts = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(pickaxe("minecraft:stone_pickaxe", 131, true)), Map.of(), 0, Set.of(), false, false);
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
+
+        assertEquals(1, problems.size(), problems.toString());
+        String refusal = problems.get(0);
+        assertTrue(refusal.contains("carried 131 of 160 durability"), refusal);
+        assertTrue(refusal.contains("29 short"), refusal);
+        assertTrue(refusal.contains("bring 1 more pickaxe, 2 in total"), refusal);
+        assertFalse(ExpeditionKitPolicy.hasPickaxe(ExpeditionKitPolicy.Stage.MINE_DEEP, facts));
+    }
+
+    @Test
+    void noPickaxeAsksForTwoStonePickaxesToCoverADeepMine() {
+        List<String> problems = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, ready());
+
+        assertEquals(1, problems.size(), problems.toString());
+        String refusal = problems.get(0);
+        assertTrue(refusal.contains("carried 0 of 160 durability"), refusal);
+        assertTrue(refusal.contains("160 short"), refusal);
+        assertTrue(refusal.contains("bring 2 more pickaxes, 2 in total"), refusal);
+    }
+
+    @Test
+    void aWornStonePickaxeAsksForEnoughFreshOnesToCoverTheShortfall() {
+        var facts = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(pickaxe("minecraft:stone_pickaxe", 10, true)), Map.of(), 0, Set.of(), false, false);
+        String refusal = ExpeditionKitPolicy.problems(ExpeditionKitPolicy.Stage.MINE_DEEP, facts)
+                .getFirst();
+
+        assertTrue(refusal.contains("carried 10 of 160 durability"), refusal);
+        assertTrue(refusal.contains("150 short"), refusal);
+        assertTrue(refusal.contains("bring 2 more pickaxes, 3 in total"), refusal);
+    }
+
+    @Test
     void torchesAreOptionalForADeepMine() {
         // Torches only light the way when the companion happens to carry them; a missing torch never stops a dig.
         var facts = new ExpeditionKitPolicy.Facts(
