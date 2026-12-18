@@ -216,6 +216,8 @@ public final class CompanionBrain {
     private BrainEvent turnEvent;
     /** An isolated crew question or opening. Neither can act for the owner. */
     private BrainEvent crewTurn;
+    /** One corrective step allowed after a rejected crew line, so an oversized answer can be shortened. */
+    private int crewCorrections;
 
     private BrainEvent.TeammateSaid recentCrewLine;
     private long recentCrewLineAt;
@@ -1081,6 +1083,7 @@ public final class CompanionBrain {
         turnEndReported = false;
         turnReplyDelivered = false;
         repeatedCalls.clear();
+        crewCorrections = 0;
         turnEvent = batch.get(0);
         // A spent incident pauses only the turn that reports its own block or failure; unrelated news keeps its
         // tools and its own work.
@@ -2045,6 +2048,7 @@ public final class CompanionBrain {
         boolean onlyQueueAdd = true;
         boolean onlyExhaustedDiagnostics = true;
         boolean crewLineSent = false;
+        boolean crewRejected = false;
         // A show_only plan request is the whole response: nothing else may start while the proposal is pending.
         boolean showOnlyRequest = calls.stream().anyMatch(call -> REQUEST_PLAN.equals(call.name()) && showsOnly(call));
         for (ToolCall call : calls) {
@@ -2105,15 +2109,23 @@ public final class CompanionBrain {
             activityChosen |= !result.error() && CHOOSE_ACTIVITY.equals(call.name());
             anyCallFailed |= result.error();
             crewLineSent |= crewTurn != null && !result.error() && TELL_TEAMMATE.equals(call.name());
+            crewRejected |= crewTurn != null && result.error() && TELL_TEAMMATE.equals(call.name());
             onlyQueueAdd &= "queue_add".equals(call.name());
             // An edit or patch after the add changes the work the reply just described, so its result must be read.
             queueMutatedBesidesAdd |=
                     !result.error() && ("queue_edit".equals(call.name()) || "plan_patch".equals(call.name()));
         }
-        if (crewTurn != null && (crewLineSent || crewTurn instanceof BrainEvent.TeammateOpening || step >= 2)) {
-            turnReplyDelivered = crewLineSent;
-            endTurn();
-            return;
+        if (crewTurn != null) {
+            boolean corrective =
+                    crewTurn instanceof BrainEvent.TeammateSaid && !crewLineSent && crewRejected && crewCorrections < 1;
+            if (crewLineSent || crewTurn instanceof BrainEvent.TeammateOpening || step >= 2 && !corrective) {
+                turnReplyDelivered = crewLineSent;
+                endTurn();
+                return;
+            }
+            if (corrective && step >= 2) {
+                crewCorrections++;
+            }
         }
         boolean planRequested = requestedPlan != null;
         // Every call was admitted, so the held text describes work that really started; a refusal or a pending plan

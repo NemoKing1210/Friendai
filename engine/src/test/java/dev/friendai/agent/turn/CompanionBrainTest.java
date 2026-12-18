@@ -1529,6 +1529,59 @@ class CompanionBrainTest {
         assertTrue(brain.activeTeammateQuestion().isEmpty());
     }
 
+    private static dev.friendai.agent.llm.model.ToolCall crewCall(String id, String message) {
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Ada");
+        args.addProperty("message", message);
+        return new dev.friendai.agent.llm.model.ToolCall(id, "tell_teammate", args, args.toString(), null);
+    }
+
+    @Test
+    void anOversizedCrewAnswerGetsOneCorrectiveRound() {
+        tools.offers("tell_teammate", "get_inventory");
+        tools.results
+                .computeIfAbsent("tell_teammate", name -> new java.util.ArrayDeque<>())
+                .add(ToolResult.error("a teammate message must be 1-200 characters"));
+        tools.results.get("tell_teammate").add(ToolResult.ok("told Ada"));
+        gateway.enqueue(calls("", crewCall("long", "x".repeat(201))));
+        gateway.enqueue(calls("", crewCall("short", "Three logs.")));
+
+        brain.post(new BrainEvent.TeammateSaid(
+                new dev.friendai.foundation.companion.CompanionId(GUEST), "Ada", "Do you have logs?", 42, true));
+
+        assertEquals(2, gateway.requests.size(), "the rejected line is followed by one corrective request");
+        assertEquals(List.of("tell_teammate", "tell_teammate"), tools.executed);
+        Message rejected = gateway.requests.get(1).messages().stream()
+                .filter(message -> message.role() == Role.TOOL && "long".equals(message.toolCallId()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(rejected.text().contains("1-200 characters"), rejected.text());
+        assertTrue(brain.activeTeammateQuestion().isEmpty(), "the answered question is closed");
+        assertTrue(speaker.said.isEmpty(), "crew talk cannot narrate to the owner");
+    }
+
+    @Test
+    void aPermanentlyInvalidCrewAnswerEndsBoundedAndSilent() {
+        tools.offers("tell_teammate", "get_inventory");
+        tools.results
+                .computeIfAbsent("tell_teammate", name -> new java.util.ArrayDeque<>())
+                .add(ToolResult.error("a teammate message must be 1-200 characters"));
+        tools.results.get("tell_teammate").add(ToolResult.error("a teammate message must be 1-200 characters"));
+        tools.results.get("tell_teammate").add(ToolResult.error("a teammate message must be 1-200 characters"));
+        gateway.enqueue(calls("", crewCall("one", "a".repeat(201))));
+        gateway.enqueue(calls("", crewCall("two", "b".repeat(201))));
+        gateway.enqueue(calls("", crewCall("three", "c".repeat(201))));
+
+        brain.post(new BrainEvent.TeammateSaid(
+                new dev.friendai.foundation.companion.CompanionId(GUEST), "Ada", "Do you have logs?", 42, true));
+
+        assertEquals(3, gateway.requests.size(), "the corrective step is spent at most once");
+        assertEquals(List.of("tell_teammate", "tell_teammate", "tell_teammate"), tools.executed);
+        assertFalse(brain.isThinking(), "the crew turn ended");
+        assertTrue(brain.activeTeammateQuestion().isEmpty(), "no valid answer was delivered");
+        assertTrue(speaker.said.isEmpty(), "crew talk cannot narrate to the owner");
+    }
+
     @Test
     void aCrewOpeningIsOneShortDirectedTurnAndCanBeMuted() {
         var chatter = new java.util.concurrent.atomic.AtomicBoolean(true);

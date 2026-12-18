@@ -895,7 +895,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** In a unit test wired like production, the owner's companion gets the checklist from `skill_help` and a page from `list_skills`, non-owners still get "Skill access denied.", and a malformed `manage_skill` says which field or limit failed; the existing `SkillToolsTest` and `OwnerSkillToolsTest` stay green.
 
-- [ ] **334. Keep a crew reply alive after a validation rejection.**
+- [x] **334. Keep a crew reply alive after a validation rejection.**
   **Problem and result.** A `tell_teammate` answer over 200 characters ends the whole crew turn silently and the reply is lost. In `session-012815-c6cc4d.jsonl` Della asked Cedardawn a question (`expects_reply=true`, seq 57); Cedardawn's answer was over 200 characters, `tell_teammate` returned "a teammate message must be 1-200 characters" (seq 86-87), and `turn.end` reported turn 4 `silent` (seq 88) with no further request. The tool schema states the limit (`src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java:114-125`) and `ServerCoordination.java:485-487` enforces it, but at `step >= 2` the crew loop ends whether or not `crewLineSent` is true (`engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:2096-2104`).
 
   **Where to work.** `CompanionBrain` crew-turn bounds (`crewLineSent`, `step >= 2`, `TeammateSaid` handling), `ServerCoordination.tellTeammate` validation, `CoordinationTools` description, and the crew-turn gateway tests (`CompanionBrainTest`, `CompanionCoordinationTests`, `TeamDelegationTests`).
