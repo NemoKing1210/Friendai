@@ -71,6 +71,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Companions can now configure a built beacon with `configure_beacon`, choosing a primary effect through the real beacon menu and paying one carried payment item.
 - Companions can hunt a nearby Wither with `defeat_wither` and collect the real Nether Star it drops.
 - The Wither expedition task now walks into reach before handing the fight to the combat controller.
+- An owner-approved Wither expedition can now summon the boss from the soul-sand structure, defeat it with `defeat_wither` to collect a tracked Nether Star, and configure a built beacon with `configure_beacon`.
 
 ## [0.254.0] - 2026-12-18
 

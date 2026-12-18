@@ -647,6 +647,54 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void defeatsAWitherAndCollectsItsNetherStar(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_SWORD));
+        var wither = h.spawn(net.minecraft.world.entity.EntityTypes.WITHER, 10, 2, 10);
+        wither.setInvulnerableTicks(0);
+        wither.setInvulnerableTime(0);
+        wither.setHealth(5.0f);
+        wither.setNoAi(true);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.combat.minecraft.task.DefeatWitherTask();
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertValueEqual(c.inventory().countItem(Items.NETHER_STAR), 1, "one Nether Star collected");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void stoppingAWitherExpeditionEndsTheFight(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 8, 2, 8);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_SWORD));
+        var wither = h.spawn(net.minecraft.world.entity.EntityTypes.WITHER, 10, 2, 10);
+        wither.setInvulnerableTicks(0);
+        wither.setInvulnerableTime(0);
+        wither.setHealth(5.0f);
+        wither.setNoAi(true);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.combat.minecraft.task.DefeatWitherTask();
+        task.start(context);
+        boolean[] stopped = {false};
+        h.succeedWhen(() -> {
+            if (!stopped[0]) {
+                task.tick(context);
+                if (c.combatController().target().isEmpty()) return;
+                task.stop(context);
+                stopped[0] = true;
+            }
+            h.assertTrue(
+                    c.combatController().state() == dev.friendai.features.combat.minecraft.CombatController.State.IDLE,
+                    "stopping the expedition must end the fight: "
+                            + c.combatController().state());
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void witherExpeditionRefusesWhenNoWitherIsNearby(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

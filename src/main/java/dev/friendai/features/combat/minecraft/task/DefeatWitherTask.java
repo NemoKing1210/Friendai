@@ -7,20 +7,20 @@ import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.DropCollector;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
-import dev.friendai.world.movement.Approach;
+import dev.friendai.world.movement.EntityApproach;
 import java.util.Comparator;
 import java.util.List;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
 
 /** Fights the nearest live Wither and collects the real Nether Star it drops. */
 public final class DefeatWitherTask implements Task {
-    private static final double SEARCH_RADIUS = 32.0;
+    private static final double SEARCH_RADIUS = 12.0;
     private static final int MAX_TICKS = 2_400;
     private static final ItemMatcher STAR =
             ItemMatcher.parse("minecraft:nether_star").orElseThrow();
     private WitherBoss target;
     private DropCollector collector;
-    private Approach approach;
+    private EntityApproach approach;
     private int ticks;
     private String summary = "";
     private boolean failed;
@@ -54,17 +54,19 @@ public final class DefeatWitherTask implements Task {
             if (approach == null
                     && companion.distanceTo(target) > 3.0
                     && companion.combatController().target().orElse(null) != target) {
-                approach = new Approach(target.blockPosition());
+                approach = new EntityApproach(3.0);
+                approach.reset(c);
             }
             if (approach != null) {
-                switch (approach.tick(c)) {
+                switch (approach.tick(c, target)) {
                     case UNREACHABLE -> {
                         return fail("I can't reach the Wither");
                     }
                     case MOVING -> {
                         return TaskStatus.RUNNING;
                     }
-                    case IN_REACH -> approach = null;
+                    case REACHED -> approach = null;
+                    case TARGET_GONE -> approach = null;
                 }
             }
             if (companion.combatController().target().orElse(null) != target) {

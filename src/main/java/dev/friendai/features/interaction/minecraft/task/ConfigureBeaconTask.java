@@ -16,7 +16,6 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.inventory.BeaconMenu;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
 /** Configures a built beacon with a paid primary effect through the real BeaconMenu. */
@@ -34,6 +33,7 @@ public final class ConfigureBeaconTask implements Task {
     private String summary = "";
     private boolean failed;
     private boolean done;
+    private int waiting;
 
     public ConfigureBeaconTask(BlockPos beacon, String effectName) {
         this.beacon = beacon.immutable();
@@ -87,6 +87,7 @@ public final class ConfigureBeaconTask implements Task {
         try {
             if (beaconMenu.getLevels() < 1) {
                 companion.hands().closeMenu();
+                if (++waiting < 100) return TaskStatus.RUNNING;
                 return fail("the beacon at " + coords() + " has no pyramid levels");
             }
             List<ItemStack> taken = InventoryOps.remove(companion.inventory(), payment, 1);
