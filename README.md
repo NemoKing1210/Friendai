@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.284.6-blue)
+![Version](https://img.shields.io/badge/version-0.284.7-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai icon" width="128" align="right">
@@ -237,7 +237,7 @@ For an objective with several parts ("build a house and bring iron") the compani
 
 When work is waiting or stopped, the companion menu's Tasks tab shows each task's measured result, its blocker and the suggested next step; the Overview tab shows why work is held (paused by you, owner away, combat, inventory, self-care or stopped by you). If automatic planning fails, the model gets one chance to answer and, when it cannot, you hear one localized reason naming the timeout, missing input or unavailable planner instead of silence. Non-owners see neither private routes nor logs. A step that needs you within reach (for example a handover) can wait on its own guard while earlier independent steps finish, when offline work is allowed; with offline work disabled the companion pauses all owner work while you are away.
 
-Every player message starts from the same bounded set of tools — looking around, moving, remembering, inventory, crew and the queue controls — whatever language it is written in. The model itself decides whether to answer, ask a question, call a tool, unlock another tool family with `request_tools`, or ask the planner for a draft with `request_plan` (set `show_only` when you want to see the plan before anything starts). A live troubled plan, an idle unmet goal and a free-time shift still get a drafted plan automatically. The planner returns a validated plan that is queued with your access level and can never use a tool you may not use; under `plannerMode: always` it also drafts every owner player message before the model answers. Settings live under `agent` in `config/friendai-server.json`:
+Every player message starts from the same bounded set of tools — looking around, moving, remembering, inventory, crew and the queue controls — whatever language it is written in. The model itself decides whether to answer, ask a question, call a tool, unlock another tool family with `request_tools`, or ask the planner for a draft with `request_plan` (set `show_only` when you want to see the plan before anything starts). A live troubled plan, an idle unmet goal and a free-time shift still get a drafted plan automatically. The planner returns a validated plan that is queued with your access level and can never use a tool you may not use; under `plannerMode: always` it also drafts every owner player message before the model answers. A plan shown for approval is never started by chat words alone: the owner approves it with `/friendai plan approve <id>`, and trade spending is likewise opened only by the typed trading menu. Settings live under `agent` in `config/friendai-server.json`:
 
 | Setting | Default | Meaning |
 |---|---|---|

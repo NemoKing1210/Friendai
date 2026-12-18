@@ -262,6 +262,10 @@ public final class CompanionBrain {
     private final Set<ToolGroup> visibleGroups = EnumSet.allOf(ToolGroup.class);
     /** One plan per principal that was shown for approval and not started yet. */
     private final Map<UUID, PendingPlan> pendingPlans = new HashMap<>();
+    /** A proposal can wait this long for the owner's typed approval before it expires. */
+    public static final long PROPOSAL_TTL_MILLIS = 5 * 60_000L;
+
+    private long nextProposalId = 1;
 
     private final PendingClarifications pendingClarifications = new PendingClarifications();
     /** True while this turn only presents a plan: no work, queue change or goal change may start. */
@@ -271,7 +275,7 @@ public final class CompanionBrain {
 
     private boolean requestedPlanShowOnly;
 
-    private record PendingPlan(PlanSubject.OwnerOrder order, PlanProposal proposal) {}
+    private record PendingPlan(long id, long createdAtMillis, PlanSubject.OwnerOrder order, PlanProposal proposal) {}
 
     private RouteDecision decision =
             new RouteDecision(TurnMode.ACTION, EnumSet.allOf(ToolGroup.class), PlanningDecision.none("none"), "none");
@@ -1200,25 +1204,15 @@ public final class CompanionBrain {
                         TurnMode.EVENT, EnumSet.of(ToolGroup.TEAM), PlanningDecision.none("crew-talk"), "crew-talk");
         observe(o -> o.onRouteDecision(decision));
         proposalTurn = false;
-        // Only an affirmative owner instruction may mint a spend scope. The words decide, not the route: a blocked
-        // plan, a fallback route, a question or a request to see a plan first must not read as consent to spend. The
-        // trading tools stay behind request_tools until the model unlocks them; the scope is the spending permission.
-        turnCaller = tradingTurnPort.begin(
-                candidateCaller,
-                ownerInitiated
-                        && decision.mode() != TurnMode.CHAT
-                        && router.explicitlyRequestsTrading(String.join("\n", turnPlayerTexts)));
-        String approvalNote = "";
+        // Trading tools stay behind request_tools until the model unlocks them; the spending scope itself comes only
+        // from a typed owner action through the trading menu, never from words a model read in chat or voice.
+        turnCaller = tradingTurnPort.begin(candidateCaller, false);
         if (turnKind == TurnKind.PLAYER && !turnPlayerTexts.isEmpty()) {
             PendingPlan pending = pendingPlans.remove(turnCaller.uuid());
             if (pending != null) {
-                if (router.isPlanApproval(String.join("\n", turnPlayerTexts))) {
-                    approvalNote = approvePlan(pending);
-                } else {
-                    // The request moved on, so the plan drafted for the old one may not run.
-                    observe(o -> o.onPlannerAttempt(
-                            new PlannerAttempt(pending.order(), 1, "fallback", "proposal-replaced", 0L, 0L)));
-                }
+                // The request moved on, so the plan drafted for the old one may not run; approval is a typed action.
+                observe(o -> o.onPlannerAttempt(
+                        new PlannerAttempt(pending.order(), 1, "fallback", "proposal-replaced", 0L, 0L)));
             }
         }
         skillFreeTimeTurn = batch.stream()
@@ -1298,12 +1292,7 @@ public final class CompanionBrain {
         diagnosticAnswerOnly = false;
         requestedPlan = null;
         requestedPlanShowOnly = false;
-        plannerNote = approvalNote;
-        if (!approvalNote.isEmpty()) {
-            // The owner approved the plan they were shown; it is queued and nothing else may replace it this turn.
-            requestStep(generation);
-            return;
-        }
+        plannerNote = "";
         if (recoveryPaused) {
             // No repair is safe any more: asking the planner again would spend another request on the same block.
             observe(o -> o.onPlannerAttempt(new PlannerAttempt(null, 1, "fallback", "recovery-spent", 0L, 0L)));
@@ -1338,10 +1327,10 @@ public final class CompanionBrain {
      * gone stale while it waited — the queue, the goal or the principal's access can change — so the queueing call
      * is the final check and a refusal is reported instead of started work.
      */
-    private String approvePlan(PendingPlan pending) {
+    private String approvePlan(PendingPlan pending, Caller caller) {
         ToolResult applied;
         try {
-            applied = plannerPort.apply(turnCaller, pending.order(), pending.proposal());
+            applied = plannerPort.apply(caller, pending.order(), pending.proposal());
         } catch (RuntimeException e) {
             LOGGER.warn("Could not queue the approved plan", e);
             applied = ToolResult.error("could not queue the plan");
@@ -1638,14 +1627,50 @@ public final class CompanionBrain {
                     + "). Tell the owner what is wrong with it and what you would change.";
             return;
         }
-        pendingPlans.put(turnCaller.uuid(), new PendingPlan(order, proposal));
+        long proposalId = nextProposalId++;
+        pendingPlans.put(turnCaller.uuid(), new PendingPlan(proposalId, scheduler.nowMillis(), order, proposal));
         observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "delivered", "", durationMs, 0L)));
         plannerNote = "The owner asked to see the work before it starts; nothing has started. Proposed steps: "
                 + proposal.stepsJson()
                 + (proposal.rationale().isBlank() ? "" : "; rationale: " + proposal.rationale())
                 + (proposal.expectedOutcome().isBlank() ? "" : "; expected: " + proposal.expectedOutcome())
                 + ". Describe them to the owner as a short numbered list and say that nothing has started yet."
-                + " Do not start or add anything; they will approve it or change it.";
+                + " Do not start or add anything; approval is their typed action on proposal #" + proposalId + ".";
+    }
+
+    /** The proposal this owner may approve, or empty when none is waiting or the waiting one expired. */
+    public java.util.OptionalLong pendingPlanId(UUID owner) {
+        PendingPlan pending = pendingPlans.get(owner);
+        if (pending == null) return java.util.OptionalLong.empty();
+        if (pendingPlanExpired(pending)) {
+            pendingPlans.remove(owner);
+            return java.util.OptionalLong.empty();
+        }
+        return java.util.OptionalLong.of(pending.id());
+    }
+
+    /**
+     * Applies one pending proposal through the existing plan admission after a typed owner action. The action names
+     * the proposal it approves; a different owner, a stale or replayed id, an expired proposal or a proposal replaced
+     * by a newer one is refused without queueing anything. Words in chat or voice never reach this method.
+     */
+    public String approvePendingPlan(Caller caller, long proposalId) {
+        if (caller == null || caller.access() != AccessLevel.OWNER) {
+            return "Only the owner can approve a plan proposal.";
+        }
+        PendingPlan pending = pendingPlans.get(caller.uuid());
+        if (pending == null || pending.id() != proposalId) {
+            return "There is no plan proposal #" + proposalId + " waiting for your approval.";
+        }
+        pendingPlans.remove(caller.uuid());
+        if (pendingPlanExpired(pending)) {
+            return "Plan proposal #" + proposalId + " has expired; ask to see the plan again.";
+        }
+        return approvePlan(pending, caller);
+    }
+
+    private boolean pendingPlanExpired(PendingPlan pending) {
+        return scheduler.nowMillis() - pending.createdAtMillis() > PROPOSAL_TTL_MILLIS;
     }
 
     /** A consultation that produced no plan is a spent remedy on the plan it was meant to repair. */

@@ -1081,7 +1081,7 @@ class CompanionBrainTest {
     }
 
     @Test
-    void onlyOwnerPlayerSaidBatchOpensTradingTurn() {
+    void chatWordsNeverOpenTradingTurn() {
         List<Boolean> initiated = new ArrayList<>();
         brain.setTradingTurnPort((caller, playerInitiated) -> {
             initiated.add(playerInitiated);
@@ -1097,7 +1097,7 @@ class CompanionBrainTest {
         brain.post(new BrainEvent.PlanBlocked(2, "gather", 3, "obtain_item", "missing input", 1));
         brain.post(new BrainEvent.GoalTick("gather logs", List.of("logs")));
 
-        assertEquals(List.of(true, false, false, false), initiated);
+        assertEquals(List.of(false, false, false, false), initiated, "no chat or event turn mints a spending scope");
     }
 
     @Test
@@ -1163,7 +1163,7 @@ class CompanionBrainTest {
 
         brain.post(said("Make a plan to buy a map. Do nothing yet."));
 
-        assertEquals(List.of(true), initiated, "the owner's words opened a scope for that turn");
+        assertEquals(List.of(false), initiated, "the owner's words alone never open a spending scope");
         assertEquals(1, tools.executeCallers.size(), "the follow-up model step runs one read-only call");
         assertEquals(
                 null,
@@ -1172,7 +1172,7 @@ class CompanionBrainTest {
     }
 
     @Test
-    void anAffirmativeTradeOrderStillOpensOne() {
+    void anAffirmativeChatTradeOrderOpensNoScopeWithoutATypedAction() {
         List<Boolean> initiated = new ArrayList<>();
         brain.setTradingTurnPort((caller, playerInitiated) -> {
             initiated.add(playerInitiated);
@@ -1182,7 +1182,7 @@ class CompanionBrainTest {
 
         brain.post(said("Buy a map from the villager"));
 
-        assertEquals(List.of(true), initiated);
+        assertEquals(List.of(false), initiated);
     }
 
     @Test
@@ -1233,7 +1233,7 @@ class CompanionBrainTest {
     }
 
     @Test
-    void toolsKeepTheScopeCreatedForTheirOwnOwnerTurn() {
+    void toolsNeverCarryAChosenSpendingScopeFromChat() {
         brain.setTradingTurnPort(
                 (caller, playerInitiated) -> caller.withTradingScope(playerInitiated ? UUID.randomUUID() : null));
         tools.available.addAll(List.of(spec("first"), spec("second")));
@@ -1247,7 +1247,7 @@ class CompanionBrainTest {
         brain.post(said("sell wheat to a villager"));
         UUID secondScope = tools.executeCallers.get(1).tradingScope();
 
-        assertTrue(firstScope != null && secondScope != null && !firstScope.equals(secondScope));
+        assertTrue(firstScope == null && secondScope == null, "words in chat cannot mint spending authority");
     }
 
     @Test

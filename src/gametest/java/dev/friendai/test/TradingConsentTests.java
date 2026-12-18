@@ -3,8 +3,6 @@ package dev.friendai.test;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.model.ToolCall;
-import dev.friendai.agent.route.IntentVocabulary;
-import dev.friendai.agent.route.TurnRouter;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.tool.AccessLevel;
@@ -29,12 +27,11 @@ import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.item.trading.MerchantOffers;
 
 /**
- * TODO 140 / 140.1: a real merchant, real inventory and the owner's own words. The spending flag is never passed by
- * hand — it comes from the same {@link TurnRouter} decision the brain makes — so a routing regression fails this test
- * before an item can move.
+ * A real merchant, real inventory and the owner's explicit trading authority. Chat and voice words never mint a
+ * spending scope; only a typed owner action (a structured menu submission here) opens one, and the live stock proves
+ * exactly what moved.
  */
 public final class TradingConsentTests {
-    private static final TurnRouter ROUTER = new TurnRouter(IntentVocabulary.load());
 
     private static ToolExecutor tools(CompanionEntity companion) {
         ServerRuntime state = GameTestSupport.runtime(companion.level().getServer());
@@ -99,11 +96,10 @@ public final class TradingConsentTests {
         TraderRecord quote = state.merchantAdapter()
                 .inspect(companion, villager, h.getLevel().getGameTime())
                 .orElseThrow();
-        // A refusal the owner said in words: the consent decision rejects it at the clause level, not by routing.
-        String line = "Don't buy bread from the villager";
+        // Words in chat never open a spending scope; only a typed owner action does.
         Caller caller = state.sessions()
                 .tradeAuthorityFor(owner.getUUID())
-                .begin(new Caller(owner.getUUID(), "owner", AccessLevel.OWNER), ROUTER.explicitlyRequestsTrading(line));
+                .begin(new Caller(owner.getUUID(), "owner", AccessLevel.OWNER), false);
 
         ToolResult result = run(tools(companion), "trade_item", tradeArgs(quote, 1), caller);
 
@@ -116,11 +112,11 @@ public final class TradingConsentTests {
     }
 
     /**
-     * The owner gives a plain order. The same words mint the scope, the queued task walks to the exact merchant, one
+     * The owner submits the trade through the typed menu action. The queued task walks to the exact merchant, one
      * vanilla fill runs, and the bag shows exactly the payment and the result.
      */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
-    public void anAffirmativeOrderBuysOneRealFill(GameTestHelper h) {
+    public void aTypedTradeOrderBuysOneRealFill(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         // A real online owner: a disconnected owner suspends the companion, and the queue would never run.
         ServerPlayer owner = GameTestSupport.onlinePlayer(h, "consent-ordered", 6, 2, 6, true)
@@ -135,10 +131,9 @@ public final class TradingConsentTests {
         TraderRecord quote = state.merchantAdapter()
                 .inspect(companion, villager, h.getLevel().getGameTime())
                 .orElseThrow();
-        String line = "Buy a bread from the villager";
         Caller caller = state.sessions()
                 .tradeAuthorityFor(owner.getUUID())
-                .begin(new Caller(owner.getUUID(), "owner", AccessLevel.OWNER), ROUTER.explicitlyRequestsTrading(line));
+                .begin(new Caller(owner.getUUID(), "owner", AccessLevel.OWNER), true);
 
         ToolResult result = run(tools(companion), "trade_item", tradeArgs(quote, 1), caller);
         h.assertFalse(result.error(), "the ordered purchase was refused: " + result.content());

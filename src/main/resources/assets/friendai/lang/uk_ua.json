@@ -1266,5 +1266,7 @@
   "friendai.menu.crew.state.partial": "частково",
   "friendai.menu.crew.state.blocked": "заблоковано",
   "friendai.menu.history.open_request": "Open request",
-  "friendai.menu.transcript.unavailable": "Request %s is no longer available."
+  "friendai.menu.transcript.unavailable": "Request %s is no longer available.",
+  "friendai.plan.approved": "План #%s схвалено й запущено.",
+  "friendai.plan.not_pending": "Пропозиція плану #%s не очікує вашого схвалення."
 }

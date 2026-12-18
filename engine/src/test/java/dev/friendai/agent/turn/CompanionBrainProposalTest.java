@@ -20,6 +20,7 @@ import dev.friendai.execution.queue.GuardAction;
 import dev.friendai.execution.queue.PlanDefinition;
 import dev.friendai.execution.queue.PlanNode;
 import dev.friendai.execution.queue.QueuedStep;
+import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.testutil.FakeGateway;
@@ -99,6 +100,7 @@ class CompanionBrainProposalTest {
     private FakeToolExecutor tools;
     private RecordingSpeaker speaker;
     private FakePort port;
+    private ManualScheduler scheduler;
     private CompanionBrain brain;
 
     @BeforeEach
@@ -108,6 +110,7 @@ class CompanionBrainProposalTest {
                 .offers("queue_add", "set_goal", "mine_blocks", "stay", "remember", "request_plan");
         speaker = new RecordingSpeaker();
         port = new FakePort();
+        scheduler = new ManualScheduler();
         brain = new CompanionBrain(
                 () -> new Persona("Friendai", "friendly", "auto"),
                 () -> new BrainSettings(8, 30, 0, 0),
@@ -115,9 +118,13 @@ class CompanionBrainProposalTest {
                 tools,
                 () -> "state",
                 speaker,
-                new ManualScheduler(),
+                scheduler,
                 AccessResolver.of(OWNER, new HashSet<UUID>()::contains));
         brain.setPlannerPort(port);
+    }
+
+    private Caller owner() {
+        return new Caller(OWNER, "Owner", AccessLevel.OWNER);
     }
 
     /** The model asks to see a plan first; the second response is what it says after the proposal is presented. */
@@ -177,16 +184,61 @@ class CompanionBrainProposalTest {
     @Test
     void anApprovedPlanIsQueuedOnceAndNotReplaced() {
         showProposal("Here is the plan.");
+        long id = brain.pendingPlanId(OWNER).orElseThrow();
 
-        gateway.enqueue(text("Started."));
-        brain.post(said(APPROVE));
+        String note = brain.approvePendingPlan(owner(), id);
 
         assertEquals(1, port.applied.size(), "the approved plan is queued exactly once");
         assertTrue(port.applied.get(0) instanceof PlanSubject.OwnerOrder);
-        assertEquals(3, gateway.requests.size(), "the approval is answered, not planned a second time");
-        String system = gateway.requests.get(2).system();
-        assertTrue(system.contains("The owner approved what you proposed"), system);
-        assertTrue(system.contains("do not add anything else"), system);
+        assertTrue(note.contains("The owner approved what you proposed"), note);
+        assertTrue(brain.pendingPlanId(OWNER).isEmpty(), "the approval consumes the pending proposal");
+        assertTrue(
+                brain.approvePendingPlan(owner(), id).contains("no plan proposal"), "a replayed approval is refused");
+        assertEquals(1, port.applied.size(), "a replay never queues again");
+    }
+
+    @Test
+    void textAloneCannotApproveTheProposal() {
+        showProposal("Here is the plan.");
+        long id = brain.pendingPlanId(OWNER).orElseThrow();
+        gateway.enqueue(text("Okay."));
+
+        brain.post(said(APPROVE));
+
+        assertTrue(port.applied.isEmpty(), "words in chat never approve a pending plan");
+        assertTrue(brain.pendingPlanId(OWNER).isEmpty(), "the chat moved on and dropped the proposal");
+        assertTrue(
+                brain.approvePendingPlan(owner(), id).contains("no plan proposal"),
+                "the stale proposal id cannot be replayed");
+    }
+
+    @Test
+    void quotedOrHypotheticalWordsNeverApprove() {
+        showProposal("Here is the plan.");
+        long id = brain.pendingPlanId(OWNER).orElseThrow();
+        gateway.enqueue(text("Okay."));
+
+        brain.post(said("I only said \"go ahead\" as an example; do not start."));
+
+        assertTrue(port.applied.isEmpty(), "a quoted or hypothetical sentence is not an owner action");
+        assertTrue(brain.approvePendingPlan(owner(), id).contains("no plan proposal"));
+    }
+
+    @Test
+    void anotherOwnerAndAnExpiredProposalCannotApprove() {
+        showProposal("Here is the plan.");
+        long id = brain.pendingPlanId(OWNER).orElseThrow();
+
+        UUID other = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        assertTrue(
+                brain.approvePendingPlan(new Caller(other, "Other", AccessLevel.OWNER), id)
+                        .contains("no plan proposal"),
+                "another owner's action cannot approve this proposal");
+        assertTrue(port.applied.isEmpty());
+
+        scheduler.advance(CompanionBrain.PROPOSAL_TTL_MILLIS + 1);
+        assertTrue(brain.approvePendingPlan(owner(), id).contains("expired"), "an expired proposal is refused");
+        assertTrue(port.applied.isEmpty());
     }
 
     @Test
@@ -218,27 +270,28 @@ class CompanionBrainProposalTest {
     @Test
     void aPlanTheQueueRefusesAtApprovalIsReportedNotStarted() {
         showProposal("Here is the plan.");
+        long id = brain.pendingPlanId(OWNER).orElseThrow();
         port.applyResult = ToolResult.error("Invalid plan: with the companion's current state every condition skips");
 
-        gateway.enqueue(text("It cannot start."));
-        brain.post(said(APPROVE));
+        String note = brain.approvePendingPlan(owner(), id);
 
-        String system = gateway.requests.get(2).system();
-        assertTrue(system.contains("could not start"), system);
-        assertTrue(system.contains("every condition skips"), system);
-        assertEquals(3, gateway.requests.size());
+        assertTrue(note.contains("could not start"), note);
+        assertTrue(note.contains("every condition skips"), note);
+        assertTrue(brain.pendingPlanId(OWNER).isEmpty(), "a refused proposal is consumed instead of replayed");
     }
 
     @Test
     void aStopWhileWaitingForTheOwnerForgetsTheProposal() {
         showProposal("Here is the plan.");
+        long id = brain.pendingPlanId(OWNER).orElseThrow();
 
         brain.cancel();
-        gateway.enqueue(text("There is no plan to start."));
-        brain.post(said("go ahead"));
 
         assertTrue(port.applied.isEmpty(), "a cancelled turn leaves no plan to approve");
-        assertFalse(gateway.requests.get(2).system().contains("The owner approved what you proposed"));
+        assertTrue(brain.pendingPlanId(OWNER).isEmpty(), "a stop drops the waiting proposal");
+        assertTrue(
+                brain.approvePendingPlan(owner(), id).contains("no plan proposal"),
+                "a cancelled proposal cannot be approved later");
     }
 
     @Test

@@ -2,6 +2,7 @@ package dev.friendai.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -16,6 +17,8 @@ import dev.friendai.entity.CompanionControlResult;
 import dev.friendai.entity.CompanionCreateResult;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.InventoryAccess;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.memory.MemoryReport;
@@ -110,6 +113,10 @@ public final class FriendaiCommands {
                         .then(Commands.literal("cancel")
                                 .then(Commands.argument("id", IntegerArgumentType.integer())
                                         .executes(ctx -> pending(ctx, false)))))
+                .then(Commands.literal("plan")
+                        .then(Commands.literal("approve")
+                                .then(Commands.argument("id", LongArgumentType.longArg(1))
+                                        .executes(FriendaiCommands::approvePlan))))
                 .then(memoryCommand())
                 .then(Commands.literal("freetime")
                         .then(Commands.literal("on")
@@ -843,6 +850,25 @@ public final class FriendaiCommands {
             ctx.getSource().sendFailure(Component.translatable("friendai.trust.none"));
             return 0;
         }
+        return 1;
+    }
+
+    private static int approvePlan(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        long id = LongArgumentType.getLong(ctx, "id");
+        var runtime = ServerRuntimeRegistry.getOrCreate(ctx.getSource().getServer());
+        var brain = runtime.sessions().brainOf(player.getUUID()).orElse(null);
+        if (brain == null) {
+            ctx.getSource().sendFailure(Component.translatable("friendai.plan.not_pending", id));
+            return 0;
+        }
+        String result = brain.approvePendingPlan(
+                new Caller(player.getUUID(), player.getName().getString(), AccessLevel.OWNER), id);
+        if (!result.startsWith("The owner approved what you proposed")) {
+            ctx.getSource().sendFailure(Component.translatable("friendai.plan.not_pending", id));
+            return 0;
+        }
+        ctx.getSource().sendSuccess(() -> Component.translatable("friendai.plan.approved", id), false);
         return 1;
     }
 
