@@ -31,6 +31,13 @@ public final class CreativeItemLease {
         return synthetic ? hands.placeTemporary(stack, against, face) : hands.place(stack, against, face);
     }
 
+    /** Places as temporary scaffold material: never recorded in the owner's permanent placed ledger. */
+    public InteractionResult placeTransient(CompanionHands hands, BlockPos against, Direction face) {
+        return synthetic
+                ? hands.placeTransientTemporary(stack, against, face)
+                : hands.placeTransient(stack, against, face);
+    }
+
     public boolean synthetic() {
         return synthetic;
     }

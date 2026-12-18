@@ -24,6 +24,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Temporary scaffolding and route-building blocks no longer appear in **find_placed** or the placed-block prompt, and removing a scaffold clears any older ledger entry for its cells, so only permanent placements stay listed.
 - Planner failures now keep their redacted error detail and a bounded excerpt of the model reply in the world's session log, so a long failed plan can be diagnosed after the world closes.
 - A companion now answers a task assignment even after the crew's owner-wide message window is full, while unsolicited teammate chatter stays limited to six messages per window.
 - A deep-mining refusal now says how much pickaxe durability is carried against what the trip needs and how many more stone pickaxes to bring, so the companion asks for the right count instead of repeating a one-pickaxe order it already has.

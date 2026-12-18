@@ -10,11 +10,23 @@ import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
 import dev.friendai.features.placements.PlacedBlock;
 import dev.friendai.features.placements.PlacedBook;
 import dev.friendai.features.placements.minecraft.PlacedService;
+import dev.friendai.foundation.spatial.Move;
+import dev.friendai.foundation.spatial.Node;
+import dev.friendai.foundation.spatial.Path;
+import dev.friendai.foundation.spatial.PathStep;
+import dev.friendai.foundation.spatial.PathingConfig;
+import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
+import dev.friendai.task.Task;
+import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.interact.ContainerAccess;
 import dev.friendai.world.block.BlockMatcher;
+import dev.friendai.world.block.Scaffold;
+import dev.friendai.world.block.ScaffoldCleanupTask;
+import dev.friendai.world.movement.MaterialPicker;
+import dev.friendai.world.movement.PathExecutor;
 import java.util.List;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -267,5 +279,150 @@ public class PlacedBlockTests {
                 book(h, owner).all().isEmpty(),
                 "a failed placement was recorded: " + book(h, owner).all());
         h.succeed();
+    }
+
+    /** A task that only holds a tool name, so placements made while it runs report that source. */
+    private static final class HoldTask implements Task {
+        @Override
+        public String type() {
+            return "hold";
+        }
+
+        @Override
+        public boolean hasTimeout() {
+            return false;
+        }
+
+        @Override
+        public boolean emitsEvents() {
+            return false;
+        }
+
+        @Override
+        public void start(TaskContext c) {}
+
+        @Override
+        public TaskStatus tick(TaskContext c) {
+            return TaskStatus.RUNNING;
+        }
+
+        @Override
+        public void stop(TaskContext c) {}
+
+        @Override
+        public String describe() {
+            return "holding a tool label";
+        }
+
+        @Override
+        public String resultSummary() {
+            return "";
+        }
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void temporaryScaffoldPlacementAndCleanupLeaveNoPlacedEntry(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 2);
+        UUID owner = UUID.randomUUID();
+        c.setOwner(owner);
+        BlockPos tableCell = h.absolutePos(new BlockPos(6, 2, 6));
+        c.hands().place(new ItemStack(Items.CRAFTING_TABLE), tableCell.below(), Direction.UP);
+        h.assertTrue(h.getLevel().getBlockState(tableCell).is(Blocks.CRAFTING_TABLE), "a normal placement must land");
+        h.assertTrue(
+                book(h, owner).all().stream().anyMatch(entry -> entry.blockId().equals("minecraft:crafting_table")),
+                "a normal crafting-table placement must stay recorded: "
+                        + book(h, owner).all());
+
+        c.executionCoordinator().start(new HoldTask(), "follow");
+        c.inventory().addItem(new ItemStack(Items.DIRT, 2));
+        BlockPos cell = h.absolutePos(new BlockPos(5, 2, 2));
+        BlockPos target = h.absolutePos(new BlockPos(5, 3, 2));
+        Scaffold scaffold = new Scaffold(c);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        boolean placed = scaffold.support(context, cell, target);
+        h.assertTrue(placed, "scaffold support was not placed: " + scaffold.failure());
+        h.assertTrue(h.getLevel().getBlockState(cell).is(Blocks.DIRT), "the scaffold block must be in the world");
+        h.assertTrue(
+                book(h, owner).all().stream().noneMatch(entry -> entry.blockId().equals("minecraft:dirt")),
+                "a follow scaffold placement must not enter the placed ledger: "
+                        + book(h, owner).all());
+
+        // A legacy ledger entry for the same cell must also be cleared when the scaffold takes its block down.
+        placedService(c).record(c, cell, h.getLevel().getBlockState(cell), "follow");
+        Scaffold.State[] state = {Scaffold.State.CLIMBING};
+        h.succeedWhen(() -> {
+            if (state[0] == Scaffold.State.CLIMBING) {
+                state[0] = scaffold.removeAll();
+            }
+            h.assertTrue(
+                    state[0] == Scaffold.State.READY,
+                    "scaffold cleanup did not finish: " + state[0] + " " + scaffold.failure());
+            h.assertTrue(h.getLevel().getBlockState(cell).isAir(), "the scaffold block was left behind");
+            h.assertTrue(
+                    book(h, owner).all().stream()
+                            .noneMatch(entry -> entry.blockId().equals("minecraft:dirt")),
+                    "removing the scaffold must clear its placed entry: "
+                            + book(h, owner).all());
+            h.assertTrue(
+                    book(h, owner).all().stream()
+                            .anyMatch(entry -> entry.blockId().equals("minecraft:crafting_table")),
+                    "the normal crafting-table entry must survive scaffold cleanup: "
+                            + book(h, owner).all());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void temporaryFollowPillarPlacementAndCleanupLeaveNoPlacedEntry(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4.5f, 2, 4.5f);
+        UUID owner = UUID.randomUUID();
+        c.setOwner(owner);
+        c.inventory().addItem(new ItemStack(Items.DIRT, 2));
+        c.executionCoordinator().start(new HoldTask(), "follow");
+        BlockPos from = h.absolutePos(new BlockPos(4, 2, 4));
+        BlockPos to = from.above();
+        PathStep step = new PathStep(
+                new Node(from.getX(), from.getY(), from.getZ()),
+                new Node(to.getX(), to.getY(), to.getZ()),
+                Move.PILLAR,
+                List.of(),
+                List.of(new Pos(from.getX(), from.getY(), from.getZ())),
+                20.0,
+                0);
+        PathExecutor executor = new PathExecutor(
+                new Path(List.of(step), step.cost(), 0, 1, false),
+                new MaterialPicker(PathingConfig.DEFAULTS),
+                PathingConfig.DEFAULTS);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        PathExecutor.State[] state = {PathExecutor.State.RUNNING};
+        ScaffoldCleanupTask[] cleanup = {null};
+        TaskStatus[] cleanupStatus = {null};
+        h.succeedWhen(() -> {
+            if (state[0] == PathExecutor.State.RUNNING) {
+                state[0] = executor.tick(context);
+            }
+            h.assertTrue(
+                    state[0] == PathExecutor.State.DONE, "pillar did not finish: " + state[0] + " at " + c.position());
+            h.assertTrue(h.getLevel().getBlockState(from).is(Blocks.DIRT), "the temporary pillar is missing");
+            h.assertTrue(
+                    book(h, owner).all().stream()
+                            .noneMatch(entry -> entry.blockId().equals("minecraft:dirt")),
+                    "a follow route pillar must not enter the placed ledger: "
+                            + book(h, owner).all());
+            if (cleanup[0] == null) {
+                cleanup[0] = new ScaffoldCleanupTask(List.of(from));
+                cleanup[0].start(context);
+            }
+            cleanupStatus[0] = cleanup[0].tick(context);
+            h.assertTrue(
+                    cleanupStatus[0] == TaskStatus.SUCCESS,
+                    "pillar cleanup did not finish: " + cleanupStatus[0] + " " + cleanup[0].resultSummary());
+            h.assertTrue(h.getLevel().getBlockState(from).isAir(), "the temporary pillar was left behind");
+            h.assertTrue(
+                    book(h, owner).all().isEmpty(),
+                    "route cleanup must leave no placed entry: "
+                            + book(h, owner).all());
+        });
     }
 }

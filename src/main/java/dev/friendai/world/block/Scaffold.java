@@ -68,6 +68,8 @@ public final class Scaffold {
     private BlockBreaker breaker;
     /** The block being taken out from under the feet, one step at a time. */
     private BlockBreaker descentBreaker;
+    /** The scaffold cell the descent breaker is removing, so its placement entry is forgotten with it. */
+    private BlockPos descentSupport;
 
     public Scaffold(CompanionEntity companion) {
         this.companion = companion;
@@ -216,7 +218,7 @@ public final class Scaffold {
             failure = materialFailure();
             return false;
         }
-        lease.place(companion.hands(), spot.get().against(), spot.get().face());
+        lease.placeTransient(companion.hands(), spot.get().against(), spot.get().face());
         if (!isScaffold(level.getBlockState(cell))) {
             failure = "can't place a scaffold block at " + coords(cell);
             return false;
@@ -278,7 +280,8 @@ public final class Scaffold {
                 resetPillar();
                 return State.FAILED;
             }
-            lease.place(companion.hands(), spot.get().against(), spot.get().face());
+            lease.placeTransient(
+                    companion.hands(), spot.get().against(), spot.get().face());
             if (!isScaffold(level.getBlockState(pillarFeet))) {
                 // CompanionHands returns the unconsumed item even when placement fails.
                 failure = "can't place a scaffold block at " + coords(pillarFeet);
@@ -389,21 +392,29 @@ public final class Scaffold {
                     return State.CLIMBING;
                 }
                 case BROKEN, GONE -> {
+                    forget(descentSupport);
                     descentBreaker = null;
+                    descentSupport = null;
                     return State.CLIMBING;
                 }
                 case UNREACHABLE -> {
+                    forget(descentSupport);
                     descentBreaker = null;
+                    descentSupport = null;
                     failure = "couldn't reach the scaffold under my feet";
                     return State.FAILED;
                 }
                 case PROTECTED -> {
                     failure = descentBreaker.reason(BlockBreaker.State.PROTECTED);
+                    forget(descentSupport);
                     descentBreaker = null;
+                    descentSupport = null;
                     return State.FAILED;
                 }
                 case OUT_OF_SIGHT -> {
+                    forget(descentSupport);
                     descentBreaker = null;
+                    descentSupport = null;
                     return State.CLIMBING;
                 }
             }
@@ -429,6 +440,7 @@ public final class Scaffold {
             return State.FAILED;
         }
         descentBreaker = new BlockBreaker(support, state -> stillScaffold(level, support), false, true);
+        descentSupport = support;
         return State.CLIMBING;
     }
 
@@ -471,6 +483,7 @@ public final class Scaffold {
                         return State.CLIMBING;
                     }
                     case BROKEN, GONE -> {
+                        forget(removal.get(removalIndex));
                         breaker = null;
                         removalIndex++;
                     }
@@ -494,6 +507,7 @@ public final class Scaffold {
             }
             BlockPos pos = removal.get(removalIndex);
             if (!isScaffold(level.getBlockState(pos))) {
+                forget(pos);
                 removalIndex++;
                 continue;
             }
@@ -508,9 +522,17 @@ public final class Scaffold {
         if (failure.isEmpty()) {
             failure = reason;
         }
+        forget(removal.get(removalIndex));
         breaker = null;
         removalIndex++;
         return State.CLIMBING;
+    }
+
+    /** A scaffold block is temporary ground, never a permanent landmark, even if an older ledger recorded it. */
+    private void forget(BlockPos pos) {
+        if (pos != null) {
+            companion.hands().forgetPlacement(pos);
+        }
     }
 
     /** How many of the placed blocks still hold the scaffold material. */
@@ -534,6 +556,7 @@ public final class Scaffold {
         if (descentBreaker != null) {
             descentBreaker.stop(new TaskContext(companion, level()));
             descentBreaker = null;
+            descentSupport = null;
         }
         climbing = false;
         resetPillar();

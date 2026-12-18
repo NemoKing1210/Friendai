@@ -393,8 +393,11 @@ public final class PathExecutor {
             against = new Pos(place.x(), place.y() - 1, place.z());
             face = Direction.UP;
         }
-        InteractionResult result =
-                companion.hands().place(taken.get(), new BlockPos(against.x(), against.y(), against.z()), face);
+        // Route supports are temporary navigation ground: the route ledger owns their cleanup, and they never
+        // belong in the owner's permanent placed-block ledger.
+        InteractionResult result = companion
+                .hands()
+                .placeTransient(taken.get(), new BlockPos(against.x(), against.y(), against.z()), face);
         if (stateAt(c, place).canBeReplaced()) {
             // Vanilla refused the placement (a protection rule, an occupied cell, a shape that does not fit). The
             // stack went back to the inventory with the fake player's remainder, so this step costs time, not

@@ -74,10 +74,11 @@ public final class CompanionHands {
 
     /**
      * Places one item of {@code stack} against {@code face} of {@code against}. The whole stack is handed to the
-     * fake player; whatever it does not use comes back to the companion.
+     * fake player; whatever it does not use comes back to the companion. A placed block is recorded in the owner's
+     * permanent placement ledger.
      */
     public InteractionResult place(ItemStack stack, BlockPos against, Direction face) {
-        return place(stack, against, face, true);
+        return place(stack, against, face, true, true);
     }
 
     /** Uses a temporary creative item that must never be inserted into either inventory. */
@@ -85,10 +86,27 @@ public final class CompanionHands {
         if (!companion.creativeMode()) {
             throw new IllegalStateException("temporary placement items require creative mode");
         }
-        return place(stack, against, face, false);
+        return place(stack, against, face, false, true);
     }
 
-    private InteractionResult place(ItemStack stack, BlockPos against, Direction face, boolean returnRemainder) {
+    /**
+     * Places one item as temporary navigation or scaffold support: whatever the stack does not use comes back to the
+     * companion, and the block is never recorded in the permanent placed ledger.
+     */
+    public InteractionResult placeTransient(ItemStack stack, BlockPos against, Direction face) {
+        return place(stack, against, face, true, false);
+    }
+
+    /** Same as {@link #placeTransient} for a temporary creative item that must never enter either inventory. */
+    public InteractionResult placeTransientTemporary(ItemStack stack, BlockPos against, Direction face) {
+        if (!companion.creativeMode()) {
+            throw new IllegalStateException("temporary placement items require creative mode");
+        }
+        return place(stack, against, face, false, false);
+    }
+
+    private InteractionResult place(
+            ItemStack stack, BlockPos against, Direction face, boolean returnRemainder, boolean record) {
         ServerLevel level = level();
         FakePlayer hands = handsPlayer();
         Vec3 hitPoint = Vec3.atCenterOf(against).relative(face, 0.5);
@@ -115,10 +133,10 @@ public final class CompanionHands {
             }
         }
         if (blockItem != null) {
-            recordPlacement(level, target, targetBefore, blockItem);
-            recordPlacement(level, against, againstBefore, blockItem);
-            recordPlacement(level, target.above(), targetAboveBefore, blockItem);
-            recordPlacement(level, against.above(), againstAboveBefore, blockItem);
+            recordPlacement(level, target, targetBefore, blockItem, record);
+            recordPlacement(level, against, againstBefore, blockItem, record);
+            recordPlacement(level, target.above(), targetAboveBefore, blockItem, record);
+            recordPlacement(level, against.above(), againstAboveBefore, blockItem, record);
         }
         return result;
     }
@@ -128,13 +146,20 @@ public final class CompanionHands {
      * replaceable cell or add a second half above the target, so the choke point checks all three candidates
      * instead of assuming the clicked face is the answer.
      */
-    private void recordPlacement(ServerLevel level, BlockPos pos, BlockState before, BlockItem item) {
+    private void recordPlacement(ServerLevel level, BlockPos pos, BlockState before, BlockItem item, boolean record) {
         BlockState after = level.getBlockState(pos);
         if (after.getBlock() == item.getBlock() && before.getBlock() != item.getBlock()) {
-            placed.record(companion, pos, after, placementSource());
+            if (record) {
+                placed.record(companion, pos, after, placementSource());
+            }
             // The placement choke point: one pace for every task, and the block shows in the hand for one swing.
             companion.placement().placed(item.getDefaultInstance());
         }
+    }
+
+    /** Forgets a placement-ledger entry, such as a scaffold position taken down or adopted from an older save. */
+    public void forgetPlacement(BlockPos pos) {
+        placed.forget(companion, pos);
     }
 
     private String placementSource() {
