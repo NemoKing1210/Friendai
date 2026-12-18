@@ -51,6 +51,18 @@ class FreeTimeLogEventsTest {
     }
 
     @Test
+    void aWaitRecordCarriesReasonElapsedAndRelease() {
+        var record = FreeTimeLogEvents.wait(
+                OWNER, COMPANION, "s1", 7L, "released", "waiting for a decision", 12_000L, "asking the director");
+
+        assertEquals(LogEvents.SHIFT_WAIT, record.event());
+        assertEquals("released", record.data().get("phase"));
+        assertEquals("waiting for a decision", record.data().get("reason"));
+        assertEquals("12000", record.data().get("elapsedMs"));
+        assertEquals("asking the director", record.data().get("release"));
+    }
+
+    @Test
     void aReadableLineIsNamed() {
         var record =
                 FreeTimeLogEvents.report(OWNER, COMPANION, "s1", 7L, "friendai.freetime.shift_report.support_needed");

@@ -8,6 +8,7 @@ import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.AwaySummary;
 import dev.friendai.agent.autonomy.FreeTime;
+import dev.friendai.agent.autonomy.FreeTimeLogEvents;
 import dev.friendai.agent.autonomy.FreeTimeService;
 import dev.friendai.agent.autonomy.FreeTimeStatus;
 import dev.friendai.agent.autonomy.FreeTimeText;
@@ -132,6 +133,11 @@ public final class FreeTimeDriver {
     private final Set<UUID> seenOnline = new java.util.HashSet<>();
     /** The last decision per owner, for the status line; in memory only, it is not work state. */
     private final Map<UUID, String> lastDecision = new HashMap<>();
+    /** Per-body waiting intervals for diagnostics: reason, opening wall time, last bounded sample time. */
+    private record WaitState(String reason, long sinceMillis, long lastSampleMillis) {}
+
+    private static final long WAIT_SAMPLE_MILLIS = 60_000L;
+    private final Map<BodyKey, WaitState> waitStates = new HashMap<>();
     /** Free-time plans cancelled on purpose; their end event is swallowed once. */
     private record ReleasedPlan(CompanionId companion, long plan) {
         static ReleasedPlan of(CompanionEntity companion, long plan) {
@@ -687,6 +693,57 @@ public final class FreeTimeDriver {
         return true;
     }
 
+    private void noteWait(
+            UUID owner, CompanionId body, CompanionEntity companion, FreeTime state, String reason, long nowMillis) {
+        if (body == null) return;
+        BodyKey key = new BodyKey(owner, body);
+        if (reason == null || reason.isBlank()) {
+            releaseWait(owner, body, companion, state, "work resumed", nowMillis);
+            return;
+        }
+        WaitState previous = waitStates.get(key);
+        long plan = state.shift() == null ? 0L : state.shift().planId();
+        if (previous == null) {
+            waitStates.put(key, new WaitState(reason, nowMillis, nowMillis));
+            brains.logFreeTime(FreeTimeLogEvents.wait(
+                    owner, companion.getUUID(), brains.logSession(companion), plan, "start", reason, 0L, ""));
+        } else if (!previous.reason().equals(reason)) {
+            long elapsed = Math.max(0L, nowMillis - previous.sinceMillis());
+            brains.logFreeTime(FreeTimeLogEvents.wait(
+                    owner,
+                    companion.getUUID(),
+                    brains.logSession(companion),
+                    plan,
+                    "change",
+                    reason,
+                    elapsed,
+                    previous.reason()));
+            waitStates.put(key, new WaitState(reason, nowMillis, nowMillis));
+        } else if (nowMillis - previous.lastSampleMillis() >= WAIT_SAMPLE_MILLIS) {
+            long elapsed = Math.max(0L, nowMillis - previous.sinceMillis());
+            brains.logFreeTime(FreeTimeLogEvents.wait(
+                    owner, companion.getUUID(), brains.logSession(companion), plan, "sample", reason, elapsed, ""));
+            waitStates.put(key, new WaitState(reason, previous.sinceMillis(), nowMillis));
+        }
+    }
+
+    private void releaseWait(
+            UUID owner, CompanionId body, CompanionEntity companion, FreeTime state, String release, long nowMillis) {
+        if (body == null) return;
+        WaitState previous = waitStates.remove(new BodyKey(owner, body));
+        if (previous == null) return;
+        long plan = state.shift() == null ? 0L : state.shift().planId();
+        brains.logFreeTime(FreeTimeLogEvents.wait(
+                owner,
+                companion.getUUID(),
+                brains.logSession(companion),
+                plan,
+                "released",
+                previous.reason(),
+                Math.max(0L, nowMillis - previous.sinceMillis()),
+                release == null ? "" : release));
+    }
+
     /** One owner's free time, once a second. */
     void tick(UUID owner, CompanionEntity companion, boolean brainThinking, boolean ownerGoalActive, long nowMillis) {
         if (!drives(owner, companion, nowMillis)) return;
@@ -754,11 +811,13 @@ public final class FreeTimeDriver {
                     tell(owner, companion, UserMessage.of("friendai.freetime.idle_start"));
                 }
             }
+            releaseWait(owner, bodyId, companion, state, "free time off", nowMillis);
             return;
         }
         if (runner.manualPause()) {
             // The owner holds the companion still: the shift stops now and nothing new starts until they release it.
             endShift(owner, companion, "the owner paused the work", ShiftStopWhen.OWNER_PAUSED);
+            noteWait(owner, bodyId, companion, state, "held: the owner paused the work", nowMillis);
             return;
         }
         Shift runningShift = state.shift();
@@ -864,6 +923,34 @@ public final class FreeTimeDriver {
             case ShiftPolicy.None ignored -> {}
             case ShiftPolicy.WaitBudget ignored -> {}
         }
+        String waitReason = switch (decision) {
+            case ShiftPolicy.None none ->
+                none.reason() == ShiftPolicy.WaitReason.ACTIVE_SHIFT
+                        ? ""
+                        : choice == IdleWatchdog.Choice.STALE_IN_FLIGHT
+                                ? ShiftPolicy.WaitReason.STALE_DECISION.label()
+                                : none.reason().label();
+            case ShiftPolicy.WaitBudget ignored -> "director budget spent";
+            default -> "";
+        };
+        if (waitReason.isEmpty()) {
+            releaseWait(owner, bodyId, companion, state, decisionRelease(decision), nowMillis);
+        } else {
+            noteWait(owner, bodyId, companion, state, waitReason, nowMillis);
+        }
+    }
+
+    private static String decisionRelease(ShiftPolicy.Decision decision) {
+        return switch (decision) {
+            case ShiftPolicy.Reflex reflex ->
+                "reflex " + reflex.need().kind().name().toLowerCase(java.util.Locale.ROOT);
+            case ShiftPolicy.Fallback fallback ->
+                "fallback " + fallback.need().kind().name().toLowerCase(java.util.Locale.ROOT);
+            case ShiftPolicy.Director ignored -> "asking the director";
+            case ShiftPolicy.CloseStale ignored -> "stale plan closed";
+            case ShiftPolicy.Expired ignored -> "shift expired";
+            default -> "work resumed";
+        };
     }
 
     private IdleWatchdog.Choice choiceState(

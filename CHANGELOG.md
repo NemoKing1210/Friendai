@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Free time now records each companion body’s waiting intervals with the concrete reason, elapsed duration and release cause, including bounded samples during long waits, without speaking or flooding chat.
+
 - Session digests now open with a compact overview of participating companions, verified successes, failed terminals, repeated blockers and unfinished activations, and diagnostic bundles carry a stable redacted fingerprint of the effective versions, profile and settings.
 
 - Owner pickup evidence now follows the actual delivered drop: picking up unrelated matching stock or a bystander grabbing the item no longer proves receipt, and a confirmed partial pickup credits exactly the quantity the owner took.

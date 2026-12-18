@@ -79,6 +79,38 @@ public final class FreeTimeLogEvents {
                 data);
     }
 
+    /**
+     * One per-body waiting interval transition or bounded long-wait sample. The reason is the stable policy label,
+     * the elapsed value is measured wall time since the interval opened, and a release carries why the body stopped
+     * waiting; nothing here is player-facing speech.
+     */
+    public static LogRecord wait(
+            UUID owner,
+            UUID companion,
+            String session,
+            long plan,
+            String phase,
+            String reason,
+            long elapsedMs,
+            String release) {
+        Map<String, String> data = new LinkedHashMap<>();
+        data.put("plan", Long.toString(Math.max(0L, plan)));
+        data.put("phase", text(phase));
+        data.put("reason", text(reason));
+        data.put("elapsedMs", Long.toString(Math.max(0L, elapsedMs)));
+        if (release != null && !release.isBlank()) data.put("release", text(release));
+        return record(
+                LogEvents.SHIFT_WAIT,
+                "released".equals(phase) ? LogLevel.INFO : LogLevel.DEBUG,
+                owner,
+                companion,
+                session,
+                plan,
+                "waiting (" + text(phase) + "): " + text(reason)
+                        + (release == null || release.isBlank() ? "" : " -> " + text(release)),
+                data);
+    }
+
     private static LogRecord record(
             String event,
             LogLevel level,
