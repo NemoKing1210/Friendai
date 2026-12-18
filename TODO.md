@@ -582,7 +582,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** If the chosen tree is already gone, an order for any nearby oak can use another valid oak without a question. If the owner specified that particular tree, or the fallback needs an unapproved rare resource or protected storage, work stays held without consuming or opening it. GameTests cover both paths and a candidate that becomes invalid before activation.
 
-- [ ] **296. Bind short answers to the clarification that is still open.**
+- [x] **296. Bind short answers to the clarification that is still open.**
 
   **Problem and files.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java` and `ConversationMemory.java` manage turns and history. `BrainEvent.PlayerSaid` carries the speaker and audience. A short answer after a pause can refer to an earlier question even when a different task or conversation has intervened.
 

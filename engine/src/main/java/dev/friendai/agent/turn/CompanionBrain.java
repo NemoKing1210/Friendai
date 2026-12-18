@@ -262,6 +262,8 @@ public final class CompanionBrain {
     private final Set<ToolGroup> visibleGroups = EnumSet.allOf(ToolGroup.class);
     /** One plan per principal that was shown for approval and not started yet. */
     private final Map<UUID, PendingPlan> pendingPlans = new HashMap<>();
+
+    private final PendingClarifications pendingClarifications = new PendingClarifications();
     /** True while this turn only presents a plan: no work, queue change or goal change may start. */
     private boolean proposalTurn;
     /** The plan the model asked for this turn with request_plan, or null when it asked for none. */
@@ -1265,11 +1267,23 @@ public final class CompanionBrain {
         thinking = true;
         turnPhase = TurnPhase.WORKING;
         speakSafely("thinking", () -> speaker.thinking(true));
-        String lines = batch.stream()
+        StringBuilder promptLines = new StringBuilder(batch.stream()
                 .map(event -> event instanceof BrainEvent.FreeTimeShift shift
                         ? shift.toPromptLine(turnFreeTimeChoice)
                         : event.toPromptLine(level))
-                .collect(Collectors.joining("\n"));
+                .collect(Collectors.joining("\n")));
+        for (BrainEvent event : batch) {
+            if (event instanceof BrainEvent.PlayerSaid said) {
+                pendingClarifications
+                        .takeContext(said, scheduler.nowMillis())
+                        .ifPresent(question -> promptLines
+                                .append("\n[clarification context, internal: your earlier question was \"")
+                                .append(question)
+                                .append("\"; interpret a short reply in that context, re-check the referenced work "
+                                        + "before acting, and ask which task is meant when more than one fits]"));
+            }
+        }
+        String lines = promptLines.toString();
         if (recoveryPaused) {
             // The blocker line belongs to the same message as the failure it explains: the model reads both, and
             // this turn has no tools to act on either.
@@ -1947,6 +1961,7 @@ public final class CompanionBrain {
      * cleanup outside this method, so a failed delivery cannot skip them.
      */
     private void deliverSpeech(String spoken, String raw) {
+        rememberClarification(spoken);
         if (!streamedTurn) {
             speakSafely("reply", () -> speaker.say(spoken, turnAudience, turnCaller.uuid()));
             return;
@@ -1964,6 +1979,17 @@ public final class CompanionBrain {
         List<String> sentences = dev.friendai.features.speech.tts.SpeechText.cleanAndSplit(spoken, 300);
         for (int i = 0; i < sentences.size(); i++) {
             sendStreamed(sentences.get(i), i == sentences.size() - 1);
+        }
+    }
+
+    private void rememberClarification(String spoken) {
+        if (turnCaller == null || turnAudience == null) return;
+        String text = spoken == null ? "" : spoken.strip();
+        if (text.isEmpty()) return;
+        if (text.endsWith("?")) {
+            pendingClarifications.remember(turnCaller.uuid(), turnAudience, text, scheduler.nowMillis());
+        } else {
+            pendingClarifications.clear(turnCaller.uuid(), turnAudience);
         }
     }
 

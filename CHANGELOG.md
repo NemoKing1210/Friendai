@@ -55,6 +55,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Resource searches now prefer biomes that suit the resource, such as birch forests for birch logs and desert for cactus, while ores keep their neutral terrain scoring.
 - Exploration that runs out of new ground now reports that every sector in range was already inspected instead of claiming nothing exists nearby.
 - Resource search results now name the chosen search strategy, and exploration remembers covered sectors across orders so repeated searches do not re-walk checked ground.
+- Short answers such as "spruce" now bind to the companion's earlier unanswered question for the same owner and chat/voice channel, even after another turn intervenes.
 
 ## [0.254.0] - 2026-12-18
 
