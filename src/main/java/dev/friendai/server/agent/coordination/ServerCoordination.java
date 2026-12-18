@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.FriendaiMod;
+import dev.friendai.agent.autonomy.WorkConflict;
 import dev.friendai.agent.chat.TeamWorkload;
 import dev.friendai.agent.coordination.CompanionClaim;
 import dev.friendai.agent.coordination.HandoffBook;
@@ -11,6 +12,7 @@ import dev.friendai.agent.coordination.HandoffRequest;
 import dev.friendai.agent.coordination.HandoffRun;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.coordination.HelpRequestBook;
+import dev.friendai.agent.coordination.SiblingClaims;
 import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.turn.BrainEvent;
@@ -90,6 +92,28 @@ public final class ServerCoordination {
             }
         }
         return Optional.empty();
+    }
+
+    /** Live target claims of loaded siblings of one companion, derived each call and never persisted. */
+    public java.util.List<SiblingClaims.Claim> siblingClaims(CompanionEntity self) {
+        if (self == null || self.ownerUuid() == null) return java.util.List.of();
+        java.util.List<SiblingClaims.Claim> claims = new java.util.ArrayList<>();
+        for (CompanionEntity sibling : runtime.companions().loadedForOwner(self.ownerUuid())) {
+            if (sibling == self || !sibling.isAlive()) continue;
+            for (var job : sibling.executionCoordinator().queue().jobs()) {
+                if (JobQueue.terminal(job)) continue;
+                String target = WorkConflict.target(job.args());
+                if (!target.isBlank()) {
+                    claims.add(new SiblingClaims.Claim(sibling.getUUID(), job.tool(), target));
+                }
+            }
+        }
+        return java.util.List.copyOf(claims);
+    }
+
+    /** Targets of one tool already claimed by a loaded sibling of {@code self}. */
+    public java.util.Set<String> claimedTargets(CompanionEntity self, String tool) {
+        return SiblingClaims.claimedTargets(siblingClaims(self), self == null ? null : self.getUUID(), tool);
     }
 
     public boolean requestHelp(HelpRequest request) {
