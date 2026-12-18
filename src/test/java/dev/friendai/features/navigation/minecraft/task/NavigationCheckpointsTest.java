@@ -111,5 +111,16 @@ class NavigationCheckpointsTest {
                                         new TaskState("travel_through_portal", "the_nether"), null),
                                 TravelThroughPortalTask.class)
                         .saveData());
+        assertEquals(
+                "the_end",
+                restore(
+                                NavigationCheckpoints.travelThroughPortal(
+                                        new TaskState("travel_through_portal", "the_end"), null),
+                                TravelThroughPortalTask.class)
+                        .saveData(),
+                "an End trip keeps its destination across a reload");
+        assertTrue(TravelThroughPortalTask.isSupportedDestination("the_end"), "the End is a supported destination");
+        assertTrue(
+                TravelThroughPortalTask.isSupportedSource("minecraft:the_end"), "the End exit is a supported source");
     }
 }

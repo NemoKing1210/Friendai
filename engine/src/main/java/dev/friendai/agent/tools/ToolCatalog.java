@@ -234,9 +234,9 @@ public final class ToolCatalog {
         hint(
                 metas,
                 "travel_through_portal",
-                "- Use travel_through_portal to go to the nether or back to the overworld. It walks into a lit portal within"
-                        + " 16 blocks, builds and lights one from 10 obsidian and flint and steel when none is near, and"
-                        + " records a return portal before leaving.");
+                "- Use travel_through_portal to go to the nether, the end or back to the overworld. It walks into a lit"
+                        + " portal within 16 blocks or a remembered one, builds and lights a nether portal from 10 obsidian"
+                        + " and flint and steel when none is near (never for the End), and records the portal before leaving.");
         hint(metas, "jump", "- Use jump for a single hop; put several jump steps in one plan for repeats.");
         group(
                 metas,

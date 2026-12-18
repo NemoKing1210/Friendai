@@ -811,6 +811,134 @@ public class StructureTests {
         });
     }
 
+    /**
+     * Both legs use the game's real End portal blocks: an active End portal in the overworld puts the companion on
+     * the vanilla End spawn platform, and the exit portal in the End returns it to the overworld spawn the game chose.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 6000)
+    public void end_portal_trip_enters_and_returns_through_vanilla_portals(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var state = GameTestSupport.runtime(h);
+        for (int x = 7; x <= 9; x++) {
+            for (int z = 7; z <= 9; z++) {
+                h.setBlock(new BlockPos(x, 1, z), Blocks.END_PORTAL);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 8, 2, 5);
+        UUID ownerId = owner(h, c);
+        c.executionCoordinator().setPaused(true);
+        Result outbound = new Result();
+        ExecutionCoordinator outboundRunner = runner(c, outbound, 1800);
+        outboundRunner.start(new TravelThroughPortalTask("the_end"), "travel_through_portal");
+        Result homeward = new Result();
+        ExecutionCoordinator[] returnRunner = {null};
+        h.succeedWhen(() -> {
+            if (returnRunner[0] == null) {
+                outboundRunner.tick();
+                if (outbound.status == TaskStatus.FAILED) h.fail("End entry failed: " + outbound.summary);
+                if (outbound.status != TaskStatus.SUCCESS) return;
+                h.assertTrue(
+                        outbound.summary.startsWith("arrived in minecraft:the_end at "),
+                        "the result reports the dimension and place: " + outbound.summary);
+                CompanionEntity arrived = CompanionManager.get(h.getLevel().getServer())
+                        .find(ownerId)
+                        .orElse(null);
+                h.assertTrue(arrived != null, "the arriving body should be indexed for its owner");
+                h.assertTrue(
+                        arrived.level().dimension().identifier().toString().equals("minecraft:the_end"),
+                        "entered " + arrived.level().dimension().identifier());
+                BlockPos landed = arrived.blockPosition();
+                h.assertTrue(
+                        landed.getX() >= 98 && landed.getX() <= 102 && landed.getZ() >= -2 && landed.getZ() <= 2,
+                        "the companion should land on the vanilla spawn platform at " + landed);
+                ServerLevel end = h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.END);
+                h.assertTrue(
+                        end.getBlockState(new BlockPos(100, 48, 0)).is(Blocks.OBSIDIAN),
+                        "the vanilla End spawn platform should exist under the arrival point");
+                keepNetherPathLoaded(end, new BlockPos(98, 49, -2), new BlockPos(103, 49, 2));
+                for (int x = 101; x <= 103; x++) {
+                    for (int z = -1; z <= 1; z++) {
+                        end.setBlock(new BlockPos(x, 48, z), Blocks.OBSIDIAN.defaultBlockState(), 3);
+                        end.setBlock(new BlockPos(x, 49, z), Blocks.END_PORTAL.defaultBlockState(), 3);
+                        end.setBlock(new BlockPos(x, 50, z), Blocks.AIR.defaultBlockState(), 3);
+                        end.setBlock(new BlockPos(x, 51, z), Blocks.AIR.defaultBlockState(), 3);
+                    }
+                }
+                returnRunner[0] = runner(arrived, homeward, 1800);
+                returnRunner[0].start(new TravelThroughPortalTask("minecraft:overworld"), "travel_through_portal");
+                return;
+            }
+            returnRunner[0].tick();
+            if (homeward.status == TaskStatus.FAILED) h.fail("End exit failed: " + homeward.summary);
+            if (homeward.status != TaskStatus.SUCCESS) return;
+            h.assertTrue(
+                    homeward.summary.startsWith("arrived in minecraft:overworld at "),
+                    "the return reports the dimension and place: " + homeward.summary);
+            CompanionEntity home =
+                    CompanionManager.get(h.getLevel().getServer()).find(ownerId).orElse(null);
+            h.assertTrue(home != null, "the returning body should be indexed for its owner");
+            h.assertTrue(
+                    home.level().dimension().identifier().toString().equals("minecraft:overworld"),
+                    "returned to " + home.level().dimension().identifier());
+            PlaceRegistry book = state.places().book(ownerId);
+            h.assertTrue(
+                    book.find(TravelThroughPortalTask.END_RETURN_PLACE, "minecraft:overworld")
+                            .isPresent(),
+                    "the overworld End portal is remembered as its own entrance");
+            h.assertTrue(
+                    book.find(TravelThroughPortalTask.END_RETURN_PLACE, "minecraft:the_end")
+                            .isPresent(),
+                    "the End exit portal is recorded before returning");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 6000)
+    public void end_return_refuses_when_no_exit_portal_exists(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 7; x <= 9; x++) {
+            for (int z = 7; z <= 9; z++) {
+                h.setBlock(new BlockPos(x, 1, z), Blocks.END_PORTAL);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 8, 2, 5);
+        UUID ownerId = owner(h, c);
+        c.executionCoordinator().setPaused(true);
+        Result outbound = new Result();
+        ExecutionCoordinator outboundRunner = runner(c, outbound, 1800);
+        outboundRunner.start(new TravelThroughPortalTask("the_end"), "travel_through_portal");
+        Result homeward = new Result();
+        ExecutionCoordinator[] returnRunner = {null};
+        h.succeedWhen(() -> {
+            if (returnRunner[0] == null) {
+                outboundRunner.tick();
+                if (outbound.status == TaskStatus.FAILED) h.fail("End entry failed: " + outbound.summary);
+                if (outbound.status != TaskStatus.SUCCESS) return;
+                CompanionEntity arrived = CompanionManager.get(h.getLevel().getServer())
+                        .find(ownerId)
+                        .orElse(null);
+                h.assertTrue(arrived != null, "the arriving body should be indexed for its owner");
+                returnRunner[0] = runner(arrived, homeward, 1800);
+                returnRunner[0].start(new TravelThroughPortalTask("minecraft:overworld"), "travel_through_portal");
+                return;
+            }
+            returnRunner[0].tick();
+            if (homeward.status == null || homeward.status == TaskStatus.RUNNING) return;
+            h.assertTrue(homeward.status == TaskStatus.FAILED, "status " + homeward.status + " " + homeward.summary);
+            h.assertTrue(
+                    homeward.summary.contains("no active End portal"),
+                    "a missing exit must be a typed refusal: " + homeward.summary);
+            CompanionEntity still =
+                    CompanionManager.get(h.getLevel().getServer()).find(ownerId).orElse(null);
+            h.assertTrue(still != null, "the body should still be indexed");
+            h.assertTrue(
+                    still.level().dimension().identifier().toString().equals("minecraft:the_end"),
+                    "a refused exit stays in the End, not "
+                            + still.level().dimension().identifier());
+            h.assertValueEqual(
+                    still.inventory().countItem(Items.OBSIDIAN), 0, "no obsidian was spent on an End refusal");
+        });
+    }
+
     private static void keepNetherPathLoaded(ServerLevel level, BlockPos from, BlockPos to) {
         int minChunkX = Math.floorDiv(Math.min(from.getX(), to.getX()), 16);
         int maxChunkX = Math.floorDiv(Math.max(from.getX(), to.getX()), 16);

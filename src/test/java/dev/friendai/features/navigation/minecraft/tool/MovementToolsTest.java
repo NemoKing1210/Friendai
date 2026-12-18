@@ -126,12 +126,13 @@ class MovementToolsTest {
 
     @Test
     void aPortalTripToAnUnknownDimensionIsRefusedBeforeWalking() {
-        JsonObject args = argsWith("dimension", "the_end");
+        JsonObject args = argsWith("dimension", "the_moon");
 
         IllegalArgumentException refused =
                 assertThrows(IllegalArgumentException.class, () -> MovementTools.portal(null, args));
 
         assertTrue(refused.getMessage().contains("the_nether"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("the_end"), refused.getMessage());
     }
 
     @Test

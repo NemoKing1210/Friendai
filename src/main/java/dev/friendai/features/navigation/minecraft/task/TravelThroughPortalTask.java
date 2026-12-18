@@ -29,6 +29,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.NetherPortalBlock;
 import net.minecraft.world.level.block.Rotation;
@@ -47,13 +48,17 @@ import net.minecraft.world.phys.Vec3;
  * <p>Before leaving it records the source portal as a durable {@link Place} named "return portal". A user-authored
  * place of that name is never rewritten; an automatic one is refreshed. After arrival the trip only succeeds on a safe
  * landing (solid support, not lava and not the void), and then walks to a recorded portal place in the new dimension
- * when one is near, so a later return uses the same anchor. The End is not buildable by this task and is refused.
+ * when one is near, so a later return uses the same anchor. The End uses its own vanilla portal blocks: an active
+ * End portal is walked into in the overworld, and the exit portal in the End returns to the world spawn the game chose.
  */
 public final class TravelThroughPortalTask implements Task {
     public static final String OVERWORLD = "minecraft:overworld";
     public static final String NETHER = "minecraft:the_nether";
+    public static final String END = "minecraft:the_end";
     /** The name of the durable place a trip records so the companion can find its way back. */
     public static final String RETURN_PLACE = "return portal";
+    /** The End keeps its own portal place so a nether anchor in the overworld is never overwritten. */
+    public static final String END_RETURN_PLACE = "end return portal";
 
     private static final String PORTAL_STRUCTURE = "nether_portal";
     private static final int SEARCH_RADIUS = 16;
@@ -88,6 +93,7 @@ public final class TravelThroughPortalTask implements Task {
     private Phase phase = Phase.PREPARE;
     private BlockPos portal;
     private BlockPos walkTarget;
+    private Block portalBlock;
     private Task builder;
     private boolean builtHere;
     private int phaseTicks;
@@ -104,13 +110,13 @@ public final class TravelThroughPortalTask implements Task {
         return "travel_through_portal";
     }
 
-    /** Whether a portal trip can ever be what the order asked for: only the two worlds this task can cross. */
+    /** Whether a portal trip can ever be what the order asked for: the overworld, the nether and the End. */
     public static boolean isSupportedDestination(String dimension) {
         String value = normalize(dimension);
-        return value.equals(OVERWORLD) || value.equals(NETHER);
+        return value.equals(OVERWORLD) || value.equals(NETHER) || value.equals(END);
     }
 
-    /** Whether the companion can leave from this dimension by portal; the End has no portal route here. */
+    /** Whether the companion can leave from this dimension by portal. */
     public static boolean isSupportedSource(String dimension) {
         return isSupportedDestination(dimension);
     }
@@ -147,7 +153,7 @@ public final class TravelThroughPortalTask implements Task {
         String target = normalize(targetDimension);
         if (!isSupportedDestination(targetDimension)) {
             summary = "portal travel to " + (target.isEmpty() ? "that dimension" : target)
-                    + " is not supported; only the overworld and the nether";
+                    + " is not supported; only the overworld, the nether and the end";
             return TaskStatus.FAILED;
         }
         if (!isSupportedSource(sourceDimension)) {
@@ -158,7 +164,8 @@ public final class TravelThroughPortalTask implements Task {
             summary = "already in " + target;
             return TaskStatus.FAILED;
         }
-        BlockPos found = nearestPortal(c.level(), c.companion().blockPosition());
+        portalBlock = portalBlockFor(sourceDimension, target);
+        BlockPos found = nearestPortal(c.level(), c.companion().blockPosition(), portalBlock);
         if (found == null) {
             // The portal may be out of sight after walking away, reloading or arriving on the far side: the owner's
             // book still names verified portal approaches with the dimension each belongs to.
@@ -186,8 +193,21 @@ public final class TravelThroughPortalTask implements Task {
                 portal = found;
                 yield recordAndEnter(c);
             }
-            case PortalRoutePolicy.Decision.BuildAndLight ignored -> startBuilding(c);
-            case PortalRoutePolicy.Decision.Refuse blocked -> refuse(c.companion(), blocked.reason());
+            case PortalRoutePolicy.Decision.BuildAndLight ignored -> {
+                if (END.equals(sourceDimension) || END.equals(target)) {
+                    summary = "there is no active End portal to enter from " + sourceDimension;
+                    yield TaskStatus.FAILED;
+                }
+                yield startBuilding(c);
+            }
+            case PortalRoutePolicy.Decision.Refuse blocked -> {
+                if (blocked.reason() == Reason.MISSING_MATERIAL
+                        && (END.equals(sourceDimension) || END.equals(target))) {
+                    summary = "there is no active End portal to enter from " + sourceDimension;
+                    yield TaskStatus.FAILED;
+                }
+                yield refuse(c.companion(), blocked.reason());
+            }
         };
     }
 
@@ -250,7 +270,7 @@ public final class TravelThroughPortalTask implements Task {
             return TaskStatus.FAILED;
         }
         builtHere = true;
-        portal = nearestPortal(c.level(), c.companion().blockPosition());
+        portal = nearestPortal(c.level(), c.companion().blockPosition(), portalBlock);
         if (portal == null) {
             summary = "the portal was lit but I cannot find it";
             return TaskStatus.FAILED;
@@ -291,16 +311,17 @@ public final class TravelThroughPortalTask implements Task {
             return "the portal is no longer lit";
         }
         PlaceLookup places = c.placeLookup();
-        Place existing = places.find(companion, RETURN_PLACE, sourceDimension);
+        String name = returnPlaceName();
+        Place existing = places.find(companion, name, sourceDimension);
         if (existing != null
                 && (existing.source() == PlaceSource.MANUAL
                         || existing.source() == PlaceSource.COMMAND
-                        || !existing.name().equalsIgnoreCase(RETURN_PLACE))) {
+                        || !existing.name().equalsIgnoreCase(name))) {
             // The owner named this place, or it only answers to the name as an alias: leave it as it stands.
             return null;
         }
         PlaceValues values = new PlaceValues(
-                RETURN_PLACE,
+                name,
                 PlaceKind.PORTAL,
                 "",
                 sourceDimension,
@@ -318,6 +339,11 @@ public final class TravelThroughPortalTask implements Task {
             return "I can't record the return portal: " + rejected.getMessage();
         }
         return null;
+    }
+
+    /** A separate anchor name for End routes keeps a nether return portal in the overworld from being overwritten. */
+    private String returnPlaceName() {
+        return END.equals(sourceDimension) || END.equals(normalize(targetDimension)) ? END_RETURN_PLACE : RETURN_PLACE;
     }
 
     private TaskStatus enter(TaskContext c) {
@@ -344,7 +370,10 @@ public final class TravelThroughPortalTask implements Task {
                 // only advances the last block the path search cannot use as a goal.
                 c.companion().move(net.minecraft.world.entity.MoverType.SELF, new Vec3(step.x * 0.2, 0, step.z * 0.2));
             }
-            if (c.companion().blockPosition().equals(walkTarget)) {
+            if (c.companion().blockPosition().equals(walkTarget)
+                    || (c.level().getBlockState(walkTarget).is(Blocks.END_PORTAL)
+                            && Math.abs(dx) <= 0.75
+                            && Math.abs(dz) <= 0.75)) {
                 c.companion().getMoveControl().setWantedPosition(center.x, center.y, center.z, 0.0);
                 phaseTicks = 0;
                 phase = Phase.TRANSIT;
@@ -457,7 +486,7 @@ public final class TravelThroughPortalTask implements Task {
         }
         recordArrivalAnchor(body, landed, c);
         mover.stop(c);
-        summary = "arrived in " + normalize(targetDimension);
+        summary = "arrived in " + where + " at " + coords(body.blockPosition());
         return TaskStatus.SUCCESS;
     }
 
@@ -465,27 +494,28 @@ public final class TravelThroughPortalTask implements Task {
      * Records the portal this side of the trip landed at, with the dimension it belongs to. The return trip can then
      * find the same lit frame even after walking away and reloading, without spending obsidian again.
      */
-    private static void recordArrivalAnchor(CompanionEntity body, ServerLevel landed, TaskContext c) {
+    private void recordArrivalAnchor(CompanionEntity body, ServerLevel landed, TaskContext c) {
         UUID owner = body.ownerUuid();
         if (owner == null) {
             return;
         }
-        BlockPos at = nearestPortal(landed, body.blockPosition());
+        BlockPos at = nearestPortal(landed, body.blockPosition(), portalBlock);
         BlockPos lowest = lowestPortalBlock(landed, at);
         if (lowest == null) {
             return;
         }
         String dimension = landed.dimension().identifier().toString();
+        String name = portalBlock == Blocks.END_PORTAL ? END_RETURN_PLACE : RETURN_PLACE;
         PlaceLookup places = c.placeLookup();
-        Place existing = places.find(body, RETURN_PLACE, dimension);
+        Place existing = places.find(body, name, dimension);
         if (existing != null
                 && (existing.source() == PlaceSource.MANUAL
                         || existing.source() == PlaceSource.COMMAND
-                        || !existing.name().equalsIgnoreCase(RETURN_PLACE))) {
+                        || !existing.name().equalsIgnoreCase(name))) {
             return;
         }
         PlaceValues values = new PlaceValues(
-                RETURN_PLACE,
+                name,
                 PlaceKind.PORTAL,
                 "",
                 dimension,
@@ -574,7 +604,7 @@ public final class TravelThroughPortalTask implements Task {
                 return spot;
             }
         }
-        BlockPos found = nearestPortal(level, origin);
+        BlockPos found = nearestPortal(level, origin, portalBlock);
         if (found == null) {
             return null;
         }
@@ -590,7 +620,7 @@ public final class TravelThroughPortalTask implements Task {
      * cannot send the companion on an endless walk. A place outside the local search radius is only an approach
      * hint: the block itself is read again before it is used.
      */
-    private static BlockPos rememberedPortal(TaskContext c) {
+    private BlockPos rememberedPortal(TaskContext c) {
         ServerLevel level = c.level();
         BlockPos origin = c.companion().blockPosition();
         String dimension = level.dimension().identifier().toString();
@@ -609,7 +639,7 @@ public final class TravelThroughPortalTask implements Task {
             if (distance > (double) REMEMBERED_PORTAL_RADIUS * REMEMBERED_PORTAL_RADIUS || distance >= bestDistance) {
                 continue;
             }
-            BlockPos at = nearestPortal(level, anchor);
+            BlockPos at = nearestPortal(level, anchor, portalBlock);
             if (at == null || lowestPortalBlock(level, at) == null) {
                 continue;
             }
@@ -746,10 +776,20 @@ public final class TravelThroughPortalTask implements Task {
      * again after arrival.
      */
     private static boolean landingAvailable(ServerLevel source, ServerLevel target, Vec3 position) {
+        String sourceDimension = source.dimension().identifier().toString();
+        String targetDimension = target.dimension().identifier().toString();
+        if (END.equals(targetDimension)) {
+            // Entering the End asks the game for the vanilla obsidian spawn platform at END_SPAWN_POINT.
+            return true;
+        }
+        if (END.equals(sourceDimension)) {
+            // The End exit sends a non-player body to the world's respawn point, not beside the entry portal.
+            return safeLanding(target, target.getRespawnData().pos());
+        }
         double scale = DimensionType.getTeleportationScale(source.dimensionType(), target.dimensionType());
         BlockPos approximate =
                 target.getWorldBorder().clampToBounds(position.x * scale, position.y, position.z * scale);
-        BlockPos existing = nearestPortal(target, approximate);
+        BlockPos existing = nearestPortal(target, approximate, portalBlockFor(sourceDimension, targetDimension));
         return existing == null || safeLanding(target, lowestPortalBlock(target, existing));
     }
 
@@ -776,14 +816,39 @@ public final class TravelThroughPortalTask implements Task {
             BlockPos lowest = lowestPortalBlock(level, at.is(Blocks.NETHER_PORTAL) ? feet : belowPos);
             return lowest != null && portalStandingSpot(level, lowest) != null;
         }
-        return below.isFaceSturdy(level, belowPos, Direction.UP);
+        // The End spawn platform puts the body a block above the obsidian, so a short harmless drop onto solid ground
+        // still counts as a safe landing; lava, fire and fluid in between never do.
+        BlockPos supportPos = belowPos;
+        for (int drop = 0; drop <= 2; drop++) {
+            BlockState support = level.getBlockState(supportPos);
+            if (support.isFaceSturdy(level, supportPos, Direction.UP)) {
+                return true;
+            }
+            if (drop == 2) {
+                return false;
+            }
+            if (!(support.isAir() || support.canBeReplaced())
+                    || !support.getFluidState().isEmpty()
+                    || support.is(Blocks.FIRE)
+                    || support.is(Blocks.SOUL_FIRE)
+                    || support.is(Blocks.LAVA)) {
+                return false;
+            }
+            supportPos = supportPos.below();
+        }
+        return false;
     }
 
     /**
-     * The nearest portal block around {@code origin}. Unloaded columns are skipped: reading a block loads its chunk,
-     * so a hunt over a cold area would generate every chunk in the radius on the server thread.
+     * The nearest nether portal block around {@code origin}. Unloaded columns are skipped: reading a block loads its
+     * chunk, so a hunt over a cold area would generate every chunk in the radius on the server thread.
      */
     public static BlockPos nearestPortal(ServerLevel level, BlockPos origin) {
+        return nearestPortal(level, origin, Blocks.NETHER_PORTAL);
+    }
+
+    /** The nearest active block of {@code expected} around {@code origin}, within the same bounded search. */
+    private static BlockPos nearestPortal(ServerLevel level, BlockPos origin, Block expected) {
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
@@ -793,7 +858,7 @@ public final class TravelThroughPortalTask implements Task {
                 }
                 for (int dy = -4; dy <= 4; dy++) {
                     BlockPos at = origin.offset(dx, dy, dz);
-                    if (!level.getBlockState(at).is(Blocks.NETHER_PORTAL)) {
+                    if (!level.getBlockState(at).is(expected)) {
                         continue;
                     }
                     double distance = at.distSqr(origin);
@@ -807,9 +872,16 @@ public final class TravelThroughPortalTask implements Task {
         return best;
     }
 
-    /** The bottom block of the frame column a portal block belongs to, or null when it is not a portal. */
+    /** The bottom block of the frame column a nether portal belongs to; an End portal block stands alone. */
     private static BlockPos lowestPortalBlock(ServerLevel level, BlockPos portalBlock) {
-        if (portalBlock == null || !level.getBlockState(portalBlock).is(Blocks.NETHER_PORTAL)) {
+        if (portalBlock == null) {
+            return null;
+        }
+        BlockState state = level.getBlockState(portalBlock);
+        if (state.is(Blocks.END_PORTAL)) {
+            return portalBlock;
+        }
+        if (!state.is(Blocks.NETHER_PORTAL)) {
             return null;
         }
         BlockPos lowest = portalBlock;
@@ -819,14 +891,26 @@ public final class TravelThroughPortalTask implements Task {
         return lowest;
     }
 
+    /** The portal block a route crosses: End portals for the End pair, nether portals for the Nether pair. */
+    private static Block portalBlockFor(String source, String target) {
+        return END.equals(normalize(source)) || END.equals(normalize(target))
+                ? Blocks.END_PORTAL
+                : Blocks.NETHER_PORTAL;
+    }
+
     /** The server level for a destination the route supports; null when the server has no such world. */
     private static ServerLevel targetLevel(ServerLevel source, String dimension) {
         ResourceKey<Level> key = switch (normalize(dimension)) {
             case OVERWORLD -> Level.OVERWORLD;
             case NETHER -> Level.NETHER;
+            case END -> Level.END;
             default -> null;
         };
         return key == null ? null : source.getServer().getLevel(key);
+    }
+
+    private static String coords(BlockPos pos) {
+        return pos.getX() + " " + pos.getY() + " " + pos.getZ();
     }
 
     private static boolean hasMaterials(CompanionEntity companion) {

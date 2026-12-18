@@ -36,9 +36,9 @@ public final class MovementTools implements FeatureToolContributor {
     private static final String GO_TO_HINT =
             "- Use go_to for one destination the owner named; it may dig and bridge, stays in your dimension, and reports a failure when no route exists.";
     private static final String PORTAL_HINT =
-            "- Use travel_through_portal to go to the nether or back to the overworld. It walks into a lit portal within"
-                    + " 16 blocks, builds and lights one from 10 obsidian and flint and steel when none is near, and"
-                    + " records a return portal before leaving.";
+            "- Use travel_through_portal to go to the nether, the end or back to the overworld. It walks into a lit"
+                    + " portal within 16 blocks or a remembered one, builds and lights a nether portal from 10 obsidian"
+                    + " and flint and steel when none is near (never for the End), and records the portal before leaving.";
     private static final String RIDE_HINT =
             "- Use ride_to to board a real empty boat or minecart near you, travel to the destination and dismount safely; it refuses an occupied seat.";
     private static final String JUMP_HINT =
@@ -90,13 +90,13 @@ public final class MovementTools implements FeatureToolContributor {
                 .withCheckpoint("go_to", NavigationCheckpoints::goTo));
         registry.registerTask(task(
                         "travel_through_portal",
-                        "Travel to another dimension through a portal. Enter a lit portal within "
-                                + "16 blocks, or build and light a nether portal from 10 obsidian and "
-                                + "flint and steel when there is none; a build without those materials "
-                                + "fails plainly. The trip records a return portal before leaving and "
-                                + "never teleports you directly. The End is not supported.",
+                        "Travel to another dimension through a portal. Enter a lit nether portal or an "
+                                + "active End portal within 16 blocks or a remembered portal place, or "
+                                + "build and light a nether portal from 10 obsidian and flint and steel when "
+                                + "none is near; a build without those materials fails plainly. The trip "
+                                + "records its portal before leaving and never teleports you directly.",
                         SchemaBuilder.object()
-                                .enumeration("dimension", "Destination", "the_nether", "overworld")
+                                .enumeration("dimension", "Destination", "the_nether", "overworld", "the_end")
                                 .required("dimension")
                                 .build(),
                         MovementTools::portal,
@@ -208,12 +208,12 @@ public final class MovementTools implements FeatureToolContributor {
     static Task portal(CompanionEntity companion, JsonObject args) {
         String dimension = args.get("dimension").getAsString();
         if (!TravelThroughPortalTask.isSupportedDestination(dimension)) {
-            throw new IllegalArgumentException("destination must be the_nether or overworld");
+            throw new IllegalArgumentException("destination must be the_nether, the_end or overworld");
         }
         String source = companion.level().dimension().identifier().toString();
         if (!TravelThroughPortalTask.isSupportedSource(source)) {
             throw new IllegalArgumentException(
-                    "portal travel is not supported from " + source + "; only the overworld and the nether");
+                    "portal travel is not supported from " + source + "; only the overworld, the nether and the end");
         }
         return new TravelThroughPortalTask(dimension);
     }
