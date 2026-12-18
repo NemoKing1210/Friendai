@@ -47,6 +47,7 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -1785,6 +1786,35 @@ public class ActiveTaskLifecycleTests {
     }
 
     /**
+     * A mob can be killed and still roll no drop. Two empty hunts in a row are ordinary variance for a hunt, not
+     * proof that the route is stuck, so the order hunts again and takes the item from the real kill.
+     */
+    @GameTest(maxTicks = 1200)
+    public void poorDropRollsDoNotStopAHunt(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        h.spawnWithNoFreeWill(EntityTypes.CHICKEN, 5, 2, 2);
+        PoorDropRolls factory = new PoorDropRolls();
+        Events events = new Events();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 1000, () -> false);
+        runner.setEventSink(events);
+        runner.start(
+                new ObtainTask(
+                        "minecraft:chicken", 1, false, false, 8, 1200, 32, 32, 400, "local", null, null, factory),
+                "obtain_poor_drop");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (events.finishedDispositions.isEmpty()) return;
+            h.assertValueEqual(factory.missed, 2, "the fixture fakes two unlucky hunts");
+            h.assertValueEqual(
+                    events.finishedDispositions.getFirst(),
+                    TaskDisposition.SUCCESS,
+                    "two poor rolls must not stop the hunt: " + events.finishedSummaries.getFirst());
+            h.assertValueEqual(companion.inventory().countItem(Items.CHICKEN), 1, "the real kill supplied the chicken");
+        });
+    }
+
+    /**
      * Two nominal sources can lead to the same blocked way. The first refusal is charged and the next source is
      * eligible; when that one is refused for the same typed reason, the order stops and reports the blocker instead of
      * spending its step budget alternating between them.
@@ -2304,6 +2334,21 @@ public class ActiveTaskLifecycleTests {
                 TrackedChild stub = new TrackedChild(TaskStatus.SUCCESS);
                 stubs.add(stub);
                 return Created.task(stub);
+            }
+            return real.create(context, step, options);
+        }
+    }
+
+    /** Hands the first two hunt steps a child that reports success without a drop, then delegates to real tasks. */
+    private static final class PoorDropRolls implements ObtainSubtaskFactory {
+        private final ObtainSubtaskFactory real = new MinecraftObtainSubtaskFactory();
+        int missed;
+
+        @Override
+        public Created create(TaskContext context, ObtainStep step, Options options) {
+            if (step instanceof ObtainStep.Hunt && missed < 2) {
+                missed++;
+                return Created.task(new TrackedChild(TaskStatus.SUCCESS));
             }
             return real.create(context, step, options);
         }

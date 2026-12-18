@@ -92,6 +92,12 @@ class StepVerificationTest {
     }
 
     @Test
+    void aHuntWithoutItsDropMayTryAgainWhileOtherStepsCannot() {
+        assertTrue(StepVerification.yieldMayMiss(new ObtainStep.Hunt("minecraft:enderman", 1)));
+        assertFalse(StepVerification.yieldMayMiss(MINE));
+    }
+
+    @Test
     void aCraftIsJudgedByWhatItProduced() {
         ObtainStep craft = new ObtainStep.Craft("minecraft:oak_planks", 4);
         Map<String, Integer> empty = new LinkedHashMap<>();

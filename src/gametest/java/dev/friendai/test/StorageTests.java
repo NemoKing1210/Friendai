@@ -49,6 +49,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.Container;
 import net.minecraft.world.LockCode;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -865,6 +866,65 @@ public class StorageTests {
                 index.mobDrops("minecraft:blaze").contains("minecraft:blaze_rod"),
                 "blaze drops should include blaze rod: " + index.mobDrops("minecraft:blaze"));
         h.succeed();
+    }
+
+    /**
+     * "Bring me eyes of ender" with an empty bag: the companion kills real endermen and a real blaze, keeps hunting
+     * through unlucky kills that drop no pearl, and crafts the eyes from what it actually picked up.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 6000)
+    public void obtainsEyesOfEnderByHuntingRealMobs(GameTestHelper h) {
+        GameTestSupport.platformAt(h, -80, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, -79, 4);
+        c.setOwner(UUID.randomUUID());
+        c.inventory().addItem(new ItemStack(Items.IRON_SWORD));
+        h.spawnWithNoFreeWill(EntityTypes.BLAZE, 10, -79, 4);
+        h.spawnWithNoFreeWill(EntityTypes.ENDERMAN, 4, -79, 10);
+        h.spawnWithNoFreeWill(EntityTypes.ENDERMAN, 10, -79, 10);
+        BlockPos[] spawns = {new BlockPos(12, -79, 12), new BlockPos(3, -79, 12), new BlockPos(12, -79, 3)};
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new ObtainTask("minecraft:ender_eye", 2, false, false, new MinecraftObtainSubtaskFactory()),
+                "obtain_item");
+        int[] spawned = {0};
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == TaskStatus.FAILED) h.fail("obtain failed: " + result.summary);
+            if (result.status == TaskStatus.SUCCESS) {
+                h.assertValueEqual(c.inventory().countItem(Items.ENDER_EYE), 2, "two eyes crafted");
+                h.assertValueEqual(c.inventory().countItem(Items.BLAZE_ROD), 0, "the real blaze rod was consumed");
+                h.assertValueEqual(c.inventory().countItem(Items.ENDER_PEARL), 0, "the real pearls were consumed");
+                return;
+            }
+            // Endermen drop pearls only half the time: keep a supply coming until the crafting materials are real.
+            if (++ticks[0] % 30 == 0 && spawned[0] < 24 && c.inventory().countItem(Items.ENDER_PEARL) < 2) {
+                BlockPos at = spawns[spawned[0]++ % spawns.length];
+                h.spawnWithNoFreeWill(EntityTypes.ENDERMAN, at.getX(), at.getY(), at.getZ());
+            }
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void huntingAnAbsentMobFailsHonestly(GameTestHelper h) {
+        GameTestSupport.platformAt(h, -60, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, -59, 2);
+        c.setOwner(UUID.randomUUID());
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new ObtainTask("minecraft:ender_pearl", 1, false, false, new MinecraftObtainSubtaskFactory()),
+                "obtain_item");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == TaskStatus.RUNNING) return;
+            h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status + " " + result.summary);
+            h.assertTrue(
+                    result.summary.startsWith("can't get 1 minecraft:ender_pearl here: missing:"),
+                    "summary was " + result.summary);
+            h.assertTrue(result.summary.endsWith("(exploring is off)"), "summary was " + result.summary);
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)

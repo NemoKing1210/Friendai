@@ -563,7 +563,7 @@ public final class ObtainTask implements Task {
                         (key.equals(noYieldKey) && !now.betterThan(noYieldEvidence)) || attempts.noteFailedStep(key);
                 noYieldKey = key;
                 noYieldEvidence = now;
-                if (repeated) {
+                if (repeated && !StepVerification.yieldMayMiss(step)) {
                     return fail("repeat of " + ObtainText.stepText(step) + " changed nothing; have " + have(companion)
                             + " of " + count + " " + item);
                 }

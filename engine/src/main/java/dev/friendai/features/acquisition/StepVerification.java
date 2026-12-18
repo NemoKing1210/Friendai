@@ -99,6 +99,16 @@ public final class StepVerification {
     }
 
     /**
+     * True when a step whose action succeeded can still come back without its product: a hunted mob may roll a
+     * poor drop or its drop may be lost before pickup. Another unchanged attempt is expected variance there, not
+     * proof that the route is stuck, so the acquisition may try again within its normal step and time limits.
+     */
+    public static boolean yieldMayMiss(ObtainStep step) {
+        Objects.requireNonNull(step, "step");
+        return step instanceof ObtainStep.Hunt;
+    }
+
+    /**
      * True when one of the named products grew in the bag. The maps are the step's own product counts (see
      * {@link Evidence#of}), so an unrelated stack arriving is not in them at all.
      */
