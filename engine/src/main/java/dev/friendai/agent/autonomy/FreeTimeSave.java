@@ -28,6 +28,20 @@ public final class FreeTimeSave {
         if (state.shift() != null) {
             root.add("shift", shift(state.shift()));
         }
+        if (!state.companionShifts().isEmpty()) {
+            JsonArray shifts = new JsonArray();
+            for (Shift active : state.companionShifts().values()) {
+                shifts.add(shift(active));
+            }
+            root.add("shifts", shifts);
+        }
+        if (!state.awaitingCompanions().isEmpty()) {
+            JsonArray awaiting = new JsonArray();
+            for (CompanionId companion : state.awaitingCompanions()) {
+                awaiting.add(companion.toString());
+            }
+            root.add("awaitingCompanions", awaiting);
+        }
         JsonArray history = new JsonArray();
         for (ShiftRecord r : state.history()) {
             JsonObject o = new JsonObject();
@@ -73,6 +87,23 @@ public final class FreeTimeSave {
                     root.getAsJsonObject("cooldowns").entrySet()) {
                 cooldowns.put(NeedKind.valueOf(e.getKey()), e.getValue().getAsLong());
             }
+            Map<CompanionId, Shift> shifts = new java.util.LinkedHashMap<>();
+            if (root.has("shifts") && root.get("shifts").isJsonArray()) {
+                for (JsonElement element : root.getAsJsonArray("shifts")) {
+                    if (element != null && element.isJsonObject()) {
+                        Shift active = shift(element.getAsJsonObject());
+                        if (active.companion() != null) shifts.put(active.companion(), active);
+                    }
+                }
+            }
+            java.util.Set<CompanionId> awaitingCompanions = new java.util.LinkedHashSet<>();
+            if (root.has("awaitingCompanions") && root.get("awaitingCompanions").isJsonArray()) {
+                for (JsonElement element : root.getAsJsonArray("awaitingCompanions")) {
+                    if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+                        CompanionId.parse(element.getAsString()).ifPresent(awaitingCompanions::add);
+                    }
+                }
+            }
             return Optional.of(new FreeTime(
                     root.get("on").getAsBoolean(),
                     FreeTime.Origin.valueOf(root.get("origin").getAsString()),
@@ -84,7 +115,9 @@ public final class FreeTimeSave {
                     history,
                     strings(root.getAsJsonArray("lessons")),
                     cooldowns,
-                    strings(root.getAsJsonArray("away"))));
+                    strings(root.getAsJsonArray("away")),
+                    shifts,
+                    awaitingCompanions));
         } catch (RuntimeException e) {
             return Optional.empty();
         }

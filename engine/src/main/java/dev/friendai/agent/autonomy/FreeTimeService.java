@@ -4,8 +4,11 @@ import dev.friendai.foundation.companion.CompanionId;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongPredicate;
 import java.util.function.UnaryOperator;
@@ -33,34 +36,39 @@ public final class FreeTimeService {
 
     /** Turns free time on; when it is already on, only the wish changes. */
     public FreeTime start(UUID owner, FreeTime.Origin origin, String wish, long now) {
-        return update(
-                owner,
-                s -> s.on()
-                        ? copy(
-                                s,
-                                true,
-                                s.origin(),
-                                wish,
-                                s.sinceMillis(),
-                                s.shift(),
-                                s.awaitingChoice(),
-                                s.nextShiftId(),
-                                s.history(),
-                                s.cooldownUntil())
-                        : copy(
-                                s,
-                                true,
-                                origin,
-                                wish,
-                                now,
-                                null,
-                                false,
-                                s.nextShiftId(),
-                                s.history(),
-                                s.cooldownUntil()));
+        return update(owner, s -> {
+            if (s.on()) {
+                return with(
+                        s,
+                        s.on(),
+                        s.origin(),
+                        wish,
+                        s.sinceMillis(),
+                        s.shift(),
+                        s.awaitingChoice(),
+                        s.nextShiftId(),
+                        s.history(),
+                        s.cooldownUntil(),
+                        s.companionShifts(),
+                        s.awaitingCompanions());
+            }
+            return with(
+                    s,
+                    true,
+                    origin,
+                    wish,
+                    now,
+                    null,
+                    false,
+                    s.nextShiftId(),
+                    s.history(),
+                    s.cooldownUntil(),
+                    Map.of(),
+                    Set.of());
+        });
     }
 
-    /** Turns free time off, closing a shift in progress as failed with {@code reason}. */
+    /** Turns free time off, closing every shift in progress as failed with {@code reason}. */
     public FreeTime stop(UUID owner, String reason, long now) {
         return stop(owner, reason, now, ShiftStopWhen.OWNER_SPOKE);
     }
@@ -69,8 +77,16 @@ public final class FreeTimeService {
     public FreeTime stop(UUID owner, String reason, long now, ShiftStopWhen stopWhen) {
         lastEnd.put(owner, now);
         return update(owner, s -> {
-            List<ShiftRecord> history = s.shift() == null ? s.history() : withRecord(s, false, reason, now, stopWhen);
-            return copy(s, false, s.origin(), "", 0, null, false, s.nextShiftId(), history, s.cooldownUntil());
+            List<ShiftRecord> history = new ArrayList<>();
+            for (Shift shift : s.activeShifts()) {
+                history.add(record(shift, false, reason, now, stopWhen));
+            }
+            if (s.shift() != null && s.companionShifts().isEmpty()) {
+                history.add(record(s.shift(), false, reason, now, stopWhen));
+            }
+            history.addAll(s.history());
+            return with(
+                    s, false, s.origin(), "", 0, null, false, s.nextShiftId(), history, s.cooldownUntil(), Map.of(), Set.of());
         });
     }
 
@@ -79,38 +95,80 @@ public final class FreeTimeService {
         return lastEnd.getOrDefault(owner, 0L);
     }
 
-    /** A director turn was asked to choose an activity. */
+    /** A director turn was asked to choose an activity; no companion is named, so it applies to any legacy choice. */
     public FreeTime awaitChoice(UUID owner) {
-        return update(
-                owner,
-                s -> copy(
-                        s,
-                        s.on(),
-                        s.origin(),
-                        s.wish(),
-                        s.sinceMillis(),
-                        s.shift(),
-                        true,
-                        s.nextShiftId(),
-                        s.history(),
-                        s.cooldownUntil()));
+        return update(owner, s -> with(
+                s,
+                s.on(),
+                s.origin(),
+                s.wish(),
+                s.sinceMillis(),
+                s.shift(),
+                true,
+                s.nextShiftId(),
+                s.history(),
+                s.cooldownUntil(),
+                s.companionShifts(),
+                s.awaitingCompanions()));
     }
 
-    /** The director turn ended without a choice. */
+    /** A specific companion was asked to choose an activity. */
+    public FreeTime awaitChoice(UUID owner, CompanionId companion) {
+        return update(owner, s -> {
+            Set<CompanionId> choices = new LinkedHashSet<>(s.awaitingCompanions());
+            if (companion != null) choices.add(companion);
+            return with(
+                    s,
+                    s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    s.shift(),
+                    !choices.isEmpty(),
+                    s.nextShiftId(),
+                    s.history(),
+                    s.cooldownUntil(),
+                    s.companionShifts(),
+                    choices);
+        });
+    }
+
+    /** The director turn ended without a choice on any companion (legacy owner-wide clear). */
     public FreeTime clearChoice(UUID owner) {
-        return update(
-                owner,
-                s -> copy(
-                        s,
-                        s.on(),
-                        s.origin(),
-                        s.wish(),
-                        s.sinceMillis(),
-                        s.shift(),
-                        false,
-                        s.nextShiftId(),
-                        s.history(),
-                        s.cooldownUntil()));
+        return update(owner, s -> with(
+                s,
+                s.on(),
+                s.origin(),
+                s.wish(),
+                s.sinceMillis(),
+                s.shift(),
+                false,
+                s.nextShiftId(),
+                s.history(),
+                s.cooldownUntil(),
+                s.companionShifts(),
+                Set.of()));
+    }
+
+    /** One companion's director turn ended; siblings' pending choices stay intact. */
+    public FreeTime clearChoice(UUID owner, CompanionId companion) {
+        return update(owner, s -> {
+            Set<CompanionId> choices = new LinkedHashSet<>(s.awaitingCompanions());
+            if (companion != null) choices.remove(companion);
+            return with(
+                    s,
+                    s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    s.shift(),
+                    !choices.isEmpty() && s.awaitingCompanions().isEmpty() ? false : !choices.isEmpty(),
+                    s.nextShiftId(),
+                    s.history(),
+                    s.cooldownUntil(),
+                    s.companionShifts(),
+                    choices);
+        });
     }
 
     public FreeTime beginShift(
@@ -138,55 +196,104 @@ public final class FreeTimeService {
         return update(owner, s -> {
             Shift shift = new Shift(s.nextShiftId(), goal, criteria, why, 0, now, deadline, reflex, need)
                     .withCompanion(companion);
-            return copy(
+            Map<CompanionId, Shift> shifts = new LinkedHashMap<>(s.companionShifts());
+            Set<CompanionId> choices = new LinkedHashSet<>(s.awaitingCompanions());
+            if (companion != null) {
+                shifts.put(companion, shift);
+                choices.remove(companion);
+            }
+            return with(
                     s,
                     s.on(),
                     s.origin(),
                     s.wish(),
                     s.sinceMillis(),
                     shift,
-                    false,
+                    !choices.isEmpty(),
                     s.nextShiftId() + 1,
                     s.history(),
-                    s.cooldownUntil());
+                    s.cooldownUntil(),
+                    shifts,
+                    choices);
         });
     }
 
     /** Binds a legacy shift after the server found its plan on one unambiguous loaded body. */
     public FreeTime adoptShift(UUID owner, CompanionId companion) {
-        return update(
-                owner,
-                s -> s.shift() == null || s.shift().companion() != null
-                        ? s
-                        : copy(
-                                s,
-                                s.on(),
-                                s.origin(),
-                                s.wish(),
-                                s.sinceMillis(),
-                                s.shift().withCompanion(companion),
-                                s.awaitingChoice(),
-                                s.nextShiftId(),
-                                s.history(),
-                                s.cooldownUntil()));
+        return update(owner, s -> {
+            Shift current = s.shift();
+            if (current == null || companion == null || current.companion() != null) {
+                return s;
+            }
+            Shift adopted = current.withCompanion(companion);
+            Map<CompanionId, Shift> shifts = new LinkedHashMap<>(s.companionShifts());
+            shifts.put(companion, adopted);
+            return with(
+                    s,
+                    s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    adopted,
+                    s.awaitingChoice(),
+                    s.nextShiftId(),
+                    s.history(),
+                    s.cooldownUntil(),
+                    shifts,
+                    s.awaitingCompanions());
+        });
     }
 
     public FreeTime linkPlan(UUID owner, long planId) {
-        return update(
-                owner,
-                s -> s.shift() == null
-                        ? s
-                        : copy(
-                                s,
-                                s.on(),
-                                s.origin(),
-                                s.wish(),
-                                s.sinceMillis(),
-                                s.shift().withPlan(planId),
-                                s.awaitingChoice(),
-                                s.nextShiftId(),
-                                s.history(),
-                                s.cooldownUntil()));
+        return update(owner, s -> {
+            Shift current = s.shift();
+            if (current == null) return s;
+            Shift linked = current.withPlan(planId);
+            Map<CompanionId, Shift> shifts = new LinkedHashMap<>(s.companionShifts());
+            if (current.companion() != null) {
+                shifts.put(current.companion(), linked);
+            }
+            return with(
+                    s,
+                    s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    linked,
+                    s.awaitingChoice(),
+                    s.nextShiftId(),
+                    s.history(),
+                    s.cooldownUntil(),
+                    shifts,
+                    s.awaitingCompanions());
+        });
+    }
+
+    /** Links the plan to one companion's shift without touching a sibling's shift. */
+    public FreeTime linkPlan(UUID owner, CompanionId companion, long planId) {
+        return update(owner, s -> {
+            Shift current = s.shiftFor(companion);
+            if (current == null) return s;
+            Shift linked = current.withPlan(planId);
+            Map<CompanionId, Shift> shifts = new LinkedHashMap<>(s.companionShifts());
+            if (companion != null) shifts.put(companion, linked);
+            Shift legacy = companion != null && current.companion() != null && companion.equals(current.companion())
+                    ? linked
+                    : s.shift();
+            return with(
+                    s,
+                    s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    legacy,
+                    s.awaitingChoice(),
+                    s.nextShiftId(),
+                    s.history(),
+                    s.cooldownUntil(),
+                    shifts,
+                    s.awaitingCompanions());
+        });
     }
 
     /** Ends the current shift and records how it went; the work finished unless a caller says otherwise. */
@@ -196,21 +303,55 @@ public final class FreeTimeService {
 
     /** As above, recording which stop condition ended the shift. */
     public FreeTime finishShift(UUID owner, boolean success, String summary, long now, ShiftStopWhen stopWhen) {
-        return update(
-                owner,
-                s -> s.shift() == null
-                        ? s
-                        : copy(
-                                s,
-                                s.on(),
-                                s.origin(),
-                                s.wish(),
-                                s.sinceMillis(),
-                                null,
-                                s.awaitingChoice(),
-                                s.nextShiftId(),
-                                withRecord(s, success, summary, now, stopWhen),
-                                s.cooldownUntil()));
+        return update(owner, s -> {
+            Shift current = s.shift();
+            if (current == null) return s;
+            Map<CompanionId, Shift> shifts = new LinkedHashMap<>(s.companionShifts());
+            if (current.companion() != null) shifts.remove(current.companion());
+            List<ShiftRecord> history = new ArrayList<>();
+            history.add(record(current, success, summary, now, stopWhen));
+            history.addAll(s.history());
+            return with(
+                    s,
+                    s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    lead(shifts),
+                    s.awaitingChoice(),
+                    s.nextShiftId(),
+                    history,
+                    s.cooldownUntil(),
+                    shifts,
+                    s.awaitingCompanions());
+        });
+    }
+
+    /** Ends one companion's shift and records how it went; sibling shifts stay open. */
+    public FreeTime finishShift(
+            UUID owner, CompanionId companion, boolean success, String summary, long now, ShiftStopWhen stopWhen) {
+        return update(owner, s -> {
+            Shift current = s.shiftFor(companion);
+            if (current == null) return s;
+            Map<CompanionId, Shift> shifts = new LinkedHashMap<>(s.companionShifts());
+            if (companion != null) shifts.remove(companion);
+            List<ShiftRecord> history = new ArrayList<>();
+            history.add(record(current, success, summary, now, stopWhen));
+            history.addAll(s.history());
+            return with(
+                    s,
+                    s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    lead(shifts),
+                    s.awaitingChoice(),
+                    s.nextShiftId(),
+                    history,
+                    s.cooldownUntil(),
+                    shifts,
+                    s.awaitingCompanions());
+        });
     }
 
     public FreeTime cooldown(UUID owner, NeedKind need, long untilMillis) {
@@ -218,7 +359,7 @@ public final class FreeTimeService {
             Map<NeedKind, Long> cooldowns = new EnumMap<>(NeedKind.class);
             cooldowns.putAll(s.cooldownUntil());
             cooldowns.put(need, untilMillis);
-            return copy(
+            return with(
                     s,
                     s.on(),
                     s.origin(),
@@ -228,7 +369,9 @@ public final class FreeTimeService {
                     s.awaitingChoice(),
                     s.nextShiftId(),
                     s.history(),
-                    cooldowns);
+                    cooldowns,
+                    s.companionShifts(),
+                    s.awaitingCompanions());
         });
     }
 
@@ -247,7 +390,9 @@ public final class FreeTimeService {
                     s.history(),
                     lessons,
                     s.cooldownUntil(),
-                    s.away());
+                    s.away(),
+                    s.companionShifts(),
+                    s.awaitingCompanions());
         });
     }
 
@@ -266,26 +411,26 @@ public final class FreeTimeService {
     public FreeTime reconcileRestoredPlan(
             UUID owner, CompanionId companion, LongPredicate restoredPlanExists, long nowMillis) {
         FreeTime current = state(owner);
-        Shift shift = current.shift();
+        Shift shift = current.shiftFor(companion);
         if (shift == null
                 || companion == null
                 || !companion.equals(shift.companion())
                 || shift.planId() != 0 && restoredPlanExists.test(shift.planId())) {
             return current;
         }
-        return finishShift(owner, false, ORPHANED_SHIFT, nowMillis, ShiftStopWhen.WORK_CONFLICTS);
+        return finishShift(owner, companion, false, ORPHANED_SHIFT, nowMillis, ShiftStopWhen.WORK_CONFLICTS);
     }
 
-    private static List<ShiftRecord> withRecord(
-            FreeTime s, boolean success, String summary, long now, ShiftStopWhen stopWhen) {
-        List<ShiftRecord> history = new ArrayList<>();
-        Shift shift = s.shift();
-        history.add(new ShiftRecord(shift.id(), shift.goal(), shift.need(), success, summary, now, stopWhen));
-        history.addAll(s.history());
-        return history;
+    private static Shift lead(Map<CompanionId, Shift> shifts) {
+        return shifts.isEmpty() ? null : shifts.values().iterator().next();
     }
 
-    private static FreeTime copy(
+    private static ShiftRecord record(
+            Shift shift, boolean success, String summary, long now, ShiftStopWhen stopWhen) {
+        return new ShiftRecord(shift.id(), shift.goal(), shift.need(), success, summary, now, stopWhen);
+    }
+
+    private static FreeTime with(
             FreeTime s,
             boolean on,
             FreeTime.Origin origin,
@@ -295,8 +440,22 @@ public final class FreeTimeService {
             boolean awaiting,
             long nextShift,
             List<ShiftRecord> history,
-            Map<NeedKind, Long> cooldowns) {
+            Map<NeedKind, Long> cooldowns,
+            Map<CompanionId, Shift> shifts,
+            Set<CompanionId> awaitingCompanions) {
         return new FreeTime(
-                on, origin, wish, since, shift, awaiting, nextShift, history, s.lessons(), cooldowns, s.away());
+                on,
+                origin,
+                wish,
+                since,
+                shift,
+                awaiting,
+                nextShift,
+                history,
+                s.lessons(),
+                cooldowns,
+                s.away(),
+                shifts,
+                awaitingCompanions);
     }
 }

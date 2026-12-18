@@ -433,7 +433,10 @@ queue, plan cursors and eligible task checkpoints restore through `TaskPersisten
 body. Auto-respawn off and hardcore keep the record instead: the next `summon` applies it, and
 `dismiss` clears it because dismissal already drops the inventory. A restored free-time plan keeps
 its id and `free time: ` goal, so `FreeTimeDriver` reopens the shift; the driver ignores a
-`isDeadOrDying()` body so a zero-health corpse cannot trigger a reflex that cancels it.
+`isDeadOrDying()` body so a zero-health corpse cannot trigger a reflex that cancels it. Free time keeps one shift and one
+pending choice per permanent companion identity (`FreeTime.companionShifts`, `awaitingCompanions`): every loaded body
+of a released owner is driven on its own, with its own planner request, plan link and status, a blocked or unloaded
+sibling does not strand the others, duplicate work is refused across siblings, and an owner stop closes every shift.
 
 ### Bundled companion skins
 

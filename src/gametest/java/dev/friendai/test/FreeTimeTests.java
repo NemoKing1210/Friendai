@@ -1222,6 +1222,48 @@ public class FreeTimeTests {
         });
     }
 
+    /** Every released sibling keeps its own autonomous shift and planner request without being stranded. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void releasedSiblingsEachHoldTheirOwnAutonomousShift(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity first = onlineCompanion(h);
+        UUID owner = first.ownerUuid();
+        var manager = dev.friendai.entity.CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity second =
+                manager.create(first.owner().orElseThrow(), "SiblingTwo").body().orElseThrow();
+        CompanionEntity third = manager.create(first.owner().orElseThrow(), "SiblingThree")
+                .body()
+                .orElseThrow();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        var held = new CompletableFuture<dev.friendai.agent.plan.PlanProposal>();
+        brains.setPlannerOverride(owner, input -> held);
+
+        driver(h).start(first, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "gather wood");
+        driver(h).start(second, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "mine stone");
+        driver(h).start(third, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "look around");
+
+        var state = driver(h).state(owner);
+        var firstShift = state.shiftFor(first.companionId().orElseThrow());
+        var secondShift = state.shiftFor(second.companionId().orElseThrow());
+        var thirdShift = state.shiftFor(third.companionId().orElseThrow());
+        h.assertTrue(firstShift != null, "the first body has its own shift");
+        h.assertTrue(secondShift != null, "the second body has its own shift");
+        h.assertTrue(thirdShift != null, "the third body has its own shift");
+        h.assertValueEqual(
+                state.activeShifts().size(), 3, "all three shifts live side by side: " + state.activeShifts());
+        h.assertValueEqual(firstShift.goal(), "gather wood", "the first work is preserved");
+        h.assertValueEqual(secondShift.goal(), "mine stone", "the second work is preserved");
+        h.assertValueEqual(thirdShift.goal(), "look around", "the third work is preserved");
+        h.assertTrue(
+                firstShift.id() != secondShift.id()
+                        && secondShift.id() != thirdShift.id()
+                        && firstShift.id() != thirdShift.id(),
+                "each sibling gets its own shift identity");
+        driver(h).stop(owner, "test over");
+        h.assertTrue(driver(h).state(owner).activeShifts().isEmpty(), "the owner stop closes every sibling shift");
+        h.succeed();
+    }
+
     /** An eight-log deficit is closed by felling two ordinary trees of different heights, not by capped climbs. */
     @GameTest(
             environment = "friendai-gametest:free_time_daylight",

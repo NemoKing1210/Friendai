@@ -55,7 +55,11 @@ final class ShiftReporter {
         var diagnosis = success || summary == null || summary.isBlank()
                 ? null
                 : new dev.friendai.agent.recover.RecoveryAdvisor().diagnose("", summary, Set.of());
-        service.finishShift(owner, success, summary, nowMillis, stopWhen);
+        if (companion != null && companion.companionId().isPresent()) {
+            service.finishShift(owner, companion.companionId().orElseThrow(), success, summary, nowMillis, stopWhen);
+        } else {
+            service.finishShift(owner, success, summary, nowMillis, stopWhen);
+        }
         if (success && shift != null) clearBlocker(owner, shift.need());
         brains.logFreeTime(FreeTimeLogEvents.end(
                 owner,

@@ -26,6 +26,7 @@ import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.places.minecraft.PlaceService;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
 import java.util.List;
@@ -111,9 +112,9 @@ final class ShiftPlanRequester {
 
     /** The driver's book of in-flight requests: one per owner, and only the current one may be released. */
     interface PendingRequests {
-        Request begin(UUID owner);
+        Request begin(UUID owner, CompanionId companion);
 
-        void release(UUID owner, Request request);
+        void release(UUID owner, CompanionId companion, Request request);
     }
 
     /** What a late answer must still find true on the server thread before it applies itself. */
@@ -149,7 +150,7 @@ final class ShiftPlanRequester {
     private final ShiftReporter reporter;
     private final AutonomyFactsBuilder facts;
     private final PlaceService placeService;
-    private final Map<UUID, Integer> planEpoch;
+    private final java.util.function.BiFunction<UUID, CompanionId, Integer> planEpoch;
     private final PendingRequests pending;
     private final Liveness liveness;
     private final Function<UUID, ShiftBudget> budgets;
@@ -170,7 +171,7 @@ final class ShiftPlanRequester {
             ShiftReporter reporter,
             AutonomyFactsBuilder facts,
             PlaceService placeService,
-            Map<UUID, Integer> planEpoch,
+            java.util.function.BiFunction<UUID, CompanionId, Integer> planEpoch,
             PendingRequests pending,
             Liveness liveness,
             Function<UUID, ShiftBudget> budgets,
@@ -213,7 +214,8 @@ final class ShiftPlanRequester {
      *     owner hears the result either way
      */
     void request(UUID owner, CompanionEntity companion, long shiftId, int minutes, boolean ownerWish) {
-        int epoch = planEpoch.getOrDefault(owner, 0);
+        CompanionId body = companion.companionId().orElse(null);
+        int epoch = planEpoch.apply(owner, body);
         Caller caller = new Caller(owner, "", AccessLevel.OWNER);
         PlanSubject subject = new PlanSubject.FreeTimeShift(shiftId);
         PlanningDecision decision = planningPolicy.beforeTurn(PlanSignals.freeTimeShift(shiftId), plannerMode.get());
@@ -228,14 +230,14 @@ final class ShiftPlanRequester {
             logPlanner(owner, companion, subject, "fallback", "no-input", 0L, 0L);
             return;
         }
-        Request request = pending.begin(owner);
+        Request request = pending.begin(owner, body);
         logPlanner(owner, companion, subject, "request", "", -1L, 0L);
         long startedAt = System.nanoTime();
         brains.propose(owner, input.get(), true, request::isCancelled)
                 .whenComplete((proposal, error) -> brains.onServerThread(() -> {
-                    pending.release(owner, request);
+                    pending.release(owner, body, request);
                     long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;
-                    if (request.isCancelled() || epoch != planEpoch.getOrDefault(owner, 0)) {
+                    if (request.isCancelled() || epoch != planEpoch.apply(owner, body)) {
                         logPlanner(owner, companion, subject, "fallback", "stale", durationMs, 0L);
                         return; // a stop, a teleport, a death or a dismissal made this answer stale
                     }
@@ -244,7 +246,8 @@ final class ShiftPlanRequester {
                         return; // the runtime stopped, or this body is no longer the owner's companion
                     }
                     FreeTime state = service.state(owner);
-                    if (!state.on() || state.shift() == null || state.shift().id() != shiftId) {
+                    Shift active = state.shiftFor(body);
+                    if (!state.on() || active == null || active.id() != shiftId) {
                         logPlanner(owner, companion, subject, "fallback", "stale", durationMs, 0L);
                         return; // stopped or replaced while the planner was thinking
                     }
@@ -268,7 +271,7 @@ final class ShiftPlanRequester {
                         end.finish(
                                 owner,
                                 companion,
-                                state.shift(),
+                                state.shiftFor(body),
                                 false,
                                 refusedNow.reason().summary(),
                                 ShiftStopWhen.WORK_CONFLICTS,
@@ -280,7 +283,7 @@ final class ShiftPlanRequester {
                             ? refusal.check(companion, false, stepsOf(proposal.plan()))
                             : Optional.empty();
                     if (refused.isPresent()) {
-                        Shift shift = state.shift();
+                        Shift shift = state.shiftFor(body);
                         end.finish(
                                 owner,
                                 companion,
@@ -295,17 +298,17 @@ final class ShiftPlanRequester {
                         return;
                     }
                     JsonArray steps = error != null || proposal == null ? null : proposal.stepsJson();
-                    if (error == null && proposal != null && steps != null && state.shift() != null) {
-                        FreeTimePlanGate.Outcome gate = planGate.review(companion, state.shift(), steps);
+                    if (error == null && proposal != null && steps != null && state.shiftFor(body) != null) {
+                        FreeTimePlanGate.Outcome gate = planGate.review(companion, state.shiftFor(body), steps);
                         if (!gate.allowed()) {
                             long now = FreeTimeDriver.now();
-                            NeedKind need = state.shift().need();
+                            NeedKind need = state.shiftFor(body).need();
                             brains.plannerDebug(owner, "planner disposition=refused: " + gate.reason());
                             logPlanner(owner, companion, subject, "failed", gate.code(), durationMs, 0L);
                             end.finish(
                                     owner,
                                     companion,
-                                    state.shift(),
+                                    state.shiftFor(body),
                                     false,
                                     "no plan: " + gate.reason(),
                                     ShiftStopWhen.WORK_CONFLICTS,
@@ -324,7 +327,7 @@ final class ShiftPlanRequester {
                             : queuer.queueJson(
                                     owner,
                                     companion,
-                                    state.shift().goal(),
+                                    state.shiftFor(body).goal(),
                                     steps,
                                     minutes,
                                     planTools,
@@ -354,14 +357,14 @@ final class ShiftPlanRequester {
                         // is answered only by a plan for that wish; when none exists the failure is reported and the
                         // shift ends without guessing at a different plan.
                         Optional<List<ReflexStep>> template =
-                                ownerWish ? fallbacks.forWish(state.shift(), f) : fallbacks.forNeed(state.shift(), f);
+                                ownerWish ? fallbacks.forWish(state.shiftFor(body), f) : fallbacks.forNeed(state.shiftFor(body), f);
                         if (template.isPresent()
                                 && refusal.check(companion, false, template.get())
                                         .isEmpty()) {
                             Optional<Long> fallback = queuer.queueSteps(
                                     owner,
                                     companion,
-                                    state.shift().goal(),
+                                    state.shiftFor(body).goal(),
                                     template.get(),
                                     minutes,
                                     taskTools,
@@ -376,7 +379,7 @@ final class ShiftPlanRequester {
                             }
                         }
                         // The need did not fail, the planner could not draft work for it: only the director backs off.
-                        Shift shift = state.shift();
+                        Shift shift = state.shiftFor(body);
                         // One line, not two: when the owner asked for this shift they get the specific failure reason
                         // instead of the generic end report, which would say the same thing twice.
                         end.finish(
@@ -414,8 +417,10 @@ final class ShiftPlanRequester {
             PlanSubject subject,
             String reason,
             boolean ownerWish) {
+        CompanionId body = companion.companionId().orElse(null);
         FreeTime state = service.state(owner);
-        if (!state.on() || state.shift() == null || state.shift().id() != shiftId) {
+        Shift active = state.shiftFor(body);
+        if (!state.on() || active == null || active.id() != shiftId) {
             logPlanner(owner, companion, subject, "fallback", "stale", 0L, 0L);
             return;
         }
@@ -425,7 +430,7 @@ final class ShiftPlanRequester {
             end.finish(
                     owner,
                     companion,
-                    state.shift(),
+                    state.shiftFor(body),
                     false,
                     refusedNow.reason().summary(),
                     ShiftStopWhen.WORK_CONFLICTS,
@@ -436,13 +441,13 @@ final class ShiftPlanRequester {
         long now = FreeTimeDriver.now();
         AutonomyFacts f = facts.build(companion, owner, now, placeService);
         Optional<List<ReflexStep>> template =
-                ownerWish ? fallbacks.forWish(state.shift(), f) : fallbacks.forNeed(state.shift(), f);
+                ownerWish ? fallbacks.forWish(state.shiftFor(body), f) : fallbacks.forNeed(state.shiftFor(body), f);
         if (template.isPresent()
                 && refusal.check(companion, false, template.get()).isEmpty()) {
             Optional<Long> fallback = queuer.queueSteps(
                     owner,
                     companion,
-                    state.shift().goal(),
+                    state.shiftFor(body).goal(),
                     template.get(),
                     minutes,
                     taskTools,
@@ -460,14 +465,14 @@ final class ShiftPlanRequester {
         end.finish(
                 owner,
                 companion,
-                state.shift(),
+                state.shiftFor(body),
                 false,
                 "no plan: " + reason,
                 ShiftStopWhen.WORK_CONFLICTS,
                 now,
                 !ownerWish);
         if (ownerWish) {
-            reporter.tell(owner, companion, fallbacks.wishRefusal(state.shift()));
+            reporter.tell(owner, companion, fallbacks.wishRefusal(state.shiftFor(body)));
         }
         budgets.apply(owner).failed();
         logPlanner(owner, companion, subject, "fallback", reason, 0L, 0L);
@@ -491,7 +496,8 @@ final class ShiftPlanRequester {
      */
     private void recordShiftStart(UUID owner, CompanionEntity companion) {
         FreeTime state = service.state(owner);
-        if (state.shift() == null || state.shift().planId() != 0) {
+        Shift active = state.shiftFor(companion.companionId().orElse(null));
+        if (active == null || active.planId() != 0) {
             return; // already recorded for this shift
         }
         brains.logFreeTime(FreeTimeLogEvents.start(
@@ -499,8 +505,8 @@ final class ShiftPlanRequester {
                 companion.getUUID(),
                 brains.logSession(companion),
                 0L,
-                state.shift().need().name(),
-                state.shift().goal()));
+                active.need().name(),
+                active.goal()));
     }
 
     /**

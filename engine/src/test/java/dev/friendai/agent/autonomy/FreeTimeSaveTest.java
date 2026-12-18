@@ -1,6 +1,7 @@
 package dev.friendai.agent.autonomy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -80,6 +81,36 @@ class FreeTimeSaveTest {
         assertEquals(
                 FreeTime.OFF,
                 FreeTimeSave.decode(FreeTimeSave.encode(FreeTime.OFF)).orElseThrow());
+    }
+
+    @Test
+    void severalCompanionShiftsAndChoicesRoundTripWithTheirOwners() {
+        CompanionId a = CompanionId.create();
+        CompanionId b = CompanionId.create();
+        var first = new Shift(1, "gather wood", List.of(), "", 0, 10, 1000, false, NeedKind.STOCK).withCompanion(a);
+        var second = new Shift(2, "mine stone", List.of(), "", 0, 20, 2000, false, NeedKind.GEAR).withCompanion(b);
+        var state = new FreeTime(
+                true,
+                FreeTime.Origin.COMMAND,
+                "",
+                5,
+                second,
+                false,
+                3,
+                List.of(),
+                List.of(),
+                Map.of(),
+                List.of(),
+                Map.of(a, first, b, second),
+                java.util.Set.of(b));
+
+        FreeTime decoded = FreeTimeSave.decode(FreeTimeSave.encode(state)).orElseThrow();
+
+        assertEquals(first, decoded.shiftFor(a));
+        assertEquals(second, decoded.shiftFor(b));
+        assertEquals(2, decoded.activeShifts().size());
+        assertTrue(decoded.awaitingChoiceFor(b));
+        assertFalse(decoded.awaitingChoiceFor(a));
     }
 
     @Test

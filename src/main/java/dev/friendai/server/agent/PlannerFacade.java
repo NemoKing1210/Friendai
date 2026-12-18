@@ -236,8 +236,9 @@ final class PlannerFacade {
         @Override
         public boolean freeTimeChoicePending() {
             var state = freeTimeService.state(owner);
-            if (!state.on() || !state.awaitingChoice()) return false;
-            var shift = state.shift();
+            var id = companion.companionId().orElse(null);
+            if (!state.on() || !state.awaitingChoiceFor(id)) return false;
+            var shift = state.shiftFor(id);
             return shift == null
                     || shift.companion() == null
                     || companion.companionId().filter(shift.companion()::equals).isPresent();

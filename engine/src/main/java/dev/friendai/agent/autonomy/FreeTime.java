@@ -1,8 +1,13 @@
 package dev.friendai.agent.autonomy;
 
+import dev.friendai.foundation.companion.CompanionId;
+import java.util.Collections;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * One owner's free-time state. Immutable; {@link FreeTimeService} replaces it on every change.
@@ -27,7 +32,9 @@ public record FreeTime(
         List<ShiftRecord> history,
         List<String> lessons,
         Map<NeedKind, Long> cooldownUntil,
-        List<String> away) {
+        List<String> away,
+        Map<CompanionId, Shift> companionShifts,
+        Set<CompanionId> awaitingCompanions) {
 
     public static final int MAX_HISTORY = 5;
     public static final int MAX_LESSONS = 5;
@@ -37,6 +44,35 @@ public record FreeTime(
 
     public static final FreeTime OFF =
             new FreeTime(false, Origin.COMMAND, "", 0, null, false, 1, List.of(), List.of(), Map.of(), List.of());
+
+    /** The single-companion shape: one legacy shift and no per-companion map. */
+    public FreeTime(
+            boolean on,
+            Origin origin,
+            String wish,
+            long sinceMillis,
+            Shift shift,
+            boolean awaitingChoice,
+            long nextShiftId,
+            List<ShiftRecord> history,
+            List<String> lessons,
+            Map<NeedKind, Long> cooldownUntil,
+            List<String> away) {
+        this(
+                on,
+                origin,
+                wish,
+                sinceMillis,
+                shift,
+                awaitingChoice,
+                nextShiftId,
+                history,
+                lessons,
+                cooldownUntil,
+                away,
+                Map.of(),
+                Set.of());
+    }
 
     /** Why free time began. */
     public enum Origin {
@@ -58,6 +94,66 @@ public record FreeTime(
         cooldownUntil =
                 cooldownUntil == null || cooldownUntil.isEmpty() ? Map.of() : Map.copyOf(new EnumMap<>(cooldownUntil));
         away = away == null ? List.of() : List.copyOf(away.subList(Math.max(0, away.size() - MAX_AWAY), away.size()));
+        Map<CompanionId, Shift> shifts = new LinkedHashMap<>();
+        if (companionShifts != null) {
+            companionShifts.forEach((companion, value) -> {
+                if (companion != null && value != null) {
+                    shifts.put(companion, value);
+                }
+            });
+        }
+        if (shift != null && shift.companion() != null) {
+            shifts.putIfAbsent(shift.companion(), shift);
+        }
+        companionShifts = Collections.unmodifiableMap(shifts);
+        Set<CompanionId> choices = new LinkedHashSet<>();
+        if (awaitingCompanions != null) {
+            for (CompanionId companion : awaitingCompanions) {
+                if (companion != null) choices.add(companion);
+            }
+        }
+        awaitingCompanions = Collections.unmodifiableSet(choices);
+    }
+
+    /** The shift owned by one companion, falling back to the legacy single shift. */
+    public Shift shiftFor(CompanionId companion) {
+        if (companion != null) {
+            Shift own = companionShifts.get(companion);
+            if (own != null) return own;
+        }
+        if (shift != null && (companion == null || shift.companion() == null || companion.equals(shift.companion()))) {
+            return shift;
+        }
+        return null;
+    }
+
+    /** Whether one companion is waiting for a director choice; a legacy direct choice applies when none is named. */
+    public boolean awaitingChoiceFor(CompanionId companion) {
+        if (companion != null && awaitingCompanions.contains(companion)) {
+            return true;
+        }
+        return awaitingChoice && awaitingCompanions.isEmpty();
+    }
+
+    /** A policy view of this state for one companion: its own shift and choice standing in the legacy slots. */
+    public FreeTime forCompanion(CompanionId companion) {
+        return new FreeTime(
+                on,
+                origin,
+                wish,
+                sinceMillis,
+                shiftFor(companion),
+                awaitingChoiceFor(companion),
+                nextShiftId,
+                history,
+                lessons,
+                cooldownUntil,
+                away);
+    }
+
+    /** Every active shift, in insertion order, for owner-wide stop and reporting. */
+    public List<Shift> activeShifts() {
+        return List.copyOf(companionShifts.values());
     }
 
     static String cut(String text, int max) {
