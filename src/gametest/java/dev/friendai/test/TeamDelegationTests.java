@@ -722,6 +722,37 @@ public class TeamDelegationTests {
         });
     }
 
+    /** A crew order larger than one wave issues the left-over target automatically when its worker frees up. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void crewOrderIssuesFurtherWavesUntilTheOriginalQuantityIsDone(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-waves", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity worker = manager.summon(owner);
+        BlockPos first = new BlockPos(5, 2, 5);
+        BlockPos second = new BlockPos(9, 2, 10);
+        ReservedWorkRestartFixtures.oak(h, first);
+        ReservedWorkRestartFixtures.oak(h, second);
+        h.assertTrue(
+                runtime.coordination()
+                        .startCrewOrder(
+                                owner,
+                                List.of(worker),
+                                new dev.friendai.agent.chat.TeamWorkload.Parsed(
+                                        dev.friendai.agent.coordination.TeamAssignment.Workload.TREE_FELLING, "", 2)),
+                "the two-tree crew order is admitted");
+        TaskTrace.of(h, worker.executionCoordinator(), worker).succeedWhen(() -> {
+            worker.executionCoordinator().tick();
+            var report = runtime.coordination().teamReport(owner.getUUID()).orElse(null);
+            if (report == null || !report.complete()) return;
+            h.assertTrue(
+                    h.getBlockState(first).isAir() && h.getBlockState(second).isAir(), "both waves felled their trees");
+            h.assertTrue(report.workers() >= 1, "the worker's receipts stay counted once");
+        });
+    }
+
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void aWorkerWithoutAProviderGivesTheLocalizedAcknowledgement(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

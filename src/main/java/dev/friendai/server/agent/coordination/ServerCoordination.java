@@ -390,8 +390,10 @@ public final class ServerCoordination {
                 false,
                 teamToken(),
                 speaker == null ? null : speaker.companionId().orElse(null),
-                plan.workload());
+                plan.order().workload());
+        run.order = plan.order();
         run.types.putAll(plan.types());
+        run.unassignedTargets.addAll(plan.decision().unassigned());
         for (TeamAssignment.Assignment assignment : plan.decision().assignments()) {
             run.pending.add(new PendingAssignment(
                     assignment, plan.types().getOrDefault(assignment.target().key(), "")));
@@ -436,7 +438,11 @@ public final class ServerCoordination {
                                     : "friendai.team.no_workers"));
             return null;
         }
-        return new CrewPlan(decision, Map.copyOf(types), order.workload(), List.copyOf(targets));
+        return new CrewPlan(
+                decision,
+                Map.copyOf(types),
+                new TeamAssignment.TeamOrder(order.workload(), order.quantity()),
+                List.copyOf(targets));
     }
 
     private static void collectTreeTargets(
@@ -1044,6 +1050,9 @@ public final class ServerCoordination {
         long tick = clock();
         List<UUID> finished = new ArrayList<>();
         for (TeamRun run : teamRuns.values()) {
+            if (!run.unassignedTargets.isEmpty() && run.pending.isEmpty() && tick - run.lastWaveTick >= 20) {
+                issueNextWave(run, tick);
+            }
             if (!run.pending.isEmpty()) {
                 int grant = teamDispatch.admit(run.owner, run.pending.size(), tick);
                 for (int i = 0; i < grant && !run.pending.isEmpty(); i++) {
@@ -1190,6 +1199,9 @@ public final class ServerCoordination {
         if (unfinished && recover(run, key, settled)) {
             return true;
         }
+        if (!run.unassignedTargets.isEmpty() && run.pending.isEmpty()) {
+            issueNextWave(run, clock());
+        }
         if (run.pending.isEmpty() && run.refs.isEmpty()) {
             teamRuns.remove(owner);
             finish(run);
@@ -1323,26 +1335,59 @@ public final class ServerCoordination {
     }
 
     private List<TeamAssignment.WorkerFacts> recoveryFacts(UUID owner) {
+        return currentFacts(owner);
+    }
+
+    /**
+     * Issues the next bounded wave of a crew order from the targets the first allocation left waiting. A free
+     * eligible worker receives the next disjoint share; targets no free worker can take stay explicitly outstanding.
+     */
+    private void issueNextWave(TeamRun run, long tick) {
+        if (run.unassignedTargets.isEmpty() || run.order == null) return;
+        run.lastWaveTick = tick;
+        List<TeamAssignment.WorkerFacts> facts = currentFacts(run.owner);
+        TeamAssignment.Decision decision = TeamAssignment.allocate(run.order, facts, run.unassignedTargets);
+        if (decision.assignments().isEmpty()) return;
+        for (TeamAssignment.Assignment assignment : decision.assignments()) {
+            run.pending.add(new PendingAssignment(
+                    assignment, run.types.getOrDefault(assignment.target().key(), "")));
+        }
+        run.unassignedTargets.clear();
+        run.unassignedTargets.addAll(decision.unassigned());
+    }
+
+    private List<TeamAssignment.WorkerFacts> currentFacts(UUID owner) {
         List<TeamAssignment.WorkerFacts> facts = new ArrayList<>();
+        ServerPlayer player = runtime.server().getPlayerList().getPlayer(owner);
+        CompanionRoster roster = runtime.companions().roster().roster();
         for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
             CompanionId id = body.companionId().orElse(null);
             if (id == null) continue;
             ExecutionCoordinator runner = body.executionCoordinator();
+            List<TeamAssignment.WorkTarget> claims = new ArrayList<>();
+            int active = 0;
+            for (Job job : runner.queue().jobs()) {
+                if (JobQueue.terminal(job)) continue;
+                active++;
+                TeamAssignment.WorkTarget claim = TeamAssignment.targetOf(job);
+                if (claim != null) claims.add(claim);
+            }
+            long creationOrder = roster.entry(id)
+                    .map(dev.friendai.foundation.companion.CompanionRoster.Entry::creationOrder)
+                    .orElse(Long.MAX_VALUE);
             facts.add(new TeamAssignment.WorkerFacts(
                     id,
                     body.isAlive() && !body.isRemoved(),
                     runner.paused() || runner.suspended(),
                     runner.hasWork(),
-                    body.getX(),
-                    0,
-                    List.of(),
+                    player == null ? 0 : body.distanceTo(player),
+                    creationOrder,
+                    claims,
                     toolTier(body, net.minecraft.tags.ItemTags.PICKAXES),
                     toolTier(body, net.minecraft.tags.ItemTags.AXES),
                     body.getMaxHealth() <= 0 ? 0 : Math.round(body.getHealth() * 100f / body.getMaxHealth()),
                     body.hunger().food(),
-                    (int) runner.queue().jobs().stream()
-                            .filter(job -> !JobQueue.terminal(job))
-                            .count()));
+                    active));
         }
         return facts;
     }
@@ -1557,13 +1602,14 @@ public final class ServerCoordination {
     /** The pure summary plus the assignments that could not be enqueued at all, which have no job receipt. */
     private static TeamAssignment.Report reportOf(TeamRun run) {
         TeamAssignment.Report report = TeamAssignment.summarize(run.outcomes);
-        if (run.blockedWithoutJob == 0) {
+        int waiting = run.unassignedTargets.size();
+        if (run.blockedWithoutJob == 0 && waiting == 0) {
             return report;
         }
         return new TeamAssignment.Report(
-                report.requested(),
+                report.requested() + waiting,
                 report.verified(),
-                report.remaining(),
+                report.remaining() + waiting,
                 report.workers(),
                 report.blocked() + run.blockedWithoutJob);
     }
@@ -1595,7 +1641,7 @@ public final class ServerCoordination {
     private record CrewPlan(
             TeamAssignment.Decision decision,
             Map<String, String> types,
-            TeamAssignment.Workload workload,
+            TeamAssignment.TeamOrder order,
             List<TeamAssignment.WorkTarget> targets) {}
 
     private record TeamResult(TeamAssignment.Report report, List<TeamAssignment.Outcome> outcomes) {}
@@ -1613,6 +1659,9 @@ public final class ServerCoordination {
         private final CompanionId speaker;
 
         private final TeamAssignment.Workload workload;
+        private TeamAssignment.TeamOrder order;
+        private final List<TeamAssignment.WorkTarget> unassignedTargets = new ArrayList<>();
+        private long lastWaveTick;
 
         private final Map<String, String> types = new LinkedHashMap<>();
         private final Map<JobKey, TeamAssignment.WorkTarget> targets = new LinkedHashMap<>();
