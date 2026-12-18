@@ -84,6 +84,31 @@ public class CompanionCoordinationTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void siblingClaimedBlockPositionsComeFromActiveTasks(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "sibling-pos", 2, 2, 2, true);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner.player());
+        var second = manager.create(owner.player(), null);
+        h.assertTrue(second.created(), "the sibling is created");
+        CompanionEntity sibling = second.body().orElseThrow();
+        BlockPos target = h.absolutePos(new BlockPos(6, 2, 6));
+        h.setBlock(new BlockPos(6, 2, 6), Blocks.DIRT);
+        sibling.executionCoordinator()
+                .start(
+                        new dev.friendai.features.mining.minecraft.task.MineBlockAtTask(target, false, 1, false),
+                        "mine_block_at");
+        h.assertTrue(
+                runtime.coordination().claimedBlockPositions(first).contains(target),
+                "an active sibling task's target is a claimed position");
+        sibling.executionCoordinator().stop("test over");
+        h.succeedWhen(() -> h.assertTrue(
+                runtime.coordination().claimedBlockPositions(first).isEmpty(),
+                "a stopped sibling task releases its claimed position"));
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void siblingClaimsExposeLiveSameOwnerTargetsAndDropWhenCleared(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         var owner = GameTestSupport.onlinePlayer(h, "sibling-claim", 2, 2, 2, true);
