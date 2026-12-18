@@ -91,6 +91,22 @@ class ObtainPlannerTest {
                 200));
     }
 
+    /** A vanilla-like book plus charcoal smelting from any burnable log. */
+    private static FakeRecipeBook bookWithCharcoal() {
+        return book().add(new Recipe(
+                "minecraft:charcoal",
+                "minecraft:charcoal",
+                1,
+                List.of(Ingredient.tag(
+                        "minecraft:logs_that_burn",
+                        OAK_LOG,
+                        ACACIA_LOG,
+                        "minecraft:dark_oak_log",
+                        "minecraft:birch_log")),
+                Station.FURNACE,
+                200));
+    }
+
     /** Vanilla-like sources plus a stone block that drops stone, so the mine gate can be exercised. */
     private static FakeSourceBook sourcesWithStoneBlock() {
         return FakeSourceBook.vanillaLike()
@@ -149,6 +165,75 @@ class ObtainPlannerTest {
                 plan.steps().stream().anyMatch(step -> step instanceof ObtainStep.Explore),
                 plan.steps().toString());
         assertEquals(ACACIA_LOG, ((ObtainStep.Mine) plan.steps().get(0)).block());
+    }
+
+    @Test
+    void charcoalUsesCarriedLogsAndCraftsTheFurnaceFirst() {
+        WorldFacts facts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(), true);
+        ObtainPlan plan = ObtainPlanner.plan(
+                "minecraft:charcoal",
+                1,
+                Map.of(ACACIA_LOG, 17, COBBLESTONE, 39),
+                bookWithCharcoal(),
+                FakeSourceBook.vanillaLike(),
+                facts);
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        assertFalse(
+                plan.steps().stream().anyMatch(step -> step instanceof ObtainStep.Explore),
+                "a carried log needs no exploration: " + plan.steps());
+        ObtainStep.Smelt smelt = plan.steps().stream()
+                .filter(ObtainStep.Smelt.class::isInstance)
+                .map(ObtainStep.Smelt.class::cast)
+                .findFirst()
+                .orElseThrow();
+        assertTrue(smelt.input().contains("logs_that_burn"), "the smelt names the carried log tag: " + smelt);
+        int furnace = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Craft craft && craft.item().equals(FURNACE));
+        int smeltIndex = indexOf(plan, ObtainStep.Smelt.class::isInstance);
+        assertTrue(furnace >= 0, "the missing furnace is crafted: " + plan.steps());
+        assertTrue(furnace < smeltIndex, "the furnace is planned before the smelt input: " + plan.steps());
+    }
+
+    @Test
+    void charcoalFamilyExploreCoversTheBurnableLogTag() {
+        WorldFacts facts = worldWith(Set.of(Station.FURNACE.noun(), Station.CRAFTING_TABLE.noun()), Map.of(), true);
+        ObtainPlan plan = ObtainPlanner.plan(
+                "minecraft:charcoal", 1, Map.of(), bookWithCharcoal(), FakeSourceBook.vanillaLike(), facts);
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        List<ObtainStep.Explore> explores = plan.steps().stream()
+                .filter(ObtainStep.Explore.class::isInstance)
+                .map(ObtainStep.Explore.class::cast)
+                .toList();
+        assertTrue(
+                explores.stream().anyMatch(explore -> explore.block().equals("#minecraft:logs")),
+                "burnable logs explore as the log family: " + plan.steps());
+        assertFalse(
+                explores.stream().anyMatch(explore -> explore.block().endsWith("_log")),
+                "no concrete log species is explored: " + plan.steps());
+    }
+
+    @Test
+    void anUnknownIngredientTagStillFallsBackToItsMembers() {
+        FakeRecipeBook book = book().add(new Recipe(
+                "test:debug_from_tag",
+                "minecraft:charcoal",
+                1,
+                List.of(Ingredient.tag("test:smeltables", OAK_LOG)),
+                Station.FURNACE,
+                200));
+        WorldFacts facts = worldWith(Set.of(Station.FURNACE.noun(), Station.CRAFTING_TABLE.noun()), Map.of(), true);
+        ObtainPlan plan =
+                ObtainPlanner.plan("minecraft:charcoal", 1, Map.of(), book, FakeSourceBook.vanillaLike(), facts);
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        assertTrue(
+                plan.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Explore explore
+                                && explore.block().equals(OAK_LOG)),
+                "an unknown tag falls back to exploring a member: " + plan.steps());
     }
 
     @Test

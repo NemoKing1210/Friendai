@@ -1906,6 +1906,35 @@ public class ObtainTests {
         });
     }
 
+    @GameTest(maxTicks = 4800, structure = GameTestArenas.ARENA_16)
+    public void charcoalUsesCarriedLogsAndCraftsTheFurnace(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(java.util.UUID.randomUUID());
+        c.inventory().addItem(new ItemStack(Items.ACACIA_LOG, 17));
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 39));
+        Result result = new Result();
+        ExecutionCoordinator runner =
+                obtain(c, result, obtainTask("minecraft:charcoal", 1, false, true, 20, 2200, 16, 128, 600));
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status != null, "the charcoal order should finish");
+            h.assertTrue(result.status == TaskStatus.SUCCESS, result.status + ": " + result.summary);
+            h.assertTrue(result.summary.contains("smelted 1"), result.summary);
+            h.assertFalse(
+                    result.summary.contains("explored") || result.summary.contains("dark_oak_log"),
+                    "carried logs must not send it exploring for a species: " + result.summary);
+            h.assertTrue(
+                    result.summary.contains("crafted minecraft:furnace"),
+                    "the missing furnace is crafted: " + result.summary);
+            h.assertTrue(
+                    result.summary.indexOf("crafted minecraft:furnace") < result.summary.indexOf("smelted 1"),
+                    "the furnace is planned and crafted before the smelt: " + result.summary);
+            h.assertTrue(carried(c, "minecraft:charcoal") >= 1, "charcoal: " + carried(c, "minecraft:charcoal"));
+            h.assertTrue(carried(c, "minecraft:acacia_log") < 17, "the logs were used as the smelt input");
+        });
+    }
+
     @GameTest(maxTicks = 9600, structure = GameTestArenas.ARENA_16)
     public void replansAfterTheft(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

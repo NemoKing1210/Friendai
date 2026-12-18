@@ -13,13 +13,12 @@ public final class IngredientFamilies {
      */
     public static Optional<String> searchTag(Ingredient ingredient) {
         String label = ingredient.label();
-        if (label.equals("#minecraft:planks")) {
+        if (label.equals("#minecraft:planks")
+                || label.equals("#minecraft:logs")
+                || label.equals("#minecraft:logs_that_burn")) {
             return Optional.of("#minecraft:logs");
         }
-        if (label.equals("#minecraft:logs")) {
-            return Optional.of(label);
-        }
-        if (label.startsWith("#minecraft:") && label.endsWith("_logs")) {
+        if (label.startsWith("#") && label.endsWith("_logs")) {
             return Optional.of(label);
         }
         return Optional.empty();

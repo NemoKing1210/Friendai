@@ -1118,29 +1118,76 @@ public final class ObtainPlanner {
                 }
                 Ingredient input = recipe.ingredients().get(0);
                 Attempt attempt = new Attempt();
+                Attempt inputAttempt = new Attempt();
                 String inputItem = null;
-                for (String id : input.items()) {
-                    Sim copy = copyFor(sim);
-                    if (copy == null) {
-                        break;
-                    }
-                    Attempt planned = need(id, times, depth + 1, path, copy, true, allowExplore);
-                    if (planned.conditional) {
-                        attempt.merge(planned);
-                        sim.adopt(copy);
-                        return new Candidate(this, attempt, sim, 0);
-                    }
-                    if (planned.ok()) {
-                        attempt.merge(planned);
-                        sim.adopt(copy);
-                        inputItem = id;
-                        break;
+                Optional<String> family = IngredientFamilies.searchTag(input);
+                boolean tag = input.label().startsWith("#");
+                if (tag) {
+                    // A carried member of the tag is used before any trip; the smelt step names the tag so any
+                    // carried or found member is accepted. Only what is still missing is searched for as a family.
+                    int carried = 0;
+                    for (String id : input.items()) carried += sim.available(id);
+                    if (carried >= times) {
+                        int remaining = times;
+                        for (String id : input.items()) {
+                            if (remaining <= 0) break;
+                            remaining -= sim.take(id, remaining);
+                        }
+                        inputItem = input.label();
+                    } else if (allowExplore && world.exploreAllowed() && family.isPresent()) {
+                        int remaining = times;
+                        for (String id : input.items()) {
+                            if (remaining <= 0) break;
+                            remaining -= sim.take(id, remaining);
+                        }
+                        if (sim.searchReserved.add(family.get())) {
+                            inputAttempt.add(new ObtainStep.Explore(family.get(), false, 0));
+                            inputAttempt.cost += 20;
+                        }
+                        inputItem = input.label();
                     }
                 }
-                if (inputItem == null
-                        || !addFuel(sim, attempt, recipe, times, depth, path, allowExplore)
-                        || !ensureStation(recipe.station(), depth, path, sim, attempt, allowExplore)) {
+                if (inputItem == null) {
+                    for (String id : input.items()) {
+                        Sim copy = copyFor(sim);
+                        if (copy == null) {
+                            break;
+                        }
+                        Attempt planned = need(id, times, depth + 1, path, copy, true, allowExplore);
+                        if (planned.conditional) {
+                            attempt.merge(planned);
+                            sim.adopt(copy);
+                            return new Candidate(this, attempt, sim, 0);
+                        }
+                        if (planned.ok()) {
+                            inputAttempt = planned;
+                            sim.adopt(copy);
+                            inputItem = id;
+                            break;
+                        }
+                    }
+                }
+                if (inputItem == null) {
                     return null;
+                }
+                Attempt fuelAttempt = new Attempt();
+                if (!addFuel(sim, fuelAttempt, recipe, times, depth, path, allowExplore)) {
+                    return null;
+                }
+                Attempt stationAttempt = new Attempt();
+                if (!ensureStation(recipe.station(), depth, path, sim, stationAttempt, allowExplore)) {
+                    return null;
+                }
+                if (tag) {
+                    // A tag input may need a family search for wood: plan the station and its fuel before that trip,
+                    // so the plan never sends the companion looking for logs before it has a way to cook them.
+                    attempt.merge(stationAttempt);
+                    attempt.merge(fuelAttempt);
+                    attempt.merge(inputAttempt);
+                } else {
+                    attempt.merge(inputAttempt);
+                    attempt.merge(fuelAttempt);
+                    attempt.merge(stationAttempt);
                 }
                 int leftover = times * recipe.outputCount() - want;
                 if (leftover > 0) {

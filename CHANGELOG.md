@@ -28,6 +28,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Leaving a world and joining another one right away now cleanly releases the old connection, so a pending voice recording or menu session from the previous world cannot linger in the new one.
 - A free-time search no longer spends a model turn on its routine “searching on its own” status, and a late activity choice says plainly that the shift already started instead of failing as an unoffered tool.
 - A started plan can now replace its failed step in place, by hand or through the planner, without losing the steps after it; step arguments are accepted as a JSON object or string.
+- Making charcoal now uses the logs the companion already carries instead of setting off to find a particular log species, and it crafts a missing furnace and fuel before the search.
 
 ## [0.254.0] - 2026-12-18
 
