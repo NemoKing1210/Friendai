@@ -132,7 +132,14 @@ public final class FriendaiTools {
                 new ConstructionTools(obtainSubtasks::createForBuild, dependencies.placed()),
                 new CookingTools(obtainSubtasks),
                 new BrewTools(),
-                new FarmingTools(dependencies.places()),
+                new FarmingTools(
+                        dependencies.places(),
+                        (item, count) -> new dev.friendai.features.acquisition.minecraft.task.ObtainTask(
+                                item,
+                                count,
+                                true,
+                                true,
+                                new dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory())),
                 new EnchantTools(),
                 new CombatTools(),
                 new SurvivalTools(),

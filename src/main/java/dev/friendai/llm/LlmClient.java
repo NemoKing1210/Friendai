@@ -68,6 +68,16 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
     }
 
     @Override
+    public String providerName() {
+        return String.valueOf(profile.provider());
+    }
+
+    @Override
+    public String modelName() {
+        return String.valueOf(profile.model());
+    }
+
+    @Override
     public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
         return complete(system, messages, tools, false, profile.maxTokens(), RequestTelemetry.NONE);
     }
@@ -166,14 +176,20 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             RequestTelemetry observation = request.telemetry();
             // A deadline can end the transport on a different thread while a provider frame is being decoded.
             RequestTelemetry streamTelemetry = new RequestTelemetry(
-                    observation.requestId(), observation.turn(), observation.generation(), attempt -> {
+                    observation.requestId(),
+                    observation.turn(),
+                    observation.generation(),
+                    attempt -> {
                         synchronized (streamFinished) {
                             if (RequestAttempt.FINISH.equals(attempt.stage())) streamFinished.set(true);
                             if (!RequestAttempt.FIRST_DELTA.equals(attempt.stage()) || !streamFinished.get()) {
                                 observation.accept(attempt);
                             }
                         }
-                    });
+                    },
+                    observation.purpose(),
+                    observation.provider(),
+                    observation.model());
             long started = System.nanoTime();
             long exchangeStarted = System.nanoTime();
             // The ordinary request a refused stream falls back to, so cancelling the caller cancels it too.

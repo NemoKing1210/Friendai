@@ -7,6 +7,8 @@ import dev.friendai.client.tts.SpeechRuntime;
 import dev.friendai.client.ui.ClientKeys;
 import dev.friendai.features.speech.PcmConverter;
 import dev.friendai.features.speech.VoiceErrors;
+import dev.friendai.foundation.diagnostics.LogEvents;
+import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ClientConfig;
@@ -47,6 +49,7 @@ public final class PushToTalkHandler {
     private int recordingEpoch;
 
     private String recordingLanguage = "";
+    private long recordingStartedNanos;
 
     /** Releases are processed in the order the owner let the key go, even when device stops complete out of order. */
     private long nextReleaseSequence;
@@ -65,6 +68,9 @@ public final class PushToTalkHandler {
         final String language;
         boolean stopped;
         boolean discarded;
+        long startedNanos;
+        long captureEndedNanos;
+        long recognitionStartedNanos;
         byte[] pcm;
         Throwable stopError;
         RuntimeException captureFailure;
@@ -173,6 +179,7 @@ public final class PushToTalkHandler {
                             }
                         }));
             }
+            recordingStartedNanos = System.nanoTime();
             MicCapture.Capture capture = startCapture(voice, stream);
             if (capture == null) {
                 // Another capture owns the device; a press must not pretend it recorded.
@@ -275,6 +282,8 @@ public final class PushToTalkHandler {
         }
         PendingRelease release =
                 new PendingRelease(nextReleaseSequence++, generation, sessionId, recognizer, stream, epoch, language);
+        release.startedNanos = recordingStartedNanos;
+        release.captureEndedNanos = System.nanoTime();
         pendingReleases.put(release.sequence, release);
         // The device closes off this thread; the clip arrives once its reader has exited. Completions may arrive
         // out of order, so only this release queue decides reservation order.
@@ -341,10 +350,12 @@ public final class PushToTalkHandler {
         }
         if (ownsHud) VoiceState.set(VoiceState.Kind.TRANSCRIBING, null);
         String language = release.language;
+        release.recognitionStartedNanos = System.nanoTime();
         CompletableFuture<String> transcript = release.stream != null
                 ? release.stream.finish()
                 : release.recognizer.transcribe(PcmConverter.toFloat(release.pcm), language);
         transcript.whenComplete((text, error) -> mc.execute(() -> {
+            logInput(release, error != null ? "failed" : text == null || text.isBlank() ? "empty" : "ok");
             boolean currentEpoch = VoiceRuntime.isCurrentInvalidation(release.session, release.invalidationEpoch);
             boolean ownsIndicator = currentEpoch
                     && recording == release.generation
@@ -370,6 +381,26 @@ public final class PushToTalkHandler {
             }
             reservation.settle(text);
         }));
+    }
+
+    /** Writes metadata-only capture and recognition timings; the transcript text is never included. */
+    private static void logInput(PendingRelease release, String outcome) {
+        long now = System.nanoTime();
+        long captureMs = release.captureEndedNanos > 0L
+                ? Math.max(0L, (release.captureEndedNanos - release.startedNanos) / 1_000_000L)
+                : -1L;
+        long recognitionMs = release.recognitionStartedNanos > 0L
+                ? Math.max(0L, (now - release.recognitionStartedNanos) / 1_000_000L)
+                : -1L;
+        long totalMs = release.startedNanos > 0L ? Math.max(0L, (now - release.startedNanos) / 1_000_000L) : -1L;
+        java.util.Map<String, String> data = new java.util.LinkedHashMap<>();
+        data.put("phase", "recognition");
+        data.put("origin", VoiceSubmission.Origin.PUSH_TO_TALK.name());
+        data.put("outcome", outcome);
+        data.put("captureMs", Long.toString(captureMs));
+        data.put("recognitionMs", Long.toString(recognitionMs));
+        data.put("totalMs", Long.toString(totalMs));
+        safeLogSpeech(LogLevel.INFO, LogEvents.SPEECH_INPUT, "push-to-talk recognized", null, data);
     }
 
     /** Resets key and recording state when the owning connection closes. */
@@ -399,6 +430,19 @@ public final class PushToTalkHandler {
                 mic.stop();
             }
             VoiceState.set(VoiceState.Kind.IDLE, null);
+        }
+    }
+
+    private static void safeLogSpeech(
+            dev.friendai.foundation.diagnostics.LogLevel level,
+            String event,
+            String message,
+            java.util.UUID companionId,
+            java.util.Map<String, String> data) {
+        try {
+            FriendaiClient.logSpeech(level, event, message, companionId, data);
+        } catch (RuntimeException | LinkageError ignored) {
+            // Speech timing never breaks recognition or submission, including headless unit fixtures.
         }
     }
 }

@@ -67,6 +67,12 @@ public interface BrainObserver {
 
     default void onError(Throwable error) {}
 
+    /**
+     * The purpose, provider/model and request identity of the request about to be observed. Called before
+     * {@link #onRequest}, so every attempt, usage and response record can carry the same attribution.
+     */
+    default void onRequestContext(String purpose, String provider, String model, long requestId) {}
+
     /** One measured HTTP attempt of a logical request; safe metadata only, never a body or a header. */
     default void onRequestAttempt(long requestId, dev.friendai.agent.llm.RequestAttempt attempt) {}
 

@@ -489,14 +489,11 @@ class CompanionBrainStreamTest {
         brain(gateway, new FakeToolExecutor(), speaker)
                 .post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
 
-        assertTrue(
-                speaker.streamed.stream().noneMatch(frame -> frame.text().contains("10 20 30")),
-                "the raw coordinate never reaches speech: " + speaker.streamed);
-        assertTrue(speaker.said.stream().noneMatch(line -> line.contains("10 20 30")), speaker.said.toString());
         assertEquals(
-                "The hive is.",
+                "The hive is at 10 20 30.",
                 speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat),
-                "the guarded answer is still spoken once");
+                "the model's coordinate answer is spoken once without language filtering");
+        assertTrue(speaker.said.stream().anyMatch(line -> line.contains("10 20 30")), speaker.said.toString());
         assertTrue(speaker.streamed.getLast().last());
     }
 

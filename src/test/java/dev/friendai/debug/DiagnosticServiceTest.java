@@ -183,4 +183,105 @@ class DiagnosticServiceTest {
             second.cancel(true);
         }
     }
+
+    @Test
+    void aLateFailureBeyondTheExcerptLimitIsPreservedAndCountsAreHonest(@TempDir Path gameDir) throws Exception {
+        Path dir = gameDir.resolve("logs")
+                .resolve("friendai")
+                .resolve("owners")
+                .resolve(OWNER.toString())
+                .resolve("2026-11-04");
+        Files.createDirectories(dir);
+        StringBuilder lines = new StringBuilder();
+        lines.append(LogJson.encodeHeader(new dev.friendai.foundation.diagnostics.LogFileHeader(
+                        1, "boot-1", "New World", "0.200.0", "26.3", OWNER, "Alex", "normal", List.of("task"), 1L)))
+                .append('\n');
+        for (int i = 0; i < 2_500; i++) {
+            LogRecord warning = new LogRecord(
+                    i + 1L,
+                    i + 1L,
+                    LogLevel.WARN,
+                    LogCategory.TASK,
+                    null,
+                    LogEvents.QUEUE_BLOCK,
+                    OWNER,
+                    null,
+                    "s1",
+                    0L,
+                    0L,
+                    0L,
+                    0L,
+                    "",
+                    0L,
+                    -1L,
+                    "blocked " + i + " " + "x".repeat(80),
+                    Map.of(),
+                    null);
+            lines.append(LogJson.encode(warning)).append('\n');
+        }
+        LogRecord late = new LogRecord(
+                9_999L,
+                9_999L,
+                LogLevel.ERROR,
+                LogCategory.TASK,
+                null,
+                LogEvents.TASK_REJECT,
+                OWNER,
+                null,
+                "s1",
+                0L,
+                0L,
+                0L,
+                0L,
+                "",
+                0L,
+                -1L,
+                "the late failure is kept",
+                Map.of("execution", "7"),
+                null);
+        lines.append(LogJson.encode(late)).append('\n');
+        Files.writeString(dir.resolve("session-1.jsonl"), lines.toString(), StandardCharsets.UTF_8);
+
+        try (DiagnosticService service = service(gameDir)) {
+            Path bundle = service.writeIncident(
+                            Map.of(),
+                            snapshot(gameDir),
+                            CompletableFuture.completedFuture(new LogFlushResult(
+                                    LogFlushResult.Status.FLUSHED, dir.resolve("session-1.jsonl"), 1L, 1L, 0L, 0L, "")),
+                            text -> text)
+                    .get(10, TimeUnit.SECONDS);
+
+            String events = read(bundle, "events.jsonl");
+            assertTrue(events.contains("the late failure is kept"), "the newest failure must be in the excerpt");
+            assertFalse(events.contains("blocked 0 "), "the oldest records may be omitted");
+            String manifest = read(bundle, "manifest.json");
+            assertTrue(manifest.contains("\"records_scanned\":2501"), manifest);
+            assertTrue(manifest.contains("\"events_truncated\":true"), manifest);
+            int written = (int) events.lines().filter(line -> !line.isBlank()).count();
+            assertTrue(manifest.contains("\"records\":" + written), manifest);
+        }
+    }
+
+    @Test
+    void disabledLoggingIsMarkedPartialInsteadOfComplete(@TempDir Path gameDir) throws Exception {
+        writeLog(gameDir);
+        try (DiagnosticService service = service(gameDir)) {
+            Path bundle = service.writeIncident(
+                            Map.of(),
+                            snapshot(gameDir),
+                            CompletableFuture.completedFuture(new LogFlushResult(
+                                    LogFlushResult.Status.DISABLED,
+                                    gameDir.resolve("x.jsonl"),
+                                    0L,
+                                    0L,
+                                    0L,
+                                    0L,
+                                    "log_disabled")),
+                            text -> text)
+                    .get(10, TimeUnit.SECONDS);
+            String manifest = read(bundle, "manifest.json");
+            assertTrue(manifest.contains("\"partial\":\"log_disabled\""), manifest);
+            assertTrue(read(bundle, "incident.md").startsWith("partial: log_disabled"));
+        }
+    }
 }

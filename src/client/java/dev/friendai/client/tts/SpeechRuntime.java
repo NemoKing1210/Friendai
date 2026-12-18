@@ -11,6 +11,7 @@ import dev.friendai.common.Components;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.SpatialAudio;
+import dev.friendai.features.speech.SpeechTiming;
 import dev.friendai.features.speech.VoicePreset;
 import dev.friendai.features.speech.VoiceReadiness;
 import dev.friendai.features.speech.tts.PlaybackGate;
@@ -86,6 +87,8 @@ public final class SpeechRuntime {
             HTTP);
 
     private static final SpeechQueue<Chunk> QUEUE = new SpeechQueue<>();
+    private static final SpeechTiming TIMING = new SpeechTiming();
+    private static long timingLogged;
     private static boolean draining;
     private static int generation;
     private static SpeechEngine cachedEngine;
@@ -221,10 +224,14 @@ public final class SpeechRuntime {
 
     /** Drops what is queued and cuts off what is playing. */
     public static void stop() {
+        java.util.List<Chunk> dropped;
         synchronized (LOCK) {
             generation++;
-            QUEUE.clear();
+            dropped = QUEUE.drain();
             speakingCompanions.clear();
+        }
+        for (Chunk chunk : dropped) {
+            logDroppedChunk(chunk, "queue_cleared", "queued");
         }
         SpeakingIndicator.clear();
         reportIncompleteStream();
@@ -265,12 +272,16 @@ public final class SpeechRuntime {
     }
 
     public static void onConnect(ClientSessionId connectedSession) {
+        java.util.List<Chunk> dropped;
         synchronized (LOCK) {
             if (closed) return;
             sessionId = connectedSession;
             generation++;
-            QUEUE.clear();
+            dropped = QUEUE.drain();
             speakingCompanions.clear();
+        }
+        for (Chunk chunk : dropped) {
+            logDroppedChunk(chunk, "session_changed", "queued");
         }
         SpeakingIndicator.clear();
         STREAM.activate();
@@ -650,7 +661,19 @@ public final class SpeechRuntime {
         try {
             clip = synthesis.join();
         } catch (CancellationException stopped) {
-            // The reply was stopped before the provider answered; there is nothing to report and nothing to play.
+            // The reply was stopped before the provider answered; there is nothing to play, but the measured wait is
+            // still recorded as a cancelled synthesis outcome.
+            logTimedSpeech(
+                    LogLevel.INFO,
+                    LogEvents.SPEECH_DROP,
+                    "synthesis cancelled",
+                    plan,
+                    queueWaitNanos,
+                    engineNanos,
+                    Math.max(0L, System.nanoTime() - synthesisStart),
+                    0L,
+                    "cancelled",
+                    "synthesis");
             throw stopped;
         } catch (CompletionException e) {
             Throwable cause = e.getCause();
@@ -667,12 +690,17 @@ public final class SpeechRuntime {
         long synthesisNanos = Math.max(0L, System.nanoTime() - synthesisStart);
         synchronized (LOCK) {
             if (!isCurrentLocked(gen, expectedSession)) {
-                logSpeech(
+                logTimedSpeech(
                         LogLevel.INFO,
                         LogEvents.SPEECH_DROP,
                         "playback cancelled before output",
-                        plan.companionId(),
-                        timingFacts(plan, queueWaitNanos, engineNanos, synthesisNanos, 0L, "cancelled", "output"));
+                        plan,
+                        queueWaitNanos,
+                        engineNanos,
+                        synthesisNanos,
+                        0L,
+                        "cancelled",
+                        "output");
                 return;
             }
         }
@@ -691,37 +719,83 @@ public final class SpeechRuntime {
                             plan.companionId(),
                             plan.range()),
                     permit);
-            logSpeech(
+            logTimedSpeech(
                     LogLevel.INFO,
                     LogEvents.SPEECH_PLAY,
                     "playback completed",
-                    plan.companionId(),
-                    timingFacts(
-                            plan,
-                            queueWaitNanos,
-                            engineNanos,
-                            synthesisNanos,
-                            Math.max(0L, System.nanoTime() - playbackStart),
-                            "completed",
-                            "playback"));
+                    plan,
+                    queueWaitNanos,
+                    engineNanos,
+                    synthesisNanos,
+                    Math.max(0L, System.nanoTime() - playbackStart),
+                    "completed",
+                    "playback");
         } catch (RuntimeException failure) {
-            logSpeech(
+            logTimedSpeech(
                     LogLevel.WARN,
                     LogEvents.SPEECH_ERROR,
                     "playback failed",
-                    plan.companionId(),
-                    timingFacts(
-                            plan,
-                            queueWaitNanos,
-                            engineNanos,
-                            synthesisNanos,
-                            Math.max(0L, System.nanoTime() - playbackStart),
-                            "failed",
-                            "playback"));
+                    plan,
+                    queueWaitNanos,
+                    engineNanos,
+                    synthesisNanos,
+                    Math.max(0L, System.nanoTime() - playbackStart),
+                    "failed",
+                    "playback");
             throw failure;
         } finally {
             playingPlan = null;
         }
+    }
+
+    private static void logTimedSpeech(
+            LogLevel level,
+            String event,
+            String message,
+            Plan plan,
+            long queueNanos,
+            long engineNanos,
+            long synthesisNanos,
+            long playbackNanos,
+            String outcome,
+            String phase) {
+        Map<String, String> data =
+                timingFacts(plan, queueNanos, engineNanos, synthesisNanos, playbackNanos, outcome, phase);
+        logSpeech(level, event, message, plan == null ? null : plan.companionId(), data);
+        long queueMs = Math.max(0L, queueNanos) / 1_000_000L;
+        long engineMs = Math.max(0L, engineNanos) / 1_000_000L;
+        long synthesisMs = Math.max(0L, synthesisNanos) / 1_000_000L;
+        long playbackMs = Math.max(0L, playbackNanos) / 1_000_000L;
+        TIMING.record(new SpeechTiming.Event(
+                phase,
+                outcome,
+                plan == null ? "unknown" : String.valueOf(plan.backend()),
+                plan != null && plan.settings().local(),
+                plan == null ? null : plan.companionId(),
+                queueMs,
+                engineMs,
+                synthesisMs,
+                playbackMs));
+        if (++timingLogged % 16 == 0) {
+            logSpeech(LogLevel.DEBUG, LogEvents.SPEECH_SUMMARY, "speech timing summary", null, TIMING.summaryFacts());
+        }
+    }
+
+    /** Reports one queued utterance dropped before synthesis, with its measured queue dwell. */
+    private static void logDroppedChunk(Chunk chunk, String outcome, String phase) {
+        if (chunk == null || chunk.plan() == null) return;
+        long queueNanos = Math.max(0L, System.nanoTime() - chunk.queuedNanos());
+        logTimedSpeech(
+                LogLevel.INFO,
+                LogEvents.SPEECH_DROP,
+                "queued speech dropped: " + outcome,
+                chunk.plan(),
+                queueNanos,
+                0L,
+                0L,
+                0L,
+                outcome,
+                phase);
     }
 
     private static Map<String, String> timingFacts(

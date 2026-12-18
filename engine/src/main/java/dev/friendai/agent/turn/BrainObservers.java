@@ -26,6 +26,11 @@ public final class BrainObservers implements BrainObserver {
     }
 
     @Override
+    public void onRequestContext(String purpose, String provider, String model, long requestId) {
+        each(o -> o.onRequestContext(purpose, provider, model, requestId));
+    }
+
+    @Override
     public void onRequestAttempt(long requestId, dev.friendai.agent.llm.RequestAttempt attempt) {
         each(o -> o.onRequestAttempt(requestId, attempt));
     }

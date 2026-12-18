@@ -88,4 +88,36 @@ class LoopMetricsTest {
 
         assertEquals(EMPTY, metrics.summary());
     }
+
+    @Test
+    void structuredFactsReconcileTaskWaitAndGoalCountersAcrossWindows() {
+        LoopMetrics metrics = new LoopMetrics(1_000L);
+        metrics.taskFinished(
+                dev.friendai.execution.TaskDisposition.SUCCESS,
+                new dev.friendai.execution.log.ExecutionTiming.Snapshot(100L, 5L, 2L, 50_000L));
+        metrics.taskFinished(
+                dev.friendai.execution.TaskDisposition.FAILED,
+                new dev.friendai.execution.log.ExecutionTiming.Snapshot(200L, 8L, 0L, 90_000L));
+        metrics.waitCompleted(300L);
+        metrics.goalVerified();
+
+        var facts = metrics.facts(2_000L);
+        assertEquals("0", facts.get("window"));
+        assertEquals("1000", facts.get("elapsedMs"));
+        assertEquals("1", facts.get("tasks.success"));
+        assertEquals("1", facts.get("tasks.failed"));
+        assertEquals("300", facts.get("taskWallMs"));
+        assertEquals("13", facts.get("activeTicks"));
+        assertEquals("2", facts.get("heldTicks"));
+        assertEquals("300", facts.get("waitMs"));
+        assertEquals("1", facts.get("waitIntervals"));
+        assertEquals("400", facts.get("unexplainedIdleMs"));
+        assertEquals("1", facts.get("goals.verified"));
+
+        metrics.reset();
+        var next = metrics.facts(3_000L);
+        assertEquals("1", next.get("window"));
+        assertEquals("0", next.get("tasks.success"));
+        assertEquals("0", next.get("waitMs"));
+    }
 }

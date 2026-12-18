@@ -28,7 +28,9 @@ public final class TickSearchBudget {
             long remainingNanos,
             int minimumGrants,
             int exhaustedGrants,
-            long overrunNanos) {}
+            long overrunNanos,
+            String mostDeferredActor,
+            int mostDeferredCount) {}
 
     private long tick = Long.MIN_VALUE;
     private long deadline;
@@ -41,6 +43,10 @@ public final class TickSearchBudget {
     private int exhaustedGrants;
     private int totalCallers;
     private long lastNow;
+    private final java.util.Map<String, Integer> deferredByActor = new java.util.LinkedHashMap<>();
+
+    private static final int ACTOR_LIMIT = 16;
+    private static final int ACTOR_CHARS = 64;
 
     /**
      * Opens one tick: the first call of a tick starts a fresh slice, and a repeated call in the same tick, by the
@@ -52,6 +58,14 @@ public final class TickSearchBudget {
      * @return nanos a search may spend now, never below {@link #MINIMUM_NANOS}
      */
     public long open(long tickId, long nanosBudget, LongSupplier nanoClock) {
+        return open(tickId, nanosBudget, nanoClock, "");
+    }
+
+    /**
+     * Opens a slice for one identified caller. The counters are shared; the actor label is only used to point at a
+     * body that repeatedly receives the minimum share, capped so a long session cannot grow the ledger.
+     */
+    public long open(long tickId, long nanosBudget, LongSupplier nanoClock, String actor) {
         long now = nanoClock.getAsLong();
         lastNow = now;
         if (tickId != tick) {
@@ -68,7 +82,10 @@ public final class TickSearchBudget {
         long grant = Math.max(MINIMUM_NANOS, share);
         grantedNanos += grant;
         tickGrantedNanos += grant;
-        if (remaining <= 0L) exhaustedGrants++;
+        if (remaining <= 0L) {
+            exhaustedGrants++;
+            noteDeferred(actor);
+        }
         if (grant == MINIMUM_NANOS) minimumGrants++;
         return grant;
     }
@@ -91,7 +108,9 @@ public final class TickSearchBudget {
                 remaining,
                 minimumGrants,
                 exhaustedGrants,
-                Math.max(0L, tickSpentNanos - tickGrantedNanos));
+                Math.max(0L, tickSpentNanos - tickGrantedNanos),
+                mostDeferredActor(),
+                mostDeferredCount());
     }
 
     /** Forgets the current slice, so the next call starts from a fresh allowance whatever its tick id. */
@@ -107,5 +126,32 @@ public final class TickSearchBudget {
         exhaustedGrants = 0;
         totalCallers = 0;
         lastNow = 0L;
+        deferredByActor.clear();
+    }
+
+    private void noteDeferred(String actor) {
+        if (actor == null || actor.isBlank()) return;
+        String key = actor.length() <= ACTOR_CHARS ? actor : actor.substring(0, ACTOR_CHARS);
+        Integer current = deferredByActor.get(key);
+        if (current == null && deferredByActor.size() >= ACTOR_LIMIT) return;
+        deferredByActor.put(key, current == null ? 1 : Math.min(Integer.MAX_VALUE, current + 1));
+    }
+
+    private String mostDeferredActor() {
+        String best = "";
+        int count = 0;
+        for (java.util.Map.Entry<String, Integer> entry : deferredByActor.entrySet()) {
+            if (entry.getValue() > count) {
+                best = entry.getKey();
+                count = entry.getValue();
+            }
+        }
+        return best;
+    }
+
+    private int mostDeferredCount() {
+        int count = 0;
+        for (int value : deferredByActor.values()) count = Math.max(count, value);
+        return count;
     }
 }

@@ -164,8 +164,13 @@ public record TaskContext(
         long each = Math.max(0, pathingConfig().searchBudgetMs()) * 1_000_000L;
         if (each == 0L) return 0L; // a caller that switched searching off keeps it off
         long tick = Math.max(0, pathingConfig().searchBudgetPerTickMs()) * 1_000_000L;
-        long share = runtime().searchBudget().open(level.getGameTime(), tick, System::nanoTime);
+        long share = runtime().searchBudget().open(level.getGameTime(), tick, System::nanoTime, actorLabel());
         return Math.min(each, share);
+    }
+
+    /** Compact identity used only to attribute repeated budget deferrals to one companion. */
+    public String actorLabel() {
+        return companion.companionId().map(Object::toString).orElseGet(() -> companion.getStringUUID());
     }
 
     /** Reports the measured route-search time actually spent against this tick's shared grant. */
@@ -182,7 +187,7 @@ public record TaskContext(
      */
     public WorkAllowance planningAllowance() {
         TickWorkBudget ledger = runtime().planningBudget();
-        int remaining = ledger.open(level.getGameTime(), TickWorkBudget.DEFAULT_UNITS);
+        int remaining = ledger.open(level.getGameTime(), TickWorkBudget.DEFAULT_UNITS, actorLabel());
         int share = Math.max(WorkAllowance.DEFAULT_EVALUATIONS, remaining);
         return WorkAllowance.sharing(share, share * 2, ledger::spent);
     }
@@ -194,9 +199,29 @@ public record TaskContext(
      */
     public WorkAllowance reserveAllowance() {
         TickWorkBudget ledger = runtime().planningBudget();
-        int remaining = ledger.open(level.getGameTime(), TickWorkBudget.DEFAULT_UNITS);
+        int remaining = ledger.open(level.getGameTime(), TickWorkBudget.DEFAULT_UNITS, actorLabel());
         int evaluations = Math.max(WorkAllowance.MINIMUM_EVALUATIONS, remaining);
         return WorkAllowance.sharing(evaluations, evaluations * 2, ledger::spent);
+    }
+
+    /** Credits one verified teammate deed through the server's social layer without exposing it to feature code. */
+    public void creditTeammateDeed(
+            dev.friendai.foundation.companion.CompanionId source,
+            dev.friendai.foundation.companion.CompanionId target,
+            String receipt,
+            String reason,
+            int points,
+            int day) {
+        if (source == null || target == null) return;
+        var server = level == null ? null : level.getServer();
+        if (server == null) return;
+        ServerRuntimeRegistry.find(server)
+                .ifPresent(rt -> rt.socialDirector()
+                        .creditTeammateDeed(ownerUuid(), source, target, receipt, reason, points, day));
+    }
+
+    private UUID ownerUuid() {
+        return companion.ownerUuid();
     }
 
     public BlockList placeList() {

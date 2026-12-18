@@ -33,6 +33,15 @@ public interface LlmGateway {
         return 0;
     }
 
+    /** Provider and model identifiers for telemetry; an unknown gateway reports empty strings. */
+    default String providerName() {
+        return "";
+    }
+
+    default String modelName() {
+        return "";
+    }
+
     /** Requests a JSON object when the gateway supports it; older and fake gateways remain compatible. */
     default CompletableFuture<LlmResponse> completeJson(String system, List<Message> messages, int outputMultiplier) {
         return complete(system, messages, List.of());

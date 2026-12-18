@@ -1,9 +1,11 @@
 package dev.friendai.agent.plan;
 
+import dev.friendai.agent.llm.RequestTelemetry;
 import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.LlmGateway;
 import java.util.List;
 import java.util.Objects;
@@ -20,7 +22,12 @@ import java.util.function.UnaryOperator;
  * still fits before the planner's deadline is re-sent. No tools execute on this worker thread.
  */
 public final class LlmPlanner implements Planner {
-    public record Event(int attempt, String reply, PlanFailure failure, String disposition) {}
+    public record Event(
+            int attempt, String reply, PlanFailure failure, String disposition, long durationMs, Usage usage) {
+        public Event(int attempt, String reply, PlanFailure failure, String disposition) {
+            this(attempt, reply, failure, disposition, -1L, null);
+        }
+    }
 
     /**
      * The pause before the next send of a transient provider fault: the configured attempts bound the transport
@@ -35,6 +42,8 @@ public final class LlmPlanner implements Planner {
     private final UnaryOperator<String> redact;
     private final int timeoutSec, maxSteps, maxArgs, maxTotal, attempts;
     private final Consumer<Event> observer;
+    private final java.util.concurrent.atomic.AtomicLong requestIds =
+            new java.util.concurrent.atomic.AtomicLong(1_000_000L);
 
     public LlmPlanner(
             Supplier<LlmGateway> gateway,
@@ -86,6 +95,8 @@ public final class LlmPlanner implements Planner {
         /** The provider future or retry timer. Handoff and cancellation share this consultation's monitor. */
         private CompletableFuture<?> pending;
 
+        private long attemptStartedNanos;
+
         /**
          * One deadline for the whole consultation: a re-send spends what is left of it instead of getting a fresh
          * window, so {@code plannerTimeoutSec} bounds the wait the owner actually sees.
@@ -116,7 +127,18 @@ public final class LlmPlanner implements Planner {
             try {
                 synchronized (this) {
                     if (result.isDone() || cancelledAt(number)) return;
-                    request = Objects.requireNonNull(gateway.get().completeJson(system, messages, OUTPUT_MULTIPLIER));
+                    attemptStartedNanos = System.nanoTime();
+                    LlmGateway active = gateway.get();
+                    RequestTelemetry telemetry = new RequestTelemetry(
+                            requestIds.incrementAndGet(),
+                            0L,
+                            number,
+                            attempt -> {},
+                            "planner",
+                            active.providerName(),
+                            active.modelName());
+                    request =
+                            Objects.requireNonNull(active.completeJson(system, messages, OUTPUT_MULTIPLIER, telemetry));
                     pending = request;
                 }
             } catch (RuntimeException error) {
@@ -159,13 +181,14 @@ public final class LlmPlanner implements Planner {
                 failure = parsed.ok() ? null : parsed.failure().atAttempt(number);
             }
             String clean = cap(redact.apply(response.text()), 8192);
+            long durationMs = durationMs();
             if (failure == null) {
-                emit(new Event(number, clean, null, "validated"));
+                emit(new Event(number, clean, null, "validated", durationMs, response.usage()));
                 result.complete(parsed.proposal().orElseThrow());
             } else {
                 // A rejected reply is final; only a transient transport fault is re-sent.
                 failure = new PlanFailure(failure.code(), cap(redact.apply(failure.detail()), 2000), number);
-                giveUp(failure, clean);
+                giveUp(failure, clean, durationMs, response.usage());
             }
         }
 
@@ -183,7 +206,7 @@ public final class LlmPlanner implements Planner {
             // pause and the next send still fit.
             boolean budgetLeft = deadlineNanos - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(pauseMillis);
             if (!transientFault || number >= attempts || !budgetLeft) {
-                giveUp(failure, "");
+                giveUp(failure, "", durationMs(), null);
                 return;
             }
             CompletableFuture<Void> retry = new CompletableFuture<>();
@@ -191,24 +214,30 @@ public final class LlmPlanner implements Planner {
                 if (result.isDone() || cancelledAt(number)) return;
                 pending = retry;
             }
-            emit(new Event(number, "", failure, "transport-retry"));
+            emit(new Event(number, "", failure, "transport-retry", durationMs(), null));
             retry.completeOnTimeout(null, pauseMillis, TimeUnit.MILLISECONDS).thenRunAsync(() -> attempt(number + 1));
         }
 
         /** A deadline that ran out before or between sends; it is never given a fresh window. */
         private void failTimeout(int number, String detail) {
             if (result.isDone()) return;
-            giveUp(new PlanFailure(PlanFailure.Code.TIMEOUT, detail, number), "");
+            giveUp(new PlanFailure(PlanFailure.Code.TIMEOUT, detail, number), "", -1L, null);
         }
 
         private boolean cancelledAt(int number) {
             if (!cancelled.getAsBoolean()) return false;
-            giveUp(new PlanFailure(PlanFailure.Code.CANCELLED, "cancelled", number), "");
+            giveUp(new PlanFailure(PlanFailure.Code.CANCELLED, "cancelled", number), "", durationMs(), null);
             return true;
         }
 
-        private void giveUp(PlanFailure failure, String reply) {
-            emit(new Event(failure.attempt(), reply, failure, "given up"));
+        private long durationMs() {
+            return attemptStartedNanos <= 0L
+                    ? -1L
+                    : Math.max(0L, (System.nanoTime() - attemptStartedNanos) / 1_000_000L);
+        }
+
+        private void giveUp(PlanFailure failure, String reply, long durationMs, Usage usage) {
+            emit(new Event(failure.attempt(), reply, failure, "given up", durationMs, usage));
             result.completeExceptionally(new PlannerException(failure));
         }
     }

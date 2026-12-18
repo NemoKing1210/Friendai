@@ -1277,5 +1277,16 @@
   "friendai.command.summon_unavailable": "Votre compagnon n'est pas chargé pour le moment. Attendez le retour de son corps au lieu de créer un doublon.",
   "friendai.team.assignment_completed": "%s, cette tâche est déjà terminée.",
   "friendai.team.assignment_failed": "%s, cette tâche n’a pas marché.",
-  "friendai.team.assignment_cancelled": "%s, cette tâche a été arrêtée avant que je puisse commencer."
+  "friendai.team.assignment_cancelled": "%s, cette tâche a été arrêtée avant que je puisse commencer.",
+  "friendai.menu.log.search": "Rechercher dans le journal",
+  "friendai.menu.log.severity": "Gravité : %s",
+  "friendai.menu.log.body": "Compagnon : %s",
+  "friendai.menu.log.event": "Événement : %s",
+  "friendai.menu.log.all": "tous",
+  "friendai.menu.log.none": "aucun",
+  "friendai.menu.log.detail": "Sélectionnez une entrée pour voir son événement, son compagnon, son plan, sa tâche et son origine.",
+  "friendai.menu.log.detail_head": "événement : %s | gravité : %s | compagnon : %s | plan : %s | tâche : %s",
+  "friendai.menu.log.parent": "origine n°%s (cliquer pour y aller)",
+  "friendai.menu.log.parent_missing": "origine n°%s absente de la vue",
+  "friendai.team.handed_off": "Transmis au coordinateur de l’équipe, qui répartira le travail."
 }

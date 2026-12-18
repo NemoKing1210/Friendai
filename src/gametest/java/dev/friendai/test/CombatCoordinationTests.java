@@ -140,4 +140,46 @@ public class CombatCoordinationTests {
             h.succeed();
         });
     }
+
+    /** A blocked refuge keeps the dangerous stage held; only a genuinely safe, threat-free state releases it. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 380)
+    public void aBlockedRefugeDoesNotReleaseTheRetreatHold(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 7);
+        c.setHealth(4.0f);
+        for (int x = 5; x <= 9; x++) {
+            for (int z = 5; z <= 9; z++) {
+                for (int y = 2; y <= 4; y++) {
+                    if (x == 5 || x == 9 || z == 5 || z == 9) {
+                        h.setBlock(
+                                new net.minecraft.core.BlockPos(x, y, z), net.minecraft.world.level.block.Blocks.STONE);
+                    }
+                }
+            }
+        }
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 7, 2, 6);
+        zombie.setNoAi(true);
+        zombie.setTarget(c);
+        h.runAfterDelay(260, () -> {
+            h.assertValueEqual(
+                    CombatController.State.RETREATING,
+                    c.combatController().state(),
+                    "an impossible refuge must keep the retreat stage active");
+            h.assertTrue(
+                    c.combatController().retreatBlocked(),
+                    "the blocked refuge reports its concrete reason instead of releasing the stage");
+            h.assertTrue(
+                    !c.combatController().retreatBlocker().isBlank(),
+                    "a blocked retreat must name what prevented the refuge");
+            zombie.kill(h.getLevel());
+            h.runAfterDelay(80, () -> {
+                h.assertTrue(
+                        c.combatController().state() == CombatController.State.IDLE
+                                || c.combatController().state() == CombatController.State.FIGHTING,
+                        "removing the threat lets the safe state finish or resume combat: "
+                                + c.combatController().state());
+                h.succeed();
+            });
+        });
+    }
 }

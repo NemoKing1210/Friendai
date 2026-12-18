@@ -6,6 +6,15 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Diagnostics now group repeated blockers into one bounded incident, capture failure and stall bundles automatically through a per-runtime gate, record per-companion effectiveness windows with partial flushes, attribute model requests by purpose/provider/model and tokens, and fingerprint effective runtime settings.
+- The Log tab now filters by companion, severity, event and text, shows each row's event, body, plan, task and parent, jumps to an available parent or marks it missing, and copies the filtered metadata; older clients still decode the same rows.
+- Session comparison now produces a deterministic report with confounders, unknown values and normalized rates, and the capability-map guide lists the new farm, End city and scouting tools.
+- The companion can establish a new food farm from unprepared ground by obtaining seeds and a hoe, tilling a viable irrigated plot and planting real crops, with a concrete blocker when no source or plot exists.
+- The companion can explore a verified End city or ship, use a nearby End gateway to reach the outer islands, retrieve requested loot from real containers and return safely.
+- A player turn that spends its tool budget on part of a multi-part order now keeps one bounded continuation of the unissued branches instead of silently dropping them.
+- Team orders now forward non-divisible authenticated owner requests to the coordinator, trace each objective, assignment, handoff and outcome as bounded typed records, keep their plan view across reload, and refuse blind replay of persistent site blockers during recovery.
+- A retreat keeps its hold until the companion reaches a genuinely supported, threat-free refuge; a blocked route or depleted state stays visibly blocked instead of restarting the same dangerous stage.
+- Cold drop-index construction is now primed in bounded server-tick slices, and routine verified terminal and learning turns carry only the tools they can use.
 - Legacy `/friendai summon` no longer creates an empty duplicate while your living companion is only unloaded; it says the companion is not loaded and keeps the original body, its items and its identity for when it returns.
 - Navigation now reports structured route telemetry: attempt count, replan count, search outcome, measured horizontal distance travelled, remaining route distance, nodes, cost and partial flag, both in task decisions and the movement debug overlay.
 

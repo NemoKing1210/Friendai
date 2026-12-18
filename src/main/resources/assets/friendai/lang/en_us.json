@@ -1277,5 +1277,16 @@
   "friendai.command.summon_unavailable": "Your companion is not loaded right now. Wait for its body to return instead of creating a duplicate.",
   "friendai.team.assignment_completed": "%s, that task is already done.",
   "friendai.team.assignment_failed": "%s, that task didn’t work out.",
-  "friendai.team.assignment_cancelled": "%s, that task was stopped before I could start."
+  "friendai.team.assignment_cancelled": "%s, that task was stopped before I could start.",
+  "friendai.menu.log.search": "Search log",
+  "friendai.menu.log.severity": "Severity: %s",
+  "friendai.menu.log.body": "Body: %s",
+  "friendai.menu.log.event": "Event: %s",
+  "friendai.menu.log.all": "all",
+  "friendai.menu.log.none": "none",
+  "friendai.menu.log.detail": "Select an entry to see its event, body, plan, task and parent.",
+  "friendai.menu.log.detail_head": "event: %s | severity: %s | body: %s | plan: %s | task: %s",
+  "friendai.menu.log.parent": "parent #%s (click to jump)",
+  "friendai.menu.log.parent_missing": "parent #%s not in view",
+  "friendai.team.handed_off": "Handed to the crew's coordinator, who will assign the work."
 }

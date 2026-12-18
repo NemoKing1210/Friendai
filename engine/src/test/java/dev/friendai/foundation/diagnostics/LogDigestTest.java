@@ -60,11 +60,12 @@ class LogDigestTest {
         LogRecord error =
                 record(4, LogLevel.ERROR, LogCategory.TASK, LogKind.ERROR, LogEvents.TASK_REJECT, 3, "no pickaxe");
         String text = LogDigest.render(header(), List.of(turn, call, result, error), 100_000);
-        int turnAt = text.indexOf("mine 3 logs");
-        int callAt = text.indexOf("mine_block_at");
-        int resultAt = text.indexOf("started");
-        int errorAt = text.indexOf("no pickaxe");
-        assertTrue(turnAt > 0 && turnAt < callAt && callAt < resultAt && resultAt < errorAt);
+        String detail = text.substring(text.indexOf("## What was asked"));
+        int turnAt = detail.indexOf("mine 3 logs");
+        int callAt = detail.indexOf("mine_block_at");
+        int resultAt = detail.indexOf("started");
+        int errorAt = detail.indexOf("no pickaxe");
+        assertTrue(turnAt > 0 && turnAt < callAt && callAt < resultAt && resultAt < errorAt, detail);
         assertTrue(text.contains("\n  "));
         assertTrue(text.contains("## Errors and chains"));
     }
@@ -174,5 +175,184 @@ class LogDigestTest {
         assertTrue(text.contains("level: normal"));
         assertTrue(text.contains("Alex"));
         assertEquals(true, text.startsWith("# Session"));
+    }
+
+    @Test
+    void modelUsageCountsEachRequestOnceByPurposeAndCompanion() {
+        UUID companion = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        LogRecord usage = new LogRecord(
+                1L,
+                1_700_000_000_001L,
+                LogLevel.DEBUG,
+                LogCategory.BRAIN,
+                LogKind.TOOL_RESULT,
+                LogEvents.LLM_USAGE,
+                OWNER,
+                companion,
+                "s",
+                1L,
+                0L,
+                0L,
+                0L,
+                "",
+                0L,
+                -1L,
+                "usage",
+                Map.of(
+                        "request",
+                        "7",
+                        "purpose",
+                        "conversation",
+                        "usageAvailable",
+                        "true",
+                        "inputTokens",
+                        "100",
+                        "outputTokens",
+                        "20",
+                        "cacheReadTokens",
+                        "10",
+                        "cacheWriteTokens",
+                        "5"),
+                null);
+        LogRecord response = new LogRecord(
+                2L,
+                1_700_000_000_002L,
+                LogLevel.DEBUG,
+                LogCategory.BRAIN,
+                LogKind.RESPONSE,
+                LogEvents.LLM_RESPONSE,
+                OWNER,
+                companion,
+                "s",
+                1L,
+                0L,
+                0L,
+                0L,
+                "",
+                1L,
+                250L,
+                "reply",
+                Map.of(
+                        "request",
+                        "7",
+                        "purpose",
+                        "conversation",
+                        "usageAvailable",
+                        "true",
+                        "inputTokens",
+                        "100",
+                        "outputTokens",
+                        "20",
+                        "cacheReadTokens",
+                        "10",
+                        "cacheWriteTokens",
+                        "5"),
+                null);
+        LogRecord planner = new LogRecord(
+                3L,
+                1_700_000_000_003L,
+                LogLevel.INFO,
+                LogCategory.BRAIN,
+                LogKind.PLANNER,
+                LogEvents.PLANNER_ATTEMPT,
+                OWNER,
+                companion,
+                "s",
+                0L,
+                0L,
+                0L,
+                0L,
+                "",
+                0L,
+                400L,
+                "planner",
+                Map.of("purpose", "planner", "usageAvailable", "false"),
+                null);
+
+        String text = LogDigest.render(header(), List.of(usage, response, planner), 100_000);
+
+        assertTrue(text.contains("## Model usage"), text);
+        assertTrue(
+                text.contains("conversation / " + companion + ": requests=1, knownUsage=1, inputTokens=100, "
+                        + "outputTokens=20, cacheReadTokens=10, cacheWriteTokens=5, durationMs=250"),
+                text);
+        assertTrue(text.contains("planner / " + companion + ": requests=1, knownUsage=0, inputTokens=0"), text);
+    }
+
+    @Test
+    void overviewIdentifiesInactiveBodyPartialWorkAndLinkedIncidents() {
+        UUID active = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        UUID idle = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        LogRecord start = new LogRecord(
+                1L,
+                1_700_000_000_001L,
+                LogLevel.INFO,
+                LogCategory.TASK,
+                LogKind.TASK,
+                LogEvents.TASK_START,
+                OWNER,
+                active,
+                "s",
+                0L,
+                0L,
+                0L,
+                0L,
+                "farm",
+                0L,
+                -1L,
+                "started",
+                Map.of("execution", "9"),
+                null);
+        LogRecord partial = new LogRecord(
+                2L,
+                1_700_000_000_002L,
+                LogLevel.WARN,
+                LogCategory.TASK,
+                LogKind.TASK,
+                LogEvents.TASK_FINISH,
+                OWNER,
+                active,
+                "s",
+                0L,
+                0L,
+                0L,
+                0L,
+                "farm",
+                1L,
+                20L,
+                "farm: partial",
+                Map.of("disposition", "partial"),
+                null);
+        LogRecord idleLine = new LogRecord(
+                3L,
+                1_700_000_000_003L,
+                LogLevel.INFO,
+                LogCategory.BRAIN,
+                LogKind.TASK,
+                LogEvents.EVENT_POSTED,
+                OWNER,
+                idle,
+                "s",
+                0L,
+                0L,
+                0L,
+                0L,
+                "",
+                0L,
+                -1L,
+                "idle",
+                Map.of(),
+                null);
+        LogRecord warn1 = record(
+                4, LogLevel.WARN, LogCategory.TASK, LogKind.ERROR, LogEvents.QUEUE_BLOCK, 0, "site blocked at x");
+        LogRecord warn2 = record(
+                5, LogLevel.WARN, LogCategory.TASK, LogKind.ERROR, LogEvents.QUEUE_BLOCK, 0, "site blocked at x");
+
+        String text = LogDigest.render(header(), List.of(start, partial, idleLine, warn1, warn2), 100_000);
+        assertTrue(text.contains("partial task terminals: 1"), text);
+        assertTrue(text.contains("failed task terminals: 0"), text);
+        assertTrue(text.contains("inactive companions (no task start or outcome): " + idle), text);
+        assertTrue(text.contains("top incidents:"), text);
+        assertTrue(text.contains("[seq 4..5]"), text);
     }
 }

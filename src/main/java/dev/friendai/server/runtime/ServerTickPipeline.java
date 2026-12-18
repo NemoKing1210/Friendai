@@ -47,6 +47,7 @@ public final class ServerTickPipeline {
 
         mark = stageTimer.begin();
         services.observations().tick(server, gameTime);
+        dev.friendai.features.acquisition.minecraft.search.DropIndex.prime(server.overworld(), 4_000_000L);
         stageTimer.end("observations", mark);
 
         mark = stageTimer.begin();
@@ -94,11 +95,14 @@ public final class ServerTickPipeline {
 
         if (server.getTickCount() % REPORT_INTERVAL_TICKS == 0) {
             var window = stageTimer.drain();
+            var search = runtime.searchBudget().snapshot();
+            var work = runtime.planningBudget().snapshot();
+            runtime.searchBudget().reset();
+            runtime.planningBudget().reset();
             if (window.ticks() > 0) {
+                var debug = runtime.sessions().debug();
                 Map<String, String> facts = stageTimer.facts(window);
-                runtime.sessions()
-                        .debug()
-                        .pipeline()
+                debug.pipeline()
                         .emit(new dev.friendai.foundation.diagnostics.LogRecord(
                                 0L,
                                 0L,
@@ -121,7 +125,60 @@ public final class ServerTickPipeline {
                                         + " ms",
                                 facts,
                                 null));
+                debug.pipeline()
+                        .emit(new dev.friendai.foundation.diagnostics.LogRecord(
+                                0L,
+                                0L,
+                                dev.friendai.foundation.diagnostics.LogLevel.DEBUG,
+                                dev.friendai.foundation.diagnostics.LogCategory.SERVER,
+                                null,
+                                dev.friendai.foundation.diagnostics.LogEvents.BUDGET_SNAPSHOT,
+                                null,
+                                null,
+                                "",
+                                0L,
+                                0L,
+                                0L,
+                                0L,
+                                "",
+                                0L,
+                                -1L,
+                                "friendai shared budget: search callers=" + search.callers() + " exhausted="
+                                        + search.exhaustedGrants() + ", planning callers=" + work.callers()
+                                        + " exhausted=" + work.exhaustedGrants(),
+                                budgetFacts(search, work),
+                                null));
             }
         }
+    }
+
+    /** Bounded facts for the shared search and planning ledgers; units and wall time stay distinct. */
+    private static Map<String, String> budgetFacts(
+            dev.friendai.foundation.spatial.TickSearchBudget.Snapshot search,
+            dev.friendai.foundation.spatial.TickWorkBudget.Snapshot work) {
+        Map<String, String> facts = new java.util.LinkedHashMap<>();
+        facts.put("searchCallers", Integer.toString(search.callers()));
+        facts.put("searchGrantedMs", Long.toString(search.grantedNanos() / 1_000_000L));
+        facts.put("searchSpentMs", Long.toString(search.spentNanos() / 1_000_000L));
+        facts.put("searchRemainingMs", Long.toString(search.remainingNanos() / 1_000_000L));
+        facts.put("searchMinimum", Integer.toString(search.minimumGrants()));
+        facts.put("searchExhausted", Integer.toString(search.exhaustedGrants()));
+        facts.put("searchOverrunMs", Long.toString(search.overrunNanos() / 1_000_000L));
+        if (!search.mostDeferredActor().isEmpty()) {
+            facts.put("searchDeferredActor", search.mostDeferredActor());
+            facts.put("searchDeferredCount", Integer.toString(search.mostDeferredCount()));
+        }
+        facts.put("workCallers", Integer.toString(work.callers()));
+        facts.put("workGranted", Integer.toString(work.grantedUnits()));
+        facts.put("workSpent", Integer.toString(work.spentUnits()));
+        facts.put("workRemaining", Integer.toString(work.remainingUnits()));
+        facts.put("workMinimum", Integer.toString(work.minimumGrants()));
+        facts.put("workExhausted", Integer.toString(work.exhaustedGrants()));
+        facts.put("workOverrun", Integer.toString(work.overrunUnits()));
+        if (!work.mostDeferredActor().isEmpty()) {
+            facts.put("workDeferredActor", work.mostDeferredActor());
+            facts.put("workDeferredCount", Integer.toString(work.mostDeferredCount()));
+        }
+        return facts;
     }
 }

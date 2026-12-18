@@ -194,4 +194,54 @@ public class NavigatorStateTests {
                             + " exhaustion " + c.hunger().exhaustion());
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void routeTelemetryMeasuresActualDistanceAndOutcome(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 310, 16);
+        CompanionEntity c = walker(h, 2, 311, 8);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        Navigator navigator = new Navigator(context, false);
+        Vec3 goal = h.absoluteVec(new Vec3(12.5, 311, 8.5));
+        navigator.setGoal(new GoalPoint(goal.x, goal.y, goal.z, 0.5, 0.5));
+
+        h.succeedWhen(() -> {
+            Navigator.State state = navigator.tick(context);
+            h.assertTrue(state == Navigator.State.ARRIVED, "navigation: " + state + " " + navigator.lastSearch());
+            h.assertTrue(navigator.routeAttempts() >= 1, "a found route must be counted as an attempt");
+            h.assertTrue("found".equals(navigator.lastRouteOutcome()), "outcome=" + navigator.lastRouteOutcome());
+            h.assertTrue(navigator.routeTravelled() >= 5.0, "moved=" + navigator.routeTravelled());
+            h.assertTrue(navigator.routeTelemetry().contains("moved="), navigator.routeTelemetry());
+            h.assertTrue(navigator.routeTelemetry().contains("left=0.0"), navigator.routeTelemetry());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void blockedRouteReportsNoPathWithoutCountingMovement(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 230, 16);
+        CompanionEntity c = walker(h, 2, 231, 2);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                for (int y = 231; y <= 233; y++) {
+                    h.setBlock(new BlockPos(2 + dx, y, 2 + dz), Blocks.BEDROCK);
+                }
+            }
+        }
+        TaskContext context = new TaskContext(c, h.getLevel());
+        Navigator navigator = new Navigator(context, false);
+        Vec3 goal = h.absoluteVec(new Vec3(12.5, 231, 12.5));
+        navigator.setGoal(new GoalPoint(goal.x, goal.y, goal.z, 0.5, 0.5));
+
+        h.succeedWhen(() -> {
+            Navigator.State state = navigator.tick(context);
+            h.assertTrue(state == Navigator.State.UNREACHABLE, "navigation: " + state + " " + navigator.lastSearch());
+            h.assertTrue(
+                    navigator.routeAttempts() >= 1,
+                    "the failed search must be counted: state=" + state + " last=" + navigator.lastSearch()
+                            + " outcome=" + navigator.lastRouteOutcome());
+            h.assertTrue("no_path".equals(navigator.lastRouteOutcome()), "outcome=" + navigator.lastRouteOutcome());
+            h.assertTrue(navigator.routeTravelled() == 0.0, "a blocked target must not count movement");
+            h.assertTrue(navigator.routeTelemetry().contains("moved=0.0"), navigator.routeTelemetry());
+        });
+    }
 }

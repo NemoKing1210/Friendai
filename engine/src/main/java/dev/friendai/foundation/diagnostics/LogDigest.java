@@ -57,6 +57,7 @@ public final class LogDigest {
                 .append("\n\n");
 
         appendOverview(text, ordered);
+        appendModelUsage(text, ordered);
 
         text.append("## What was asked\n");
         for (LogRecord record : ordered) {
@@ -134,34 +135,54 @@ public final class LogDigest {
      */
     private static void appendOverview(StringBuilder text, List<LogRecord> ordered) {
         text.append("## Overview\n");
-        Map<UUID, int[]> bodies = new HashMap<>();
+        Map<UUID, int[]> bodies = new java.util.LinkedHashMap<>();
         int successes = 0;
         int failures = 0;
+        int partials = 0;
         Map<String, int[]> blockers = new HashMap<>();
         Map<String, String> blockerText = new HashMap<>();
         Map<String, Long> started = new java.util.LinkedHashMap<>();
         Map<String, String> startedTool = new HashMap<>();
         java.util.Set<String> finished = new java.util.HashSet<>();
+        Map<String, int[]> incidents = new java.util.LinkedHashMap<>();
+        Map<String, String> incidentText = new HashMap<>();
         for (LogRecord record : ordered) {
             if (record.companion() != null) {
-                int[] row = bodies.computeIfAbsent(record.companion(), ignored -> new int[2]);
+                int[] row = bodies.computeIfAbsent(record.companion(), ignored -> new int[5]);
                 row[0]++;
                 row[1] = (int) Math.max(row[1], record.seq());
+                if (LogEvents.TASK_START.equals(record.event())) row[2]++;
+                if (LogEvents.TASK_FINISH.equals(record.event())) {
+                    String disposition = dispositionOf(record);
+                    if ("success".equals(disposition)) row[3]++;
+                    else if ("failed".equals(disposition) || "timed_out".equals(disposition)) row[4]++;
+                }
             }
             if (LogEvents.TASK_FINISH.equals(record.event())) {
-                boolean ok = "INFO".equals(record.level().name())
-                        || "success".equalsIgnoreCase(record.data().getOrDefault("status", ""));
-                if (ok) successes++;
+                String disposition = dispositionOf(record);
+                if ("success".equals(disposition)) successes++;
+                else if ("partial".equals(disposition)) partials++;
                 else failures++;
             }
             if (record.level() == LogLevel.WARN || record.level() == LogLevel.ERROR) {
-                String key = dev.friendai.agent.autonomy.ShiftBlocker.key(record.message());
+                String key = blockerKey(record.message());
                 if (!key.isEmpty()) {
                     int[] row = blockers.computeIfAbsent(key, ignored -> new int[2]);
                     row[0] = (int) Math.min(Integer.MAX_VALUE, row[0] + 1L);
                     row[1] = (int) Math.max(row[1], record.seq());
                     blockerText.put(key, record.message());
                 }
+                String incidentKey = record.boot() + "|" + record.level() + "|"
+                        + (record.companion() == null
+                                ? "server"
+                                : record.companion().toString()) + "|"
+                        + record.event() + "|" + key;
+                int[] row = incidents.computeIfAbsent(incidentKey, ignored -> new int[4]);
+                row[0]++;
+                if (row[1] == 0) row[1] = (int) record.seq();
+                row[2] = (int) Math.max(row[2], record.seq());
+                row[3] = record.level() == LogLevel.ERROR ? 2 : 1;
+                incidentText.put(incidentKey, record.message());
             }
             String execution = record.data().get("execution");
             String scope = record.boot() + "|" + (execution == null || execution.isBlank() ? "seq" : execution);
@@ -175,6 +196,7 @@ public final class LogDigest {
             }
         }
         text.append("- companions: ").append(bodies.size()).append("\n");
+        java.util.List<String> inactive = new java.util.ArrayList<>();
         for (Map.Entry<UUID, int[]> row : bodies.entrySet()) {
             text.append("  - ")
                     .append(row.getKey())
@@ -182,9 +204,24 @@ public final class LogDigest {
                     .append(row.getValue()[0])
                     .append(", lastSeq=")
                     .append(row.getValue()[1])
+                    .append(", tasksStarted=")
+                    .append(row.getValue()[2])
+                    .append(", tasksVerified=")
+                    .append(row.getValue()[3])
+                    .append(", tasksFailed=")
+                    .append(row.getValue()[4])
+                    .append('\n');
+            if (row.getValue()[2] == 0 && row.getValue()[3] == 0 && row.getValue()[4] == 0) {
+                inactive.add(row.getKey().toString());
+            }
+        }
+        if (!inactive.isEmpty()) {
+            text.append("- inactive companions (no task start or outcome): ")
+                    .append(String.join(", ", inactive))
                     .append('\n');
         }
         text.append("- verified task successes: ").append(successes).append("\n");
+        text.append("- partial task terminals: ").append(partials).append("\n");
         text.append("- failed task terminals: ").append(failures).append("\n");
         List<Map.Entry<String, int[]>> repeated = new ArrayList<>();
         for (Map.Entry<String, int[]> entry : blockers.entrySet()) {
@@ -217,7 +254,145 @@ public final class LogDigest {
                         .append('\n');
             }
         }
-        text.append("- unfinished activations: ").append(open).append("\n\n");
+        text.append("- unfinished activations: ").append(open).append("\n");
+        List<Map.Entry<String, int[]>> ranked = new ArrayList<>(incidents.entrySet());
+        ranked.sort((left, right) -> {
+            int bySeverity = Integer.compare(right.getValue()[3], left.getValue()[3]);
+            if (bySeverity != 0) return bySeverity;
+            int byCount = Integer.compare(right.getValue()[0], left.getValue()[0]);
+            return byCount != 0 ? byCount : Integer.compare(right.getValue()[2], left.getValue()[2]);
+        });
+        if (!ranked.isEmpty()) {
+            text.append("- top incidents:\n");
+            for (int i = 0; i < Math.min(5, ranked.size()); i++) {
+                var entry = ranked.get(i);
+                text.append("  - ")
+                        .append(entry.getValue()[0])
+                        .append("× [seq ")
+                        .append(entry.getValue()[1]);
+                if (entry.getValue()[2] != entry.getValue()[1]) {
+                    text.append("..").append(entry.getValue()[2]);
+                }
+                text.append("] ")
+                        .append(truncate(incidentText.getOrDefault(entry.getKey(), entry.getKey()), 120))
+                        .append('\n');
+            }
+        }
+        text.append('\n');
+    }
+
+    /** Stable grouping key for repeated blocker messages without depending on an agent-layer type. */
+    private static String blockerKey(String message) {
+        String text = message == null
+                ? ""
+                : message.toLowerCase(java.util.Locale.ROOT)
+                        .replaceAll("\\d+", "#")
+                        .replaceAll("\\s+", " ")
+                        .strip();
+        return text.length() <= 80 ? text : text.substring(0, 80);
+    }
+
+    private static String dispositionOf(LogRecord record) {
+        String disposition = record.data().getOrDefault("disposition", "");
+        if (disposition.isBlank()) disposition = record.data().getOrDefault("status", "");
+        if (disposition.isBlank()) {
+            disposition = record.level() == LogLevel.INFO ? "success" : "failed";
+        }
+        return disposition.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * Aggregates reported provider usage by purpose and companion. A logical request that emitted both usage and
+     * response records is charged once, preferring the response record because it also carries the measured latency;
+     * unknown usage stays outside the token sums instead of being treated as zero.
+     */
+    private static void appendModelUsage(StringBuilder text, List<LogRecord> ordered) {
+        Map<String, LogRecord> counted = new HashMap<>();
+        for (LogRecord record : ordered) {
+            String request = record.data().get("request");
+            String purpose = record.data().getOrDefault("purpose", "");
+            boolean usageEvent = LogEvents.LLM_USAGE.equals(record.event())
+                    || LogEvents.LLM_RESPONSE.equals(record.event())
+                    || LogEvents.PLANNER_ATTEMPT.equals(record.event());
+            if (!usageEvent || purpose.isBlank()) continue;
+            String key;
+            if (request != null && !request.isBlank()) {
+                key = record.boot() + "|" + record.owner() + "|" + record.companion() + "|req:" + request;
+            } else {
+                key = record.boot() + "|" + record.source() + "|seq:" + record.seq();
+            }
+            LogRecord previous = counted.get(key);
+            if (previous == null || score(record) > score(previous)) {
+                counted.put(key, record);
+            }
+        }
+        if (counted.isEmpty()) return;
+        Map<String, int[]> counts = new HashMap<>();
+        Map<String, long[]> sums = new HashMap<>();
+        for (LogRecord record : counted.values()) {
+            String purpose = record.data().getOrDefault("purpose", "unknown");
+            String companion =
+                    record.companion() == null ? "unknown" : record.companion().toString();
+            String key = purpose + "|" + companion;
+            int[] count = counts.computeIfAbsent(key, ignored -> new int[2]);
+            count[0]++;
+            boolean available = "true".equals(record.data().get("usageAvailable"));
+            if (available) count[1]++;
+            long[] sum = sums.computeIfAbsent(key, ignored -> new long[5]);
+            if (available) {
+                sum[0] += number(record.data().get("inputTokens"));
+                sum[1] += number(record.data().get("outputTokens"));
+                sum[2] += number(record.data().get("cacheReadTokens"));
+                sum[3] += number(record.data().get("cacheWriteTokens"));
+            }
+            if (record.durationMs() >= 0L) {
+                sum[4] += record.durationMs();
+            }
+        }
+        text.append("## Model usage\n");
+        List<String> keys = new ArrayList<>(counts.keySet());
+        keys.sort(String::compareTo);
+        for (String key : keys) {
+            int[] count = counts.get(key);
+            long[] sum = sums.get(key);
+            String[] parts = key.split("\\|", 2);
+            text.append("- ")
+                    .append(parts[0])
+                    .append(" / ")
+                    .append(parts[1])
+                    .append(": requests=")
+                    .append(count[0])
+                    .append(", knownUsage=")
+                    .append(count[1])
+                    .append(", inputTokens=")
+                    .append(sum[0])
+                    .append(", outputTokens=")
+                    .append(sum[1])
+                    .append(", cacheReadTokens=")
+                    .append(sum[2])
+                    .append(", cacheWriteTokens=")
+                    .append(sum[3])
+                    .append(", durationMs=")
+                    .append(sum[4])
+                    .append('\n');
+        }
+        text.append('\n');
+    }
+
+    private static int score(LogRecord record) {
+        int score = 0;
+        if ("true".equals(record.data().get("usageAvailable"))) score += 2;
+        if (record.durationMs() >= 0L) score += 1;
+        return score;
+    }
+
+    private static long number(String raw) {
+        if (raw == null || raw.isBlank()) return 0L;
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException ignored) {
+            return 0L;
+        }
     }
 
     private static String truncate(String text, int max) {

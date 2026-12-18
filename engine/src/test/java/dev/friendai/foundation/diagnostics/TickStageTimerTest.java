@@ -44,4 +44,28 @@ class TickStageTimerTest {
         assertTrue(stage.p95Nanos() >= 9_000_000L);
         assertEquals(1, timer.stageNames().size());
     }
+
+    @Test
+    void reportsP50P95AndFactsWithoutClaimingServerTickScope() {
+        long[] now = {0L};
+        TickStageTimer timer = new TickStageTimer(() -> now[0]);
+        long tickStart = now[0];
+        for (int i = 0; i < 100; i++) {
+            long start = timer.begin();
+            now[0] += (i + 1) * 1_000_000L;
+            timer.end("sessions", start);
+        }
+        timer.tick(tickStart);
+
+        TickStageTimer.Window window = timer.snapshot();
+        var sessions = window.stages().getFirst();
+        org.junit.jupiter.api.Assertions.assertTrue(sessions.p50Nanos() <= sessions.p95Nanos());
+        org.junit.jupiter.api.Assertions.assertTrue(sessions.p50Nanos() >= 45_000_000L);
+        var facts = timer.facts(window);
+        org.junit.jupiter.api.Assertions.assertEquals("100", facts.get("stage.sessions.count"));
+        org.junit.jupiter.api.Assertions.assertTrue(facts.containsKey("stage.sessions.p50Ms"));
+        org.junit.jupiter.api.Assertions.assertTrue(facts.containsKey("stage.sessions.p95Ms"));
+        org.junit.jupiter.api.Assertions.assertFalse(facts.containsKey("tps"));
+        org.junit.jupiter.api.Assertions.assertFalse(facts.containsKey("mspt"));
+    }
 }

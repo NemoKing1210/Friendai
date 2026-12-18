@@ -709,6 +709,7 @@ public final class FreeTimeDriver {
                     owner, companion.getUUID(), brains.logSession(companion), plan, "start", reason, 0L, ""));
         } else if (!previous.reason().equals(reason)) {
             long elapsed = Math.max(0L, nowMillis - previous.sinceMillis());
+            companion.executionCoordinator().loopMetrics().waitCompleted(elapsed);
             brains.logFreeTime(FreeTimeLogEvents.wait(
                     owner,
                     companion.getUUID(),
@@ -732,6 +733,8 @@ public final class FreeTimeDriver {
         if (body == null) return;
         WaitState previous = waitStates.remove(new BodyKey(owner, body));
         if (previous == null) return;
+        long elapsed = Math.max(0L, nowMillis - previous.sinceMillis());
+        companion.executionCoordinator().loopMetrics().waitCompleted(elapsed);
         long plan = state.shift() == null ? 0L : state.shift().planId();
         brains.logFreeTime(FreeTimeLogEvents.wait(
                 owner,
@@ -740,7 +743,7 @@ public final class FreeTimeDriver {
                 plan,
                 "released",
                 previous.reason(),
-                Math.max(0L, nowMillis - previous.sinceMillis()),
+                elapsed,
                 release == null ? "" : release));
     }
 

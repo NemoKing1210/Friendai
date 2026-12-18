@@ -2,6 +2,7 @@ package dev.friendai.client.ui;
 
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.foundation.diagnostics.LogKind;
+import dev.friendai.presentation.companion.LogViewFilter;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -12,6 +13,7 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
@@ -37,6 +39,19 @@ final class LogTab extends StatefulMenuTab {
     private FlatButton pauseButton;
     private int chipTop;
     private int chipWidth;
+    private EditBox search;
+    private FlatButton severityButton;
+    private FlatButton bodyButton;
+    private FlatButton eventButton;
+    private String severityFilter = "";
+    private String bodyFilter = "";
+    private String eventFilter = "";
+    private int bodyIndex = -1;
+    private int eventIndex = -1;
+    private int filterTop;
+    private int detailTop;
+    private long pendingJumpId = -1L;
+    private static final int DETAIL_HEIGHT = 26;
 
     private record Chip(LogKind kind, int x, int y, int w) {}
 
@@ -131,8 +146,45 @@ final class LogTab extends StatefulMenuTab {
         chipWidth = Math.max(80, x - left - GAP);
         int chipsHeight = layoutChips(font, left, chipTop, chipWidth);
         host.add(new HitArea(left, chipTop, chipWidth, chipsHeight, this::clickChip));
-        int areaTop = chipTop + chipsHeight + GAP + 2;
-        host.add(new SelectArea(left, areaTop, width, top + height - areaTop, new SelectArea.Handler() {
+        filterTop = chipTop + chipsHeight + GAP;
+        int searchWidth = Math.min(150, Math.max(60, width / 4));
+        search = host.add(new EditBox(
+                font, left, filterTop, searchWidth, CHIP_HEIGHT, Component.translatable("friendai.menu.log.search")));
+        search.setMaxLength(128);
+        search.setResponder(ignored -> {
+            rowsKey = "";
+            anchor = null;
+            caret = null;
+        });
+        int buttonWidth = Math.max(50, (width - searchWidth - 3 * GAP) / 3);
+        severityButton = host.add(new FlatButton(
+                left + searchWidth + GAP,
+                filterTop,
+                buttonWidth,
+                CHIP_HEIGHT,
+                Component.translatable("friendai.menu.log.severity", Component.translatable("friendai.menu.log.all")),
+                Ui.DIM,
+                this::cycleSeverity));
+        bodyButton = host.add(new FlatButton(
+                left + searchWidth + GAP * 2 + buttonWidth,
+                filterTop,
+                buttonWidth,
+                CHIP_HEIGHT,
+                Component.translatable("friendai.menu.log.body", Component.translatable("friendai.menu.log.all")),
+                Ui.DIM,
+                this::cycleBody));
+        eventButton = host.add(new FlatButton(
+                left + searchWidth + GAP * 3 + buttonWidth * 2,
+                filterTop,
+                buttonWidth,
+                CHIP_HEIGHT,
+                Component.translatable("friendai.menu.log.event", Component.translatable("friendai.menu.log.all")),
+                Ui.DIM,
+                this::cycleEvent));
+        detailTop = top + height - DETAIL_HEIGHT;
+        host.add(new HitArea(left, detailTop, width, DETAIL_HEIGHT, (clickX, clickY) -> clickDetail()));
+        int areaTop = filterTop + CHIP_HEIGHT + GAP + 2;
+        host.add(new SelectArea(left, areaTop, width, detailTop - GAP - areaTop, new SelectArea.Handler() {
             @Override
             public void press(double x, double y, boolean doubleClick) {
                 LogTab.this.press(x, y, doubleClick);
@@ -258,18 +310,109 @@ final class LogTab extends StatefulMenuTab {
         return out.toString();
     }
 
+    private LogViewFilter filter() {
+        return new LogViewFilter(
+                enabled,
+                bodyFilter,
+                severityFilter,
+                eventFilter,
+                search == null ? "" : search.getValue(),
+                0L,
+                Long.MAX_VALUE);
+    }
+
     private List<LogEntry> visibleEntries() {
         if (paused) return frozen;
-        return state.log().view(enabled);
+        return state.log().view(filter());
     }
 
     private void togglePause() {
         paused = !paused;
-        frozen = paused ? List.copyOf(state.log().view(enabled)) : List.of();
+        frozen = paused ? List.copyOf(state.log().view(filter())) : List.of();
         if (pauseButton != null) {
             pauseButton.setMessage(
                     Component.translatable(paused ? "friendai.menu.log.resume" : "friendai.menu.log.pause"));
         }
+    }
+
+    private void cycleSeverity() {
+        severityFilter = switch (severityFilter) {
+            case "" -> "ERROR";
+            case "ERROR" -> "WARN";
+            case "WARN" -> "INFO";
+            case "INFO" -> "DEBUG";
+            default -> "";
+        };
+        rowsKey = "";
+        anchor = null;
+        caret = null;
+        updateFilterLabels();
+    }
+
+    private void cycleBody() {
+        List<String> bodies = state.log().companions(enabled);
+        if (bodies.isEmpty()) {
+            bodyFilter = "";
+            bodyIndex = -1;
+        } else {
+            bodyIndex = (bodyIndex + 1) % (bodies.size() + 1);
+            bodyFilter = bodyIndex >= bodies.size() ? "" : bodies.get(bodyIndex);
+        }
+        rowsKey = "";
+        anchor = null;
+        caret = null;
+        updateFilterLabels();
+    }
+
+    private void cycleEvent() {
+        List<String> events = state.log().events(enabled);
+        if (events.isEmpty()) {
+            eventFilter = "";
+            eventIndex = -1;
+        } else {
+            eventIndex = (eventIndex + 1) % (events.size() + 1);
+            eventFilter = eventIndex >= events.size() ? "" : events.get(eventIndex);
+        }
+        rowsKey = "";
+        anchor = null;
+        caret = null;
+        updateFilterLabels();
+    }
+
+    private void updateFilterLabels() {
+        if (severityButton != null) {
+            severityButton.setMessage(Component.translatable(
+                    "friendai.menu.log.severity",
+                    severityFilter.isEmpty()
+                            ? Component.translatable("friendai.menu.log.all")
+                            : Component.literal(severityFilter)));
+        }
+        if (bodyButton != null) {
+            Component shown = bodyFilter.isEmpty()
+                    ? Component.translatable("friendai.menu.log.all")
+                    : Component.literal(bodyFilter.length() > 8 ? bodyFilter.substring(0, 8) : bodyFilter);
+            bodyButton.setMessage(Component.translatable("friendai.menu.log.body", shown));
+        }
+        if (eventButton != null) {
+            Component shown = eventFilter.isEmpty()
+                    ? Component.translatable("friendai.menu.log.all")
+                    : Component.literal(eventFilter.length() > 14 ? eventFilter.substring(0, 14) : eventFilter);
+            eventButton.setMessage(Component.translatable("friendai.menu.log.event", shown));
+        }
+    }
+
+    private LogEntry selectedEntry() {
+        if (anchor == null) return null;
+        for (LogEntry entry : visibleEntries()) {
+            if (entry.id() == anchor.id()) return entry;
+        }
+        return null;
+    }
+
+    private void clickDetail() {
+        LogEntry selected = selectedEntry();
+        if (selected == null || selected.causeSeq() <= 0L) return;
+        state.log().parentOf(selected).ifPresent(parent -> pendingJumpId = parent.id());
     }
 
     /** Copies the selection, or the whole visible log when nothing is selected. */
@@ -281,8 +424,22 @@ final class LogTab extends StatefulMenuTab {
         }
         List<String> lines = new ArrayList<>();
         for (LogEntry e : visibleEntries()) {
-            lines.add("[" + TIME.format(Instant.ofEpochMilli(e.timeMillis())) + "] " + kindName(e.kind()) + ": "
-                    + e.text());
+            StringBuilder line = new StringBuilder();
+            line.append('[')
+                    .append(TIME.format(Instant.ofEpochMilli(e.timeMillis())))
+                    .append("] ")
+                    .append(kindName(e.kind()));
+            if (!e.severity().isEmpty()) line.append(' ').append(e.severity());
+            if (!e.event().isEmpty()) line.append(' ').append(e.event());
+            line.append(": ").append(e.text());
+            if (!e.companion().isEmpty()) {
+                line.append(" | body=")
+                        .append(e.companion().length() > 8 ? e.companion().substring(0, 8) : e.companion());
+            }
+            if (e.plan() > 0L) line.append(" plan=").append(e.plan());
+            if (e.task() > 0L) line.append(" task=").append(e.task());
+            if (e.causeSeq() > 0L) line.append(" parent=").append(e.causeSeq());
+            lines.add(line.toString());
         }
         Minecraft.getInstance().keyboardHandler.setClipboard(String.join("\n", lines));
     }
@@ -365,14 +522,16 @@ final class LogTab extends StatefulMenuTab {
             GuiGraphicsExtractor g, Font font, int left, int top, int width, int height, int mouseX, int mouseY) {
         int headerHeight = layoutChips(font, left, chipTop, chipWidth > 0 ? chipWidth : width);
         drawChips(g, font, mouseX, mouseY);
-        int listTop = chipTop + headerHeight + GAP + 2;
-        int listHeight = top + height - listTop;
+        updateFilterLabels();
+        int listTop = filterTop + CHIP_HEIGHT + GAP + 2;
+        int listHeight = top + height - listTop - DETAIL_HEIGHT - GAP;
         Ui.well(g, left, listTop, width, listHeight);
         List<LogEntry> entries = visibleEntries();
         if (entries.isEmpty()) {
             rows = List.of();
             rowsKey = "";
             Ui.text(g, font, Component.translatable("friendai.menu.log.empty"), left + 8, listTop + 8, Ui.ON_WELL_DIM);
+            drawDetail(g, font, left, width);
             return;
         }
         rebuildRows(font, entries, width - 8);
@@ -409,6 +568,17 @@ final class LogTab extends StatefulMenuTab {
         }
         int firstSelected = from == null ? -1 : rowIndex(from.id());
         int lastSelected = to == null ? -1 : rowIndex(to.id());
+        if (pendingJumpId >= 0L) {
+            int jump = 0;
+            for (Row row : rows) {
+                if (row.entry().id() == pendingJumpId) {
+                    view.scrollTo(jump);
+                    break;
+                }
+                jump += row.height();
+            }
+            pendingJumpId = -1L;
+        }
         view.begin(g, left + 1, listTop + 1, width - 2, listHeight - 2, total + 4);
         int y = view.top() + 2;
         int index = 0;
@@ -449,6 +619,44 @@ final class LogTab extends StatefulMenuTab {
             index++;
         }
         view.end(g);
+        drawDetail(g, font, left, width);
+    }
+
+    private void drawDetail(GuiGraphicsExtractor g, Font font, int left, int width) {
+        Ui.well(g, left, detailTop, width, DETAIL_HEIGHT);
+        LogEntry selected = selectedEntry();
+        if (selected == null) {
+            Ui.text(
+                    g,
+                    font,
+                    Component.translatable("friendai.menu.log.detail"),
+                    left + 8,
+                    detailTop + 8,
+                    Ui.ON_WELL_DIM);
+            return;
+        }
+        Component none = Component.translatable("friendai.menu.log.none");
+        Component head = Component.translatable(
+                "friendai.menu.log.detail_head",
+                selected.event().isEmpty() ? none : Component.literal(selected.event()),
+                selected.severity().isEmpty() ? none : Component.literal(selected.severity()),
+                selected.companion().isEmpty()
+                        ? none
+                        : Component.literal(
+                                selected.companion().length() > 8
+                                        ? selected.companion().substring(0, 8)
+                                        : selected.companion()),
+                selected.plan() > 0L ? Long.toString(selected.plan()) : "-",
+                selected.task() > 0L ? Long.toString(selected.task()) : "-");
+        Ui.text(g, font, head.getString(), left + 8, detailTop + 3, Ui.ON_WELL);
+        if (selected.causeSeq() <= 0L) {
+            return;
+        }
+        boolean available = state.log().parentOf(selected).isPresent();
+        Component parent = Component.translatable(
+                available ? "friendai.menu.log.parent" : "friendai.menu.log.parent_missing",
+                Long.toString(selected.causeSeq()));
+        Ui.text(g, font, parent, left + 8, detailTop + 14, available ? Ui.ACCENT : Ui.ON_WELL_DIM);
     }
 
     private void clickChip(double x, double y) {

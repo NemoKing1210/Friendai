@@ -422,4 +422,42 @@ class StructuredLogObserverTest {
         assertFalse(digest.contains(ReplyGuard.SILENT), digest);
         assertTrue(digest.contains("reply suppressed: sentinel"), digest);
     }
+
+    @Test
+    void requestRecordsCarryPurposeProviderModelAndRequestIdentity() {
+        Recall sink = new Recall();
+        DebugLogObserver observer =
+                new DebugLogObserver(OWNER, COMPANION, "s1", pipeline(sink, LogLevel.DEBUG), "trace-1");
+        observer.onTurnStart(1);
+        observer.onRequestContext("recovery", "anthropic", "claude", 42L);
+        observer.onRequest("system", List.of(), List.of());
+        observer.onRequestAttempt(42L, new RequestAttempt(1, RequestAttempt.FINISH, 200, "", 15L, 0L, 100L));
+        observer.onUsage(new Usage(120, 30, 10, 5));
+        observer.onResponse(new LlmResponse("ok", List.of(), StopReason.END, new Usage(120, 30, 10, 5)));
+        observer.onRequestDiscarded(42L, "stale_generation");
+
+        for (String event : List.of(
+                LogEvents.LLM_REQUEST,
+                LogEvents.LLM_ATTEMPT,
+                LogEvents.LLM_USAGE,
+                LogEvents.LLM_RESPONSE,
+                LogEvents.LLM_DISCARDED)) {
+            LogRecord record = sink.records.stream()
+                    .filter(r -> r.event().equals(event))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals("42", record.data().get("request"), event);
+            assertEquals("recovery", record.data().get("purpose"), event);
+            assertEquals("anthropic", record.data().get("provider"), event);
+            assertEquals("claude", record.data().get("model"), event);
+        }
+        LogRecord usage = sink.records.stream()
+                .filter(r -> r.event().equals(LogEvents.LLM_USAGE))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("120", usage.data().get("inputTokens"));
+        assertEquals("30", usage.data().get("outputTokens"));
+        assertEquals("10", usage.data().get("cacheReadTokens"));
+        assertEquals("5", usage.data().get("cacheWriteTokens"));
+    }
 }

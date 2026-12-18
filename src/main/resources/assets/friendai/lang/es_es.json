@@ -1277,5 +1277,16 @@
   "friendai.command.summon_unavailable": "Tu compañero no está cargado ahora mismo. Espera a que vuelva su cuerpo en lugar de crear un duplicado.",
   "friendai.team.assignment_completed": "%s, esa tarea ya está terminada.",
   "friendai.team.assignment_failed": "%s, esa tarea no salió bien.",
-  "friendai.team.assignment_cancelled": "%s, esa tarea se detuvo antes de que pudiera empezar."
+  "friendai.team.assignment_cancelled": "%s, esa tarea se detuvo antes de que pudiera empezar.",
+  "friendai.menu.log.search": "Buscar en el registro",
+  "friendai.menu.log.severity": "Severidad: %s",
+  "friendai.menu.log.body": "Cuerpo: %s",
+  "friendai.menu.log.event": "Evento: %s",
+  "friendai.menu.log.all": "todos",
+  "friendai.menu.log.none": "ninguno",
+  "friendai.menu.log.detail": "Selecciona una entrada para ver su evento, cuerpo, plan, tarea y origen.",
+  "friendai.menu.log.detail_head": "evento: %s | severidad: %s | cuerpo: %s | plan: %s | tarea: %s",
+  "friendai.menu.log.parent": "origen #%s (haz clic para ir)",
+  "friendai.menu.log.parent_missing": "origen #%s no está en la vista",
+  "friendai.team.handed_off": "Entregado al coordinador del equipo, que asignará el trabajo."
 }

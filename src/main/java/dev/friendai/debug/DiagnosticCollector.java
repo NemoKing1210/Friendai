@@ -282,6 +282,7 @@ public final class DiagnosticCollector {
             fingerprintFacts.put("provider", String.valueOf(profile.provider));
             fingerprintFacts.put("model", String.valueOf(profile.model));
         }
+        fingerprintFacts.putAll(DiagnosticRuntimeFacts.effectiveSettings(config));
         fingerprintFacts.put("rosterCount", Integer.toString(ownerView.counted()));
         fingerprintFacts.put(
                 "configHash",

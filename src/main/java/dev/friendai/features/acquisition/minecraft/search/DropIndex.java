@@ -63,6 +63,11 @@ public final class DropIndex implements SourceBook {
     /** A datapack reload replaces the manager, so the cached index follows the key. */
     private static final Map<RecipeManager, DropIndex> CACHE = new WeakHashMap<>();
 
+    /** Cold builds in progress; each server tick spends a bounded slice on the owning server thread. */
+    private static final Map<RecipeManager, Builder> PRIMING = new WeakHashMap<>();
+
+    private static final long PRIME_SLICE_NANOS = 4_000_000L;
+
     private static final Set<MobCategory> MOB_CATEGORIES =
             EnumSet.of(MobCategory.CREATURE, MobCategory.MONSTER, MobCategory.WATER_CREATURE);
     private static final Map<ToolNeed, String> TOOL_ITEMS = toolItems();
@@ -106,9 +111,42 @@ public final class DropIndex implements SourceBook {
         if (cached != null) {
             return cached;
         }
-        DropIndex built = build(level);
+        Builder pending = PRIMING.remove(manager);
+        DropIndex built = pending == null ? new Builder(level).finish() : pending.finishFully();
         CACHE.put(manager, built);
         return built;
+    }
+
+    /**
+     * Advances a cold index build within {@code budgetNanos} on the server thread. Idle startup ticks call this so
+     * the first order finds a finished cache instead of paying the whole loot-table probe in one tick; a cache that
+     * is already built costs nothing, and a datapack reload starts a fresh builder for its new recipe manager.
+     */
+    public static synchronized boolean prime(ServerLevel level, long budgetNanos) {
+        RecipeManager manager = level.recipeAccess();
+        if (CACHE.containsKey(manager)) return true;
+        Builder builder = PRIMING.get(manager);
+        if (builder == null) {
+            builder = new Builder(level);
+            PRIMING.put(manager, builder);
+        }
+        boolean done = builder.step(Math.max(0L, Math.min(budgetNanos, PRIME_SLICE_NANOS)));
+        if (done) {
+            CACHE.put(manager, builder.finish());
+            PRIMING.remove(manager);
+        }
+        return done;
+    }
+
+    /** True when the current data snapshot's index is complete; false while a bounded cold build is still running. */
+    public static synchronized boolean isReady(ServerLevel level) {
+        return CACHE.containsKey(level.recipeAccess());
+    }
+
+    /** Number of probes still pending in a cold build, or zero when ready or not started. */
+    public static synchronized int pendingProbes(ServerLevel level) {
+        Builder builder = PRIMING.get(level.recipeAccess());
+        return builder == null ? 0 : builder.remaining();
     }
 
     @Override
@@ -174,24 +212,57 @@ public final class DropIndex implements SourceBook {
         return ToolNeed.HAND;
     }
 
-    private static DropIndex build(ServerLevel level) {
-        long started = System.nanoTime();
-        Map<String, List<Source>> sources = new LinkedHashMap<>();
-        // The same probes kept in the other direction, so a step's own products are named without a second pass.
-        Map<String, List<String>> blockDrops = new LinkedHashMap<>();
-        Map<String, List<String>> mobDrops = new LinkedHashMap<>();
-        BlockPos probe = new BlockPos(PROBE_X, level.getMinY(), PROBE_Z);
-        int blocks = 0;
-        for (Block block : BuiltInRegistries.BLOCK) {
-            BlockState state = block.defaultBlockState();
-            if (state.isAir() || state.liquid() || state.getDestroySpeed(level, probe) < 0) {
-                continue;
+    /** One bounded-probe builder over one recipe manager snapshot; every world read stays on the server thread. */
+    private static final class Builder {
+        private final ServerLevel level;
+        private final java.util.Iterator<Block> blockIterator = BuiltInRegistries.BLOCK.iterator();
+        private final java.util.Iterator<EntityType<?>> entityIterator = BuiltInRegistries.ENTITY_TYPE.iterator();
+        private final Map<String, List<Source>> sources = new LinkedHashMap<>();
+        private final Map<String, List<String>> blockDrops = new LinkedHashMap<>();
+        private final Map<String, List<String>> mobDrops = new LinkedHashMap<>();
+        private final BlockPos probe;
+        private final FakePlayer player;
+        private final long started = System.nanoTime();
+        private boolean blocksDone;
+        private int blocks;
+        private int mobs;
+
+        Builder(ServerLevel level) {
+            this.level = level;
+            this.probe = new BlockPos(PROBE_X, level.getMinY(), PROBE_Z);
+            this.player = fakePlayer(level);
+        }
+
+        int remaining() {
+            return (blockIterator.hasNext() ? 64 : 0) + (entityIterator.hasNext() ? 64 : 0);
+        }
+
+        /** Spends the slice probing blocks and then mobs; returns true when the whole index is ready. */
+        boolean step(long budgetNanos) {
+            long deadline = System.nanoTime() + Math.max(0L, budgetNanos);
+            while (blockIterator.hasNext()) {
+                if (System.nanoTime() >= deadline) return false;
+                probeBlockRecord(blockIterator.next());
             }
+            blocksDone = true;
+            while (entityIterator.hasNext()) {
+                if (System.nanoTime() >= deadline) return false;
+                probeMobRecord(entityIterator.next());
+            }
+            return true;
+        }
+
+        DropIndex finishFully() {
+            while (step(Long.MAX_VALUE / 4)) {}
+            return finish();
+        }
+
+        private void probeBlockRecord(Block block) {
+            BlockState state = block.defaultBlockState();
+            if (state.isAir() || state.liquid() || state.getDestroySpeed(level, probe) < 0) return;
             String blockId = BuiltInRegistries.BLOCK.getKey(block).toString();
             Map<String, Drop> drops = probeBlock(level, probe, state);
-            if (drops.isEmpty()) {
-                continue;
-            }
+            if (drops.isEmpty()) return;
             List<String> items = new ArrayList<>(drops.size());
             boolean surface = isSurface(state);
             for (Map.Entry<String, Drop> entry : drops.entrySet()) {
@@ -207,18 +278,12 @@ public final class DropIndex implements SourceBook {
             blocks++;
         }
 
-        FakePlayer player = fakePlayer(level);
-        int mobs = 0;
-        for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
+        private void probeMobRecord(EntityType<?> type) {
             Optional<net.minecraft.resources.ResourceKey<LootTable>> tableKey = type.getDefaultLootTable();
-            if (tableKey.isEmpty() || !MOB_CATEGORIES.contains(type.getCategory())) {
-                continue;
-            }
+            if (tableKey.isEmpty() || !MOB_CATEGORIES.contains(type.getCategory())) return;
             String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
             Map<String, Double> loot = probeMob(level, type, tableKey.get(), player);
-            if (loot.isEmpty()) {
-                continue;
-            }
+            if (loot.isEmpty()) return;
             List<String> items = new ArrayList<>(loot.size());
             for (Map.Entry<String, Double> entry : loot.entrySet()) {
                 sources.computeIfAbsent(entry.getKey(), key -> new ArrayList<>())
@@ -229,25 +294,25 @@ public final class DropIndex implements SourceBook {
             mobs++;
         }
 
-        for (Map.Entry<String, String> crop : CROPS.entrySet()) {
-            sources.computeIfAbsent(crop.getValue(), key -> new ArrayList<>())
-                    .add(new Source.Harvest(crop.getKey(), 1.0));
+        DropIndex finish() {
+            for (Map.Entry<String, String> crop : CROPS.entrySet()) {
+                sources.computeIfAbsent(crop.getValue(), key -> new ArrayList<>())
+                        .add(new Source.Harvest(crop.getKey(), 1.0));
+            }
+            for (net.minecraft.world.item.DyeColor color : net.minecraft.world.item.DyeColor.values()) {
+                sources.computeIfAbsent("minecraft:" + color.getName() + "_wool", key -> new ArrayList<>())
+                        .add(new Source.Shear("minecraft:sheep", 1.0, color.getName()));
+            }
+            sources.computeIfAbsent("minecraft:milk_bucket", key -> new ArrayList<>())
+                    .add(new Source.Milk("minecraft:cow"));
+            sources.computeIfAbsent("minecraft:milk_bucket", key -> new ArrayList<>())
+                    .add(new Source.Milk("minecraft:goat"));
+            Map<String, List<Source>> frozen = new LinkedHashMap<>();
+            sources.forEach((item, list) -> frozen.put(item, List.copyOf(list)));
+            long millis = (System.nanoTime() - started) / 1_000_000L;
+            LOGGER.info("Indexed drops for {} blocks and {} mobs in {} ms", blocks, mobs, millis);
+            return new DropIndex(Map.copyOf(frozen), Map.copyOf(blockDrops), Map.copyOf(mobDrops));
         }
-        // A sheep gives the wool of the colour it wears, so every colour is its own shear source.
-        for (net.minecraft.world.item.DyeColor color : net.minecraft.world.item.DyeColor.values()) {
-            sources.computeIfAbsent("minecraft:" + color.getName() + "_wool", key -> new ArrayList<>())
-                    .add(new Source.Shear("minecraft:sheep", 1.0, color.getName()));
-        }
-        sources.computeIfAbsent("minecraft:milk_bucket", key -> new ArrayList<>())
-                .add(new Source.Milk("minecraft:cow"));
-        sources.computeIfAbsent("minecraft:milk_bucket", key -> new ArrayList<>())
-                .add(new Source.Milk("minecraft:goat"));
-
-        Map<String, List<Source>> frozen = new LinkedHashMap<>();
-        sources.forEach((item, list) -> frozen.put(item, List.copyOf(list)));
-        long millis = (System.nanoTime() - started) / 1_000_000L;
-        LOGGER.info("Indexed drops for {} blocks and {} mobs in {} ms", blocks, mobs, millis);
-        return new DropIndex(Map.copyOf(frozen), Map.copyOf(blockDrops), Map.copyOf(mobDrops));
     }
 
     private static Map<String, Drop> probeBlock(ServerLevel level, BlockPos pos, BlockState state) {

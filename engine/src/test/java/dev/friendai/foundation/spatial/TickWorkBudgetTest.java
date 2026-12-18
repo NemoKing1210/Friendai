@@ -80,4 +80,18 @@ class TickWorkBudgetTest {
         assertEquals(60_000, budget.open(10, 60_000));
         assertTrue(budget.remaining() > 0);
     }
+
+    @Test
+    void attributesRepeatedDeferralsToTheRepeatedCaller() {
+        TickWorkBudget budget = new TickWorkBudget();
+        budget.open(10, 5_000, "first");
+        budget.spent(9_000);
+        budget.open(10, 5_000, "second");
+        budget.open(10, 5_000, "second");
+        var snapshot = budget.snapshot();
+        assertEquals("second", snapshot.mostDeferredActor());
+        assertEquals(2, snapshot.mostDeferredCount());
+        budget.reset();
+        assertEquals("", budget.snapshot().mostDeferredActor());
+    }
 }

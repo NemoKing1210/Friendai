@@ -63,6 +63,52 @@ public final class Crops {
         return Optional.empty();
     }
 
+    /**
+     * Resolves a player or model word for a crop ("wheat", "minecraft:carrots") to the seed item that plants it,
+     * using the same registry-backed crop facts the planner uses. Empty for an unknown or non-plantable word.
+     */
+    public static java.util.Optional<Item> resolveSeed(String text, net.minecraft.server.level.ServerLevel level) {
+        if (text == null || text.isBlank()) return java.util.Optional.empty();
+        String stripped = text.strip();
+        net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.tryParse(stripped);
+        if (id == null) return java.util.Optional.empty();
+        String key = id.toString();
+        Item direct = net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id)
+                ? net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id)
+                : null;
+        if (direct != null && isPlantableSeed(direct)) return java.util.Optional.of(direct);
+        String seedId = switch (key) {
+            case "minecraft:wheat" -> "minecraft:wheat_seeds";
+            case "minecraft:beetroot" -> "minecraft:beetroot_seeds";
+            case "minecraft:carrots", "minecraft:carrot" -> "minecraft:carrot";
+            case "minecraft:potatoes", "minecraft:potato" -> "minecraft:potato";
+            case "minecraft:nether_wart" -> "minecraft:nether_wart";
+            default -> null;
+        };
+        if (seedId != null) {
+            Item resolved = item(seedId);
+            if (isPlantableSeed(resolved)) return java.util.Optional.of(resolved);
+        }
+        var book = CropIndex.of(level);
+        var info = book.byCrop(key)
+                .or(() -> book.bySeed(key))
+                .or(() -> book.plantable().stream()
+                        .filter(row -> row.produce().equals(key))
+                        .findFirst());
+        if (info.isPresent()) {
+            Item resolved = item(info.get().seed());
+            if (isPlantableSeed(resolved)) return java.util.Optional.of(resolved);
+        }
+        return java.util.Optional.empty();
+    }
+
+    private static Item item(String id) {
+        net.minecraft.resources.Identifier parsed = net.minecraft.resources.Identifier.tryParse(id);
+        return parsed != null && net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(parsed)
+                ? net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(parsed)
+                : Items.AIR;
+    }
+
     /** Whether the item can be planted on farmland. */
     public static boolean isPlantableSeed(Item item) {
         if (item == Items.WHEAT_SEEDS

@@ -94,7 +94,18 @@ public final class PlannerAdapter {
         facts.put("profile", selectedProfile);
         facts.put("model", selectedModel);
         facts.put("attempt", Integer.toString(event.attempt()));
+        facts.put("purpose", "planner");
         facts.put("disposition", disposition);
+        if (event.durationMs() >= 0L) facts.put("durationMs", Long.toString(event.durationMs()));
+        if (event.usage() != null) {
+            facts.put("usageAvailable", "true");
+            facts.put("inputTokens", Integer.toString(event.usage().inputTokens()));
+            facts.put("outputTokens", Integer.toString(event.usage().outputTokens()));
+            facts.put("cacheReadTokens", Integer.toString(event.usage().cacheReadTokens()));
+            facts.put("cacheWriteTokens", Integer.toString(event.usage().cacheWriteTokens()));
+        } else {
+            facts.put("usageAvailable", "false");
+        }
         if (failure != null) {
             facts.put("failure", failure.code().name());
             if (!failure.detail().isBlank()) facts.put("detail", failure.detail());
@@ -125,7 +136,7 @@ public final class PlannerAdapter {
                         0L,
                         "",
                         0L,
-                        -1L,
+                        event.durationMs(),
                         message,
                         data,
                         null));

@@ -32,11 +32,36 @@ public final class DebugLog {
     }
 
     public synchronized LogEntry add(LogKind kind, String text) {
+        return add(kind, text, "", "", "", 0L, 0L, 0L, 0L);
+    }
+
+    /** Adds one row with its bounded forensic metadata; callers without metadata use the text-only overload. */
+    public synchronized LogEntry add(
+            LogKind kind,
+            String text,
+            String event,
+            String severity,
+            String companion,
+            long sourceSeq,
+            long causeSeq,
+            long plan,
+            long task) {
         String clean = redactor.apply(text == null ? "" : text);
         if (clean.length() > maxTextChars) {
             clean = clean.substring(0, maxTextChars) + "…";
         }
-        LogEntry entry = new LogEntry(nextId++, clock.getAsLong(), kind, clean);
+        LogEntry entry = new LogEntry(
+                nextId++,
+                clock.getAsLong(),
+                kind,
+                clean,
+                bound(event, 120),
+                bound(severity, 16),
+                bound(companion, 64),
+                Math.max(0L, sourceSeq),
+                Math.max(0L, causeSeq),
+                Math.max(0L, plan),
+                Math.max(0L, task));
         entries.addLast(entry);
         while (entries.size() > capacity) {
             entries.removeFirst();
@@ -51,7 +76,21 @@ public final class DebugLog {
      * here, so the two cannot be confused in the menu.
      */
     public synchronized LogEntry add(LogRecord record) {
-        return add(record.kind() == null ? LogKind.TASK : record.kind(), projection(record));
+        return add(
+                record.kind() == null ? LogKind.TASK : record.kind(),
+                projection(record),
+                record.event(),
+                record.level() == null ? "" : record.level().name(),
+                record.companion() == null ? "" : record.companion().toString(),
+                record.seq(),
+                record.cause(),
+                record.plan(),
+                record.task());
+    }
+
+    private static String bound(String value, int max) {
+        if (value == null) return "";
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     static String projection(LogRecord record) {

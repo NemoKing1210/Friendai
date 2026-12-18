@@ -122,9 +122,7 @@ public final class HandoffReceiveTask implements Task {
         }
         String receipt = "handoff:" + run.drops().getFirst();
         int day = (int) (c.level().getGameTime() / 24_000L);
-        dev.friendai.server.runtime.ServerRuntimeRegistry.find(c.level().getServer())
-                .ifPresent(runtime -> runtime.socialDirector()
-                        .creditTeammateDeed(run.toOwner(), source, target, receipt, "received a handoff", 2, day));
+        c.creditTeammateDeed(source, target, receipt, "received a handoff", 2, day);
     }
 
     private void notify(TaskContext c, int received) {

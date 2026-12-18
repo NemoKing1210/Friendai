@@ -168,6 +168,12 @@ public final class CompanionSnapshotProtocolCodec {
             if (entry == null || entry.kind() == null)
                 throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
             text(entry.text(), 4_000);
+            text(entry.event(), 120);
+            text(entry.severity(), 16);
+            text(entry.companion(), 64);
+            if (entry.sourceSeq() < 0L || entry.causeSeq() < 0L || entry.plan() < 0L || entry.task() < 0L) {
+                throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+            }
         }
         text(snapshot.perception(), MAX_STRING_BYTES);
         for (String name : snapshot.toolNames()) text(name, 512);

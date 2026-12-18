@@ -1277,5 +1277,16 @@
   "friendai.command.summon_unavailable": "你的伙伴当前未加载。请等待其身体返回，而不是创建一个重复的伙伴。",
   "friendai.team.assignment_completed": "%s，那个任务已经完成了。",
   "friendai.team.assignment_failed": "%s，那个任务没做成。",
-  "friendai.team.assignment_cancelled": "%s，那个任务在我开始前就被停止了。"
+  "friendai.team.assignment_cancelled": "%s，那个任务在我开始前就被停止了。",
+  "friendai.menu.log.search": "搜索日志",
+  "friendai.menu.log.severity": "级别：%s",
+  "friendai.menu.log.body": "伙伴：%s",
+  "friendai.menu.log.event": "事件：%s",
+  "friendai.menu.log.all": "全部",
+  "friendai.menu.log.none": "无",
+  "friendai.menu.log.detail": "选择一条日志以查看事件、伙伴、计划、任务和来源。",
+  "friendai.menu.log.detail_head": "事件：%s | 级别：%s | 伙伴：%s | 计划：%s | 任务：%s",
+  "friendai.menu.log.parent": "来源 #%s（点击跳转）",
+  "friendai.menu.log.parent_missing": "来源 #%s 不在当前视图中",
+  "friendai.team.handed_off": "已交给队伍协调者，由其分配工作。"
 }

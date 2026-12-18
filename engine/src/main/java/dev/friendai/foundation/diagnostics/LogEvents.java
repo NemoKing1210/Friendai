@@ -53,6 +53,12 @@ public final class LogEvents {
     public static final String SHIFT_END = "shift.end";
     public static final String SHIFT_REPORT = "shift.report";
     public static final String SHIFT_WAIT = "shift.wait";
+    public static final String EFFECTIVENESS_WINDOW = "effectiveness.window";
+    public static final String TEAM_OBJECTIVE = "team.objective";
+    public static final String TEAM_ASSIGNMENT = "team.assignment";
+    public static final String TEAM_DEPENDENCY = "team.dependency";
+    public static final String TEAM_HANDOFF = "team.handoff";
+    public static final String TEAM_OUTCOME = "team.outcome";
     public static final String TEAM_REPORT = "team.report";
     public static final String CONFIG_LOAD = "config.load";
     public static final String CONFIG_SAVE = "config.save";
@@ -63,16 +69,20 @@ public final class LogEvents {
     public static final String SERVER_WARN = "server.warn";
     public static final String SERVER_ERROR = "server.error";
     public static final String SERVER_TICK_COST = "server.tick_cost";
+    public static final String BUDGET_SNAPSHOT = "budget.snapshot";
     public static final String CLIENT_ERROR = "client.error";
+    public static final String SPEECH_INPUT = "speech.input";
     public static final String SPEECH_STREAM = "speech.stream";
     public static final String SPEECH_PLAY = "speech.play";
     public static final String SPEECH_DROP = "speech.drop";
     public static final String SPEECH_ERROR = "speech.error";
+    public static final String SPEECH_SUMMARY = "speech.summary";
     public static final String STREAM_START = "stream.start";
     public static final String RESOURCE_DECISION = "resource.decision";
     public static final String CRAFT_DECISION = "craft.decision";
     public static final String INVENTORY_DELTA = "inventory.delta";
     public static final String OUTCOME_CHECK = "outcome.check";
+    public static final String DIAGNOSTIC_LOOP = "diagnostic.loop";
     public static final String CLOCK_GAP = "clock.gap";
     public static final String LOG_DROPPED = "log.dropped";
     public static final String LOG_SUPPRESSED = "log.suppressed";
@@ -125,6 +135,12 @@ public final class LogEvents {
             SHIFT_END,
             SHIFT_REPORT,
             SHIFT_WAIT,
+            EFFECTIVENESS_WINDOW,
+            TEAM_OBJECTIVE,
+            TEAM_ASSIGNMENT,
+            TEAM_DEPENDENCY,
+            TEAM_HANDOFF,
+            TEAM_OUTCOME,
             TEAM_REPORT,
             CONFIG_LOAD,
             CONFIG_SAVE,
@@ -135,16 +151,20 @@ public final class LogEvents {
             SERVER_WARN,
             SERVER_ERROR,
             SERVER_TICK_COST,
+            BUDGET_SNAPSHOT,
             CLIENT_ERROR,
+            SPEECH_INPUT,
             SPEECH_STREAM,
             SPEECH_PLAY,
             SPEECH_DROP,
             SPEECH_ERROR,
+            SPEECH_SUMMARY,
             STREAM_START,
             RESOURCE_DECISION,
             CRAFT_DECISION,
             INVENTORY_DELTA,
             OUTCOME_CHECK,
+            DIAGNOSTIC_LOOP,
             CLOCK_GAP,
             LOG_DROPPED,
             LOG_SUPPRESSED,

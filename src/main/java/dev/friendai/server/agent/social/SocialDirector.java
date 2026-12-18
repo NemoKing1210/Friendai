@@ -19,7 +19,11 @@ import dev.friendai.features.social.TopicRing;
 import dev.friendai.features.social.TopicTaste;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.diagnostics.LogCategory;
+import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.diagnostics.LogKind;
+import dev.friendai.foundation.diagnostics.LogLevel;
+import dev.friendai.foundation.diagnostics.LogRecord;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.world.movement.EntityTargets;
@@ -675,20 +679,55 @@ public final class SocialDirector {
     }
 
     /**
-     * Writes each loaded owner's {@link LoopMetrics#summary()} into that owner's debug log and starts a fresh window.
+     * Writes each loaded body's structured effectiveness window into the durable log and starts a fresh window.
      * Shares {@link #reportActivity}'s twenty-minute cadence but runs whether or not ambient speech is on: the loop
-     * works either way, and these counters are about refusals and interruptions, not about lines.
+     * works either way, and these counters are about work, waiting and interruptions, not about lines.
      */
     private void reportLoops(ServerRuntime runtime) {
         for (CompanionEntity companion : runtime.companions().all()) {
-            UUID owner = companion.ownerUuid();
-            if (owner == null) {
-                continue;
-            }
-            LoopMetrics loops = companion.executionCoordinator().loopMetrics();
-            runtime.sessions().debug().logOf(owner).add(LogKind.MANUAL, loops.summary());
-            loops.reset();
+            flushLoops(runtime, companion, false, "window");
         }
+    }
+
+    /**
+     * Emits one body's current effectiveness window. A periodic window, an unload and a shutdown all use this path, so
+     * a short session or a partial window is retained as a bounded record instead of disappearing with the ring.
+     */
+    public void flushLoops(ServerRuntime runtime, CompanionEntity companion, boolean partial, String trigger) {
+        if (companion == null) return;
+        UUID owner = companion.ownerUuid();
+        if (owner == null) return;
+        LoopMetrics loops = companion.executionCoordinator().loopMetrics();
+        Map<String, String> facts = loops.facts(System.currentTimeMillis());
+        facts.put("partial", Boolean.toString(partial));
+        facts.put("trigger", trigger == null ? "window" : trigger);
+        String session = runtime.sessions().logSession(companion);
+        runtime.sessions()
+                .debug()
+                .pipeline()
+                .emit(new LogRecord(
+                        0L,
+                        0L,
+                        partial ? LogLevel.INFO : LogLevel.DEBUG,
+                        LogCategory.TASK,
+                        LogKind.TASK,
+                        LogEvents.EFFECTIVENESS_WINDOW,
+                        owner,
+                        companion.getUUID(),
+                        session == null ? "" : session,
+                        0L,
+                        0L,
+                        0L,
+                        0L,
+                        "",
+                        0L,
+                        -1L,
+                        "companion effectiveness: window " + facts.get("window") + ", verified "
+                                + facts.get("goals.verified") + ", tasks succeeded "
+                                + facts.get("tasks.success") + ", wait ms " + facts.get("waitMs"),
+                        facts,
+                        null));
+        loops.reset();
     }
 
     /**

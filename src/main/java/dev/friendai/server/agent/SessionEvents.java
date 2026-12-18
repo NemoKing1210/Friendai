@@ -72,7 +72,31 @@ final class SessionEvents {
         // The coordinator owns the counters this handler feeds: a repeated remedy shows up in the owner's
         // debug-log loop window, not in a private tally nobody reads.
         this.handler = new FailureHandler(
-                new RecoveryAdvisor(), companion.executionCoordinator().loopMetrics());
+                new RecoveryAdvisor(), companion.executionCoordinator().loopMetrics(), incident -> {
+                    var facts = incident.facts();
+                    debug.pipeline()
+                            .emit(new LogRecord(
+                                    0L,
+                                    0L,
+                                    LogLevel.DEBUG,
+                                    LogCategory.TASK,
+                                    dev.friendai.foundation.diagnostics.LogKind.TASK,
+                                    LogEvents.DIAGNOSTIC_LOOP,
+                                    owner,
+                                    companion.getUUID(),
+                                    session.logSession(),
+                                    0L,
+                                    0L,
+                                    0L,
+                                    0L,
+                                    incident.tool(),
+                                    0L,
+                                    -1L,
+                                    "repeated blocker: " + incident.attempts() + " attempts over "
+                                            + incident.elapsedMillis() + " ms (" + incident.kind() + ")",
+                                    facts,
+                                    null));
+                });
     }
 
     /** Captures the server-thread evidence window when the existing task lifecycle publishes its start. */

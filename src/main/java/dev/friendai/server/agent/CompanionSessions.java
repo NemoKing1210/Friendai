@@ -144,6 +144,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return 0L;
     }
 
+    /** Queues a bounded automatic incident bundle for a real failure transition; never throws into gameplay. */
+    private void maybeCaptureIncident(UUID owner, CompanionEntity companion, String reason, String detail) {
+        dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                .ifPresent(runtime -> dev.friendai.debug.DiagnosticCapture.automatic(
+                        runtime, owner, companion == null ? null : companion.getUUID(), reason, detail));
+    }
+
     /**
      * The owner's durable log directory inside the current world. One derivation, shared by {@code logs_search} and
      * the tests: a companion can only ever read the tree of the world it lives in.
@@ -1858,6 +1865,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     Optional<TaskWorkResult> workResult,
                     long execution) {
                 if (!isCurrent(session, companion)) return;
+                if (disposition == TaskDisposition.FAILED || disposition == TaskDisposition.TIMED_OUT) {
+                    maybeCaptureIncident(
+                            owner, companion, "task_" + disposition.name().toLowerCase(), toolName + ": " + summary);
+                }
                 // The structured lifecycle producer owns task.finish; this callback keeps history and speech only.
                 Long captured = execution > 0L ? requestByExecution.remove(execution) : null;
                 long sourceRequest = captured != null ? captured : sourceRequestId(owner, companion);
@@ -1951,6 +1962,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     teamJob = delegated ? jobId : 0;
                     teamExecution = delegated ? execution : 0;
                 }
+                if (!delegated && (disposition == TaskDisposition.FAILED || disposition == TaskDisposition.TIMED_OUT)) {
+                    maybeCaptureIncident(
+                            owner, companion, "job_" + disposition.name().toLowerCase(), toolName + ": " + summary);
+                }
                 if (!isCurrent(session, companion)) return;
                 if (planId != 0) { // direct jobs are recorded through onFinished/onCancelled
                     if (!delegated && disposition == TaskDisposition.SUCCESS && workResult.isPresent()) {
@@ -1986,6 +2001,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     Optional<TaskWorkResult> workResult) {
                 emitTask(dev.friendai.execution.log.TaskLogEvents.planFinish(
                         owner, companion.getUUID(), logSession, planId, "", disposition, summary));
+                if (disposition == TaskDisposition.FAILED || disposition == TaskDisposition.TIMED_OUT) {
+                    maybeCaptureIncident(
+                            owner,
+                            companion,
+                            "plan_" + disposition.name().toLowerCase(),
+                            "plan #" + planId + ": " + summary);
+                }
                 if (!isCurrent(session, companion)) return;
                 // A settled plan starts fresh if its id is ever reused, and its budget entry stops growing.
                 session.planReplans().settled(planId);

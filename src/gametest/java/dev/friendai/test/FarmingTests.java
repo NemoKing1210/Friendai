@@ -13,6 +13,7 @@ import dev.friendai.features.farming.Soil;
 import dev.friendai.features.farming.minecraft.FarmPass;
 import dev.friendai.features.farming.minecraft.FarmSnapshotBuilder;
 import dev.friendai.features.farming.minecraft.task.BonemealTask;
+import dev.friendai.features.farming.minecraft.task.EstablishFarmTask;
 import dev.friendai.features.farming.minecraft.task.FarmTask;
 import dev.friendai.features.farming.minecraft.task.TendFarmTask;
 import dev.friendai.server.execution.ExecutionCoordinator;
@@ -1068,5 +1069,40 @@ public class FarmingTests {
                         .isEmpty(),
                 "no farm task started");
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void establishFarmTillsAndPlantsCarriedSeeds(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(5, 1, 5, Blocks.WATER);
+        for (int x = 4; x <= 6; x++) {
+            for (int z = 4; z <= 6; z++) {
+                if (x == 5 && z == 5) continue;
+                h.setBlock(x, 1, z, Blocks.FARMLAND);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.WHEAT_SEEDS, 4));
+        c.inventory().addItem(new ItemStack(Items.WOODEN_HOE));
+        TaskContext ctx = new TaskContext(c, h.getLevel());
+        EstablishFarmTask task = new EstablishFarmTask(
+                h.absolutePos(new BlockPos(5, 2, 5)),
+                4,
+                Items.WHEAT_SEEDS,
+                false,
+                (item, count) -> new dev.friendai.features.acquisition.minecraft.task.ObtainTask(
+                        item, count, true, true, new MinecraftObtainSubtaskFactory()));
+        task.start(ctx);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(ctx);
+            h.assertTrue(status != TaskStatus.FAILED, "establishing farm stopped: " + task.resultSummary());
+            int planted = 0;
+            for (int x = 4; x <= 6; x++) {
+                for (int z = 4; z <= 6; z++) {
+                    if (h.getBlockState(new BlockPos(x, 2, z)).is(Blocks.WHEAT)) planted++;
+                }
+            }
+            h.assertTrue(status == TaskStatus.SUCCESS && planted > 0, "plot was not planted: " + task.resultSummary());
+        });
     }
 }

@@ -1,12 +1,15 @@
 package dev.friendai.client.voice;
 
 import dev.friendai.FriendaiMod;
+import dev.friendai.client.FriendaiClient;
 import dev.friendai.features.speech.AudioLevel;
 import dev.friendai.features.speech.PcmConverter;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.wake.WakeCaptureSession;
 import dev.friendai.features.speech.wake.WakeModelCatalog;
 import dev.friendai.features.speech.wake.WakeWordPolicy;
+import dev.friendai.foundation.diagnostics.LogEvents;
+import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ClientConfig;
@@ -430,8 +433,24 @@ public final class WakeWordHandler {
             return;
         }
         VoiceState.set(VoiceState.Kind.TRANSCRIBING, null);
+        long recognitionStart = System.nanoTime();
         CompletableFuture<String> transcript = transcribe(recognizer, pcm, config.get().voice.stt.language);
         transcript.whenComplete((text, error) -> host.execute(() -> {
+            long recognitionMs = Math.max(0L, (System.nanoTime() - recognitionStart) / 1_000_000L);
+            safeLogSpeech(
+                    LogLevel.INFO,
+                    LogEvents.SPEECH_INPUT,
+                    "wake-word recognized",
+                    null,
+                    java.util.Map.of(
+                            "phase",
+                            "recognition",
+                            "origin",
+                            VoiceSubmission.Origin.WAKE_WORD.name(),
+                            "outcome",
+                            error != null ? "failed" : text == null || text.isBlank() ? "empty" : "ok",
+                            "recognitionMs",
+                            Long.toString(recognitionMs)));
             if (error != null) {
                 FriendaiMod.LOGGER.warn("Wake word speech recognition failed", error);
                 reservation.settle(null);
@@ -511,5 +530,18 @@ public final class WakeWordHandler {
     private static WakeWordPolicy armedPolicy(WakeWordPolicy.Config template) {
         return new WakeWordPolicy(new WakeWordPolicy.Config(
                 true, template.cooldownTicks(), template.maxUtteranceTicks(), template.silenceTicks()));
+    }
+
+    private static void safeLogSpeech(
+            dev.friendai.foundation.diagnostics.LogLevel level,
+            String event,
+            String message,
+            java.util.UUID companionId,
+            java.util.Map<String, String> data) {
+        try {
+            FriendaiClient.logSpeech(level, event, message, companionId, data);
+        } catch (RuntimeException | LinkageError ignored) {
+            // Speech timing never breaks recognition or submission, including headless unit fixtures.
+        }
     }
 }

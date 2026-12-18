@@ -1,5 +1,10 @@
 package dev.friendai.agent.verify;
 
+import dev.friendai.execution.TaskDisposition;
+import dev.friendai.execution.log.ExecutionTiming;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * What the agent loop decided in one window, as plain int counters: nothing player-facing, only a way for an
  * operator's debug log to answer whether goal claims are being checked, whether work is being repeated, and how long
@@ -22,6 +27,26 @@ public final class LoopMetrics {
     private int totalInterruptTicks;
     private int repeatedRemedies;
     private int clarifications;
+    private int tasksSucceeded;
+    private int tasksFailed;
+    private int tasksTimedOut;
+    private int tasksCancelled;
+    private long taskWallMs;
+    private long activeTicks;
+    private long heldTicks;
+    private long waitMs;
+    private int waitIntervals;
+    private long windowStartedMillis;
+    private long windowId;
+
+    public LoopMetrics() {
+        this(System.currentTimeMillis());
+    }
+
+    /** Test seam: the window's wall origin is supplied instead of read from the system clock. */
+    public LoopMetrics(long windowStartedMillis) {
+        this.windowStartedMillis = windowStartedMillis;
+    }
 
     /** A done goal whose checkable criteria the world confirmed. */
     public void goalVerified() {
@@ -77,6 +102,58 @@ public final class LoopMetrics {
         clarifications++;
     }
 
+    /** One task activation reached a terminal state, with its measured runner wall time and tick counters. */
+    public void taskFinished(TaskDisposition disposition, ExecutionTiming.Snapshot timing) {
+        if (disposition == null) return;
+        switch (disposition) {
+            case SUCCESS -> tasksSucceeded++;
+            case FAILED -> tasksFailed++;
+            case TIMED_OUT -> tasksTimedOut++;
+            case CANCELLED -> tasksCancelled++;
+        }
+        if (timing != null) {
+            taskWallMs += Math.max(0L, timing.wallMs());
+            activeTicks += Math.max(0L, timing.activeTicks());
+            heldTicks += Math.max(0L, timing.heldTicks());
+        }
+    }
+
+    /** One measured waiting interval ended; the reason is diagnostic only and never leaves this window. */
+    public void waitCompleted(long elapsedMs) {
+        waitMs += Math.max(0L, elapsedMs);
+        waitIntervals++;
+    }
+
+    /** Durable structured facts for this companion node's window, with unknowns explicitly separated. */
+    public Map<String, String> facts(long nowMillis) {
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put("window", Long.toString(windowId));
+        facts.put("elapsedMs", Long.toString(Math.max(0L, nowMillis - windowStartedMillis)));
+        facts.put("tasks.success", Integer.toString(tasksSucceeded));
+        facts.put("tasks.failed", Integer.toString(tasksFailed));
+        facts.put("tasks.timedOut", Integer.toString(tasksTimedOut));
+        facts.put("tasks.cancelled", Integer.toString(tasksCancelled));
+        facts.put("taskWallMs", Long.toString(taskWallMs));
+        facts.put("activeTicks", Long.toString(activeTicks));
+        facts.put("heldTicks", Long.toString(heldTicks));
+        facts.put("waitMs", Long.toString(waitMs));
+        facts.put("waitIntervals", Integer.toString(waitIntervals));
+        facts.put("goals.verified", Integer.toString(verifiedGoals));
+        facts.put("goals.unverified", Integer.toString(unverifiedGoals));
+        facts.put("completions.refused", Integer.toString(completionsRefused));
+        facts.put("duplicates.refused", Integer.toString(duplicateRefusals));
+        facts.put("interrupts", Integer.toString(interrupts));
+        facts.put("interrupts.cleared", Integer.toString(interruptsCleared));
+        facts.put("interrupt.maxTicks", Integer.toString(maxInterruptTicks));
+        facts.put("interrupt.avgTicks", Integer.toString(averageInterruptTicks()));
+        facts.put("remedies.repeated", Integer.toString(repeatedRemedies));
+        facts.put("clarifications", Integer.toString(clarifications));
+        long elapsed = Math.max(0L, nowMillis - windowStartedMillis);
+        facts.put("unexplainedIdleMs", Long.toString(Math.max(0L, elapsed - taskWallMs - waitMs)));
+        facts.put("evidence", "measured");
+        return facts;
+    }
+
     /** Integer average wait per cleared interrupt, or zero when none has cleared: never a float, never a guess. */
     private int averageInterruptTicks() {
         return interruptsCleared == 0 ? 0 : totalInterruptTicks / interruptsCleared;
@@ -90,7 +167,7 @@ public final class LoopMetrics {
                 + "); " + repeatedRemedies + " repeated remedies; " + clarifications + " clarifications";
     }
 
-    /** Starts a fresh window: every counter returns to zero. */
+    /** Starts a fresh window: every counter returns to zero and the window identity advances. */
     public void reset() {
         verifiedGoals = 0;
         unverifiedGoals = 0;
@@ -102,5 +179,16 @@ public final class LoopMetrics {
         totalInterruptTicks = 0;
         repeatedRemedies = 0;
         clarifications = 0;
+        tasksSucceeded = 0;
+        tasksFailed = 0;
+        tasksTimedOut = 0;
+        tasksCancelled = 0;
+        taskWallMs = 0;
+        activeTicks = 0;
+        heldTicks = 0;
+        waitMs = 0;
+        waitIntervals = 0;
+        windowId++;
+        windowStartedMillis = System.currentTimeMillis();
     }
 }

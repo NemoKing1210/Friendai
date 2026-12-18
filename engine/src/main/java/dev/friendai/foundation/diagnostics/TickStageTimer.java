@@ -65,9 +65,9 @@ public final class TickStageTimer {
             java.util.Arrays.fill(buckets, 0L);
         }
 
-        long percentile95() {
+        long percentile(int percent) {
             if (samples <= 0L) return 0L;
-            long target = (samples * 95L + 99L) / 100L;
+            long target = (samples * percent + 99L) / 100L;
             long seen = 0L;
             for (int i = 0; i < BUCKETS; i++) {
                 seen += buckets[i];
@@ -75,10 +75,18 @@ public final class TickStageTimer {
             }
             return maxNanos;
         }
+
+        long percentile50() {
+            return percentile(50);
+        }
+
+        long percentile95() {
+            return percentile(95);
+        }
     }
 
     /** One snapshot row: measured durations are monotonic nanoseconds of synchronous work in that stage. */
-    public record Stage(String name, long samples, long totalNanos, long maxNanos, long p95Nanos) {
+    public record Stage(String name, long samples, long totalNanos, long maxNanos, long p50Nanos, long p95Nanos) {
         public long averageNanos() {
             return samples <= 0L ? 0L : totalNanos / samples;
         }
@@ -138,7 +146,13 @@ public final class TickStageTimer {
         List<Stage> rows = new ArrayList<>(stages.size());
         for (Map.Entry<String, Stats> entry : stages.entrySet()) {
             Stats stats = entry.getValue();
-            rows.add(new Stage(entry.getKey(), stats.samples, stats.totalNanos, stats.maxNanos, stats.percentile95()));
+            rows.add(new Stage(
+                    entry.getKey(),
+                    stats.samples,
+                    stats.totalNanos,
+                    stats.maxNanos,
+                    stats.percentile50(),
+                    stats.percentile95()));
         }
         long now = nanoClock.getAsLong();
         return new Window(
@@ -183,6 +197,7 @@ public final class TickStageTimer {
             data.put(prefix + "count", Long.toString(stage.samples()));
             data.put(prefix + "totalMs", Long.toString(stage.totalNanos() / 1_000_000L));
             data.put(prefix + "maxMs", Long.toString(stage.maxNanos() / 1_000_000L));
+            data.put(prefix + "p50Ms", Long.toString(stage.p50Nanos() / 1_000_000L));
             data.put(prefix + "p95Ms", Long.toString(stage.p95Nanos() / 1_000_000L));
             fields++;
         }

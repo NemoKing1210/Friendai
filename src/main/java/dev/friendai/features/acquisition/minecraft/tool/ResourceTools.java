@@ -16,6 +16,7 @@ import dev.friendai.features.acquisition.SearchScope;
 import dev.friendai.features.acquisition.minecraft.ResourceSearchTaskFactory;
 import dev.friendai.features.acquisition.minecraft.search.ResourceResolver;
 import dev.friendai.features.acquisition.minecraft.search.SearchTargets;
+import dev.friendai.features.acquisition.minecraft.task.ExploreEndCityTask;
 import dev.friendai.features.acquisition.minecraft.task.ExploreOceanMonumentTask;
 import dev.friendai.features.acquisition.minecraft.task.SearchResourceCheckpoints;
 import dev.friendai.features.acquisition.minecraft.task.SearchResourceTask;
@@ -180,6 +181,34 @@ public final class ResourceTools implements FeatureToolContributor {
                         true,
                         metadata("explore_ocean_monument"))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
+        registry.registerTask(new TaskToolDefinition(
+                        "explore_end_city",
+                        "Travel to a verified End city or End ship (use an available End gateway when needed), "
+                                + "collect the requested item from its real container and return to safe outer-island "
+                                + "ground; city and ship are separate verified structures.",
+                        SchemaBuilder.object()
+                                .enumeration("structure", "Verified structure to visit", "end_city", "end_ship")
+                                .string("item", "Item id to bring back from the structure")
+                                .integer("count", "How many to bring back", 1, 64)
+                                .required("structure", "item")
+                                .build(),
+                        (companion, args) -> endCity(args),
+                        (companion, caller, args) -> endCity(args),
+                        true,
+                        AccessLevel.OWNER,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("explore_end_city"))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
+    }
+
+    private static Task endCity(JsonObject args) {
+        int count = args.has("count") && !args.get("count").isJsonNull()
+                ? args.get("count").getAsInt()
+                : 1;
+        return new ExploreEndCityTask(
+                args.get("structure").getAsString(), args.get("item").getAsString(), count);
     }
 
     private static Task monument(JsonObject args) {
@@ -582,6 +611,14 @@ public final class ResourceTools implements FeatureToolContributor {
                         ToolGroup.RESOURCE,
                         false,
                         "- Use known_resources to list what you already remember about a material and where it was seen: read-only, no travel. Use find_blocks for the nearest visible or remembered blocks and search_resource to go looking when nothing is known.",
+                        java.util.List.of(),
+                        Cost.HIGH);
+            case "explore_end_city" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.RESOURCE,
+                        false,
+                        "- Use explore_end_city after find_structure found an End city or ship: it uses an End gateway when present, reaches the verified structure, collects the named item from real containers and returns to safe outer-island ground.",
                         java.util.List.of(),
                         Cost.HIGH);
             case "explore_ocean_monument" ->

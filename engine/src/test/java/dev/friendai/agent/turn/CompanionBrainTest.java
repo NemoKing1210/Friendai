@@ -2160,10 +2160,10 @@ class CompanionBrainTest {
     }
 
     @Test
-    void playerTurnWithoutQuestionStripsCoordinates() {
+    void playerTurnKeepsCoordinatesWithoutLanguagePhrases() {
         gateway.enqueue(text("The hive is nearby (1279 68 358)."));
         brain.post(said("hello"));
-        assertEquals(List.of("The hive is nearby."), speaker.said);
+        assertEquals(List.of("The hive is nearby (1279 68 358)."), speaker.said);
     }
 
     @Test
@@ -2172,14 +2172,14 @@ class CompanionBrainTest {
         brain.post(guest("where is the hive?"));
         gateway.enqueue(text("The hive is nearby (1279 68 358)."));
         brain.post(new BrainEvent.TaskFinished(1, "explore", true, "found the hive"));
-        assertEquals(List.of("I don't know.", "The hive is nearby."), speaker.said);
+        assertEquals(List.of("I don't know.", "The hive is nearby (1279 68 358)."), speaker.said);
     }
 
     @Test
     void eventTurnBeforeAnyPlayerMessageHasNoCoordinates() {
         gateway.enqueue(text("A hive appeared at 1279 68 358."));
         brain.post(new BrainEvent.WorldNotice("a hive appeared"));
-        assertEquals(List.of("A hive appeared."), speaker.said);
+        assertEquals(List.of("A hive appeared at 1279 68 358."), speaker.said);
     }
 
     @Test
@@ -2198,7 +2198,7 @@ class CompanionBrainTest {
         scheduler.advance(121_000);
         gateway.enqueue(text("The hive is at 1279 68 358."));
         brain.post(new BrainEvent.TaskFinished(1, "explore", true, "found the hive"));
-        assertEquals(List.of("ok", "The hive is."), speaker.said);
+        assertEquals(List.of("ok", "The hive is at 1279 68 358."), speaker.said);
     }
 
     @Test
@@ -2300,8 +2300,8 @@ class CompanionBrainTest {
                 .filter(m -> m.role() == Role.ASSISTANT)
                 .findFirst()
                 .orElseThrow();
-        assertEquals("The hive is nearby.", assistant.text());
-        assertFalse(messages.stream().anyMatch(m -> m.text().contains("1279")));
+        assertEquals("The hive is nearby (1279 68 358).", assistant.text());
+        assertTrue(messages.stream().anyMatch(m -> m.text().contains("1279")));
     }
 
     @Test

@@ -73,6 +73,7 @@ public final class CompanionPerception implements PerceptionSource {
         }
         String teamSummary = "";
         String crewWork = "";
+        String crewStock = "";
         String strengths = "";
         try {
             var runtime = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
@@ -82,17 +83,22 @@ public final class CompanionPerception implements PerceptionSource {
                     teamSummary = runtime.coordination().teamSummary(owner);
                 }
                 crewWork = runtime.coordination().crewWorkSummary(owner, self);
+                crewStock = runtime.coordination().crewStockSummary(owner, self);
                 strengths = dev.friendai.agent.coordination.WorkExperience.strengths(
                         runtime.memory().book(owner).companionExperience(self));
             }
         } catch (RuntimeException unavailable) {
             teamSummary = "";
             crewWork = "";
+            crewStock = "";
             strengths = "";
         }
         String crew = CrewText.line(self.equals(leader), leaderName, others, teamSummary);
         if (!crewWork.isBlank()) {
             crew = crew + " " + crewWork;
+        }
+        if (!crewStock.isBlank()) {
+            crew = crew + " " + crewStock;
         }
         if (!strengths.isBlank()) {
             crew = crew + " " + strengths;

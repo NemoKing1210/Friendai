@@ -78,6 +78,9 @@ public final class ServerRuntime implements AutoCloseable {
     /** One planning allowance shared by every acquisition evaluating candidates in the same server tick. */
     private final dev.friendai.foundation.spatial.TickWorkBudget planningBudget =
             new dev.friendai.foundation.spatial.TickWorkBudget();
+    /** Bounded automatic incident capture gate; per-runtime so worlds cannot suppress each other. */
+    private final dev.friendai.foundation.diagnostics.IncidentGate incidentGate =
+            new dev.friendai.foundation.diagnostics.IncidentGate();
 
     private boolean acceptingWork = true;
     private boolean closed;
@@ -135,6 +138,7 @@ public final class ServerRuntime implements AutoCloseable {
     /** Called by the Fabric entity-unload lifecycle delegate, including during shutdown. */
     public void onEntityUnloaded(Entity entity) {
         if (entity instanceof CompanionEntity companion) {
+            if (acceptingWork) socialDirector.flushLoops(this, companion, true, "unload");
             services.observations().unregister(companion);
             services.resources().forget(companion);
             companions.unregister(companion);
@@ -272,6 +276,11 @@ public final class ServerRuntime implements AutoCloseable {
     /** The planning allowance every acquisition in one tick shares; see {@code TaskContext.planningAllowance}. */
     public dev.friendai.foundation.spatial.TickWorkBudget planningBudget() {
         return planningBudget;
+    }
+
+    /** Automatic incident capture admission for failures and stalls in this server runtime. */
+    public dev.friendai.foundation.diagnostics.IncidentGate incidentGate() {
+        return incidentGate;
     }
 
     public ServerConfig config() {
@@ -455,6 +464,11 @@ public final class ServerRuntime implements AutoCloseable {
     public synchronized void stopAcceptingWork() {
         if (!acceptingWork) return;
         acceptingWork = false;
+        if (companions != null && services != null) {
+            for (CompanionEntity companion : companions.all()) {
+                socialDirector.flushLoops(this, companion, true, "shutdown");
+            }
+        }
         if (skinHandler != null) skinHandler.stopAcceptingWork();
         stopWork.run();
     }

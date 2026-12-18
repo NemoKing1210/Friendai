@@ -644,23 +644,7 @@ public final class FriendaiCommands {
                     "friendai.command.diagnose.failed", error.getClass().getSimpleName()));
             return 0;
         }
-        java.util.List<String> categories = new java.util.ArrayList<>();
-        runtime.config().logging.toSettings().categories().forEach(category -> categories.add(category.token()));
-        DiagnosticSnapshot snapshot = new DiagnosticSnapshot(
-                target.getName().getString(),
-                target.getUUID(),
-                dev.friendai.debug.LogPaths.ownerRoot(
-                        ctx.getSource().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT),
-                        target.getUUID()),
-                runtime.fileLog().boot(),
-                dev.friendai.debug.LogPaths.worldName(
-                        ctx.getSource().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)),
-                versionOf("friendai"),
-                versionOf("minecraft"),
-                runtime.config().logging.level,
-                categories,
-                Map.of("profile", runtime.config().activeProfile),
-                runtime.fileLog().health());
+        DiagnosticSnapshot snapshot = dev.friendai.debug.DiagnosticCapture.snapshot(runtime, target);
         runtime.diagnostics()
                 .writeIncident(
                         files,

@@ -16,6 +16,7 @@ import dev.friendai.features.farming.minecraft.Crops;
 import dev.friendai.features.farming.minecraft.FarmSnapshotBuilder;
 import dev.friendai.features.farming.minecraft.FarmWorkHint;
 import dev.friendai.features.farming.minecraft.task.BonemealTask;
+import dev.friendai.features.farming.minecraft.task.EstablishFarmTask;
 import dev.friendai.features.farming.minecraft.task.FarmCheckpoints;
 import dev.friendai.features.farming.minecraft.task.FarmTask;
 import dev.friendai.features.farming.minecraft.task.TendFarmTask;
@@ -39,13 +40,19 @@ import org.jetbrains.annotations.Nullable;
 /** Farming: one pass, farmer mode and bone meal. */
 public final class FarmingTools implements FeatureToolContributor {
     private final PlaceService places;
+    private final EstablishFarmTask.ObtainFactory farmObtainFactory;
 
     public FarmingTools() {
-        this(PlaceService.unavailable());
+        this(PlaceService.unavailable(), EstablishFarmTask.ObtainFactory.unavailable());
     }
 
     public FarmingTools(PlaceService places) {
+        this(places, EstablishFarmTask.ObtainFactory.unavailable());
+    }
+
+    public FarmingTools(PlaceService places, EstablishFarmTask.ObtainFactory farmObtainFactory) {
         this.places = java.util.Objects.requireNonNull(places);
+        this.farmObtainFactory = java.util.Objects.requireNonNull(farmObtainFactory);
     }
 
     @Override
@@ -56,7 +63,8 @@ public final class FarmingTools implements FeatureToolContributor {
                                 + "empty farmland. One pass covers the whole radius (up to 16 blocks, so a 9x9 field is one "
                                 + "call); give the centre and radius instead of harvesting block by block. Seeds grow only on "
                                 + "farmland: with till (on by default when a crop is named) it also hoes grass or dirt next to "
-                                + "water first. Leave the centre out to farm around the companion.",
+                                + "water first. Leave the centre out to farm around the companion. For a new farm from "
+                                + "unprepared ground without seeds or a hoe, use establish_farm instead.",
                         SchemaBuilder.object()
                                 .integer("radius", "Farm radius in blocks", 1, 16)
                                 .integer("x", "Farm X coordinate")
@@ -90,6 +98,34 @@ public final class FarmingTools implements FeatureToolContributor {
                         TaskToolDefinition.QueueTraits.DEFAULT.building(),
                         metadata("farm"))
                 // A pass re-reads every crop and replants what is missing, so a repeat cannot harvest twice.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(new TaskToolDefinition(
+                        "establish_farm",
+                        "Create a new food farm from unprepared ground: obtain the named crop's seeds and a hoe if "
+                                + "missing, find a viable irrigated plot, till it and plant real crops, then verify the plot. "
+                                + "Use this when asked to start or make a farm rather than to work an existing one.",
+                        SchemaBuilder.object()
+                                .string("crop", "Crop or seed to establish, such as wheat or minecraft:wheat_seeds")
+                                .integer("radius", "Plot radius in blocks", 1, 16)
+                                .integer("x", "Plot centre X")
+                                .integer("y", "Plot centre Y")
+                                .integer("z", "Plot centre Z")
+                                .required("crop")
+                                .build(),
+                        (c, a) -> {
+                            ServerLevel level = (ServerLevel) c.level();
+                            Optional<Place> place = place(places, c, a);
+                            Item seed = crop(a, level);
+                            if (seed == null) {
+                                throw new IllegalArgumentException("crop is required for establishing a farm");
+                            }
+                            boolean search = place.isEmpty() && optionalPos(a).isEmpty();
+                            return new EstablishFarmTask(
+                                    center(c, a, place), radius(a, place, 8), seed, search, farmObtainFactory);
+                        },
+                        true,
+                        TaskToolDefinition.QueueTraits.DEFAULT.building(),
+                        metadata("establish_farm"))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTool(
                 new Tool<>() {
@@ -250,41 +286,9 @@ public final class FarmingTools implements FeatureToolContributor {
             return null;
         }
         String text = args.get("crop").getAsString().strip();
-        Identifier id = Identifier.tryParse(text);
-        if (id == null) {
-            throw new IllegalArgumentException("unknown crop: " + text);
-        }
-        String key = id.toString();
-        Item item = BuiltInRegistries.ITEM.containsKey(id) ? BuiltInRegistries.ITEM.getValue(id) : null;
-        if (item != null && Crops.isPlantableSeed(item)) {
-            return item;
-        }
-        // Accept an ordinary crop or produce name ("wheat", "carrot", "minecraft:carrots") and resolve it through
-        // the same registry-backed crop facts the planner uses, instead of rejecting the owner's word for the seed.
-        String seedId = switch (key) {
-            case "minecraft:wheat" -> "minecraft:wheat_seeds";
-            case "minecraft:beetroot" -> "minecraft:beetroot_seeds";
-            case "minecraft:carrots", "minecraft:carrot" -> "minecraft:carrot";
-            case "minecraft:potatoes", "minecraft:potato" -> "minecraft:potato";
-            case "minecraft:nether_wart" -> "minecraft:nether_wart";
-            default -> null;
-        };
-        if (seedId != null) {
-            Item resolved = item(seedId);
-            if (Crops.isPlantableSeed(resolved)) return resolved;
-        }
-        var book = CropIndex.of(level);
-        var info = book.byCrop(key)
-                .or(() -> book.bySeed(key))
-                .or(() -> book.plantable().stream()
-                        .filter(row -> row.produce().equals(key))
-                        .findFirst());
-        if (info.isPresent()) {
-            Item resolved = item(info.get().seed());
-            if (Crops.isPlantableSeed(resolved)) return resolved;
-        }
-        throw new IllegalArgumentException(
-                key + " is not something I can plant; give a seed item id such as minecraft:wheat_seeds");
+        return Crops.resolveSeed(text, level)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        text + " is not something I can plant; give a seed item id such as minecraft:wheat_seeds"));
     }
 
     private static BonemealTask bonemeal(CompanionEntity c, JsonObject args) {

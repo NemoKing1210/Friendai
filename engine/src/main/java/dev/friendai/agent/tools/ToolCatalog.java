@@ -300,7 +300,7 @@ public final class ToolCatalog {
                 "reset_food_rule",
                 "get_food_rules",
                 "sleep");
-        group(metas, ToolGroup.FARMING, Cost.HIGH, "farm", "plan_farm", "tend_farm", "use_bonemeal");
+        group(metas, ToolGroup.FARMING, Cost.HIGH, "farm", "establish_farm", "plan_farm", "tend_farm", "use_bonemeal");
         group(
                 metas,
                 ToolGroup.ANIMALS,
@@ -326,7 +326,14 @@ public final class ToolCatalog {
                 "trade_item",
                 "level_trader",
                 "barter");
-        group(metas, ToolGroup.RESOURCE, Cost.HIGH, "search_resource", "known_resources", "explore_ocean_monument");
+        group(
+                metas,
+                ToolGroup.RESOURCE,
+                Cost.HIGH,
+                "search_resource",
+                "known_resources",
+                "explore_ocean_monument",
+                "explore_end_city");
         group(
                 metas,
                 ToolGroup.BLUEPRINT,
@@ -432,6 +439,10 @@ public final class ToolCatalog {
                         + " that explores, inspects and returns, then reports what it found and where. Use find_blocks"
                         + " for the question alone and known_resources for remembered sites. Taking the material is a"
                         + " separate mine_blocks, excavate or obtain_item call.");
+        hint(
+                metas,
+                "explore_end_city",
+                "- Use explore_end_city after find_structure found an End city or ship: it uses an End gateway when present, reaches the verified structure, collects the named item from real containers and returns to safe outer-island ground.");
         hint(
                 metas,
                 "explore_ocean_monument",

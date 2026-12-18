@@ -37,6 +37,10 @@ public final class DebugLogObserver implements BrainObserver {
     private long lastToolCallSeq;
     private long turnStartNanos = Long.MIN_VALUE;
     private long requestStartNanos = Long.MIN_VALUE;
+    private long requestIdentity;
+    private String requestPurpose = "";
+    private String requestProvider = "";
+    private String requestModel = "";
 
     /** The historical form: plain text into one ring buffer. */
     public DebugLogObserver(DebugLog log) {
@@ -425,6 +429,7 @@ public final class DebugLogObserver implements BrainObserver {
             return;
         }
         java.util.Map<String, String> facts = new java.util.LinkedHashMap<>();
+        putRequestAttribution(facts, requestPurpose, requestProvider, requestModel, requestIdentity);
         facts.put("usageAvailable", Boolean.toString(usage != null));
         if (usage != null) {
             facts.put("inputTokens", Integer.toString(usage.inputTokens()));
@@ -442,6 +447,22 @@ public final class DebugLogObserver implements BrainObserver {
                 message,
                 facts,
                 null);
+    }
+
+    @Override
+    public void onRequestContext(String purpose, String provider, String model, long requestId) {
+        requestIdentity = requestId;
+        requestPurpose = purpose == null ? "" : purpose;
+        requestProvider = provider == null ? "" : provider;
+        requestModel = model == null ? "" : model;
+    }
+
+    private static void putRequestAttribution(
+            Map<String, String> facts, String purpose, String provider, String model, long requestId) {
+        if (requestId > 0L) facts.put("request", Long.toString(requestId));
+        if (purpose != null && !purpose.isBlank()) facts.put("purpose", purpose);
+        if (provider != null && !provider.isBlank()) facts.put("provider", provider);
+        if (model != null && !model.isBlank()) facts.put("model", model);
     }
 
     @Override
@@ -478,6 +499,13 @@ public final class DebugLogObserver implements BrainObserver {
             return;
         }
         requestStartNanos = nanoClock.getAsLong();
+        Map<String, String> requestFacts = new java.util.LinkedHashMap<>();
+        putRequestAttribution(requestFacts, requestPurpose, requestProvider, requestModel, requestIdentity);
+        requestFacts.put("messages", Integer.toString(messages.size()));
+        requestFacts.put("systemChars", Integer.toString(systemChars));
+        requestFacts.put("historyChars", Integer.toString(historyChars));
+        requestFacts.put("tools", Integer.toString(tools.size()));
+        requestFacts.put("schemaChars", Integer.toString(schemaChars));
         lastRequestSeq = emit(
                 LogLevel.DEBUG,
                 LogCategory.BRAIN,
@@ -486,12 +514,7 @@ public final class DebugLogObserver implements BrainObserver {
                 turnStartSeq,
                 "",
                 text.toString(),
-                Map.of(
-                        "messages", Integer.toString(messages.size()),
-                        "systemChars", Integer.toString(systemChars),
-                        "historyChars", Integer.toString(historyChars),
-                        "tools", Integer.toString(tools.size()),
-                        "schemaChars", Integer.toString(schemaChars)),
+                requestFacts,
                 null);
     }
 
@@ -512,6 +535,7 @@ public final class DebugLogObserver implements BrainObserver {
         }
         String message = includesBodies() ? text + "; text=" + preview(response.text()) : text;
         java.util.Map<String, String> facts = new java.util.LinkedHashMap<>();
+        putRequestAttribution(facts, requestPurpose, requestProvider, requestModel, requestIdentity);
         facts.put("tools", Integer.toString(response.toolCalls().size()));
         facts.put(
                 "stop",
@@ -542,7 +566,7 @@ public final class DebugLogObserver implements BrainObserver {
     public void onRequestAttempt(long requestId, RequestAttempt attempt) {
         if (legacy != null || attempt == null) return;
         Map<String, String> facts = new java.util.LinkedHashMap<>();
-        facts.put("request", Long.toString(requestId));
+        putRequestAttribution(facts, requestPurpose, requestProvider, requestModel, requestId);
         facts.put("attempt", Integer.toString(attempt.attempt()));
         facts.put("stage", attempt.stage());
         if (attempt.status() > 0) facts.put("status", Integer.toString(attempt.status()));
@@ -565,6 +589,9 @@ public final class DebugLogObserver implements BrainObserver {
     @Override
     public void onRequestDiscarded(long requestId, String reason) {
         if (legacy != null) return;
+        Map<String, String> discarded = new java.util.LinkedHashMap<>();
+        putRequestAttribution(discarded, requestPurpose, requestProvider, requestModel, requestId);
+        discarded.put("reason", reason == null ? "" : reason);
         emit(
                 LogLevel.INFO,
                 LogCategory.BRAIN,
@@ -573,7 +600,7 @@ public final class DebugLogObserver implements BrainObserver {
                 lastRequestSeq,
                 "",
                 "request " + requestId + " discarded",
-                Map.of("request", Long.toString(requestId), "reason", reason == null ? "" : reason),
+                discarded,
                 null);
     }
 

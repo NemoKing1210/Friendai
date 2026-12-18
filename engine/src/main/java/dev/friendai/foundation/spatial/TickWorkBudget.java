@@ -28,7 +28,9 @@ public final class TickWorkBudget {
             int remainingUnits,
             int minimumGrants,
             int exhaustedGrants,
-            int overrunUnits) {}
+            int overrunUnits,
+            String mostDeferredActor,
+            int mostDeferredCount) {}
 
     private long tick = Long.MIN_VALUE;
     private int remaining;
@@ -40,6 +42,10 @@ public final class TickWorkBudget {
     private int totalCallers;
     private int minimumGrants;
     private int exhaustedGrants;
+    private final java.util.Map<String, Integer> deferredByActor = new java.util.LinkedHashMap<>();
+
+    private static final int ACTOR_LIMIT = 16;
+    private static final int ACTOR_CHARS = 64;
 
     /**
      * Opens one tick: the first call of a tick starts a fresh allowance, and a repeated call in the same tick, by the
@@ -50,6 +56,11 @@ public final class TickWorkBudget {
      * @return units the caller may spend now, never below {@link #MINIMUM_UNITS}
      */
     public int open(long tickId, int tickBudget) {
+        return open(tickId, tickBudget, "");
+    }
+
+    /** Opens an allowance for one identified caller; the actor label only points at repeated deferrals. */
+    public int open(long tickId, int tickBudget, String actor) {
         if (tickId != tick) {
             tick = tickId;
             remaining = Math.max(0, tickBudget);
@@ -59,7 +70,10 @@ public final class TickWorkBudget {
         }
         callers++;
         totalCallers++;
-        if (remaining <= 0) exhaustedGrants++;
+        if (remaining <= 0) {
+            exhaustedGrants++;
+            noteDeferred(actor);
+        }
         int grant = Math.max(MINIMUM_UNITS, remaining);
         if (grant == MINIMUM_UNITS) minimumGrants++;
         grantedUnits += grant;
@@ -86,7 +100,9 @@ public final class TickWorkBudget {
                 remaining,
                 minimumGrants,
                 exhaustedGrants,
-                Math.max(0, tickSpent - tickGranted));
+                Math.max(0, tickSpent - tickGranted),
+                mostDeferredActor(),
+                mostDeferredCount());
     }
 
     /** The share still unclaimed on this tick; for diagnostics and tests. */
@@ -106,5 +122,32 @@ public final class TickWorkBudget {
         totalCallers = 0;
         minimumGrants = 0;
         exhaustedGrants = 0;
+        deferredByActor.clear();
+    }
+
+    private void noteDeferred(String actor) {
+        if (actor == null || actor.isBlank()) return;
+        String key = actor.length() <= ACTOR_CHARS ? actor : actor.substring(0, ACTOR_CHARS);
+        Integer current = deferredByActor.get(key);
+        if (current == null && deferredByActor.size() >= ACTOR_LIMIT) return;
+        deferredByActor.put(key, current == null ? 1 : Math.min(Integer.MAX_VALUE, current + 1));
+    }
+
+    private String mostDeferredActor() {
+        String best = "";
+        int count = 0;
+        for (java.util.Map.Entry<String, Integer> entry : deferredByActor.entrySet()) {
+            if (entry.getValue() > count) {
+                best = entry.getKey();
+                count = entry.getValue();
+            }
+        }
+        return best;
+    }
+
+    private int mostDeferredCount() {
+        int count = 0;
+        for (int value : deferredByActor.values()) count = Math.max(count, value);
+        return count;
     }
 }

@@ -91,4 +91,19 @@ class TickSearchBudgetTest {
         assertEquals(10_000_000L, budget.open(10, 10_000_000L, clock::get));
         assertTrue(budget.open(10, 10_000_000L, clock::get) < 10_000_000L, "the shared slice is real again");
     }
+
+    @Test
+    void attributesRepeatedDeferralsToTheRepeatedCaller() {
+        TickSearchBudget budget = new TickSearchBudget();
+        FakeClock clock = new FakeClock();
+        budget.open(10, 1_000_000L, clock::get, "first");
+        clock.advance(5_000_000L);
+        budget.open(10, 1_000_000L, clock::get, "second");
+        budget.open(10, 1_000_000L, clock::get, "second");
+        var snapshot = budget.snapshot();
+        assertEquals("second", snapshot.mostDeferredActor());
+        assertEquals(2, snapshot.mostDeferredCount());
+        budget.reset();
+        assertEquals("", budget.snapshot().mostDeferredActor());
+    }
 }

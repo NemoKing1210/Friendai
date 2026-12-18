@@ -76,6 +76,11 @@ public final class VoiceOutbox {
             return status;
         }
 
+        /** Wall-clock milliseconds when the recording took its place; used only for measured queue timing. */
+        public long reservedAtMillis() {
+            return reservedAt;
+        }
+
         /** The recognized text, or null until recognition reports and after a cancelled place is gone. */
         public String text() {
             return text;

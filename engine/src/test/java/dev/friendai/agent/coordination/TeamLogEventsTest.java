@@ -1,0 +1,50 @@
+package dev.friendai.agent.coordination;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.diagnostics.LogEvents;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class TeamLogEventsTest {
+    @Test
+    void refusedOfferAdmissionAndReceiptStayDistinct() {
+        UUID owner = UUID.randomUUID();
+        UUID worker = UUID.randomUUID();
+        UUID assignment = UUID.randomUUID();
+        CompanionId id = CompanionId.create();
+        var refused = TeamLogEvents.assignment(
+                owner, worker, "s", "team-1", "refused", assignment, id, 0L, "tree/1,2,3", "no_room", 4, 4);
+        var admitted = TeamLogEvents.assignment(
+                owner, worker, "s", "team-1", "admitted", assignment, id, 7L, "tree/1,2,3", "", 4, 4);
+        var outcome = TeamLogEvents.outcome(owner, worker, "s", "team-1", assignment, id, 7L, "SUCCESS", 4, 3, 1, true);
+
+        assertEquals(LogEvents.TEAM_ASSIGNMENT, refused.event());
+        assertEquals("refused", refused.data().get("phase"));
+        assertEquals("no_room", refused.data().get("reason"));
+        assertEquals("admitted", admitted.data().get("phase"));
+        assertEquals("7", admitted.data().get("job"));
+        assertEquals(LogEvents.TEAM_OUTCOME, outcome.event());
+        assertEquals("3", outcome.data().get("verified"));
+        assertEquals("1", outcome.data().get("remaining"));
+        assertEquals("true", outcome.data().get("blocked"));
+        assertTrue(outcome.message().contains("3/4 verified"));
+    }
+
+    @Test
+    void handoffAndDependencyCarryBoundedIdentity() {
+        UUID owner = UUID.randomUUID();
+        UUID source = UUID.randomUUID();
+        UUID target = UUID.randomUUID();
+        var handoff = TeamLogEvents.handoff(owner, source, target, "s", "team-2", "offered", "minecraft:bread", 3, "");
+        var dependency = TeamLogEvents.dependency(
+                owner, target, "s", "team-2", UUID.randomUUID(), "handoff:" + source, "waiting for delivery");
+        assertEquals(source.toString(), handoff.data().get("from"));
+        assertEquals(target.toString(), handoff.data().get("to"));
+        assertEquals("3", handoff.data().get("count"));
+        assertEquals("waiting", dependency.data().get("phase"));
+        assertEquals("waiting for delivery", dependency.data().get("reason"));
+    }
+}

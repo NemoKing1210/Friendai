@@ -1,8 +1,11 @@
 package dev.friendai.client.voice;
 
+import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.ui.CompanionRequests;
 import dev.friendai.features.speech.VoiceOutbox;
 import dev.friendai.features.speech.VoiceTranscript;
+import dev.friendai.foundation.diagnostics.LogEvents;
+import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.protocol.speech.SpeechAcknowledgement;
@@ -56,6 +59,7 @@ public final class VoiceSubmission {
     private static final Object LOCK = new Object();
     private static long inFlightRequest = -1;
     private static VoiceOutbox.Entry inFlightEntry;
+    private static long inFlightSentAtMillis;
     private static long lastSentMillis;
 
     private VoiceSubmission() {}
@@ -114,7 +118,16 @@ public final class VoiceSubmission {
             inFlightEntry = null;
             OUTBOX.release(answered);
         }
-        showAcknowledged(outcome, Origin.valueOf(answered.tag()));
+        Origin origin = Origin.valueOf(answered.tag());
+        logInput(
+                "ack",
+                origin.name(),
+                outcome.name().toLowerCase(java.util.Locale.ROOT),
+                requestId,
+                Math.max(0L, System.currentTimeMillis() - inFlightSentAtMillis),
+                -1L,
+                -1L);
+        showAcknowledged(outcome, origin);
         tick();
     }
 
@@ -185,11 +198,15 @@ public final class VoiceSubmission {
             release(entry, Outcome.NOT_CONNECTED, origin);
             return true;
         }
+        long now = System.currentTimeMillis();
         synchronized (LOCK) {
             inFlightRequest = requestId;
             inFlightEntry = entry;
-            lastSentMillis = System.currentTimeMillis();
+            inFlightSentAtMillis = now;
+            lastSentMillis = now;
         }
+        logInput(
+                "submission", origin.name(), "sent", requestId, -1L, -1L, Math.max(0L, now - entry.reservedAtMillis()));
         show(Outcome.SENT, origin);
         return false;
     }
@@ -209,6 +226,14 @@ public final class VoiceSubmission {
                 inFlightEntry = null;
             }
         }
+        logInput(
+                "submission",
+                Origin.valueOf(abandoned.entry().tag()).name(),
+                abandoned.reason().name().toLowerCase(java.util.Locale.ROOT),
+                -1L,
+                -1L,
+                -1L,
+                -1L);
         if (abandoned.reason() == VoiceOutbox.Abandon.RECOGNITION_TIMEOUT) {
             showError("friendai.voice.error.failed");
         }
@@ -243,6 +268,20 @@ public final class VoiceSubmission {
         }
     }
 
+    /** Writes one metadata-only input-path record; no recognized text ever reaches this call. */
+    private static void logInput(
+            String phase, String origin, String outcome, long requestId, long ackMs, long captureMs, long queueMs) {
+        java.util.Map<String, String> data = new java.util.LinkedHashMap<>();
+        data.put("phase", phase);
+        data.put("origin", origin);
+        data.put("outcome", outcome);
+        if (requestId > 0) data.put("request", Long.toString(requestId));
+        if (ackMs >= 0) data.put("ackMs", Long.toString(ackMs));
+        if (captureMs >= 0) data.put("captureMs", Long.toString(captureMs));
+        if (queueMs >= 0) data.put("queueMs", Long.toString(queueMs));
+        safeLogSpeech(LogLevel.INFO, LogEvents.SPEECH_INPUT, "voice input " + phase, null, data);
+    }
+
     private static void showError(String key) {
         set(VoiceState.Kind.ERROR, UserMessage.of(key));
     }
@@ -254,5 +293,18 @@ public final class VoiceSubmission {
             return;
         }
         VoiceState.set(kind, message);
+    }
+
+    private static void safeLogSpeech(
+            dev.friendai.foundation.diagnostics.LogLevel level,
+            String event,
+            String message,
+            java.util.UUID companionId,
+            java.util.Map<String, String> data) {
+        try {
+            FriendaiClient.logSpeech(level, event, message, companionId, data);
+        } catch (RuntimeException | LinkageError ignored) {
+            // Speech timing never breaks recognition or submission, including headless unit fixtures.
+        }
     }
 }

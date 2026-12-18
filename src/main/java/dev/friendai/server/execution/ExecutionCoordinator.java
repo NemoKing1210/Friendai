@@ -1628,6 +1628,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             String summary,
             Optional<TaskWorkResult> workResult,
             boolean crashed) {
+        loopMetrics().taskFinished(disposition, active.timing().snapshot());
         String result = summary == null ? active.task().resultSummary() : summary;
         // The face answers what the work cost: a finished job pulses pleased, a failed one displeased. Danger and
         // combat
@@ -1799,6 +1800,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     void cancelCurrent(String reason) {
         ActiveTask a = activeTask();
         if (a == null) return;
+        loopMetrics().taskFinished(TaskDisposition.CANCELLED, a.timing().snapshot());
         activeTasks.stop(new StopRequest(reason), baseContext());
         if (a.jobId() > 0) {
             queueDriver.cancelJob(a.jobId());

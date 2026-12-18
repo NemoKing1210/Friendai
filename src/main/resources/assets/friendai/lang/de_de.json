@@ -1277,5 +1277,16 @@
   "friendai.command.summon_unavailable": "Dein Begleiter ist gerade nicht geladen. Warte auf seine Rückkehr, statt ein Duplikat zu erzeugen.",
   "friendai.team.assignment_completed": "%s, diese Aufgabe ist bereits erledigt.",
   "friendai.team.assignment_failed": "%s, diese Aufgabe hat leider nicht geklappt.",
-  "friendai.team.assignment_cancelled": "%s, diese Aufgabe wurde gestoppt, bevor ich anfangen konnte."
+  "friendai.team.assignment_cancelled": "%s, diese Aufgabe wurde gestoppt, bevor ich anfangen konnte.",
+  "friendai.menu.log.search": "Protokoll durchsuchen",
+  "friendai.menu.log.severity": "Schweregrad: %s",
+  "friendai.menu.log.body": "Begleiter: %s",
+  "friendai.menu.log.event": "Ereignis: %s",
+  "friendai.menu.log.all": "alle",
+  "friendai.menu.log.none": "keines",
+  "friendai.menu.log.detail": "Wähle einen Eintrag, um Ereignis, Begleiter, Plan, Aufgabe und Ursprung zu sehen.",
+  "friendai.menu.log.detail_head": "Ereignis: %s | Schweregrad: %s | Begleiter: %s | Plan: %s | Aufgabe: %s",
+  "friendai.menu.log.parent": "Ursprung #%s (zum Springen klicken)",
+  "friendai.menu.log.parent_missing": "Ursprung #%s nicht sichtbar",
+  "friendai.team.handed_off": "An den Koordinator der Gruppe weitergegeben; er verteilt die Arbeit."
 }

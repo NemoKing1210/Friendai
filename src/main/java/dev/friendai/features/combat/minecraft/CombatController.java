@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -62,6 +63,7 @@ import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -148,6 +150,9 @@ public final class CombatController implements EatingController {
     private boolean retreatNoticed;
     private boolean retreatFromCreeper;
     private Vec3 retreatTarget;
+    private boolean retreatBlocked;
+    private String retreatBlocker = "";
+    private int retreatBlockedTicks;
     private int armorCheckTicks = 20;
     private int lastArmorHash;
     private ItemStack eatingItem = ItemStack.EMPTY;
@@ -188,6 +193,16 @@ public final class CombatController implements EatingController {
 
     public State state() {
         return state;
+    }
+
+    /** True when the last retreat could not reach a supported, threat-free refuge and is still holding work. */
+    public boolean retreatBlocked() {
+        return retreatBlocked;
+    }
+
+    /** Why the retreat is blocked, empty when it is not. */
+    public String retreatBlocker() {
+        return retreatBlocker;
     }
 
     public Optional<LivingEntity> target() {
@@ -305,7 +320,7 @@ public final class CombatController implements EatingController {
                 abandonFight();
                 releaseExecutionHold();
             } else if (state == State.RETREATING) {
-                finishRetreat();
+                finishRetreat(true);
             } else if (state == State.EATING) {
                 interruptEating();
                 state = State.IDLE;
@@ -589,6 +604,9 @@ public final class CombatController implements EatingController {
         retreatNoticed = false;
         retreatFromCreeper = fromCreeper;
         retreatTarget = null;
+        retreatBlocked = false;
+        retreatBlocker = "";
+        retreatBlockedTicks = 0;
         acquireExecutionHold();
         retreatNoticed();
         if (!threats.isEmpty() && !fromCreeper) {
@@ -598,17 +616,13 @@ public final class CombatController implements EatingController {
 
     private void tickRetreat(ServerLevel level, int now, List<LivingEntity> threats) {
         retreatTicks++;
-        if (retreatTicks > RETREAT_MAX_TICKS) {
-            finishRetreat();
-            return;
-        }
         if (retreatFromCreeper) {
             if (swellingCreeper(level) == null) {
-                finishRetreat();
+                finishRetreat(true);
                 return;
             }
-        } else if (threats.isEmpty()) {
-            finishRetreat();
+        } else if (threats.isEmpty() && safeStanding(level)) {
+            finishRetreat(true);
             return;
         }
         if (--retreatRepathTicks <= 0 || retreatTarget == null) {
@@ -618,6 +632,42 @@ public final class CombatController implements EatingController {
         if (retreatTarget != null) {
             companion.getNavigation().moveTo(retreatTarget.x, retreatTarget.y, retreatTarget.z, 1.2);
         }
+        boolean supported = safeStanding(level);
+        boolean farEnough = threats.isEmpty()
+                || threats.stream().allMatch(threat -> companion.distanceTo(threat) > RETREAT_THREAT_RADIUS);
+        boolean atRefuge = retreatTarget == null
+                || companion.position().distanceTo(retreatTarget) <= 1.5
+                || (farEnough && supported);
+        if (supported && farEnough && atRefuge) {
+            finishRetreat(true);
+            return;
+        }
+        if (retreatTicks > RETREAT_MAX_TICKS) {
+            // Keep the dangerous stage held instead of releasing it into the same unsafe state. Re-evaluating on later
+            // ticks lets a barrier or threat that actually clears finish the retreat, while an impossible route stays
+            // visibly blocked and never silently resumes the ordered work.
+            if (!retreatBlocked) {
+                retreatBlocked = true;
+                retreatBlocker = !supported
+                        ? "no supported footing"
+                        : !farEnough ? "threats still within reach" : "refuge route blocked";
+            }
+            retreatBlockedTicks++;
+            if (retreatBlockedTicks % 20 == 0) {
+                companion.getNavigation().stop();
+                retreatTarget = chooseRetreatTarget(level, threats);
+                retreatRepathTicks = 10;
+            }
+        }
+    }
+
+    /** Solid or liquid footing away from fire, lava and damaging ground; a fall in progress is not safe. */
+    private boolean safeStanding(ServerLevel level) {
+        if (!companion.onGround() && !companion.isInWater()) return false;
+        if (companion.isOnFire() || companion.isInLava()) return false;
+        BlockPos below = companion.blockPosition().below();
+        var state = level.getBlockState(below);
+        return !state.is(Blocks.LAVA) && !state.is(Blocks.FIRE) && !state.is(Blocks.MAGMA_BLOCK);
     }
 
     private Vec3 chooseRetreatTarget(ServerLevel level, List<LivingEntity> threats) {
@@ -665,11 +715,19 @@ public final class CombatController implements EatingController {
         executionHold = null;
     }
 
-    private void finishRetreat() {
+    private void finishRetreat(boolean safe) {
+        if (!safe) {
+            retreatBlocked = true;
+            if (retreatBlocker.isEmpty()) retreatBlocker = "refuge not verified";
+            return;
+        }
         state = State.IDLE;
         decision = CombatDecision.none();
         retreatTarget = null;
         retreatFromCreeper = false;
+        retreatBlocked = false;
+        retreatBlocker = "";
+        retreatBlockedTicks = 0;
         companion.getNavigation().stop();
         releaseExecutionHold();
     }

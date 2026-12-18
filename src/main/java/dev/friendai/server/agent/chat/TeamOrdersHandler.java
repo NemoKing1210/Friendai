@@ -70,8 +70,20 @@ public final class TeamOrdersHandler {
         }
         TeamWorkload.Parsed parsed = TeamWorkload.parse(order);
         if (parsed.workload() == TeamAssignment.Workload.UNSUPPORTED) {
-            sender.sendSystemMessage(
-                    Components.of(UserMessage.of("friendai.team.unsupported", Integer.toString(crew.size()))));
+            boolean forwarded = runtime.coordination()
+                    .forwardOwnerOrder(
+                            sender,
+                            crew.stream()
+                                    .map(CompanionRouting.Candidate::companion)
+                                    .toList(),
+                            order,
+                            source);
+            if (!forwarded) {
+                sender.sendSystemMessage(
+                        Components.of(UserMessage.of("friendai.team.unsupported", Integer.toString(crew.size()))));
+                return true;
+            }
+            sender.sendSystemMessage(Components.of(UserMessage.of("friendai.team.handed_off")));
             return true;
         }
         runtime.coordination()

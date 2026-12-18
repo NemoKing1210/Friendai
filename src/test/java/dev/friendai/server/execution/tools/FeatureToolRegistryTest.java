@@ -235,6 +235,7 @@ class FeatureToolRegistryTest {
                 "search_hint",
                 "known_resources",
                 "explore_ocean_monument",
+                "explore_end_city",
                 "place_block",
                 "light_area",
                 "clear_area",
@@ -251,6 +252,7 @@ class FeatureToolRegistryTest {
                 "cook_food",
                 "collect_smelted",
                 "farm",
+                "establish_farm",
                 "plan_farm",
                 "tend_farm",
                 "use_bonemeal");

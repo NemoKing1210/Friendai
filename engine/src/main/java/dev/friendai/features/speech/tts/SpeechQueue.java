@@ -24,6 +24,13 @@ public final class SpeechQueue<T> {
         items.clear();
     }
 
+    /** Removes and returns every waiting item, so a caller can report why they were dropped. */
+    public java.util.List<T> drain() {
+        java.util.List<T> drained = new java.util.ArrayList<>(items);
+        items.clear();
+        return drained;
+    }
+
     public int size() {
         return items.size();
     }

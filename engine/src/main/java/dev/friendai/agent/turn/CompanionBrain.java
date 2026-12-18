@@ -74,6 +74,8 @@ public final class CompanionBrain {
     private static final String TELL_TEAMMATE = "tell_teammate";
     private static final Set<String> CREW_READ_TOOLS = Set.of("get_inventory", "queue_show", "team_status");
     private static final long CREW_CONTEXT_MILLIS = 60_000L;
+    private static final Set<String> TURN_SCHEDULES_WORK =
+            Set.of("queue_add", "queue_plan", "assign_task", "obtain_item", "obtain_items", "start_free_time");
     private static final Set<String> DIAGNOSTIC_TOOLS = Set.of("read_log", "logs_search");
     /** Live and durable logs share one small page budget, including pages requested together. */
     private static final int MAX_DIAGNOSTIC_PAGES = 2;
@@ -244,8 +246,16 @@ public final class CompanionBrain {
      */
     private Optional<UtteranceReferent> turnReferent = Optional.empty();
 
+    private boolean terminalOnlyTurn;
+    private boolean turnScheduledWork;
     private String lastOwnerText;
     private long lastOwnerAtMillis;
+    /** One bounded continuation keeps unissued branches of a multi-part player order alive past the step ceiling. */
+    private String continuationText = "";
+
+    private int continuations;
+    private String turnPlayerName = "";
+    private BrainEvent.Source turnPlayerSource = BrainEvent.Source.CHAT;
     /** What the player just heard, newest first: an event turn repeats none of it. */
     private final Deque<SpokenLine> recentSpeech = new ArrayDeque<>();
 
@@ -1159,6 +1169,12 @@ public final class CompanionBrain {
         for (BrainEvent event : batch) {
             if (event instanceof BrainEvent.PlayerSaid said) {
                 name = said.playerName();
+                turnPlayerName = name;
+                turnPlayerSource = said.source();
+                if (!said.text().equals(continuationText)) {
+                    continuationText = "";
+                    continuations = 0;
+                }
                 turnPlayerTexts.add(said.text());
                 // The narrowest line in the batch decides who hears the answer, and a typed line stays public.
                 if (!said.audience().broadcast()) {
@@ -1176,6 +1192,12 @@ public final class CompanionBrain {
             }
         }
         turnKind = turnPlayerTexts.isEmpty() ? TurnKind.EVENT : TurnKind.PLAYER;
+        terminalOnlyTurn = turnKind == TurnKind.EVENT
+                && !batch.isEmpty()
+                && batch.stream()
+                        .allMatch(event -> event instanceof BrainEvent.SkillOutcome
+                                || (event instanceof BrainEvent.PlanFinished plan
+                                        && plan.disposition() == dev.friendai.execution.TaskDisposition.SUCCESS));
         // A batch that is nothing but player lines is a conversation or an order; a failure or a world notice mixed
         // into it still deserves the model's own answer.
         playerOnlyBatch = batch.stream().allMatch(event -> event instanceof BrainEvent.PlayerSaid);
@@ -1183,6 +1205,7 @@ public final class CompanionBrain {
         turnEndReported = false;
         turnReplyDelivered = false;
         repeatedCalls.clear();
+        turnScheduledWork = false;
         crewCorrections = 0;
         crewTurnLineSent = false;
         automaticRepairSilent = false;
@@ -1750,11 +1773,21 @@ public final class CompanionBrain {
         }
     }
 
-    /** One telemetry scope per logical gateway invocation, carrying the turn and generation that started it. */
-    private RequestTelemetry telemetryFor(int gen) {
+    /** One telemetry scope per logical gateway invocation, carrying its purpose, model and generation. */
+    private RequestTelemetry telemetryFor(int gen, LlmGateway active) {
         long requestId = ++requestCounter;
+        String purpose = crewTurn != null ? "team" : recoveryTurn ? "recovery" : socialTurn ? "social" : "conversation";
+        String provider = active == null ? "" : active.providerName();
+        String model = active == null ? "" : active.modelName();
+        observe(o -> o.onRequestContext(purpose, provider, model, requestId));
         return new RequestTelemetry(
-                requestId, turnSeq, gen, attempt -> observe(o -> o.onRequestAttempt(requestId, attempt)));
+                requestId,
+                turnSeq,
+                gen,
+                attempt -> observe(o -> o.onRequestAttempt(requestId, attempt)),
+                purpose,
+                provider,
+                model);
     }
 
     private void requestStep(int gen) {
@@ -1774,14 +1807,21 @@ public final class CompanionBrain {
             Set<ToolGroup> groups = promptGroups();
             // A spent incident is answered in words: the failure line already names the blocker and the decision
             // the owner has to make, and another task would only restart the chain.
-            List<ToolSpec> sent = wordsOnlyTurn()
-                    ? List.of()
-                    : proposalTools(catalog.filter(specs, groups, decision.mode() == TurnMode.CHAT)).stream()
-                            .filter(spec -> !diagnosticsExhausted(spec.name()))
-                            .filter(spec -> !CHOOSE_ACTIVITY.equals(spec.name()) || turnFreeTimeChoice)
-                            .filter(spec -> !OWNER_DIALOGUE_TOOLS.contains(spec.name()) || mayUseOwnerDialogueTool())
-                            .filter(spec -> crewTurn == null || mayUseCrewTool(spec.name()))
-                            .toList();
+            List<ToolSpec> sent = terminalOnlyTurn
+                    ? (teachingContext == null
+                            ? List.of()
+                            : specs.stream()
+                                    .filter(spec -> spec.name().equals(MANAGE_SKILL))
+                                    .toList())
+                    : wordsOnlyTurn()
+                            ? List.of()
+                            : proposalTools(catalog.filter(specs, groups, decision.mode() == TurnMode.CHAT)).stream()
+                                    .filter(spec -> !diagnosticsExhausted(spec.name()))
+                                    .filter(spec -> !CHOOSE_ACTIVITY.equals(spec.name()) || turnFreeTimeChoice)
+                                    .filter(spec ->
+                                            !OWNER_DIALOGUE_TOOLS.contains(spec.name()) || mayUseOwnerDialogueTool())
+                                    .filter(spec -> crewTurn == null || mayUseCrewTool(spec.name()))
+                                    .toList();
             // ReplyGuard sanitizes internal names across the full registry, even when routing hid a schema.
             turnToolNames = socialTurn || (recoveryTurn && incidents.paused())
                     ? java.util.Set.of()
@@ -1816,8 +1856,8 @@ public final class CompanionBrain {
             // The set that actually reaches the provider is the whole vocabulary of the coming step: a call to a
             // schema the budget had to drop is as unavailable as one routing never sent.
             offeredTools = fittedTools.stream().map(ToolSpec::name).collect(Collectors.toUnmodifiableSet());
+            RequestTelemetry telemetry = telemetryFor(gen, active);
             observe(o -> o.onRequest(prompt, fittedHistory, fittedTools));
-            RequestTelemetry telemetry = telemetryFor(gen);
             requestIdForGeneration = telemetry.requestId();
             requestIdGeneration = gen;
             streamedTurn = false;
@@ -2271,6 +2311,7 @@ public final class CompanionBrain {
             // repeated-call guard keep the whole result.
             memory.add(Message.toolResult(call.id(), call.name(), ToolResultText.of(result.content())));
             queuedByModel |= !result.error() && "queue_add".equals(call.name());
+            turnScheduledWork |= !result.error() && TURN_SCHEDULES_WORK.contains(call.name());
             activityChosen |= !result.error() && CHOOSE_ACTIVITY.equals(call.name());
             anyCallFailed |= result.error();
             crewLineSent |= crewTurn != null && !result.error() && TELL_TEAMMATE.equals(call.name());
@@ -2744,6 +2785,27 @@ public final class CompanionBrain {
             answerPausedRecovery(null);
             answerUnresolvedPlayerTurn();
         }
+        // The model spent this turn's tool budget on part of a multi-part owner order. Keep the remaining branches
+        // alive as one bounded continuation through the ordinary queue, rather than letting the ceiling silently
+        // drop work the owner already asked for. An explicit newer owner line replaces this order and stops it.
+        if (turnKind == TurnKind.PLAYER
+                && turnScheduledWork
+                && step > 1
+                && !turnPlayerTexts.isEmpty()
+                && continuations < 1
+                && turnCaller != null
+                && turnCaller.uuid().equals(access.owner())) {
+            String order = String.join("\n", turnPlayerTexts);
+            continuationText = order;
+            continuations++;
+            queue.addLast(new BrainEvent.PlayerSaid(
+                    turnCaller.uuid(),
+                    turnPlayerName,
+                    order,
+                    turnPlayerSource,
+                    turnAudience,
+                    turnReferent.orElse(null)));
+        }
         endTurn();
     }
 
@@ -2799,6 +2861,7 @@ public final class CompanionBrain {
         }
         crewTurnLineSent = false;
         crewTurn = null;
+        terminalOnlyTurn = false;
         mayUseCrewContext = false;
         diagnosticPages = 0;
         diagnosticAnswerOnly = false;
