@@ -153,12 +153,31 @@ public final class SocialDirector {
      * look cadence; exposed for deterministic fixtures that advance the social clock without waiting real ticks.
      */
     public void tickOpenings(ServerRuntime runtime, long now) {
+        tickOpenings(runtime, now, null);
+    }
+
+    /**
+     * Runs one opening decision for one owner's companions only, without touching any other owner's cadence, answer
+     * witnesses or pending lines. Deterministic fixtures use it so a jumped social clock cannot leak across owners.
+     */
+    public void tickOpeningsFor(UUID owner, ServerRuntime runtime, long now) {
+        if (owner == null) {
+            return;
+        }
+        tickOpenings(runtime, now, owner);
+    }
+
+    private void tickOpenings(ServerRuntime runtime, long now, UUID onlyOwner) {
         if (!runtime.config().chat.ambientSpeech) {
             return;
         }
-        expireAnswers(now);
+        expireAnswers(now, onlyOwner);
         int hearing = runtime.config().chat.hearingRadius;
-        var companions = runtime.companions().all();
+        var companions = onlyOwner == null
+                ? runtime.companions().all()
+                : runtime.companions().all().stream()
+                        .filter(companion -> onlyOwner.equals(companion.ownerUuid()))
+                        .toList();
         var workingOwners = new java.util.HashSet<UUID>();
         for (CompanionEntity companion : companions) {
             if (ownerJobActive(companion)) {
@@ -174,20 +193,29 @@ public final class SocialDirector {
             if (owner == null) {
                 continue;
             }
+            boolean online = companion.owner().isPresent();
             ServerPlayer player = companion.owner().orElse(null);
-            if (player == null) {
+            if (!online && !runtime.config().autonomy.whileOffline) {
                 continue;
             }
-            if (runtime.memory().book(owner).ownerLanguage(owner).isEmpty()) {
+            if (online && runtime.memory().book(owner).ownerLanguage(owner).isEmpty()) {
                 continue;
             }
             boolean allowRoutine = allowsRoutineSpeech(owner);
+            if (!online) {
+                // During a permitted owner absence only a local exchange between safe, idle teammates is allowed.
+                if (allowRoutine) {
+                    postLocalExchange(runtime, owner, companion, companions, hearing, now);
+                }
+                continue;
+            }
             Fact fact = nextFact(runtime, owner, companion, allowRoutine);
             if (fact == null && !allowRoutine) {
                 continue;
             }
             ConversationCadence.Scene scene = scene(companion, player, hearing);
             boolean activeJob = workingOwners.contains(owner);
+            boolean freeTimeOn = runtime.freeTime().state(owner).on();
             if (activeJob) {
                 // The quiet window after work starts when the job was last seen running, report or no report.
                 workReported(owner, now);
@@ -199,6 +227,8 @@ public final class SocialDirector {
             if (scene == ConversationCadence.Scene.AWAY || !free(player, companion)) {
                 if (fact != null) {
                     hold(owner, fact, now);
+                } else if (allowRoutine) {
+                    postLocalExchange(runtime, owner, companion, companions, hearing, now);
                 }
                 continue;
             }
@@ -234,7 +264,12 @@ public final class SocialDirector {
                 activityOf(owner).line(true);
                 continue;
             }
-            if (activeJob) {
+            if (activeJob || freeTimeOn) {
+                // An independent work break or an active free-time shift suppresses owner-facing small talk, but
+                // safe idle bodies may still exchange one short teammate line.
+                if (allowRoutine) {
+                    postLocalExchange(runtime, owner, companion, companions, hearing, now);
+                }
                 continue;
             }
             // Small talk waits for the job's report to have a turn of its own. An opener posted beside the report, or
@@ -246,11 +281,6 @@ public final class SocialDirector {
                             .flatMap(runtime.sessions()::brainOf)
                             .map(dev.friendai.agent.turn.CompanionBrain::hasPendingWork)
                             .orElse(false)) {
-                continue;
-            }
-            // Free time has its own director choosing the next useful activity; a neutral "what next?" opening only
-            // competes with that decision and invites narration instead of action.
-            if (runtime.freeTime().state(owner).on()) {
                 continue;
             }
             CompanionEntity listener = pace.prefersTeammate()
@@ -282,6 +312,81 @@ public final class SocialDirector {
             }
             activityOf(owner).line(false);
         }
+    }
+
+    /**
+     * One short local exchange between two safe, idle teammates during a work break, free-time lull or permitted
+     * owner absence. It uses the same cadence and topic ring as an owner-facing opening, so it never exceeds the
+     * owner-wide rate and never repeats a subject; a working, hungry, hurt, held or threatened body is never picked.
+     */
+    private boolean postLocalExchange(
+            ServerRuntime runtime,
+            UUID owner,
+            CompanionEntity speaker,
+            Iterable<CompanionEntity> companions,
+            int hearing,
+            long now) {
+        if (!bodySafeForChat(speaker)) {
+            return false;
+        }
+        if (runtime.sessions()
+                .brainOf(speaker.companionId().orElseThrow())
+                .map(dev.friendai.agent.turn.CompanionBrain::hasPendingWork)
+                .orElse(false)) {
+            return false;
+        }
+        ConversationCadence pace = cadenceOf(owner);
+        if (!pace.maySpeak(ConversationCadence.Scene.FREE, (int) now)) {
+            return false;
+        }
+        if (!pace.prefersTeammate()) {
+            // Local-only exchanges keep the teammate rhythm without nudging the owner-facing alternation.
+        }
+        CompanionEntity listener = idleListener(pace, runtime, speaker, null, companions, hearing, (int) now);
+        if (listener == null) {
+            return false;
+        }
+        TopicCandidate topic = nextTopic(runtime, owner, pace.mayAskQuestion(), false);
+        if (topic == null) {
+            return false;
+        }
+        TopicRing ring = topicRing(owner);
+        ring.remember(topic.id());
+        persist(owner);
+        boolean asks = TopicBank.asks(topic.text()) && pace.mayAskQuestion();
+        runtime.sessions()
+                .post(
+                        owner,
+                        speaker.companionId().orElse(null),
+                        new BrainEvent.TeammateOpening(
+                                listener.companionId().orElseThrow(),
+                                listener.getName().getString(),
+                                topic.text()));
+        pace.recordTopic(ConversationCadence.Scene.FREE, (int) now, false, true);
+        pace.speakerOpened(speaker.companionId().orElse(null));
+        pace.partnerSpoke(listener.companionId().orElse(null), (int) now);
+        activityOf(owner).line(false);
+        return true;
+    }
+
+    /** A body that is alive, not working, not in danger or hunger trouble, and free of held, paused or queued work. */
+    private static boolean bodySafeForChat(CompanionEntity body) {
+        if (body == null || !body.isAlive() || body.isRemoved() || !body.idle()) {
+            return false;
+        }
+        var runner = body.executionCoordinator();
+        return body.getTarget() == null
+                && !body.isSleeping()
+                && !body.isPassenger()
+                && !runner.paused()
+                && !runner.suspended()
+                && !runner.stoppedByOrder()
+                && !runner.autonomousActive()
+                && runner.holdReason().isEmpty()
+                && body.getHealth() >= body.getMaxHealth() * 0.5f
+                && body.hunger().food() >= 6
+                && runner.queue().jobs().stream()
+                        .noneMatch(job -> !dev.friendai.execution.queue.JobQueue.terminal(job));
     }
 
     /**
@@ -361,8 +466,11 @@ public final class SocialDirector {
     }
 
     /** A raised subject nobody answered stops counting as liked once its window closes. */
-    private void expireAnswers(long now) {
+    private void expireAnswers(long now, UUID onlyOwner) {
         for (var entry : new java.util.ArrayList<>(pendingTopic.entrySet())) {
+            if (onlyOwner != null && !onlyOwner.equals(entry.getKey())) {
+                continue;
+            }
             if (now - entry.getValue().raisedAt() > ANSWER_WINDOW_TICKS) {
                 pendingTopic.remove(entry.getKey());
                 tasteOf(entry.getKey()).ignored(entry.getValue().topic());
@@ -400,7 +508,8 @@ public final class SocialDirector {
         for (CompanionEntity candidate : companions) {
             if (!speaker.ownerUuid().equals(candidate.ownerUuid())
                     || !CompanionSpeaker.canHearTeammate(speaker, candidate, hearing)
-                    || !free(player, candidate)
+                    || (player != null && !free(player, candidate))
+                    || !bodySafeForChat(candidate)
                     || candidate.companionId().isEmpty()
                     || runtime.sessions()
                             .brainOf(candidate.companionId().orElseThrow())

@@ -9,6 +9,7 @@ import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
@@ -642,7 +644,7 @@ public class SocialOpeningTests {
             // Drive the social clock directly so rotation across three companions does not cost minutes of wall time.
             if (h.getTick() % 5 == 0) {
                 clock[0] += 3_200;
-                runtime.socialDirector().tickOpenings(runtime, clock[0]);
+                runtime.socialDirector().tickOpeningsFor(owner.getUUID(), runtime, clock[0]);
                 return;
             }
             java.util.Set<String> speakers = new java.util.HashSet<>();
@@ -675,6 +677,126 @@ public class SocialOpeningTests {
                     "all three idle companions got a turn to speak: " + speakers + " listeners=" + listeners);
             h.assertTrue(listeners.size() >= 2, "listeners rotate across the crew: " + listeners);
         });
+    }
+
+    /** Two idle companions exchange a short local line while a third keeps working nearby. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void anIdlePairCanTalkWhileASiblingWorks(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "social-break", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        var manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.create(owner, "BreakOne").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "BreakTwo").body().orElseThrow();
+        CompanionEntity worker = manager.create(owner, "BreakWorker").body().orElseThrow();
+        Script ownerScript = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), ownerScript);
+        Script firstScript = new Script();
+        Script secondScript = new Script();
+        Script workerScript = new Script();
+        runtime.sessions().setGatewayOverride(first.companionId().orElseThrow(), firstScript);
+        runtime.sessions().setGatewayOverride(second.companionId().orElseThrow(), secondScript);
+        runtime.sessions().setGatewayOverride(worker.companionId().orElseThrow(), workerScript);
+        worker.executionCoordinator().start(new WaitTask(1200), "mine_blocks");
+        long[] clock = {1_000};
+        h.succeedWhen(() -> {
+            if (h.getTick() % 5 == 0) {
+                clock[0] += 3_200;
+                runtime.socialDirector().tickOpeningsFor(owner.getUUID(), runtime, clock[0]);
+                return;
+            }
+            boolean spoke = containsEvent(firstScript, "[event] a chance to talk")
+                    || containsEvent(secondScript, "[event] a chance to talk");
+            if (!spoke) return;
+            h.assertFalse(
+                    containsEvent(workerScript, "[event] a chance to talk"),
+                    "the working sibling was not pulled into the chat");
+            h.assertTrue(worker.executionCoordinator().current().isPresent(), "the working sibling kept its task");
+            h.assertTrue(
+                    containsEvent(firstScript, "[event] a chance to talk")
+                            || containsEvent(secondScript, "[event] a chance to talk"),
+                    "the idle pair talked locally");
+        });
+    }
+
+    /** Two idle companions can talk while the owner is away when offline autonomy is permitted. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void anIdlePairCanTalkWhileTheOwnerIsAway(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var manager = CompanionManager.get(h.getLevel().getServer());
+        UUID ownerId = UUID.randomUUID();
+        runtime.memory().book(ownerId).ensurePlayer(ownerId, "away-owner");
+        runtime.memory().book(ownerId).setOwnerLanguage(ownerId, "English");
+        CompanionEntity first = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        CompanionEntity second = h.spawn(FriendaiEntities.COMPANION, 6, 2, 4);
+        first.setOwner(ownerId);
+        second.setOwner(ownerId);
+        manager.register(first);
+        manager.register(second);
+        Script firstScript = new Script();
+        Script secondScript = new Script();
+        runtime.sessions().setGatewayOverride(first.companionId().orElseThrow(), firstScript);
+        runtime.sessions().setGatewayOverride(second.companionId().orElseThrow(), secondScript);
+        long[] clock = {1_000};
+        h.succeedWhen(() -> {
+            if (h.getTick() % 5 == 0) {
+                clock[0] += 3_200;
+                runtime.socialDirector().tickOpeningsFor(ownerId, runtime, clock[0]);
+                return;
+            }
+            h.assertTrue(
+                    containsEvent(firstScript, "[event] a chance to talk")
+                            || containsEvent(secondScript, "[event] a chance to talk"),
+                    "the idle pair held a short local conversation while the owner was away");
+        });
+    }
+
+    /** Quiet-crew routine speech off suppresses the local exchange too, even while the owner is away. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void quietRoutineSpeechSuppressesOwnerAwayTeammateChat(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var manager = CompanionManager.get(h.getLevel().getServer());
+        UUID ownerId = UUID.randomUUID();
+        runtime.memory().book(ownerId).ensurePlayer(ownerId, "quiet-away-owner");
+        runtime.memory().book(ownerId).setOwnerLanguage(ownerId, "English");
+        runtime.socialDirector().setRoutineSpeech(ownerId, false);
+        CompanionEntity first = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        CompanionEntity second = h.spawn(FriendaiEntities.COMPANION, 6, 2, 4);
+        first.setOwner(ownerId);
+        second.setOwner(ownerId);
+        manager.register(first);
+        manager.register(second);
+        Script firstScript = new Script();
+        Script secondScript = new Script();
+        runtime.sessions().setGatewayOverride(first.companionId().orElseThrow(), firstScript);
+        runtime.sessions().setGatewayOverride(second.companionId().orElseThrow(), secondScript);
+        long[] clock = {1_000};
+        h.runAfterDelay(40, () -> {
+            for (int i = 0; i < 4; i++) {
+                clock[0] += 3_200;
+                runtime.socialDirector().tickOpeningsFor(ownerId, runtime, clock[0]);
+            }
+        });
+        h.runAfterDelay(90, () -> {
+            h.assertFalse(
+                    containsEvent(firstScript, "[event] a chance to talk")
+                            || containsEvent(secondScript, "[event] a chance to talk"),
+                    "routine speech off suppresses local chatter");
+            h.succeed();
+        });
+    }
+
+    private static boolean containsEvent(Script script, String needle) {
+        synchronized (script.requests) {
+            for (List<Message> request : script.requests) {
+                if (request.toString().contains(needle)) return true;
+            }
+        }
+        return false;
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
