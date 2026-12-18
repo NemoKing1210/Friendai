@@ -1039,6 +1039,39 @@ public class FreeTimeTests {
         return records;
     }
 
+    /** A second choose_activity after the shift started says plainly that nothing is waiting, not a generic refusal. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", maxTicks = 200)
+    public void aLateChooseAfterTheShiftStartedNamesTheRunningShift(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setPlannerOverride(owner, input -> CompletableFuture.completedFuture(jumpPlan()));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        boolean[] chosen = {false};
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            if (!chosen[0]) {
+                h.assertTrue(state.awaitingChoice(), "the director is asked to choose");
+                var first = driver(h).choose(c, "practise jumping", List.of(), "", 5, "EXPLORE");
+                h.assertTrue(!first.error(), first.content());
+                var late = driver(h).choose(c, "mine stone", List.of(), "", 5, "GEAR");
+                h.assertTrue(late.error(), "a second choice after the shift started is refused: " + late.content());
+                h.assertTrue(late.content().contains("already chosen"), late.content());
+                h.assertTrue(late.content().contains("shift is running"), late.content());
+                chosen[0] = true;
+                h.assertTrue(false, "wait for the queued first choice");
+            }
+            var current = driver(h).state(owner);
+            h.assertTrue(
+                    current.shift() != null
+                            && "practise jumping".equals(current.shift().goal()),
+                    "the first choice stands: " + current);
+            h.assertValueEqual(c.executionCoordinator().queue().planCount(), 1, "only the first choice was planned");
+            driver(h).stop(owner, "test over");
+        });
+    }
+
     /** An owner who is online, whose brain never reaches a real model. */
     private static CompanionEntity onlineCompanion(GameTestHelper h) {
         var player = mockOwner(h).player();

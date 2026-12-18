@@ -313,7 +313,7 @@ public final class SearchResourceTask implements Task {
         var ledger = context.ownerKnowledge().searchLedger();
         boolean asked = ledger.asked(ownerId, dimension, target.identity());
         if (!ownerOnline && autonomous && !asked) {
-            askOnce(context, "free time: searching for " + target.label() + " on its own", dimension);
+            noteAutonomous(context, "free time: searching for " + target.label() + " on its own", dimension);
         }
         boolean holding = driver instanceof ResourceSearchDriver search && search.holding();
         EscortPolicy.Decision decision = scope.equals("expedition")
@@ -341,7 +341,7 @@ public final class SearchResourceTask implements Task {
             }
             case AUTONOMOUS -> {
                 resume();
-                askOnce(context, decision.message(), dimension);
+                noteAutonomous(context, decision.message(), dimension);
             }
             case NONE -> resume();
         }
@@ -469,6 +469,23 @@ public final class SearchResourceTask implements Task {
         if (ledger.asked(ownerId, dimension, target.identity())) return;
         ledger.markAsked(ownerId, dimension, target.identity());
         context.postWorldNotice(ownerId, message);
+    }
+
+    /**
+     * Records one routine autonomous status line — free time searching on its own, with nobody to ask — in the task's
+     * structured log instead of posting a world notice. The line is context the model does not have to answer; a
+     * notice would start a paid turn whose answer can only be silence, and its stale free-time history would invite
+     * a second activity choice while one is already running or settled.
+     */
+    private void noteAutonomous(TaskContext context, String message, String dimension) {
+        if (message == null || message.isBlank()) return;
+        var ledger = context.ownerKnowledge().searchLedger();
+        if (ledger.asked(ownerId, dimension, target.identity())) return;
+        ledger.markAsked(ownerId, dimension, target.identity());
+        context.decision(
+                dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION,
+                "search_autonomous",
+                Map.of("message", message, "target", target.identity()));
     }
 
     @Override

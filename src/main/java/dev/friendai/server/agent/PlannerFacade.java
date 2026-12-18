@@ -210,6 +210,16 @@ final class PlannerFacade {
             return dev.friendai.agent.plan.PlanAuthority.holds(jobs, resolved, this::requiredAccess);
         }
 
+        @Override
+        public boolean freeTimeChoicePending() {
+            var state = freeTimeService.state(owner);
+            if (!state.on() || !state.awaitingChoice()) return false;
+            var shift = state.shift();
+            return shift == null
+                    || shift.companion() == null
+                    || companion.companionId().filter(shift.companion()::equals).isPresent();
+        }
+
         private dev.friendai.execution.tool.AccessLevel requiredAccess(String tool) {
             var definition = planTools.get(tool);
             if (definition == null) definition = taskTools.get(tool);

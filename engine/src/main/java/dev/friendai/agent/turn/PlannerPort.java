@@ -58,6 +58,15 @@ public interface PlannerPort {
     }
 
     /**
+     * Whether a free-time activity choice is still waiting for this companion's director turn. Only a pending choice
+     * may offer {@code choose_activity}; a free-time turn whose choice already settled is stale context. Ports that
+     * cannot inspect free-time state keep the permissive default.
+     */
+    default boolean freeTimeChoicePending() {
+        return true;
+    }
+
+    /**
      * The planner input for one subject, or empty when its prerequisite is gone: no goal, no queued plan, or a shift
      * that already ended.
      */

@@ -33,6 +33,7 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
@@ -1372,6 +1373,62 @@ public final class ResourceSearchTests {
         h.assertValueEqual(
                 underTheSurface.y(), ground.getY(), "a frontier inside the rock must land on the ground above it");
         h.succeed();
+    }
+
+    /**
+     * A free-time search's routine status line ("searching on its own") is recorded in the task's structured log and
+     * never posted as a world notice: waking a model turn for it would spend a paid request whose only answer is
+     * silence and whose stale free-time history invites a second activity choice.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void anAutonomousSearchStatusDoesNotWakeTheModel(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var player = GameTestSupport.onlinePlayer(h, "search-autonomous", 2, 2, 2, true)
+                .player();
+        UUID owner = player.getUUID();
+        CompanionEntity companion = dev.friendai.entity.CompanionManager.get(
+                        h.getLevel().getServer())
+                .summon(player);
+        companion.inventory().addItem(new ItemStack(Items.BREAD, 5));
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        runtime.sessions().setGatewayOverride(owner, (system, messages, tools) -> {
+            requests.incrementAndGet();
+            return java.util.concurrent.CompletableFuture.completedFuture(new dev.friendai.agent.llm.model.LlmResponse(
+                    "[silent]",
+                    List.of(),
+                    dev.friendai.agent.llm.model.StopReason.END,
+                    new dev.friendai.agent.llm.model.Usage(0, 0)));
+        });
+        String dimension = h.getLevel().dimension().identifier().toString();
+        var profile = new ResourceSearchProfile(
+                "wood", Set.of(dimension), OptionalInt.empty(), Set.of(ResourceSearchProfile.Strategy.SURFACE));
+        var target = new TargetKind.BlockFamily("wood", Set.of("minecraft:oak_log"), profile);
+        var caller = new Caller(owner, "", AccessLevel.OWNER);
+        var task = new dev.friendai.features.acquisition.minecraft.task.SearchResourceTask(
+                target, "surface", "local", "", caller);
+        var runner = companion.executionCoordinator();
+        var step = new dev.friendai.execution.queue.QueuedStep(
+                "search_resource",
+                new JsonObject(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                dev.friendai.execution.queue.FailurePolicy.ASK,
+                1,
+                List.of());
+        long plan = runner.enqueuePlan(
+                "free time", List.of(step), List.of(ctx -> task), dev.friendai.execution.queue.PlanOptions.DEFAULT);
+        runner.markAutonomousPlan(plan);
+        int[] settled = {0};
+        h.succeedWhen(() -> {
+            runner.tick();
+            var ledger = runtime.knowledge().book(owner).searchLedger();
+            boolean noted = ledger.asked(owner, dimension, target.identity());
+            if (noted && settled[0] < 12) settled[0]++;
+            h.assertValueEqual(requests.get(), 0, "an autonomous search status must not wake a paid turn");
+            h.assertValueEqual(settled[0], 12, "ticks waited after the autonomous status");
+        });
     }
 
     private static final class Result implements TaskEventSink {

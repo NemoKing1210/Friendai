@@ -337,6 +337,14 @@ public sealed interface BrainEvent {
 
         @Override
         public String toPromptLine() {
+            return toPromptLine(true);
+        }
+
+        /**
+         * The event line for a turn that still has a pending choice, or one whose choice already settled. A stale
+         * event must not ask the model to choose again while a shift is running; it says plainly that nothing waits.
+         */
+        public String toPromptLine(boolean choicePending) {
             StringBuilder sb = new StringBuilder(
                     "[event] free time: you decide what to do next. Act like a survival "
                             + "player working for the base: keep the companion safe and fed, improve the gear, bring loot home.");
@@ -350,8 +358,13 @@ public sealed interface BrainEvent {
             if (!wish.isBlank()) {
                 sb.append("\nOwner wish: ").append(wish);
             }
-            sb.append("\nCall choose_activity exactly once with one concrete activity and the agenda need it serves, "
-                    + "or reply exactly [silent] if nothing is worth doing.");
+            if (choicePending) {
+                sb.append("\nCall choose_activity exactly once with one concrete activity and the agenda need it "
+                        + "serves, or reply exactly [silent] if nothing is worth doing.");
+            } else {
+                sb.append("\nNo free-time activity is waiting to be chosen now: the shift already started or ended. "
+                        + "Do not call choose_activity; reply exactly [silent].");
+            }
             sb.append("\nFree time happens on its own: the owner is not a destination. Never walk to them, and do "
                     + "not put approaching or following the owner into the plan.");
             return sb.toString();

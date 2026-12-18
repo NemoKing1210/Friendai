@@ -646,6 +646,9 @@ public final class CompanionBrain {
     }
 
     private boolean skillFreeTimeTurn;
+    /** True only when this turn carries a free-time shift whose activity choice is still waiting for the model. */
+    private boolean turnFreeTimeChoice;
+
     private boolean streamedTurn;
     /** Releases only whole, guard-parity fragments while the rest of the reply is still arriving. */
     private StreamSpeechPolicy speechPolicy;
@@ -1144,6 +1147,8 @@ public final class CompanionBrain {
                 goalView.goalId(),
                 goalView.unmet(),
                 0L);
+        turnFreeTimeChoice = batch.stream().anyMatch(BrainEvent.FreeTimeShift.class::isInstance)
+                && plannerPort.freeTimeChoicePending();
         decision = crewTurn == null
                 ? withEventToolContext(
                         router.route(turnSignals, agentSettings.get().plannerMode()), batch)
@@ -1218,7 +1223,11 @@ public final class CompanionBrain {
         thinking = true;
         turnPhase = TurnPhase.WORKING;
         speakSafely("thinking", () -> speaker.thinking(true));
-        String lines = batch.stream().map(event -> event.toPromptLine(level)).collect(Collectors.joining("\n"));
+        String lines = batch.stream()
+                .map(event -> event instanceof BrainEvent.FreeTimeShift shift
+                        ? shift.toPromptLine(turnFreeTimeChoice)
+                        : event.toPromptLine(level))
+                .collect(Collectors.joining("\n"));
         if (recoveryPaused) {
             // The blocker line belongs to the same message as the failure it explains: the model reads both, and
             // this turn has no tools to act on either.
@@ -1303,8 +1312,9 @@ public final class CompanionBrain {
         boolean knownTask = false;
         for (BrainEvent event : batch) {
             if (event instanceof BrainEvent.FreeTimeShift) {
-                // The shift turn exists to choose an activity, so the autonomy tools are its subject.
-                named.add(ToolGroup.AUTONOMY);
+                // The shift turn exists to choose an activity, so the autonomy tools are its subject — but only
+                // while that choice is still pending; a settled shift offers nothing to choose.
+                if (turnFreeTimeChoice) named.add(ToolGroup.AUTONOMY);
                 continue;
             }
             String tool = event instanceof BrainEvent.TaskFinished task
@@ -1612,6 +1622,7 @@ public final class CompanionBrain {
                     ? List.of()
                     : proposalTools(catalog.filter(specs, groups, decision.mode() == TurnMode.CHAT)).stream()
                             .filter(spec -> !diagnosticsExhausted(spec.name()))
+                            .filter(spec -> !CHOOSE_ACTIVITY.equals(spec.name()) || turnFreeTimeChoice)
                             .filter(spec -> !OWNER_DIALOGUE_TOOLS.contains(spec.name()) || mayUseOwnerDialogueTool())
                             .filter(spec -> crewTurn == null || mayUseCrewTool(spec.name()))
                             .toList();
@@ -2275,6 +2286,11 @@ public final class CompanionBrain {
         if (MANAGE_SKILL.equals(tool)) {
             return ToolResult.error(refusal + " It is offered only while a skill is being taught.");
         }
+        if (CHOOSE_ACTIVITY.equals(tool) && !turnFreeTimeChoice) {
+            return ToolResult.error(refusal
+                    + " No free-time activity is waiting to be chosen right now: free time is off, or its choice"
+                    + " already started a shift. Do not call choose_activity again.");
+        }
         if (meta.get().core()
                 || !agentSettings.get().toolRouting()
                 || visibleGroups.contains(meta.get().group())) {
@@ -2312,11 +2328,17 @@ public final class CompanionBrain {
                 .map(ToolSpec::name)
                 .filter(name -> catalog.meta(name)
                         .map(meta -> meta.group() == group.get()
-                                && catalog.visible(name, visibleGroups, decision.mode() == TurnMode.CHAT))
+                                && catalog.visible(name, visibleGroups, decision.mode() == TurnMode.CHAT)
+                                && (!CHOOSE_ACTIVITY.equals(name) || turnFreeTimeChoice))
                         .orElse(false))
                 .collect(Collectors.joining(", "));
-        return ToolResult.ok("tools unlocked: " + group.get().name().toLowerCase(java.util.Locale.ROOT)
-                + (unlocked.isEmpty() ? "" : " (" + unlocked + ")"));
+        String unlockedLine = "tools unlocked: " + group.get().name().toLowerCase(java.util.Locale.ROOT)
+                + (unlocked.isEmpty() ? "" : " (" + unlocked + ")");
+        if (group.get() == ToolGroup.AUTONOMY && !turnFreeTimeChoice) {
+            unlockedLine +=
+                    ". No free-time activity is waiting to be chosen right now, so choose_activity is unavailable.";
+        }
+        return ToolResult.ok(unlockedLine);
     }
 
     /** The group names {@code request_tools} accepts, in one stable line. */

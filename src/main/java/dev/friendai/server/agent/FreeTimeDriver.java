@@ -940,8 +940,17 @@ public final class FreeTimeDriver {
             long now) {
         UUID owner = companion.ownerUuid();
         FreeTime state = service().state(owner);
-        if (!state.on() || !state.awaitingChoice() || !drives(owner, companion, now)) {
-            return ToolResult.error("no free-time shift is waiting for a choice");
+        if (!state.on()) {
+            return ToolResult.error("free time is off; there is nothing to choose");
+        }
+        if (!state.awaitingChoice()) {
+            return ToolResult.error(
+                    state.shift() != null
+                            ? "the free-time activity was already chosen and the shift is running; nothing to choose"
+                            : "no free-time activity is waiting to be chosen");
+        }
+        if (!drives(owner, companion, now)) {
+            return ToolResult.error("this companion has no free-time activity waiting for a choice");
         }
         if (choiceState(owner, state, true, now) == IdleWatchdog.Choice.STALE_IN_FLIGHT) {
             return ToolResult.error("that free-time choice has expired");
