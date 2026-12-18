@@ -848,6 +848,43 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aRewardedVaultRejectsTheSameCompanionASecondTime(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos vault = new BlockPos(8, 2, 8);
+        h.setBlock(vault, Blocks.VAULT);
+        GameTestSupport.onlinePlayer(h, "vault-repeat-owner", 6, 2, 8, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 8, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.TRIAL_KEY, 2));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var first = new dev.friendai.features.interaction.minecraft.task.OpenVaultTask(h.absolutePos(vault));
+        first.start(context);
+        boolean[] opened = {false};
+        h.succeedWhen(() -> {
+            if (!opened[0]) {
+                if (first.tick(context) == TaskStatus.RUNNING) return;
+                h.assertTrue(first.resultSummary().contains("opened the vault"), first.resultSummary());
+                opened[0] = true;
+            }
+            var state = h.getBlockState(vault);
+            var phase = state.getValue(net.minecraft.world.level.block.VaultBlock.STATE);
+            if (phase != net.minecraft.world.level.block.entity.vault.VaultState.ACTIVE) return;
+            var second = new dev.friendai.features.interaction.minecraft.task.OpenVaultTask(h.absolutePos(vault));
+            second.start(context);
+            TaskStatus status = TaskStatus.RUNNING;
+            for (int i = 0; i < 30 && status == TaskStatus.RUNNING; i++) status = second.tick(context);
+            h.assertTrue(status == TaskStatus.FAILED, "status " + status);
+            h.assertTrue(second.resultSummary().contains("rejected"), second.resultSummary());
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(
+                            c.inventory(),
+                            dev.friendai.task.inventory.ItemMatcher.parse("minecraft:trial_key")
+                                    .orElseThrow()),
+                    1,
+                    "the rejected second key is not consumed");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aChangedVaultFailsBeforeUsingTheKey(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
