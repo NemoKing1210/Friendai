@@ -41,6 +41,7 @@ class StructurePolicyTest {
         assertEquals(Set.of(StructurePolicy.NETHER), StructurePolicy.dimensions("bastion_remnant"));
         assertEquals(Set.of(StructurePolicy.OVERWORLD), StructurePolicy.dimensions("ancient_city"));
         assertEquals(Set.of(StructurePolicy.END), StructurePolicy.dimensions("end_city"));
+        assertEquals(Set.of(StructurePolicy.END), StructurePolicy.dimensions("end_ship"));
         assertTrue(StructurePolicy.dimensions("minecraft:doom_castle").isEmpty());
         assertTrue(StructurePolicy.dimensions(null).isEmpty());
     }

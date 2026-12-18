@@ -75,6 +75,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Companions can now complete a real trial-spawner encounter with `complete_trial_chamber`, collect its ejected trial key and open the matching vault with `open_vault`.
 - Opening a vault now uses the key item configured on the vault, so ominous vaults with ominous trial keys open correctly.
 - End cities are now in the structure catalog with corroborating purple/end-stone-brick markers and End-dimension search policy.
+- End ships are now searchable as a distinct End structure with dragon-head and purpur markers.
 
 ## [0.254.0] - 2026-12-18
 
