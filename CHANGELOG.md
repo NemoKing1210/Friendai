@@ -68,6 +68,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Companions can now equip a durable elytra and use `glide_to` to glide to a loaded Survival destination with one real carried firework rocket, landing safely or refusing an unsafe launch.
 - Companions can now open an active trial-chamber vault with `open_vault` using the matching carried trial key and a normal block interaction.
 - `build_special` now supports the `wither` soul-sand-and-skulls structure to summon the boss at an approved site.
+- Companions can now configure a built beacon with `configure_beacon`, choosing a primary effect through the real beacon menu and paying one carried payment item.
 
 ## [0.254.0] - 2026-12-18
 

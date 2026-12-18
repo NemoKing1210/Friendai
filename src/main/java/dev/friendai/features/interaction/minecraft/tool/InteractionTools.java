@@ -11,6 +11,7 @@ import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.interaction.minecraft.task.ActivateEndPortalTask;
 import dev.friendai.features.interaction.minecraft.task.BucketTask;
 import dev.friendai.features.interaction.minecraft.task.InteractEntityTask;
+import dev.friendai.features.interaction.minecraft.task.ConfigureBeaconTask;
 import dev.friendai.features.interaction.minecraft.task.MountTask;
 import dev.friendai.features.interaction.minecraft.task.OpenVaultTask;
 import dev.friendai.features.interaction.minecraft.task.UseBlockTask;
@@ -58,6 +59,28 @@ public final class InteractionTools implements FeatureToolContributor {
                         .required("x", "y", "z")
                         .build(),
                 InteractionTools::openVault,
+                false,
+                TaskToolDefinition.RestartPolicy.REPEATABLE);
+        registerTask(
+                registry,
+                "configure_beacon",
+                "Configure a built beacon at the given coordinates with a primary effect (speed, haste, resistance, jump_boost, strength, regeneration), paying one carried payment item.",
+                SchemaBuilder.object()
+                        .integer("x", "Beacon X coordinate")
+                        .integer("y", "Beacon Y coordinate")
+                        .integer("z", "Beacon Z coordinate")
+                        .enumeration(
+                                "effect",
+                                "Primary beacon effect",
+                                "speed",
+                                "haste",
+                                "resistance",
+                                "jump_boost",
+                                "strength",
+                                "regeneration")
+                        .required("x", "y", "z", "effect")
+                        .build(),
+                InteractionTools::configureBeacon,
                 false,
                 TaskToolDefinition.RestartPolicy.REPEATABLE);
         registerTask(
@@ -155,6 +178,12 @@ public final class InteractionTools implements FeatureToolContributor {
     private static Task activateEndPortal(CompanionEntity companion, JsonObject a) {
         return new ActivateEndPortalTask(new BlockPos(
                 a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt()));
+    }
+
+    private static Task configureBeacon(CompanionEntity companion, JsonObject a) {
+        return new ConfigureBeaconTask(
+                new BlockPos(a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt()),
+                a.get("effect").getAsString());
     }
 
     private static Task openVault(CompanionEntity companion, JsonObject a) {

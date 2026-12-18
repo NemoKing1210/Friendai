@@ -591,6 +591,36 @@ public class InteractTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void configuresABeaconThroughItsRealMenu(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos beacon = new BlockPos(8, 2, 8);
+        for (int x = 7; x <= 9; x++) {
+            for (int z = 7; z <= 9; z++) h.setBlock(new BlockPos(x, 1, z), Blocks.IRON_BLOCK);
+        }
+        h.setBlock(beacon, Blocks.BEACON);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.IRON_INGOT, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.ConfigureBeaconTask(
+                h.absolutePos(beacon), "speed");
+        h.runAfterDelay(60, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+                h.assertTrue(task.resultSummary().contains("speed"), task.resultSummary());
+                h.assertTrue(
+                        dev.friendai.task.inventory.InventoryOps.count(
+                                        c.inventory(),
+                                        dev.friendai.task.inventory.ItemMatcher.parse("minecraft:iron_ingot")
+                                                .orElseThrow())
+                                == 0,
+                        "one payment ingot was spent");
+            });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
