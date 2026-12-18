@@ -592,14 +592,18 @@ public final class ResourceKnowledge {
                             .thenComparingLong(site -> site.id))
                     .orElse(null);
             if (detailed == null) return false;
-            compactOne(Set.of());
-            Summary compacted = summaries.remove(detailed.id);
-            if (compacted == null) return false;
-            dropAliasesTo(compacted.id);
-            removeIndexEntry(byFamily, new FamilyKey(compacted.dimension, compacted.family), compacted.id);
-            for (String blockId : compacted.blockIds) {
-                removeIndexEntry(byBlockId, blockId, compacted.id);
+            // There is no older summary to evict and compacting a detailed site would not free a site slot: drop the
+            // oldest unpinned detailed site instead, so no summary is created and deleted in the same pass.
+            sites.remove(detailed.id);
+            unindexSite(detailed.id, detailed);
+            dropAliasesTo(detailed.id);
+            for (ResourceObservation.Location location : List.copyOf(members.keySet())) {
+                if (resolve(members.get(location).siteId) == detailed.id) {
+                    members.remove(location);
+                    siteAt.remove(location);
+                }
             }
+            revision++;
         }
         return true;
     }

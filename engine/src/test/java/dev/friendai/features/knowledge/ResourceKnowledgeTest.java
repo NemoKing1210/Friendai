@@ -91,6 +91,25 @@ class ResourceKnowledgeTest {
     }
 
     @Test
+    void siteCapacityEvictsAnOldDetailedSiteWithoutCreatingOrDroppingATransientSummary() {
+        ResourceKnowledge book = new ResourceKnowledge(new KnowledgeLimits(100, 2, 100, 100, 100));
+        long pinned =
+                book.observe(observation("minecraft:coal_ore", "minecraft:overworld", new Pos(0, 10, 0), 1), "coal");
+        book.pin(pinned);
+        long middle =
+                book.observe(observation("minecraft:iron_ore", "minecraft:overworld", new Pos(20, 10, 0), 2), "iron");
+        long newest =
+                book.observe(observation("minecraft:gold_ore", "minecraft:overworld", new Pos(40, 10, 0), 3), "gold");
+
+        var snapshot = book.snapshot();
+        assertEquals(2, snapshot.sites().size(), "the bound stays two sites");
+        assertTrue(snapshot.summaries().isEmpty(), "no summary is created and deleted in the same pass");
+        assertTrue(book.site(pinned, 3).isPresent(), "a pinned site survives eviction");
+        assertTrue(book.site(middle, 3).isEmpty(), "the oldest unpinned detailed site is evicted");
+        assertTrue(book.site(newest, 3).isPresent(), "the new site fits");
+    }
+
+    @Test
     void removingOneMemberUpdatesTheBlockIndex() {
         ResourceKnowledge book = new ResourceKnowledge(KnowledgeLimits.DEFAULTS);
         Pos first = new Pos(0, 10, 0);

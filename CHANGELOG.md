@@ -28,6 +28,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A full resource-knowledge book now evicts the oldest unpinned detailed site directly instead of compacting it into a summary that was immediately dropped, so retained history matches the configured bound.
 - The companion's log now records one world pause under each task it interrupted instead of repeating it for idle companions, labels task-less records as world events, no longer shows the silent marker as assistant speech, and names a delivered line's translation key explicitly.
 - Temporary scaffolding and route-building blocks no longer appear in **find_placed** or the placed-block prompt, and removing a scaffold clears any older ledger entry for its cells, so only permanent placements stay listed.
 - Planner failures now keep their redacted error detail and a bounded excerpt of the model reply in the world's session log, so a long failed plan can be diagnosed after the world closes.
