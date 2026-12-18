@@ -53,6 +53,19 @@ class PendingClarificationsTest {
     }
 
     @Test
+    void aSettledReplyClearsQuestionsForThatAudienceOnly() {
+        PendingClarifications pending = new PendingClarifications();
+        pending.remember(OWNER, PUBLIC, "Oak or spruce?", 1_000);
+        pending.remember(OWNER, PUBLIC, "Which chest?", 1_100);
+        pending.remember(OWNER, PRIVATE, "Which door?", 1_200);
+        pending.clear(OWNER, PUBLIC);
+        assertTrue(pending.takeContext(said(OWNER, "spruce"), 2_000).isEmpty());
+        assertEquals(
+                Optional.of("Which door?"),
+                pending.takeContext(new BrainEvent.PlayerSaid(OWNER, "owner", "left", BrainEvent.Source.VOICE), 2_100));
+    }
+
+    @Test
     void severalOpenQuestionsArePresentedTogetherInsteadOfGuessing() {
         PendingClarifications pending = new PendingClarifications();
         pending.remember(OWNER, PUBLIC, "Oak or spruce?", 1_000);
