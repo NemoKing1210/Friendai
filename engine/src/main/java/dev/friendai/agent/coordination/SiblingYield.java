@@ -52,6 +52,8 @@ public final class SiblingYield {
             steps.add(new Pos(self.x() + 1, self.y(), self.z()));
             steps.add(new Pos(self.x() - 1, self.y(), self.z()));
         }
+        // A one-cell passage has no room beside the blocker; backing out along the approach still clears it.
+        steps.add(new Pos(self.x() - dx, self.y(), self.z() - dz));
         steps.sort(Comparator.comparingLong(pos -> {
             long dxStep = (long) pos.x() - self.x();
             long dzStep = (long) pos.z() - self.z();

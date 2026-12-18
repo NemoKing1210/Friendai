@@ -59,6 +59,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Companions now avoid targets already named by a loaded sibling's active mining or tree-felling task when another target is available.
 - A following companion now steps aside when a working sibling occupies the same passage and resumes following afterwards.
 - Two following companions now clear a shared passage instead of both waiting on the same cell.
+- A companion yielding in a one-cell passage can now back out along its approach when there is no room to step aside.
 
 ## [0.254.0] - 2026-12-18
 

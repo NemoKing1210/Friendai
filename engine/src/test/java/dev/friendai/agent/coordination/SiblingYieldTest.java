@@ -35,7 +35,7 @@ class SiblingYieldTest {
     @Test
     void sideStepsArePerpendicularAndBounded() {
         List<Pos> steps = SiblingYield.sideSteps(new Pos(0, 64, 0), new Pos(1, 64, 0));
-        assertEquals(List.of(new Pos(0, 64, 1), new Pos(0, 64, -1)), steps);
+        assertEquals(List.of(new Pos(0, 64, 1), new Pos(0, 64, -1), new Pos(-1, 64, 0)), steps);
         assertTrue(steps.stream().allMatch(pos -> !pos.equals(new Pos(0, 64, 0))));
     }
 
@@ -46,6 +46,9 @@ class SiblingYieldTest {
         assertEquals(
                 java.util.Optional.of(new Pos(0, 64, -1)),
                 SiblingYield.freeSideStep(self, blocker, pos -> pos.z() < 0));
+        assertEquals(
+                java.util.Optional.of(new Pos(-1, 64, 0)),
+                SiblingYield.freeSideStep(self, blocker, pos -> pos.x() < 0));
         assertTrue(SiblingYield.freeSideStep(self, blocker, pos -> false).isEmpty());
     }
 
