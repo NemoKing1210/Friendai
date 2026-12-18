@@ -16,6 +16,7 @@ import dev.friendai.features.combat.FightingStyle;
 import dev.friendai.features.combat.ProtectionPolicy;
 import dev.friendai.features.combat.RetreatPreference;
 import dev.friendai.features.combat.minecraft.task.AttackPlayerTask;
+import dev.friendai.features.combat.minecraft.task.DefeatWitherTask;
 import dev.friendai.features.combat.minecraft.task.HuntTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
@@ -67,6 +68,19 @@ public final class CombatTools implements FeatureToolContributor {
                         true,
                         metadata("attack"))
                 // A hunt is counted by kills the task observes; a repeat continues from the live count, not a guess.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(new TaskToolDefinition(
+                        "defeat_wither",
+                        "Fight the nearest live Wither and collect the Nether Star it drops. Use only for an owner-approved Wither expedition.",
+                        SchemaBuilder.object().build(),
+                        (c, a) -> new DefeatWitherTask(),
+                        (c, caller, a) -> new DefeatWitherTask(),
+                        true,
+                        AccessLevel.OWNER,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("defeat_wither"))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(new TaskToolDefinition(
                         "attack_player",
