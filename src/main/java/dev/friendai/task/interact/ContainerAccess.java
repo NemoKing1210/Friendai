@@ -47,6 +47,26 @@ public final class ContainerAccess {
         return Optional.of(container);
     }
 
+    /**
+     * The live container carried by one entity: a chest boat or a chest minecart. Only a loaded entity of the
+     * current level with an actual container counts; an absent, removed or non-container entity is empty.
+     */
+    public static Optional<Container> entityAt(ServerLevel level, java.util.UUID entityId) {
+        if (level == null || entityId == null) return Optional.empty();
+        net.minecraft.world.entity.Entity entity = level.getEntity(entityId);
+        if (!(entity instanceof net.minecraft.world.entity.vehicle.ContainerEntity container) || entity.isRemoved()) {
+            return Optional.empty();
+        }
+        return Optional.of(container);
+    }
+
+    /** The owner's own ender-chest inventory, only while the owner is online in the same level. */
+    public static Optional<Container> enderChest(ServerLevel level, CompanionEntity companion) {
+        var owner = companion.owner().orElse(null);
+        if (owner == null || owner.level() != level) return Optional.empty();
+        return Optional.of(owner.getEnderChestInventory());
+    }
+
     /** The nearest position within radius whose block is a storage container. */
     public static Optional<BlockPos> nearest(ServerLevel level, BlockPos origin, int radius) {
         return nearest(level, origin, radius, container -> true);

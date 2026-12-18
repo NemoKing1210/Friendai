@@ -21,6 +21,18 @@ public final class CheckContainerTask extends ContainerTaskBase {
         super(target);
     }
 
+    public static CheckContainerTask forEntity(java.util.UUID entity) {
+        return new CheckContainerTask(null, entity, false);
+    }
+
+    public static CheckContainerTask forEnderChest() {
+        return new CheckContainerTask(null, null, true);
+    }
+
+    private CheckContainerTask(BlockPos target, java.util.UUID entity, boolean enderChest) {
+        super(target, entity, enderChest);
+    }
+
     @Override
     public String type() {
         return "check_container";
@@ -50,7 +62,7 @@ public final class CheckContainerTask extends ContainerTaskBase {
             openTicks++;
             return TaskStatus.RUNNING;
         }
-        String containerId = ContainerAccess.label(c.level(), containerPos);
+        String containerId = containerLabel(c, false);
         Map<String, Integer> counts = new LinkedHashMap<>();
         int used = 0;
         for (int slot = 0; slot < container.getContainerSize(); slot++) {

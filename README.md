@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.267.0-blue)
+![Version](https://img.shields.io/badge/version-0.268.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai icon" width="128" align="right">
@@ -318,3 +318,5 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, commit, test and transla
 ## License
 
 [MIT](LICENSE)
+
+Chest boats and chest minecarts work as mobile storage endpoints: `store_items`, `take_items`, `check_container` and `move_items` accept their entity UUID; `ender_chest: true` (or `from_ender_chest`/`to_ender_chest` for `move_items`) selects the companion owner's own ender chest, never another player's.

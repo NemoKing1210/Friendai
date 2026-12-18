@@ -292,7 +292,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** The companion boards a real available passenger seat, crosses water and dismounts safely at a requested destination. An occupied seat yields a clear result. Separate fixtures cover an actual piloted crossing, an interrupted journey and a minecart reaching a real stop.
 
-- [ ] **264. Extend real inventory transfers to mobile storage.**
+- [x] **264. Extend real inventory transfers to mobile storage.**
 
   **Files and steps.** `src/main/java/dev/friendai/features/inventory/minecraft/tool/StorageTools.java:120` accepts fixed block coordinates. `src/main/java/dev/friendai/task/interact/ContainerAccess.java:37` resolves block entities. Add mobile endpoints keyed by entity UUID plus current level, with normal authorization and same inventory accounting. Resolve again at activation and transfer. Treat an owner Ender Chest as a distinct explicitly selected endpoint because its identity is the player, and validate game-side custody before enabling it.
 

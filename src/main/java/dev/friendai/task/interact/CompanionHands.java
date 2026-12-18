@@ -142,6 +142,14 @@ public final class CompanionHands {
         return tool == null || tool.isBlank() ? "direct" : tool;
     }
 
+    /** Whether the companion's acting player may use this entity container (range and custody check). */
+    public boolean canUseContainer(Entity entity) {
+        if (!(entity instanceof net.minecraft.world.entity.vehicle.ContainerEntity container)) return false;
+        FakePlayer hands = handsPlayer();
+        sync(hands, entity.position());
+        return container.stillValid(hands);
+    }
+
     /**
      * Right-clicks the entity with {@code stack} in the fake player's main hand; the remainder returns to the
      * companion.

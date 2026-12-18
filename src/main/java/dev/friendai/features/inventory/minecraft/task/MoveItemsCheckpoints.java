@@ -60,6 +60,44 @@ public final class MoveItemsCheckpoints {
         return legacyRecord(matcher, count, from, to, phase, moved, inserted, Math.max(0, moved - inserted));
     }
 
+    /** Serializes a committed mobile transfer with endpoint tokens instead of block coordinates. */
+    static String encodeMobile(
+            ItemMatcher matcher,
+            int count,
+            String fromToken,
+            String toToken,
+            MoveItemsTask.Phase phase,
+            int moved,
+            int inserted,
+            int returned,
+            int leftover,
+            List<ItemStack> receipts,
+            int[] delivered,
+            HolderLookup.Provider registries) {
+        if (fromToken == null
+                || toToken == null
+                || phase == null
+                || receipts == null
+                || receipts.isEmpty()
+                || registries == null) return null;
+        JsonArray encoded = new JsonArray();
+        for (ItemStack receipt : receipts) {
+            DataResult<JsonElement> json = ItemStack.CODEC.encodeStart(ops(registries), receipt);
+            JsonElement value = json.result().orElse(null);
+            if (value == null) return null;
+            encoded.add(value);
+        }
+        if (encoded.size() > MAX_RECEIPTS) return null;
+        String receiptsText = Base64.getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(encoded.toString().getBytes(StandardCharsets.UTF_8));
+        if (receiptsText.length() > MAX_RECEIPTS_CHARS) return null;
+        JsonArray deliveredText = new JsonArray();
+        for (int i = 0; i < encoded.size(); i++) deliveredText.add(i < delivered.length ? delivered[i] : 0);
+        return "v3|" + matcher.label() + "|" + count + "|" + fromToken + "|" + toToken + "|" + phase.name() + "|"
+                + moved + "|" + inserted + "|" + returned + "|" + leftover + "|" + receiptsText + "|" + deliveredText;
+    }
+
     private static String currentRecord(
             ItemMatcher matcher,
             int count,
@@ -110,7 +148,8 @@ public final class MoveItemsCheckpoints {
         try {
             String[] parts = state.data().split("\\|", -1);
             if (parts.length == 9 && "v1".equals(parts[0])) return legacy(parts);
-            if (parts.length == 12 && VERSION.equals(parts[0])) return current(parts, context);
+            if (parts.length == 12 && VERSION.equals(parts[0])) return current(parts, context, false);
+            if (parts.length == 12 && "v3".equals(parts[0])) return current(parts, context, true);
             return Optional.empty();
         } catch (RuntimeException invalid) {
             return Optional.empty();
@@ -147,20 +186,45 @@ public final class MoveItemsCheckpoints {
                 matcher.get(), count, from, to, phase, moved, inserted, 0, leftover, List.of(), new int[0]));
     }
 
-    private static Optional<Task> current(String[] parts, TaskContext context) {
+    private record EndpointToken(BlockPos block, java.util.UUID entity, boolean ender) {}
+
+    private static EndpointToken parseEndpoint(String token, boolean mobile) {
+        if (!mobile) {
+            return new EndpointToken(token.isEmpty() ? null : BlockPos.of(Long.parseLong(token)), null, false);
+        }
+        if ("end".equals(token)) return new EndpointToken(null, null, true);
+        if (token.startsWith("e:")) {
+            return new EndpointToken(null, java.util.UUID.fromString(token.substring(2)), false);
+        }
+        if (token.startsWith("b:")) {
+            return new EndpointToken(BlockPos.of(Long.parseLong(token.substring(2))), null, false);
+        }
+        return new EndpointToken(null, null, false);
+    }
+
+    private static boolean sameEndpoint(EndpointToken a, EndpointToken b) {
+        if (a.ender() && b.ender()) return true;
+        if (a.entity() != null || b.entity() != null) {
+            return a.entity() != null && a.entity().equals(b.entity());
+        }
+        return a.block() != null && a.block().equals(b.block());
+    }
+
+    private static Optional<Task> current(String[] parts, TaskContext context, boolean mobile) {
         String label = parts[1];
         int count = Integer.parseInt(parts[2]);
-        BlockPos from = parts[3].isEmpty() ? null : BlockPos.of(Long.parseLong(parts[3]));
-        BlockPos to = parts[4].isEmpty() ? null : BlockPos.of(Long.parseLong(parts[4]));
+        EndpointToken from = parseEndpoint(parts[3], mobile);
+        EndpointToken to = parseEndpoint(parts[4], mobile);
         boolean storing = "STORE".equals(parts[5]);
         boolean returning = "RETURN".equals(parts[5]);
         int moved = Integer.parseInt(parts[6]);
         int inserted = Integer.parseInt(parts[7]);
         int returned = Integer.parseInt(parts[8]);
         int leftover = Integer.parseInt(parts[9]);
-        if (from == null
-                || to == null
-                || from.equals(to)
+        if ((!mobile && (from.block() == null || to.block() == null))
+                || (!from.ender() && from.entity() == null && from.block() == null)
+                || (!to.ender() && to.entity() == null && to.block() == null)
+                || sameEndpoint(from, to)
                 || (!storing && !returning)
                 || count < 1
                 || moved < 1
@@ -187,8 +251,36 @@ public final class MoveItemsCheckpoints {
         Optional<ItemMatcher> matcher = ItemMatcher.parse(label);
         if (matcher.isEmpty()) return Optional.empty();
         MoveItemsTask.Phase phase = storing ? MoveItemsTask.Phase.STORE : MoveItemsTask.Phase.RETURN;
+        if (mobile) {
+            return Optional.of(MoveItemsTask.resumedEndpoints(
+                    matcher.get(),
+                    count,
+                    from.block(),
+                    to.block(),
+                    from.entity(),
+                    to.entity(),
+                    from.ender(),
+                    to.ender(),
+                    phase,
+                    moved,
+                    inserted,
+                    returned,
+                    leftover,
+                    receipts,
+                    delivered));
+        }
         return Optional.of(MoveItemsTask.resumed(
-                matcher.get(), count, from, to, phase, moved, inserted, returned, leftover, receipts, delivered));
+                matcher.get(),
+                count,
+                from.block(),
+                to.block(),
+                phase,
+                moved,
+                inserted,
+                returned,
+                leftover,
+                receipts,
+                delivered));
     }
 
     private static List<ItemStack> decodeReceipts(String text, HolderLookup.Provider registries) {

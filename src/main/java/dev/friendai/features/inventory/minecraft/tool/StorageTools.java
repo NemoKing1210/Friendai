@@ -26,6 +26,7 @@ import dev.friendai.task.inventory.ItemMatcher;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 
 /** Moving items between the companion's inventory, storage containers and remembered places. */
@@ -56,6 +57,10 @@ public final class StorageTools implements FeatureToolContributor {
                                 .integer("y", "Container Y coordinate")
                                 .integer("z", "Container Z coordinate")
                                 .bool("placed", "Use the nearest storage container you placed yourself")
+                                .string(
+                                        "container_entity",
+                                        "UUID of a chest boat or chest minecart to use instead of block coordinates")
+                                .bool("ender_chest", "Use your owner's own ender chest")
                                 .build(),
                         (c, a) -> {
                             ItemMatcher matcher =
@@ -68,6 +73,11 @@ public final class StorageTools implements FeatureToolContributor {
                             boolean placed = a.has("placed")
                                     && !a.get("placed").isJsonNull()
                                     && a.get("placed").getAsBoolean();
+                            UUID entity = optionalUuid(a, "container_entity");
+                            boolean ender = bool(a, "ender_chest");
+                            requireOneEndpoint(a, entity, ender, "");
+                            if (entity != null) return StoreItemsTask.forEntity(matcher, count, entity);
+                            if (ender) return StoreItemsTask.forEnderChest(matcher, count);
                             return new StoreItemsTask(matcher, count, optionalPos(a), placed);
                         })
                 // Items may already have left the bag before the save, so a reload asks the owner.
@@ -81,12 +91,32 @@ public final class StorageTools implements FeatureToolContributor {
                                 .integer("x", "Container X coordinate")
                                 .integer("y", "Container Y coordinate")
                                 .integer("z", "Container Z coordinate")
+                                .string(
+                                        "container_entity",
+                                        "UUID of a chest boat or chest minecart to use instead of block coordinates")
+                                .bool("ender_chest", "Use your owner's own ender chest")
                                 .required("item", "count")
                                 .build(),
-                        (c, a) -> new TakeItemsTask(
-                                matcher(a.get("item").getAsString()),
-                                a.get("count").getAsInt(),
-                                optionalPos(a)))
+                        (c, a) -> {
+                            UUID entity = optionalUuid(a, "container_entity");
+                            boolean ender = bool(a, "ender_chest");
+                            requireOneEndpoint(a, entity, ender, "");
+                            if (entity != null) {
+                                return TakeItemsTask.forEntity(
+                                        matcher(a.get("item").getAsString()),
+                                        a.get("count").getAsInt(),
+                                        entity);
+                            }
+                            if (ender) {
+                                return TakeItemsTask.forEnderChest(
+                                        matcher(a.get("item").getAsString()),
+                                        a.get("count").getAsInt());
+                            }
+                            return new TakeItemsTask(
+                                    matcher(a.get("item").getAsString()),
+                                    a.get("count").getAsInt(),
+                                    optionalPos(a));
+                        })
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTask(task(
                         "check_container",
@@ -95,8 +125,17 @@ public final class StorageTools implements FeatureToolContributor {
                                 .integer("x", "Container X coordinate")
                                 .integer("y", "Container Y coordinate")
                                 .integer("z", "Container Z coordinate")
+                                .string("container_entity", "UUID of a chest boat or chest minecart to inspect")
+                                .bool("ender_chest", "Use your owner's own ender chest")
                                 .build(),
-                        (c, a) -> new CheckContainerTask(optionalPos(a)))
+                        (c, a) -> {
+                            UUID entity = optionalUuid(a, "container_entity");
+                            boolean ender = bool(a, "ender_chest");
+                            requireOneEndpoint(a, entity, ender, "");
+                            if (entity != null) return CheckContainerTask.forEntity(entity);
+                            if (ender) return CheckContainerTask.forEnderChest();
+                            return new CheckContainerTask(optionalPos(a));
+                        })
                 // Opening a container and reading it changes nothing, so the query may repeat after a reload.
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE)
                 .asCreativeSafe());
@@ -144,19 +183,25 @@ public final class StorageTools implements FeatureToolContributor {
                                 .integer("to_x", "Target container X")
                                 .integer("to_y", "Target container Y")
                                 .integer("to_z", "Target container Z")
-                                .required("item", "count", "from_x", "from_y", "from_z", "to_x", "to_y", "to_z")
+                                .string("from_entity", "Source chest boat or chest minecart UUID")
+                                .string("to_entity", "Target chest boat or chest minecart UUID")
+                                .bool("from_ender_chest", "Use the owner's ender chest as the source")
+                                .bool("to_ender_chest", "Use the owner's ender chest as the target")
+                                .required("item", "count")
                                 .build(),
-                        (c, a) -> new MoveItemsTask(
-                                matcher(a.get("item").getAsString()),
-                                a.get("count").getAsInt(),
-                                new BlockPos(
-                                        a.get("from_x").getAsInt(),
-                                        a.get("from_y").getAsInt(),
-                                        a.get("from_z").getAsInt()),
-                                new BlockPos(
-                                        a.get("to_x").getAsInt(),
-                                        a.get("to_y").getAsInt(),
-                                        a.get("to_z").getAsInt())),
+                        (c, a) -> {
+                            Endpoint from = endpoint(a, "from_", true);
+                            Endpoint to = endpoint(a, "to_", true);
+                            return new MoveItemsTask(
+                                    matcher(a.get("item").getAsString()),
+                                    a.get("count").getAsInt(),
+                                    from.block(),
+                                    to.block(),
+                                    from.entity(),
+                                    to.entity(),
+                                    from.enderChest(),
+                                    to.enderChest());
+                        },
                         null,
                         true,
                         AccessLevel.TRUSTED,
@@ -262,6 +307,67 @@ public final class StorageTools implements FeatureToolContributor {
     private static ItemMatcher matcher(String idOrTag) {
         return ItemMatcher.parse(idOrTag)
                 .orElseThrow(() -> new IllegalArgumentException("unknown item or tag: " + idOrTag));
+    }
+
+    private record Endpoint(BlockPos block, UUID entity, boolean enderChest) {}
+
+    private static Endpoint endpoint(JsonObject args, String prefix, boolean required) {
+        UUID entity = optionalUuid(args, prefix + "entity");
+        boolean ender = bool(args, prefix + "ender_chest");
+        boolean anyCoord = false;
+        for (String axis : new String[] {"x", "y", "z"}) {
+            if (args.has(prefix + axis) && !args.get(prefix + axis).isJsonNull()) anyCoord = true;
+        }
+        int kinds = (entity != null ? 1 : 0) + (ender ? 1 : 0) + (anyCoord ? 1 : 0);
+        if (kinds > 1) {
+            throw new IllegalArgumentException(
+                    "name one " + prefix + "endpoint: coordinates, an entity or ender_chest");
+        }
+        BlockPos block = null;
+        if (anyCoord) {
+            int present = 0;
+            for (String axis : new String[] {"x", "y", "z"}) {
+                if (args.has(prefix + axis) && !args.get(prefix + axis).isJsonNull()) present++;
+            }
+            if (present != 3)
+                throw new IllegalArgumentException(
+                        "give all of " + prefix + "x, " + prefix + "y, " + prefix + "z or none");
+            block = new BlockPos(
+                    args.get(prefix + "x").getAsInt(),
+                    args.get(prefix + "y").getAsInt(),
+                    args.get(prefix + "z").getAsInt());
+        }
+        if (required && block == null && entity == null && !ender) {
+            throw new IllegalArgumentException("give a " + prefix + "container position, entity or ender_chest");
+        }
+        return new Endpoint(block, entity, ender);
+    }
+
+    private static UUID optionalUuid(JsonObject args, String name) {
+        if (!args.has(name) || args.get(name).isJsonNull()) return null;
+        String raw = args.get(name).getAsString().strip();
+        if (raw.isEmpty()) return null;
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException(name + " must be an entity UUID: " + raw);
+        }
+    }
+
+    private static boolean bool(JsonObject args, String name) {
+        return args.has(name) && !args.get(name).isJsonNull() && args.get(name).getAsBoolean();
+    }
+
+    private static void requireOneEndpoint(JsonObject args, UUID entity, boolean ender, String prefix) {
+        boolean anyCoord = false;
+        for (String axis : new String[] {"x", "y", "z"}) {
+            if (args.has(prefix + axis) && !args.get(prefix + axis).isJsonNull()) anyCoord = true;
+        }
+        int kinds = (entity != null ? 1 : 0) + (ender ? 1 : 0) + (anyCoord ? 1 : 0);
+        if (kinds > 1) {
+            throw new IllegalArgumentException(
+                    "name one container endpoint: coordinates, container_entity or ender_chest");
+        }
     }
 
     private static net.minecraft.core.BlockPos optionalPos(JsonObject args) {

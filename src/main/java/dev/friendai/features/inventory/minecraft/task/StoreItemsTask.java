@@ -42,6 +42,21 @@ public final class StoreItemsTask extends ContainerTaskBase {
         this.placed = placed;
     }
 
+    public static StoreItemsTask forEntity(ItemMatcher matcher, int count, java.util.UUID entity) {
+        return new StoreItemsTask(matcher, count, null, entity, false);
+    }
+
+    public static StoreItemsTask forEnderChest(ItemMatcher matcher, int count) {
+        return new StoreItemsTask(matcher, count, null, null, true);
+    }
+
+    private StoreItemsTask(ItemMatcher matcher, int count, BlockPos target, java.util.UUID entity, boolean enderChest) {
+        super(target, entity, enderChest);
+        this.matcher = matcher;
+        this.count = count;
+        this.placed = false;
+    }
+
     @Override
     public String type() {
         return "store_items";
@@ -151,7 +166,7 @@ public final class StoreItemsTask extends ContainerTaskBase {
         ContainerAccess.recordContents(c, containerPos, container);
 
         if (stored.isEmpty()) {
-            String filled = "the " + ContainerAccess.shortLabel(c.level(), containerPos) + " at " + coords();
+            String filled = "the " + containerLabel(c, true) + " at " + coords();
             if (!full.contains(filled)) {
                 full.add(filled);
             }
@@ -170,10 +185,7 @@ public final class StoreItemsTask extends ContainerTaskBase {
             text.append(entry.getValue()).append(' ').append(entry.getKey());
             first = false;
         }
-        text.append(" in ")
-                .append(ContainerAccess.label(c.level(), containerPos))
-                .append(" at ")
-                .append(coords());
+        text.append(" in ").append(containerLabel(c, false)).append(" at ").append(coords());
         int left = matcher == null
                 ? totalItems(c.companion())
                 : InventoryOps.count(c.companion().inventory(), matcher);

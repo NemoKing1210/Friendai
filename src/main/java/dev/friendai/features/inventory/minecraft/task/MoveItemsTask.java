@@ -35,6 +35,10 @@ public final class MoveItemsTask implements Task {
     private final int count;
     private final BlockPos from;
     private final BlockPos to;
+    private final java.util.UUID fromEntity;
+    private final java.util.UUID toEntity;
+    private final boolean fromEnderChest;
+    private final boolean toEnderChest;
 
     private ContainerSession session;
     private Phase phase = Phase.TAKE;
@@ -53,12 +57,28 @@ public final class MoveItemsTask implements Task {
     private HolderLookup.Provider registries;
 
     public MoveItemsTask(ItemMatcher matcher, int count, BlockPos from, BlockPos to) {
+        this(matcher, count, from, to, null, null, false, false);
+    }
+
+    public MoveItemsTask(
+            ItemMatcher matcher,
+            int count,
+            BlockPos from,
+            BlockPos to,
+            java.util.UUID fromEntity,
+            java.util.UUID toEntity,
+            boolean fromEnderChest,
+            boolean toEnderChest) {
         if (matcher == null) throw new IllegalArgumentException("item is required");
         if (count < 1) throw new IllegalArgumentException("count must be positive");
         this.matcher = matcher;
         this.count = count;
         this.from = from;
         this.to = to;
+        this.fromEntity = fromEntity;
+        this.toEntity = toEntity;
+        this.fromEnderChest = fromEnderChest;
+        this.toEnderChest = toEnderChest;
     }
 
     /** Rebuilds a transfer whose withdrawal is already committed, so a restart stores it instead of taking again. */
@@ -74,7 +94,7 @@ public final class MoveItemsTask implements Task {
             int leftover,
             List<ItemStack> receipts,
             int[] delivered) {
-        this(matcher, count, from, to);
+        this(matcher, count, from, to, null, null, false, false);
         this.phase = phase;
         this.moved = moved;
         this.inserted = inserted;
@@ -119,24 +139,35 @@ public final class MoveItemsTask implements Task {
     @Override
     public TaskStatus tick(TaskContext c) {
         if (finished) return TaskStatus.SUCCESS;
-        if (from == null || to == null) {
+        if (!sourceValid() || !targetValid()) {
             finished = true;
             summary = "give both container positions";
             return TaskStatus.FAILED;
         }
-        if (from.equals(to)) {
+        if (sameEndpoint()) {
             finished = true;
             summary = "the source and the target are the same container";
             return TaskStatus.FAILED;
         }
         if (phase == Phase.DONE) return finish();
         if (session == null) {
-            session = new ContainerSession(
-                    target(),
-                    null,
-                    false,
-                    () -> "no storage container for move_items",
-                    position -> "there is no storage container at " + coords(position));
+            boolean source = phase == Phase.TAKE || phase == Phase.RETURN;
+            java.util.UUID entity = source ? fromEntity : toEntity;
+            boolean ender = source ? fromEnderChest : toEnderChest;
+            session = (entity != null || ender)
+                    ? new ContainerSession(
+                            entity,
+                            ender,
+                            null,
+                            false,
+                            () -> "no storage container for move_items",
+                            position -> "there is no storage container at " + coords(position))
+                    : new ContainerSession(
+                            target(),
+                            null,
+                            false,
+                            () -> "no storage container for move_items",
+                            position -> "there is no storage container at " + coords(position));
         }
         TaskStatus status = session.tick(c, this::work);
         if (status == TaskStatus.RUNNING) return TaskStatus.RUNNING;
@@ -145,7 +176,9 @@ public final class MoveItemsTask implements Task {
         if (status == TaskStatus.FAILED) {
             finished = true;
             BlockPos attempted = target();
-            if (attempted != null && ContainerAccess.at(c.level(), attempted).isEmpty()) {
+            if (attempted != null
+                    && !mobile()
+                    && ContainerAccess.at(c.level(), attempted).isEmpty()) {
                 c.storage().forget(c.companion(), c.level(), attempted);
             }
             String reason = sessionFailure == null || sessionFailure.isBlank() ? summary : sessionFailure;
@@ -186,8 +219,63 @@ public final class MoveItemsTask implements Task {
     @Override
     public String saveData() {
         if (phase != Phase.STORE && phase != Phase.RETURN) return null;
+        if (mobile()) {
+            return MoveItemsCheckpoints.encodeMobile(
+                    matcher,
+                    count,
+                    endpointToken(from, fromEntity, fromEnderChest),
+                    endpointToken(to, toEntity, toEnderChest),
+                    phase,
+                    moved,
+                    inserted,
+                    returned,
+                    leftover,
+                    receipts,
+                    delivered,
+                    registries);
+        }
         return MoveItemsCheckpoints.encode(
                 matcher, count, from, to, phase, moved, inserted, returned, leftover, receipts, delivered, registries);
+    }
+
+    static String endpointToken(BlockPos block, java.util.UUID entity, boolean ender) {
+        if (ender) return "end";
+        if (entity != null) return "e:" + entity;
+        return "b:" + (block == null ? 0L : block.asLong());
+    }
+
+    static MoveItemsTask resumedEndpoints(
+            ItemMatcher matcher,
+            int count,
+            BlockPos from,
+            BlockPos to,
+            java.util.UUID fromEntity,
+            java.util.UUID toEntity,
+            boolean fromEnderChest,
+            boolean toEnderChest,
+            Phase phase,
+            int moved,
+            int inserted,
+            int returned,
+            int leftover,
+            List<ItemStack> receipts,
+            int[] delivered) {
+        MoveItemsTask task =
+                new MoveItemsTask(matcher, count, from, to, fromEntity, toEntity, fromEnderChest, toEnderChest);
+        task.phase = phase;
+        task.moved = moved;
+        task.inserted = inserted;
+        task.returned = returned;
+        task.leftover = leftover;
+        List<ItemStack> copy = new ArrayList<>();
+        for (ItemStack stack : receipts == null ? List.<ItemStack>of() : receipts) {
+            if (stack != null && !stack.isEmpty()) copy.add(stack.copy());
+        }
+        task.receipts = List.copyOf(copy);
+        task.delivered = delivered != null && delivered.length == task.receipts.size()
+                ? delivered.clone()
+                : new int[task.receipts.size()];
+        return task;
     }
 
     @Override
@@ -204,26 +292,22 @@ public final class MoveItemsTask implements Task {
                 receipts = result.withdrawn();
                 delivered = new int[receipts.size()];
                 summary = result.summary();
-                ContainerAccess.recordContents(c, position, container);
+                if (!mobile()) ContainerAccess.recordContents(c, position, container);
                 yield result.status();
             }
             case STORE -> {
                 inserted += store(c.companion(), container);
                 leftover = carried(c.companion());
-                ContainerAccess.recordContents(c, position, container);
+                if (!mobile()) ContainerAccess.recordContents(c, position, container);
                 if (inserted == 0 && leftover > 0) {
-                    failure = "the "
-                            + ContainerAccess.shortLabel(c.level(), position)
-                            + " at "
-                            + coords(position)
-                            + " is full";
+                    failure = "the " + endpointLabel(c, position, true) + " at " + coords(position) + " is full";
                 }
                 yield TaskStatus.SUCCESS;
             }
             case RETURN -> {
                 returned += giveBack(c.companion(), container);
                 leftover = carried(c.companion());
-                ContainerAccess.recordContents(c, position, container);
+                if (!mobile()) ContainerAccess.recordContents(c, position, container);
                 yield TaskStatus.SUCCESS;
             }
             case DONE -> TaskStatus.SUCCESS;
@@ -345,8 +429,8 @@ public final class MoveItemsTask implements Task {
         int missing = Math.max(0, moved - inserted - returned - leftover);
         String label = matcher.label();
         if (inserted == moved) {
-            summary = "moved " + inserted + " " + label + " from the container at " + coords(from)
-                    + " to the container at " + coords(to);
+            summary = "moved " + inserted + " " + label + " from " + endpointName(from, fromEntity, fromEnderChest)
+                    + " to " + endpointName(to, toEntity, toEnderChest);
             if (moved < count) summary += "; the source had only " + moved + " of " + count;
             return TaskStatus.SUCCESS;
         }
@@ -360,10 +444,10 @@ public final class MoveItemsTask implements Task {
                     .append(count)
                     .append(' ')
                     .append(label)
-                    .append(" reached the container at ")
-                    .append(coords(to))
-                    .append(" from the container at ")
-                    .append(coords(from));
+                    .append(" reached ")
+                    .append(endpointName(to, toEntity, toEnderChest))
+                    .append(" from ")
+                    .append(endpointName(from, fromEntity, fromEnderChest));
         }
         if (moved < count) text.append("; the source had only ").append(moved);
         if (returned > 0) text.append("; ").append(returned).append(" went back to the source");
@@ -377,6 +461,59 @@ public final class MoveItemsTask implements Task {
         if (c != null && c.level() != null && c.level().registryAccess() != null) {
             registries = c.level().registryAccess();
         }
+    }
+
+    private boolean mobile() {
+        return fromEntity != null || toEntity != null || fromEnderChest || toEnderChest;
+    }
+
+    private boolean mobileFrom() {
+        return fromEntity != null || fromEnderChest;
+    }
+
+    private boolean mobileTo() {
+        return toEntity != null || toEnderChest;
+    }
+
+    private boolean sourceValid() {
+        return mobileFrom() || from != null;
+    }
+
+    private boolean targetValid() {
+        return mobileTo() || to != null;
+    }
+
+    private boolean sameEndpoint() {
+        if (mobileFrom() || mobileTo()) {
+            if (fromEnderChest && toEnderChest) return true;
+            return fromEntity != null && fromEntity.equals(toEntity);
+        }
+        return from != null && from.equals(to);
+    }
+
+    private String endpointLabel(TaskContext c, BlockPos position, boolean shortLabel) {
+        boolean source = phase == Phase.TAKE || phase == Phase.RETURN;
+        java.util.UUID entityId = source ? fromEntity : toEntity;
+        boolean ender = source ? fromEnderChest : toEnderChest;
+        if (ender) return "ender chest";
+        if (entityId != null) {
+            var entity = c.level().getEntity(entityId);
+            if (entity != null) {
+                String id = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                        .getKey(entity.getType())
+                        .toString();
+                return shortLabel ? id.substring(id.indexOf(':') + 1) : id;
+            }
+        }
+        return shortLabel
+                ? ContainerAccess.shortLabel(c.level(), position)
+                : ContainerAccess.label(c.level(), position);
+    }
+
+    private static String endpointName(BlockPos block, java.util.UUID entity, boolean ender) {
+        if (ender) return "the ender chest";
+        if (entity != null) return "the container entity " + entity;
+        return "the container at " + coords(block == null ? BlockPos.ZERO : block);
     }
 
     private BlockPos target() {

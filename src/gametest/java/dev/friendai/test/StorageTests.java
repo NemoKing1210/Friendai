@@ -118,6 +118,118 @@ public class StorageTests {
         container.setChanged();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void storageToolsAcceptMobileAndEnderEndpoints(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        var cart = h.spawn(net.minecraft.world.entity.EntityTypes.CHEST_MINECART, 5, 2, 5);
+        var tools = GameTestToolRegistry.create(c, () -> 32).bind(c);
+        JsonObject check = new JsonObject();
+        check.addProperty("container_entity", cart.getUUID().toString());
+        var checkResult = tools.execute(
+                new dev.friendai.agent.llm.model.ToolCall("1", "check_container", check, check.toString(), null));
+        h.assertFalse(checkResult.error(), "check_container accepts entity endpoint: " + checkResult.content());
+        JsonObject store = new JsonObject();
+        store.addProperty("ender_chest", true);
+        var storeResult = tools.execute(
+                new dev.friendai.agent.llm.model.ToolCall("2", "store_items", store, store.toString(), null));
+        h.assertFalse(storeResult.error(), "store_items accepts ender endpoint: " + storeResult.content());
+        JsonObject move = new JsonObject();
+        move.addProperty("item", "minecraft:iron_ingot");
+        move.addProperty("count", 1);
+        move.addProperty("from_entity", cart.getUUID().toString());
+        move.addProperty("to_x", 8);
+        move.addProperty("to_y", 2);
+        move.addProperty("to_z", 5);
+        var moveResult = tools.execute(
+                new dev.friendai.agent.llm.model.ToolCall("3", "move_items", move, move.toString(), null));
+        h.assertFalse(moveResult.error(), "move_items accepts entity endpoint: " + moveResult.content());
+        c.executionCoordinator().stop("test over");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void mobileCartAndBoatExchangeExactCountsWithAChest(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(8, 2, 5, Blocks.CHEST);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Container chest = mergedAt(h, 8, 2, 5);
+        chest.setItem(0, new ItemStack(Items.IRON_INGOT, 12));
+        chest.setChanged();
+        var cart = h.spawn(net.minecraft.world.entity.EntityTypes.CHEST_MINECART, 5, 2, 5);
+        var boat = h.spawn(net.minecraft.world.entity.EntityTypes.OAK_CHEST_BOAT, 4, 2, 5);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new MoveItemsTask(
+                        matcher("minecraft:iron_ingot"),
+                        7,
+                        h.absolutePos(new BlockPos(8, 2, 5)),
+                        null,
+                        null,
+                        cart.getUUID(),
+                        false,
+                        false),
+                "move_items");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "cart move: " + result.status + " " + result.summary);
+            h.assertValueEqual(5, chest.countItem(Items.IRON_INGOT), "source keeps the exact remainder");
+            h.assertValueEqual(7, ((Container) cart).countItem(Items.IRON_INGOT), "cart holds the exact moved count");
+            c.inventory().addItem(new ItemStack(Items.COAL, 6));
+            runner.start(StoreItemsTask.forEntity(null, 6, boat.getUUID()), "store_items");
+            h.runAfterDelay(1, () -> {
+                h.succeedWhen(() -> {
+                    runner.tick();
+                    h.assertTrue(
+                            result.status == TaskStatus.SUCCESS, "boat store: " + result.status + " " + result.summary);
+                    h.assertValueEqual(6, ((Container) boat).countItem(Items.COAL), "boat stores the exact count");
+                    h.assertTrue(c.inventory().isEmpty(), "inventory empty after storing");
+                    runner.start(
+                            TakeItemsTask.forEntity(matcher("minecraft:iron_ingot"), 4, cart.getUUID()), "take_items");
+                    h.runAfterDelay(
+                            1,
+                            () -> h.succeedWhen(() -> {
+                                runner.tick();
+                                h.assertTrue(
+                                        result.status == TaskStatus.SUCCESS,
+                                        "cart take: " + result.status + " " + result.summary);
+                                h.assertValueEqual(
+                                        4, c.inventory().countItem(Items.IRON_INGOT), "companion took four ingots");
+                                h.assertValueEqual(
+                                        3, ((Container) cart).countItem(Items.IRON_INGOT), "cart keeps the remainder");
+                            }));
+                });
+            });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void anOwnerEnderChestIsScopedToTheCompanionOwner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "ender-owner", 2, 2, 2, true);
+        var otherOnline = GameTestSupport.onlinePlayer(h, "ender-other", 4, 2, 2, true);
+        CompanionEntity c = CompanionManager.get(h.getLevel().getServer()).summon(ownerOnline.player());
+        ownerOnline.player().getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 3));
+        otherOnline.player().getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 5));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(TakeItemsTask.forEnderChest(matcher("minecraft:diamond"), 2), "take_items");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "ender take: " + result.status + " " + result.summary);
+            h.assertValueEqual(2, c.inventory().countItem(Items.DIAMOND), "companion took two diamonds");
+            h.assertValueEqual(
+                    1,
+                    ownerOnline.player().getEnderChestInventory().countItem(Items.DIAMOND),
+                    "owner ender chest drained exactly");
+            h.assertValueEqual(
+                    5,
+                    otherOnline.player().getEnderChestInventory().countItem(Items.DIAMOND),
+                    "another owner ender chest untouched");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void storeEverythingInBarrel(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

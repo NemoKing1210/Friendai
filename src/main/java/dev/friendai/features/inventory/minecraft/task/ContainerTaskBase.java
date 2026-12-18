@@ -20,6 +20,8 @@ abstract class ContainerTaskBase implements Task {
     private static final int MAX_CONTAINERS = 3;
 
     private final BlockPos requestedTarget;
+    private final java.util.UUID requestedEntity;
+    private final boolean requestedEnderChest;
     private final int maxContainers;
     private ContainerSession session;
     private int opened;
@@ -35,21 +37,49 @@ abstract class ContainerTaskBase implements Task {
     }
 
     protected ContainerTaskBase(BlockPos target, int maxContainers) {
+        this(target, null, false, maxContainers);
+    }
+
+    /** A task pinned to one mobile storage entity or to the companion owner's ender chest. */
+    protected ContainerTaskBase(BlockPos target, java.util.UUID entity, boolean enderChest) {
+        this(target, entity, enderChest, MAX_CONTAINERS);
+    }
+
+    private ContainerTaskBase(BlockPos target, java.util.UUID entity, boolean enderChest, int maxContainers) {
         this.requestedTarget = target;
+        this.requestedEntity = entity;
+        this.requestedEnderChest = enderChest;
         this.maxContainers = Math.max(1, maxContainers);
+    }
+
+    protected boolean mobile() {
+        return requestedEntity != null || requestedEnderChest;
     }
 
     private ContainerSession session() {
         if (session == null) {
-            session = new ContainerSession(
-                    requestedTarget,
-                    this::findTarget,
-                    onlyInsidePlacesInFreeTime(),
-                    this::noTargetSummary,
-                    position -> {
-                        containerPos = position;
-                        return missingTargetSummary();
-                    });
+            if (mobile()) {
+                session = new ContainerSession(
+                        requestedEntity,
+                        requestedEnderChest,
+                        this::findTarget,
+                        onlyInsidePlacesInFreeTime(),
+                        this::noTargetSummary,
+                        position -> {
+                            containerPos = position;
+                            return missingTargetSummary();
+                        });
+            } else {
+                session = new ContainerSession(
+                        requestedTarget,
+                        this::findTarget,
+                        onlyInsidePlacesInFreeTime(),
+                        this::noTargetSummary,
+                        position -> {
+                            containerPos = position;
+                            return missingTargetSummary();
+                        });
+            }
         }
         return session;
     }
@@ -109,7 +139,8 @@ abstract class ContainerTaskBase implements Task {
                 return TaskStatus.RUNNING;
             }
         }
-        if (status == TaskStatus.FAILED
+        if (!mobile()
+                && status == TaskStatus.FAILED
                 && containerPos != null
                 && ContainerAccess.at(c.level(), containerPos).isEmpty()) {
             c.storage().forget(c.companion(), c.level(), containerPos);
@@ -120,7 +151,7 @@ abstract class ContainerTaskBase implements Task {
 
     /** Drops a container that took nothing so the next tick can pick the next ranked one. */
     private boolean anotherCandidate(ContainerSession current, TaskContext c) {
-        if (requestedTarget != null || opened + 1 >= maxContainers) {
+        if (mobile() || requestedTarget != null || opened + 1 >= maxContainers) {
             return false;
         }
         opened++;
@@ -137,6 +168,23 @@ abstract class ContainerTaskBase implements Task {
         if (session != null) {
             session.stop(c);
         }
+    }
+
+    /** A readable container kind for summaries, including mobile and owner-scoped endpoints. */
+    protected String containerLabel(TaskContext c, boolean shortLabel) {
+        if (requestedEnderChest) return "ender chest";
+        if (requestedEntity != null) {
+            var entity = c.level().getEntity(requestedEntity);
+            if (entity != null) {
+                String id = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                        .getKey(entity.getType())
+                        .toString();
+                return shortLabel ? id.substring(id.indexOf(':') + 1) : id;
+            }
+        }
+        return shortLabel
+                ? ContainerAccess.shortLabel(c.level(), containerPos)
+                : ContainerAccess.label(c.level(), containerPos);
     }
 
     protected String coords() {

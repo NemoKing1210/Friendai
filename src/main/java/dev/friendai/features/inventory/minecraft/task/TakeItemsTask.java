@@ -22,14 +22,43 @@ public final class TakeItemsTask implements Task {
     private final ContainerTakeRun run;
 
     public TakeItemsTask(ItemMatcher matcher, int count, BlockPos target) {
-        this.run = new ContainerTakeRun(
-                matcher,
-                count,
-                target,
-                context -> ContainerAccess.withdrawals(context, matcher::accepts, RADIUS),
-                true,
-                () -> "no storage container with " + matcher.label() + " within " + RADIUS + " blocks",
-                new LinkedHashSet<>());
+        this(matcher, count, target, null, false);
+    }
+
+    public static TakeItemsTask forEntity(ItemMatcher matcher, int count, java.util.UUID entity) {
+        return new TakeItemsTask(matcher, count, null, entity, false);
+    }
+
+    public static TakeItemsTask forEnderChest(ItemMatcher matcher, int count) {
+        return new TakeItemsTask(matcher, count, null, null, true);
+    }
+
+    private TakeItemsTask(ItemMatcher matcher, int count, BlockPos target, java.util.UUID entity, boolean enderChest) {
+        this.run = entity != null
+                ? ContainerTakeRun.forEntity(
+                        matcher,
+                        count,
+                        entity,
+                        context -> ContainerAccess.withdrawals(context, matcher::accepts, RADIUS),
+                        true,
+                        () -> "no storage container with " + matcher.label() + " within " + RADIUS + " blocks",
+                        new LinkedHashSet<>())
+                : enderChest
+                        ? ContainerTakeRun.forEnderChest(
+                                matcher,
+                                count,
+                                context -> ContainerAccess.withdrawals(context, matcher::accepts, RADIUS),
+                                true,
+                                () -> "no storage container with " + matcher.label() + " within " + RADIUS + " blocks",
+                                new LinkedHashSet<>())
+                        : new ContainerTakeRun(
+                                matcher,
+                                count,
+                                target,
+                                context -> ContainerAccess.withdrawals(context, matcher::accepts, RADIUS),
+                                true,
+                                () -> "no storage container with " + matcher.label() + " within " + RADIUS + " blocks",
+                                new LinkedHashSet<>());
     }
 
     @Override

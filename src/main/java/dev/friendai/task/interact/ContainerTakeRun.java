@@ -41,6 +41,8 @@ public final class ContainerTakeRun {
     private final ItemMatcher matcher;
     private final int requested;
     private final BlockPos pinnedTarget;
+    private final java.util.UUID pinnedEntity;
+    private final boolean pinnedEnderChest;
     private final Resolver resolver;
     private final boolean onlyInsidePlacesInFreeTime;
     private final Supplier<String> noTargetSummary;
@@ -68,9 +70,56 @@ public final class ContainerTakeRun {
             boolean onlyInsidePlacesInFreeTime,
             Supplier<String> noTargetSummary,
             Set<Long> unusable) {
+        this(
+                matcher,
+                count,
+                pinnedTarget,
+                null,
+                false,
+                resolver,
+                onlyInsidePlacesInFreeTime,
+                noTargetSummary,
+                unusable);
+    }
+
+    public static ContainerTakeRun forEntity(
+            ItemMatcher matcher,
+            int count,
+            java.util.UUID entity,
+            Resolver resolver,
+            boolean onlyInsidePlacesInFreeTime,
+            Supplier<String> noTargetSummary,
+            Set<Long> unusable) {
+        return new ContainerTakeRun(
+                matcher, count, null, entity, false, resolver, onlyInsidePlacesInFreeTime, noTargetSummary, unusable);
+    }
+
+    public static ContainerTakeRun forEnderChest(
+            ItemMatcher matcher,
+            int count,
+            Resolver resolver,
+            boolean onlyInsidePlacesInFreeTime,
+            Supplier<String> noTargetSummary,
+            Set<Long> unusable) {
+        return new ContainerTakeRun(
+                matcher, count, null, null, true, resolver, onlyInsidePlacesInFreeTime, noTargetSummary, unusable);
+    }
+
+    private ContainerTakeRun(
+            ItemMatcher matcher,
+            int count,
+            BlockPos pinnedTarget,
+            java.util.UUID pinnedEntity,
+            boolean pinnedEnderChest,
+            Resolver resolver,
+            boolean onlyInsidePlacesInFreeTime,
+            Supplier<String> noTargetSummary,
+            Set<Long> unusable) {
         this.matcher = matcher;
         this.requested = Math.max(1, count);
         this.pinnedTarget = pinnedTarget;
+        this.pinnedEntity = pinnedEntity;
+        this.pinnedEnderChest = pinnedEnderChest;
         this.resolver = resolver;
         this.onlyInsidePlacesInFreeTime = onlyInsidePlacesInFreeTime;
         this.noTargetSummary = noTargetSummary;
@@ -100,7 +149,9 @@ public final class ContainerTakeRun {
             if (!ContainerTransfer.canFit(c.companion(), matcher)) {
                 return done(TaskStatus.FAILED, "my inventory is full");
             }
-            if (pinnedTarget != null) {
+            if (pinnedEntity != null || pinnedEnderChest) {
+                targets = List.of(BlockPos.ZERO);
+            } else if (pinnedTarget != null) {
                 targets = List.of(pinnedTarget);
             } else {
                 ContainerAccess.WithdrawalTargets found = resolver == null
@@ -120,8 +171,16 @@ public final class ContainerTakeRun {
                 if (next >= targets.size()) return finish();
                 position = targets.get(next++);
                 lastResult = null;
-                session =
-                        new ContainerSession(position, null, onlyInsidePlacesInFreeTime, () -> "", this::missingTarget);
+                session = (pinnedEntity != null || pinnedEnderChest)
+                        ? new ContainerSession(
+                                pinnedEntity,
+                                pinnedEnderChest,
+                                null,
+                                onlyInsidePlacesInFreeTime,
+                                () -> "",
+                                this::missingTarget)
+                        : new ContainerSession(
+                                position, null, onlyInsidePlacesInFreeTime, () -> "", this::missingTarget);
             }
             ContainerSession active = session;
             TaskStatus status = active.tick(c, (context, at, container) -> {
@@ -130,6 +189,7 @@ public final class ContainerTakeRun {
                 return result.status();
             });
             if (status == TaskStatus.RUNNING) return TaskStatus.RUNNING;
+            if (active.position() != null) position = active.position();
             ContainerSession.FailureKind kind = active.failureKind();
             String sessionFailure = active.failureSummary();
             active.stop(c);

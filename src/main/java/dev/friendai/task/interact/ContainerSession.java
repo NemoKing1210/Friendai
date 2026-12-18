@@ -39,6 +39,8 @@ public final class ContainerSession {
     }
 
     private final BlockPos requestedTarget;
+    private final java.util.UUID requestedEntity;
+    private final boolean requestedEnderChest;
     private final TargetFinder targetFinder;
     private final boolean onlyInsidePlacesInFreeTime;
     private final Supplier<String> noTargetSummary;
@@ -58,17 +60,86 @@ public final class ContainerSession {
             boolean onlyInsidePlacesInFreeTime,
             Supplier<String> noTargetSummary,
             Function<BlockPos, String> missingTargetSummary) {
+        this(
+                requestedTarget,
+                null,
+                false,
+                targetFinder,
+                onlyInsidePlacesInFreeTime,
+                noTargetSummary,
+                missingTargetSummary);
+    }
+
+    /** A mobile storage endpoint: one entity UUID, or the owner's ender chest when {@code enderChest} is true. */
+    public ContainerSession(
+            java.util.UUID requestedEntity,
+            boolean enderChest,
+            TargetFinder targetFinder,
+            boolean onlyInsidePlacesInFreeTime,
+            Supplier<String> noTargetSummary,
+            Function<BlockPos, String> missingTargetSummary) {
+        this(
+                null,
+                requestedEntity,
+                enderChest,
+                targetFinder,
+                onlyInsidePlacesInFreeTime,
+                noTargetSummary,
+                missingTargetSummary);
+    }
+
+    private ContainerSession(
+            BlockPos requestedTarget,
+            java.util.UUID requestedEntity,
+            boolean requestedEnderChest,
+            TargetFinder targetFinder,
+            boolean onlyInsidePlacesInFreeTime,
+            Supplier<String> noTargetSummary,
+            Function<BlockPos, String> missingTargetSummary) {
         this.requestedTarget = requestedTarget;
+        this.requestedEntity = requestedEntity;
+        this.requestedEnderChest = requestedEnderChest;
         this.targetFinder = targetFinder;
         this.onlyInsidePlacesInFreeTime = onlyInsidePlacesInFreeTime;
         this.noTargetSummary = noTargetSummary;
         this.missingTargetSummary = missingTargetSummary;
     }
 
+    private boolean mobile() {
+        return requestedEntity != null || requestedEnderChest;
+    }
+
+    private Optional<Container> mobileContainer(TaskContext context) {
+        if (requestedEntity != null) return ContainerAccess.entityAt(context.level(), requestedEntity);
+        if (requestedEnderChest) return ContainerAccess.enderChest(context.level(), context.companion());
+        return Optional.empty();
+    }
+
+    private BlockPos mobilePosition(TaskContext context) {
+        if (requestedEntity != null) {
+            var entity = context.level().getEntity(requestedEntity);
+            return entity == null ? null : entity.blockPosition();
+        }
+        if (requestedEnderChest) {
+            return context.companion()
+                    .owner()
+                    .map(owner -> owner.blockPosition())
+                    .orElse(null);
+        }
+        return null;
+    }
+
     public TaskStatus tick(TaskContext context, Work work) {
         if (!failureSummary.isEmpty()) return TaskStatus.FAILED;
         if (approach == null) {
-            if (requestedTarget != null) {
+            if (mobile()) {
+                position = mobilePosition(context);
+                if (position == null || mobileContainer(context).isEmpty()) {
+                    failureKind = FailureKind.MISSING;
+                    failureSummary = missingTargetSummary.apply(position == null ? BlockPos.ZERO : position);
+                    return TaskStatus.FAILED;
+                }
+            } else if (requestedTarget != null) {
                 position = requestedTarget;
                 if (ContainerAccess.at(context.level(), position).isEmpty()) {
                     failureKind = absentKind(context, position);
@@ -95,6 +166,20 @@ public final class ContainerSession {
             approach = new Approach(position);
         }
 
+        if (mobile()) {
+            BlockPos moved = mobilePosition(context);
+            if (moved == null || mobileContainer(context).isEmpty()) {
+                failureKind = FailureKind.MISSING;
+                failureSummary = missingTargetSummary.apply(position == null ? BlockPos.ZERO : position);
+                return TaskStatus.FAILED;
+            }
+            if (!moved.equals(position)) {
+                position = moved;
+                approach = new Approach(position);
+                arrived = false;
+            }
+        }
+
         if (!arrived) {
             switch (approach.tick(context)) {
                 case UNREACHABLE -> {
@@ -109,30 +194,48 @@ public final class ContainerSession {
             }
         }
 
-        Optional<Container> at = ContainerAccess.at(context.level(), position);
+        Optional<Container> at = mobile() ? mobileContainer(context) : ContainerAccess.at(context.level(), position);
         if (at.isEmpty()) {
-            failureKind = absentKind(context, position);
+            failureKind = mobile() ? FailureKind.MISSING : absentKind(context, position);
             failureSummary = missingTargetSummary.apply(position);
             return TaskStatus.FAILED;
         }
         container = at.get();
-        if (!context.companion().hands().canInteract(position)) {
-            failureKind = FailureKind.PROTECTED;
-            failureSummary = coords(position) + " is " + ProtectionText.describe(context, position);
-            return TaskStatus.FAILED;
-        }
-        if (storage == null) {
-            storage = context.companion().hands().openStorage(position);
-            if (storage == null) {
-                failureKind = FailureKind.LOCKED;
-                failureSummary = coords(position) + " is locked or blocked";
+        if (mobile()) {
+            if (requestedEnderChest) {
+                var owner = context.companion().owner().orElse(null);
+                if (owner == null || owner.level() != context.level()) {
+                    failureKind = FailureKind.MISSING;
+                    failureSummary = missingTargetSummary.apply(position);
+                    return TaskStatus.FAILED;
+                }
+            } else {
+                var entity = context.level().getEntity(requestedEntity);
+                if (entity == null || !context.companion().hands().canUseContainer(entity)) {
+                    failureKind = FailureKind.LOCKED;
+                    failureSummary = coords(position) + " is locked or blocked";
+                    return TaskStatus.FAILED;
+                }
+            }
+        } else {
+            if (!context.companion().hands().canInteract(position)) {
+                failureKind = FailureKind.PROTECTED;
+                failureSummary = coords(position) + " is " + ProtectionText.describe(context, position);
                 return TaskStatus.FAILED;
+            }
+            if (storage == null) {
+                storage = context.companion().hands().openStorage(position);
+                if (storage == null) {
+                    failureKind = FailureKind.LOCKED;
+                    failureSummary = coords(position) + " is locked or blocked";
+                    return TaskStatus.FAILED;
+                }
             }
         }
         boolean keepOpen = false;
         try {
             TaskStatus status = work.run(context, position, container);
-            ContainerAccess.recordContents(context, position, container);
+            if (!mobile()) ContainerAccess.recordContents(context, position, container);
             keepOpen = status == TaskStatus.RUNNING;
             return status;
         } finally {

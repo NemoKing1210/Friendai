@@ -47,6 +47,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - If plan drafting fails and the companion model gives no reply, the owner now hears one localized reason instead of silence.
 - A plan can now keep independent work moving while you are away when offline work is allowed, holding only the step that needs you within reach until you return.
 - Tree felling now includes same-type branch logs that touch the trunk diagonally or sit across a short run of leaves, so the whole tree can come down instead of leaving canopy logs behind.
+- Storage actions now support mobile chest boats and chest minecarts by entity UUID, and store/take/move/check can explicitly use the companion owner's ender chest while keeping exact item accounting.
 
 ## [0.254.0] - 2026-12-18
 
