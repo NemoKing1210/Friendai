@@ -734,3 +734,6 @@ The companion inventory/equipment window uses a vanilla container menu (`menu/Fr
 
 
 Planner-only gateway calls use completeJson: the optional request flag emits JSON mode for OpenAI Chat/Responses, Gemini and Ollama; Anthropic and custom gateways retain prompt-only behavior. Ordinary brain turns keep prose/tool output. Planner attempt events and queue dispositions use the operator-only PLANNER log kind with bounded redacted replies; a model-backed attempt is also written as a durable `planner.attempt` record with its redacted failure detail and bounded reply, while owner status and menu diagnostics show the effective planner model. Config schema 15 adds total planner attempts and validates profile selection; schema 16 adds the free-time watchdog timeout.
+
+
+Crew travelling uses `CrewFormation`: same-owner followers get distinct open-terrain slots, a single-file line in constrained passages, and a bounded regroup wait for a lagging sibling.

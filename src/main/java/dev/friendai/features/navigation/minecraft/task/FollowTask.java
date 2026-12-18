@@ -1,5 +1,6 @@
 package dev.friendai.features.navigation.minecraft.task;
 
+import dev.friendai.agent.coordination.CrewFormation;
 import dev.friendai.agent.coordination.SiblingYield;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -11,6 +12,8 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.world.movement.LevelCellView;
 import dev.friendai.world.movement.MoveHelper;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
@@ -50,6 +53,10 @@ public final class FollowTask implements Task {
     private int idleTicks;
     /** A short step aside while a working sibling occupies the same passage. */
     private MoveHelper yieldMover;
+    /** Bounded wait for a delayed crew member before continuing separated. */
+    private int regroupTicks;
+
+    private boolean separated;
 
     private Vec3 yieldTarget;
     private int yieldCooldown;
@@ -123,6 +130,11 @@ public final class FollowTask implements Task {
             releaseJourney(c);
             return waiting();
         }
+        if (crewWaitForLagging(c, owner)) {
+            mover.stop(c);
+            moving = false;
+            return waiting();
+        }
         double distance = c.companion().position().distanceTo(target);
         lastDistance = distance;
         if (moving && distance <= stopDistance) {
@@ -188,6 +200,43 @@ public final class FollowTask implements Task {
                 return walking();
             }
         }
+    }
+
+    /** Waits safely for a separated crew member for a bounded time, then continues and marks the separation. */
+    private boolean crewWaitForLagging(TaskContext c, ServerPlayer owner) {
+        CompanionEntity self = c.companion();
+        if (self.ownerUuid() == null || !(c.level() instanceof net.minecraft.server.level.ServerLevel level)) {
+            return false;
+        }
+        var manager = CompanionManager.get(level.getServer());
+        if (self.position().distanceTo(owner.position()) > stopDistance + 1.0) {
+            regroupTicks = Math.max(0, regroupTicks - 1);
+            return false;
+        }
+        boolean lagging = false;
+        int followers = 0;
+        for (CompanionEntity sibling : manager.loadedForOwner(self.ownerUuid())) {
+            if (sibling == self || !sibling.isAlive() || sibling.level() != level) continue;
+            var active = sibling.currentTask();
+            if (active == null || !"follow".equals(active.type())) continue;
+            followers++;
+            if (sibling.position().distanceTo(owner.position()) > Math.max(16.0, stopDistance * 3.0)) {
+                lagging = true;
+            }
+        }
+        if (followers > 0 && lagging) {
+            if (regroupTicks < 200) {
+                regroupTicks++;
+                separated = false;
+                return true;
+            }
+            separated = true;
+            regroupTicks = 0;
+            return false;
+        }
+        regroupTicks = 0;
+        separated = false;
+        return false;
     }
 
     private @org.jetbrains.annotations.Nullable SiblingYield.Sibling workingSiblingNearby(TaskContext c) {
@@ -293,13 +342,118 @@ public final class FollowTask implements Task {
                 || owner.isInWater()
                 || owner.onClimbable()
                 || owner.getVehicle() != null && owner.getVehicle().onGround();
+        Vec3 base;
         if (grounded) {
-            return owner.position();
+            base = owner.position();
+        } else {
+            LevelCellView view = terrain(c.companion());
+            base = GoalPoint.groundBelow(view, owner.getBlockX(), owner.getBlockY(), owner.getBlockZ(), 64)
+                    .map(pos -> new Vec3(pos.x() + 0.5, pos.y(), pos.z() + 0.5))
+                    .orElse(null);
         }
-        LevelCellView view = terrain(c.companion());
-        return GoalPoint.groundBelow(view, owner.getBlockX(), owner.getBlockY(), owner.getBlockZ(), 64)
-                .map(pos -> new Vec3(pos.x() + 0.5, pos.y(), pos.z() + 0.5))
-                .orElse(null);
+        if (base == null) return null;
+        return formationTarget(c, owner, base);
+    }
+
+    /**
+     * Distinct travelling slot for a crew of followers. A single follower keeps the ordinary owner position; a
+     * constrained passage lines followers up instead of fanning them into walls, and an occupied or unsupported slot
+     * falls back to the ordinary target rather than walking into a block.
+     */
+    private Vec3 formationTarget(TaskContext c, ServerPlayer owner, Vec3 base) {
+        CompanionEntity self = c.companion();
+        if (self.ownerUuid() == null || !(c.level() instanceof net.minecraft.server.level.ServerLevel level)) {
+            return base;
+        }
+        var manager = CompanionManager.get(level.getServer());
+        var roster = manager.roster().roster();
+        var selfId = self.companionId().orElse(null);
+        if (selfId == null) return base;
+        List<CompanionEntity> followers = new ArrayList<>();
+        for (CompanionEntity sibling : manager.loadedForOwner(self.ownerUuid())) {
+            if (!sibling.isAlive() || sibling.level() != level) continue;
+            var active = sibling.currentTask();
+            if (active == null || !"follow".equals(active.type())) continue;
+            followers.add(sibling);
+        }
+        if (followers.size() < 2) return base;
+        followers.sort(java.util.Comparator.comparingLong((CompanionEntity body) -> roster.entry(
+                                body.companionId().orElseThrow())
+                        .map(dev.friendai.foundation.companion.CompanionRoster.Entry::creationOrder)
+                        .orElse(Long.MAX_VALUE))
+                .thenComparing(body -> body.companionId().orElseThrow().value()));
+        int index = -1;
+        for (int i = 0; i < followers.size(); i++) {
+            if (followers.get(i) == self) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) return base;
+        boolean constrained = constrainedPassage(level, owner, self);
+        CrewFormation.Slot slot = CrewFormation.slotFor(index, followers.size(), constrained);
+        double max = Math.max(3.0, self.body().followDistance() + 2.0);
+        if (!CrewFormation.validOffset(slot.right(), slot.forward(), max)) return base;
+        Vec3 look = owner.getLookAngle();
+        Vec3 forward = new Vec3(look.x, 0.0, look.z);
+        if (forward.lengthSqr() < 1.0E-6) {
+            forward = new Vec3(0.0, 0.0, 1.0);
+        } else {
+            forward = forward.normalize();
+        }
+        Vec3 right = new Vec3(-forward.z, 0.0, forward.x);
+        double x = base.x + right.x * slot.right() + forward.x * slot.forward();
+        double z = base.z + right.z * slot.right() + forward.z * slot.forward();
+        BlockPos targetCell = BlockPos.containing(x, base.y, z);
+        if (!standable(level, targetCell, self)) return base;
+        return new Vec3(targetCell.getX() + 0.5, base.y, targetCell.getZ() + 0.5);
+    }
+
+    private static boolean standable(
+            net.minecraft.server.level.ServerLevel level, BlockPos cell, CompanionEntity self) {
+        if (!level.hasChunkAt(cell)) return false;
+        var state = level.getBlockState(cell);
+        if (!state.getCollisionShape(level, cell).isEmpty()) return false;
+        if (!level.getBlockState(cell.above())
+                .getCollisionShape(level, cell.above())
+                .isEmpty()) return false;
+        if (!level.getBlockState(cell.below()).isSolidRender()) return false;
+        var manager = CompanionManager.get(level.getServer());
+        if (self.ownerUuid() != null) {
+            for (CompanionEntity sibling : manager.loadedForOwner(self.ownerUuid())) {
+                if (sibling != self
+                        && sibling.isAlive()
+                        && sibling.blockPosition().equals(cell)) return false;
+            }
+        }
+        return true;
+    }
+
+    /** A one-block-wide passage or stair: either side of the followed body is blocked, so followers form a file. */
+    private static boolean constrainedPassage(
+            net.minecraft.server.level.ServerLevel level, ServerPlayer owner, CompanionEntity self) {
+        Vec3 look = owner.getLookAngle();
+        Vec3 forward = new Vec3(look.x, 0.0, look.z);
+        if (forward.lengthSqr() < 1.0E-6) forward = new Vec3(0.0, 0.0, 1.0);
+        forward = forward.normalize();
+        Vec3 right = new Vec3(-forward.z, 0.0, forward.x);
+        return narrowAt(level, owner.blockPosition(), right) || narrowAt(level, self.blockPosition(), right);
+    }
+
+    private static boolean narrowAt(net.minecraft.server.level.ServerLevel level, BlockPos pos, Vec3 right) {
+        BlockPos a = new BlockPos((int) Math.floor(pos.getX() + 0.5 + right.x * 1.25), pos.getY(), (int)
+                Math.floor(pos.getZ() + 0.5 + right.z * 1.25));
+        BlockPos b = new BlockPos((int) Math.floor(pos.getX() + 0.5 - right.x * 1.25), pos.getY(), (int)
+                Math.floor(pos.getZ() + 0.5 - right.z * 1.25));
+        return !passable(level, a) && !passable(level, b);
+    }
+
+    private static boolean passable(net.minecraft.server.level.ServerLevel level, BlockPos pos) {
+        if (!level.hasChunkAt(pos)) return true;
+        return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
+                && level.getBlockState(pos.above())
+                        .getCollisionShape(level, pos.above())
+                        .isEmpty();
     }
 
     /**
@@ -331,7 +485,9 @@ public final class FollowTask implements Task {
     @Override
     public String debugStatus() {
         String gap = Double.isNaN(lastDistance) ? "?" : Double.toString(Math.round(lastDistance * 100.0) / 100.0);
-        return (moving ? "moving" : "waiting") + " at " + gap + "/" + stopDistance + ", retry " + retryCooldown + ", "
+        return (moving ? "moving" : "waiting") + " at " + gap + "/" + stopDistance + ", retry " + retryCooldown
+                + (regroupTicks > 0 ? ", regrouping " + regroupTicks : "")
+                + (separated ? ", separated" : "") + ", "
                 + (mover == null ? "no mover" : mover.debugStatus());
     }
 
