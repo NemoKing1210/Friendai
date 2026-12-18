@@ -22,6 +22,7 @@ const CATS = [
       "jump|Jump once.", "set_pace|Auto, walk or run pace.", "set_follow_mode|Choose whether it follows when idle.",
       "step|Move by a relative offset.", "back_away|Retreat from a target.", "approach|Walk up to a player, mob or block.",
       "circle|Circle around a point.", "set_follow_distance|How close it stays to the owner.",
+      "glide_to|Equip an elytra, launch with one firework and glide to safe landing coordinates.", "ride_to|Board an empty boat or minecart and ride to a destination.",
       "~A* pathfinder|Incremental, resumable search that spreads work over ticks.", "~Dig, pillar, bridge|Breaks and places blocks when the way is blocked, and walks only a complete stair or bridge: it never stops half way up.",
       "~Verified orbits|A circle reports the waypoints it really reached and names an obstructed arc as partial movement.", "~Bounded bypass|One wider and one narrower arc around a blocked waypoint before it is reported.",
       "~Stuck recovery|Re-plans when the world disagrees with the path.", "~Smooth straight lines|A plain run walks the fewest straight legs the body's width and head clearance allow, at any angle on open ground, so an off-axis walk no longer stops to aim at every block. A line that is not clear falls back to the searched steps.", "~Clearance before a jump|An ascent, a step-up nudge or a pillar jump is refused or centred under the opening when an overhang would hit the head, and a gap leap is cancelled if its landing block is gone before take-off.", "~Movement hand-off|An interrupted walk, jump or swim stops where it is and resumes from that spot.", "~One world per order|A walk keeps the world it was planned in; an owner-targeted walk refuses when the owner has moved to another dimension." ] },
@@ -52,7 +53,8 @@ const CATS = [
   { id: "combat", domain: "hands", name: "Combat", icon: "⚔️", color: COLORS.redstone,
     desc: "Reflex combat ticked before everything else, with a single arbiter for movement, shields, bow, potions and retreat.",
     items: [
-      "attack|Attack a chosen mob.", "attack_player|Attack a player (owner approval).",
+      "attack|Attack a chosen mob.", "attack_player|Attack a player (owner approval).", "fight_dragon|Fight the Ender Dragon and destroy its healing crystals.",
+      "defend_village|Fight a live raid at a village and report a real victory.", "complete_trial_chamber|Fight a trial spawner and collect the ejected trial key.", "defeat_wither|Fight the nearest Wither and collect its Nether Star.",
       "get_combat_settings|Read the current style.", "set_combat_settings|Fighting style and retreat preference.",
       "~Shield timing|Raises on a draw or arrow, lowers to swing.", "~Bow aim with lead|Bounded predictive aim.", "~Potion use|Drinks the right potion at the right time.",
       "~Weapon choice|Scores weapons by damage and reach, and uses one down to its last durability.", "~Group pressure|Sidesteps away from a second attacker.", "~Hostiles target it|Mobs treat it like a player." ] },
@@ -83,7 +85,7 @@ const CATS = [
     desc: "Ask for an item and it works out how: inventory, chests, craft, smelt, mine, hunt, harvest, shear, milk or explore.",
     items: [
       "obtain_item|Get an item by any means, using the room left in the stacks it already carries and opening a real chest when the bag is full; wood is felled as whole trees, and two trees in a row giving nothing switch to mining the reachable logs; when equivalent sources are refused the same way it stops and names that blocker; a plan that nothing has invalidated since the last step is reused instead of searched again, and the log line says what each pass cost.", "obtain_items|Gather shared materials once for a set of items, then craft them all; accepts item/count aliases; draws each material from the best sources it can reach and splits the amount across several when one cannot cover it; mines a mineable item instead of crafting it from a rarer one; wood is felled as whole trees; the chosen material's plan is handed to the gather it starts, so an unchanged world is not planned twice.", "plan_obtain|Show the plan without doing it, under the same search scope the queued work will run; a search it cannot verify yet is labeled.", "search_resource|Explore to find a resource when nothing is visible or remembered; read-only questions use find_blocks or known_resources.",
-      "known_resources|Show up to three remembered resource sites with their age and uncertainty, and say whether the source list is complete or was cut by the recipe depth or work limit.", "search_hint|Give it a hint where to look.", "find_target|Resolve a search target.", "find_structure|Find a village, fortress or stronghold by markers.", "search_structure|Travel to a verified structure instance.",
+      "explore_ocean_monument|Travel to a remembered ocean monument, dive for an item and return to a safe exit.", "known_resources|Show up to three remembered resource sites with their age and uncertainty, and say whether the source list is complete or was cut by the recipe depth or work limit.", "search_hint|Give it a hint where to look.", "find_target|Resolve a search target.", "find_structure|Find a village, fortress or stronghold by markers.", "search_structure|Travel to a verified structure instance.",
       "~Obtain planner|Depth up to 8, nine step kinds.", "~Local ingredient first|A recipe that accepts several ingredients plans up to six of them, so one growing where the companion stands wins over a walk to the first three.", "~Resource ranking|Prioritizes verified approaches, usable tools and lower estimated trip cost.", "~Safe return|Checks a route and support reserve before automatic descent.", "~Departure check|A trip away is judged by its stage before it starts: food and free room (food in the bag counts), a pickaxe with enough life in total across the bag, main hand and offhand (spare stone pickaxes add up), and fire resistance or water breathing for the Nether and the ocean. A carried bow without arrows is simply put away, and torches are never required: a deep mine goes ahead without them, and carried torches only light the way. Missing gear is named in one sentence, and the bag's better armor is put on first. A short local search asks for less food. An automatic search takes a known cave instead of a mine the carried pickaxe cannot finish.", "~Measured results|Reports carried, delivered and remaining item counts separately.", "~Frontier search|Biome edges, water, hazards and trails.", "~Grounded search targets|A search candidate is walked to the ground of its own column before anything is measured, so a marker is never left in the air or buried inside a hill and the search looks at the terrain the companion can stand on.", "~Depth-aware search|A resource whose known depth is far below the companion is dug for, not swept from the surface: asking for iron starts a shaft instead of a stroll around the meadow.", "~Search budget|Gives up sensibly; a restart resumes the same trip with the budget it already spent." ] },
   { id: "trading", domain: "hands", name: "Trading", icon: "💎", color: COLORS.lapis,
     desc: "Villager and piglin trading with a pure policy and an authority check on spending.",
@@ -96,7 +98,8 @@ const CATS = [
     items: [
       "look_at|Look at a target.", "point_at|Point at something.", "turn|Turn the body.", "sneak|Sneak.", "emote|Play an emote.", "sit|Sit down.",
       "stand|Stand up.", "wait|Wait some ticks.", "swap_hands|Swap main and off hand.", "interact_entity|Use an entity.", "use_bucket|Fill a bucket from a water source or pour it into a prepared field cell.", "mount|Ride a mount.",
-      "dismount|Get off.", "set_idle_behavior|What to do when idle.", "~Single facing policy|One writer for body yaw, head and pitch." ] },
+      "dismount|Get off.", "set_idle_behavior|What to do when idle.",
+      "activate_end_portal|Fill missing End portal frames with Eyes of Ender.", "open_vault|Open a trial vault with a matching carried key.", "configure_beacon|Set a beacon effect and pay one payment item.", "~Single facing policy|One writer for body yaw, head and pitch." ] },
   { id: "creative", domain: "hands", name: "Creative Mode", icon: "🌟", color: COLORS.sand,
     desc: "Gated abilities for creative worlds. The owner decides; the mode revision is checked on every action.",
     items: [
@@ -191,6 +194,12 @@ const CODE = {
   "stay": ["src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java", "src/main/java/dev/friendai/features/navigation/minecraft/task/StayTask.java"],
   "go_to": ["src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java", "src/main/java/dev/friendai/features/navigation/minecraft/task/GoToTask.java"],
   "travel_through_portal": ["src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java", "src/main/java/dev/friendai/features/navigation/minecraft/task/TravelThroughPortalTask.java"],
+  "glide_to": ["src/main/java/dev/friendai/features/navigation/minecraft/tool/FlightTools.java", "src/main/java/dev/friendai/features/navigation/minecraft/task/GlideToTask.java"],
+  "ride_to": ["src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java", "src/main/java/dev/friendai/features/navigation/minecraft/task/RideVehicleTask.java"],
+  "activate_end_portal": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/ActivateEndPortalTask.java"],
+  "open_vault": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/OpenVaultTask.java"],
+  "configure_beacon": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/ConfigureBeaconTask.java"],
+  "explore_ocean_monument": ["src/main/java/dev/friendai/features/acquisition/minecraft/tool/ResourceTools.java", "src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreOceanMonumentTask.java"],
   "jump": ["src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java", "src/main/java/dev/friendai/features/navigation/minecraft/task/JumpTask.java"],
   "set_pace": ["src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java"],
   "set_follow_mode": ["src/main/java/dev/friendai/server/execution/tools/ControlTools.java"],
@@ -233,6 +242,10 @@ const CODE = {
   "grindstone_item": ["src/main/java/dev/friendai/features/enchanting/minecraft/tool/EnchantTools.java", "src/main/java/dev/friendai/features/enchanting/minecraft/task/GrindstoneItemTask.java"],
   "attack": ["src/main/java/dev/friendai/features/combat/minecraft/tool/CombatTools.java", "src/main/java/dev/friendai/features/combat/minecraft/task/HuntTask.java"],
   "attack_player": ["src/main/java/dev/friendai/features/combat/minecraft/tool/CombatTools.java", "src/main/java/dev/friendai/features/combat/minecraft/task/AttackPlayerTask.java"],
+  "defend_village": ["src/main/java/dev/friendai/features/combat/minecraft/tool/CombatTools.java", "src/main/java/dev/friendai/features/combat/minecraft/task/DefendVillageTask.java"],
+  "complete_trial_chamber": ["src/main/java/dev/friendai/features/combat/minecraft/tool/CombatTools.java", "src/main/java/dev/friendai/features/combat/minecraft/task/CompleteTrialChamberTask.java"],
+  "defeat_wither": ["src/main/java/dev/friendai/features/combat/minecraft/tool/CombatTools.java", "src/main/java/dev/friendai/features/combat/minecraft/task/DefeatWitherTask.java"],
+  "fight_dragon": ["src/main/java/dev/friendai/features/combat/minecraft/tool/CombatTools.java", "src/main/java/dev/friendai/features/combat/minecraft/task/FightDragonTask.java"],
   "get_combat_settings": ["src/main/java/dev/friendai/features/combat/minecraft/tool/CombatTools.java"],
   "set_combat_settings": ["src/main/java/dev/friendai/features/combat/minecraft/tool/CombatTools.java"],
   "eat": ["src/main/java/dev/friendai/features/survival/minecraft/tool/SurvivalTools.java", "src/main/java/dev/friendai/features/survival/minecraft/task/EatTask.java"],
@@ -797,12 +810,13 @@ const DOC = {
           "~Map view|At most 128 cells, 32 sites and 32 roads, never the full grid.",
           "~Inventory window|A vanilla container menu, not a custom payload."
         ] },
-      { title: "Debug stream", sub: "Live views for the menu and the movement overlay", color: COLORS.iron,
+      { title: "Debug stream", sub: "Live views for the menu and the movement and action overlays", color: COLORS.iron,
         hub: { label: "Stream", icon: "📡", color: COLORS.iron, desc: "A rejected frame closes that viewer's menu with a warning instead of escaping into the tick." },
         items: [
           "~10-tick cadence|One open viewer per server tick in rotation; each keeps its ten-tick cadence.",
           "~Subscribe and close|One typed request, and the same path a disconnect and a ten-tick sweep take.",
           "~Movement overlay|The active task's work snapshot plus independent route obstacle cells.",
+          "~Action overlay|Above each companion: task, thinking wait, hold or waiting reason, path, target and queue.",
           "~Off by default|The overlay switch resets per connection and is never saved.",
           "~Bounded|Cells are capped, and an optional codec section keeps true per-status counts."
         ] }
