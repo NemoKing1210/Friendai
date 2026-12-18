@@ -329,6 +329,7 @@ The single source of truth is `mod_version` in `gradle.properties` ([Semantic Ve
 
 - While the major version is `0`, breaking changes bump MINOR instead of MAJOR. Moving to `1.0.0` is the maintainer's decision.
 - One bump per task/PR, sized by the largest change in it. Put it in the same commit as the change, or in a final `chore: bump version to X.Y.Z` commit.
+- **Bump the README version badge with `mod_version`.** `README.md` and every localized `README.*.md` show the same version in their header badges.
 - Changing a persisted schema: bump its format version and the mod version, add the tested `ConfigStores` transition and a backup. Unsupported config versions and older owner/world record formats stay untouched.
 - A version bump merged to `main` authorizes the CI release for that version. Agents need separate maintainer authorization for manual tags or releases.
 - When unsure between two sizes, pick the larger one and say why.
@@ -382,6 +383,7 @@ A docs-only or `ci:` change says so instead of inventing a version and a jar lin
 | A config schema or owner/world format | its version, a `ConfigStores` transition or codec change, tests, and the persistence table in `ARCHITECTURE.md` |
 | Behavior automation cannot check | a line in `MANUAL_CHECKLIST.md` saying what to try and what to expect |
 | Any change to the shipped jar | refresh `test-builds/friendai-<version>.jar`, and `deployTestJar` when the maintainer will launch the game |
+| A `mod_version` bump | the `version` badge in `README.md` and every localized `README.*.md`, matching `gradle.properties` |
 | A rule or workflow in `AGENTS.md` | `CONTRIBUTING.md` only where it repeats the old rule — it must not gain a rule the canonical file does not have |
 
 If a row does not apply, nothing is needed; do not add a line that only says the code changed.
