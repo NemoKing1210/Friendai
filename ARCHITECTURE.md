@@ -737,3 +737,6 @@ Planner-only gateway calls use completeJson: the optional request flag emits JSO
 
 
 Crew travelling uses `CrewFormation`: same-owner followers get distinct open-terrain slots, a single-file line in constrained passages, and a bounded regroup wait for a lagging sibling.
+
+
+Combat reflex also helps an endangered same-owner teammate within 16 blocks: a hostile mob attacking a wounded or recently hurt sibling is a `TEAM` candidate under the owner's BODYGUARD/GUARD protection policy, while a wounded member retreats instead of rushing in; peaceful and `SELF_ONLY` settings start no team fight.

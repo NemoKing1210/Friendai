@@ -54,6 +54,7 @@ public record CombatDecision(Action action, Reason reason) {
         RECOVER,
         DEFEND_SELF,
         DEFEND_OWNER,
+        DEFEND_TEAMMATE,
         GUARD,
         ATTACK,
         POSITION,

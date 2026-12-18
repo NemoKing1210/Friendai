@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- A healthy companion now steps in when a hostile mob attacks a wounded same-owner teammate nearby, while the hurt companion retreats to safety instead of everyone rushing the same enemy; peaceful or self-only combat settings start no team fight.
 - A travelling crew now keeps distinct formation slots instead of piling onto the same spot: followers fan out with spacing on open ground, line up single-file in narrow passages and stairs, step around unsupported or occupied spots, and wait briefly for a lagging teammate before continuing and reporting separation.
 - Companions now build flexible specializations from real verified work: productive mining, felling, building, farming, crafting, hauling, combat or scouting gradually earns a bounded preference for that kind of assignment, failures and empty successes earn nothing, equipment and health always come first, and the experience persists per companion across rename and reload.
 - Teammates now see bounded, fresh work context about each other: the public team job and hold blocker of a nearby sibling and their own role and remaining work in an active crew plan, while stale observations and private orders or dialogue stay out of the prompt.

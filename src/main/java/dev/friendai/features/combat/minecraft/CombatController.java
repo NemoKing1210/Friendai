@@ -1,6 +1,7 @@
 package dev.friendai.features.combat.minecraft;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
 import dev.friendai.features.combat.CombatDecision;
 import dev.friendai.features.combat.CombatPolicy;
 import dev.friendai.features.combat.CombatSettings;
@@ -78,6 +79,11 @@ public final class CombatController implements EatingController {
     private static final int SCAN_INTERVAL = 10;
     private static final int ATTACKER_MEMORY = 100;
     private static final double OWNER_DEFENSE_RANGE = 16.0;
+    /** A same-owner sibling within this range may be helped when a hostile mob is endangering it. */
+    private static final double TEAM_DEFENSE_RANGE = 16.0;
+    /** A teammate below this health fraction counts as wounded enough to deserve cover. */
+    private static final double TEAMMATE_ENDANGERED_FRACTION = 0.6;
+
     private static final double TARGETING_RANGE = 8.0;
     private static final double GUARD_RADIUS = 12.0;
     private static final int OUT_OF_SIGHT_TICKS = 100;
@@ -111,6 +117,7 @@ public final class CombatController implements EatingController {
     private enum Kind {
         SELF,
         OWNER,
+        TEAM,
         GUARD
     }
 
@@ -507,7 +514,45 @@ public final class CombatController implements EatingController {
                 threats.add(entity);
             }
         }
+        if (threats.isEmpty() || companion.combatSettings().protection().defendsOwner()) {
+            threats.addAll(teamThreats(level));
+        }
         return List.copyOf(threats);
+    }
+
+    /**
+     * Actual hostile mobs attacking an endangered same-owner sibling nearby. Only a real attacker of a wounded or
+     * recently hurt teammate counts; a peaceful or disabled protection setting never starts a team-wide fight.
+     */
+    private List<LivingEntity> teamThreats(ServerLevel level) {
+        var ownerId = companion.ownerUuid();
+        if (!companion.combatSettings().protection().defendsOwner() || ownerId == null) {
+            return List.of();
+        }
+        var manager = CompanionManager.get(level.getServer());
+        Set<LivingEntity> found = new LinkedHashSet<>();
+        for (CompanionEntity sibling : manager.loadedForOwner(ownerId)) {
+            if (sibling == companion || !sibling.isAlive() || sibling.isRemoved() || sibling.level() != level) {
+                continue;
+            }
+            if (companion.distanceTo(sibling) > TEAM_DEFENSE_RANGE) continue;
+            boolean wounded = sibling.getHealth() <= sibling.getMaxHealth() * TEAMMATE_ENDANGERED_FRACTION;
+            LivingEntity attacker = sibling.getLastHurtByMob();
+            boolean recentlyHurt = validAttacker(attacker)
+                    && sibling.tickCount - sibling.getLastHurtByMobTimestamp() <= ATTACKER_MEMORY;
+            if (!wounded && !recentlyHurt) continue;
+            if (recentlyHurt && Threats.isAttackable(attacker, companion)) {
+                found.add(attacker);
+            }
+            for (LivingEntity entity : level.getEntitiesOfClass(
+                    LivingEntity.class, new AABB(sibling.position(), sibling.position()).inflate(TARGETING_RANGE))) {
+                if (!validAttacker(entity) || !(entity instanceof Mob mob)) continue;
+                if (mob.getTarget() == sibling && Threats.isAttackable(entity, companion)) {
+                    found.add(entity);
+                }
+            }
+        }
+        return List.copyOf(found);
     }
 
     /** Rule 1 plus any hostile mob within reach; used by the low-health retreat. */
@@ -681,6 +726,14 @@ public final class CombatController implements EatingController {
                 addCandidate(scored, entity, Kind.OWNER, false, pursuitAnchor);
             }
         }
+        if (settings.protection().defendsOwner()) {
+            for (LivingEntity endangered : teamThreats(level)) {
+                // Only a healthy enough protector takes the fight; a wounded member retreats instead of rushing in.
+                if (companion.getHealth() >= companion.getMaxHealth() * 0.5 || target == endangered) {
+                    addCandidate(scored, endangered, Kind.TEAM, false, pursuitAnchor);
+                }
+            }
+        }
 
         if (settings.protection().guardsArea()) {
             Vec3 center = owner != null ? owner.position() : companion.position();
@@ -749,6 +802,7 @@ public final class CombatController implements EatingController {
         return switch (kind) {
             case SELF -> true;
             case OWNER -> companion.combatSettings().protection().defendsOwner();
+            case TEAM -> companion.combatSettings().protection().defendsOwner();
             case GUARD -> companion.combatSettings().protection().guardsArea();
         };
     }
@@ -757,6 +811,7 @@ public final class CombatController implements EatingController {
         return switch (kind) {
             case SELF -> CombatDecision.Reason.DEFEND_SELF;
             case OWNER -> CombatDecision.Reason.DEFEND_OWNER;
+            case TEAM -> CombatDecision.Reason.DEFEND_TEAMMATE;
             case GUARD -> CombatDecision.Reason.GUARD;
         };
     }
@@ -1468,7 +1523,7 @@ public final class CombatController implements EatingController {
                         companion.hasLineOfSight(enemy),
                         validAttacker(enemy),
                         targetKind == Kind.SELF,
-                        targetKind == Kind.OWNER,
+                        targetKind == Kind.OWNER || targetKind == Kind.TEAM,
                         enemy instanceof net.minecraft.world.entity.monster.Enemy,
                         companion.distanceTo(enemy),
                         enemy.position().distanceTo(anchor),
@@ -1654,6 +1709,7 @@ public final class CombatController implements EatingController {
         return switch (selection.kind()) {
             case SELF -> "a " + nameOf(selection.entity()) + " attacked me; fighting back";
             case OWNER -> "a " + nameOf(selection.entity()) + " attacked " + ownerName() + "; defending";
+            case TEAM -> "a " + nameOf(selection.entity()) + " is attacking a teammate; defending them";
             case GUARD -> "guarding: attacking a " + nameOf(selection.entity());
         };
     }

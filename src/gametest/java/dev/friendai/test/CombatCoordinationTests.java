@@ -77,6 +77,39 @@ public class CombatCoordinationTests {
         });
     }
 
+    /** A healthy sibling engages the mob attacking a wounded teammate while the wounded one retreats. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aHealthySiblingDefendsAWoundedTeammate(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        var owner =
+                GameTestSupport.onlinePlayer(h, "combat-team", 9, 2, 9, true).player();
+        var manager = dev.friendai.entity.CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity wounded = manager.summon(owner);
+        CompanionEntity defender = manager.create(owner, "Defender").body().orElseThrow();
+        defender.inventory()
+                .addItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE_SWORD));
+        var woundedPos = h.absolutePos(new net.minecraft.core.BlockPos(5, 2, 5));
+        var defenderPos = h.absolutePos(new net.minecraft.core.BlockPos(7, 2, 5));
+        wounded.snapTo(woundedPos.getX() + 0.5, 2, woundedPos.getZ() + 0.5, 0, 0);
+        defender.snapTo(defenderPos.getX() + 0.5, 2, defenderPos.getZ() + 0.5, 0, 0);
+        wounded.setHealth(4.0f);
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 5, 2, 8);
+        h.succeedWhen(() -> {
+            zombie.setTarget(wounded);
+            if (defender.combatController().state() != CombatController.State.FIGHTING
+                    && defender.combatController().target().orElse(null) != zombie) {
+                return;
+            }
+            h.assertTrue(
+                    wounded.combatController().state() == CombatController.State.RETREATING
+                            || wounded.combatController().state() == CombatController.State.FIGHTING,
+                    "the wounded teammate reacts to the threat: "
+                            + wounded.combatController().state());
+            zombie.kill(h.getLevel());
+            defender.combatController().stopFight();
+        });
+    }
+
     /** Many companions and threats must stay bounded; this records the tick cost of a dense scene. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void manyCompanionsStayWithinTickBudget(GameTestHelper h) {
