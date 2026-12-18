@@ -248,9 +248,16 @@ public final class CompanionGuardFacts implements GuardFacts {
     public int pickedUpItems(String id, long afterTick) {
         String key = id + ":" + afterTick;
         if (pickedUpCounts.containsKey(key)) return pickedUpCounts.get(key);
-        int owned = ownerOwnedItems(id);
-        int count =
-                companion.delivered().pickedUp(id, afterTick, companion.level().getGameTime(), owned);
+        long now = companion.level().getGameTime();
+        int count;
+        if (companion.hasOwnerPickupEvent(id, afterTick, now)) {
+            // Real owner pickups were observed: only drops this companion actually handed over and the owner
+            // really took count, so unrelated matching stock or a bystander's pickup cannot prove receipt.
+            count = companion.confirmedOwnerPickups(id, afterTick, now);
+        } else {
+            int owned = ownerOwnedItems(id);
+            count = companion.delivered().pickedUp(id, afterTick, now, owned);
+        }
         pickedUpCounts.put(key, count);
         return count;
     }

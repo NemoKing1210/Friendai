@@ -719,6 +719,49 @@ public class GoalTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void ownerPickupCreditsOnlyTheActualDeliveredDrop(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        CompanionEntity c = CompanionManager.get(h.getLevel().getServer()).summon(player);
+        long now = h.getLevel().getGameTime();
+        net.minecraft.world.item.ItemStack deliveredStack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG, 3);
+        var delivered = new net.minecraft.world.entity.item.ItemEntity(
+                h.getLevel(), player.getX(), player.getY(), player.getZ(), deliveredStack);
+        delivered.setPickUpDelay(0);
+        c.recordDelivery(new dev.friendai.features.inventory.DeliveredLedger.Entry(
+                "minecraft:oak_log", 3, now, delivered.getUUID(), 0));
+
+        var unrelated = new net.minecraft.world.entity.item.ItemEntity(
+                h.getLevel(),
+                player.getX(),
+                player.getY(),
+                player.getZ(),
+                new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG, 1));
+        unrelated.setPickUpDelay(0);
+        unrelated.playerTouch(player);
+        var facts = new dev.friendai.task.queue.CompanionGuardFacts(c);
+        facts.refresh();
+        h.assertValueEqual(
+                facts.pickedUpItems("minecraft:oak_log", now),
+                0,
+                "picking up unrelated matching stock is not picking up the delivered drop");
+        h.assertFalse(
+                new dev.friendai.execution.queue.Guard.PickedUp("minecraft:oak_log", 1, now).holds(facts),
+                "unrelated owner stock cannot satisfy a pickup criterion");
+
+        delivered.playerTouch(player);
+        facts.refresh();
+        h.assertValueEqual(
+                facts.pickedUpItems("minecraft:oak_log", now),
+                3,
+                "the actual delivered drop credits its exact quantity once");
+        h.assertTrue(
+                new dev.friendai.execution.queue.Guard.PickedUp("minecraft:oak_log", 3, now).holds(facts),
+                "confirmed pickup of the delivered drop proves the criterion");
+        h.succeed();
+    }
+
     /** "Do I have X" stays a possession question rather than becoming a delivery. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void possessionQuestionStillFinishes(GameTestHelper h) {

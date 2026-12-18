@@ -158,6 +158,12 @@ public class CompanionEntity extends PathfinderMob {
      */
     private dev.friendai.features.inventory.DeliveredLedger delivered =
             dev.friendai.features.inventory.DeliveredLedger.EMPTY;
+    /** Exact owner pickups attributed to the drop entity a hand-over created; server-only, bounded. */
+    private final Map<UUID, Integer> ownerPickedDrops = new java.util.LinkedHashMap<>();
+    /** Latest owner pickup of a matching item that was not a recorded hand-over drop; suppresses baseline guesses. */
+    private final Map<String, Long> ownerForeignPickupTicks = new java.util.LinkedHashMap<>();
+
+    private static final int MAX_OWNER_PICKUP_RECEIPTS = 128;
     /** The material the planned work still needs, composed by the runner on transitions; server-only. */
     private dev.friendai.foundation.spatial.MaterialReserve materialReserve =
             dev.friendai.foundation.spatial.MaterialReserve.EMPTY;
@@ -959,6 +965,57 @@ public class CompanionEntity extends PathfinderMob {
     /** Replaces the ledger with one read from a body save; the caller has already bounded it. */
     public void restoreDeliveries(dev.friendai.features.inventory.DeliveredLedger saved) {
         delivered = saved == null ? dev.friendai.features.inventory.DeliveredLedger.EMPTY : saved;
+    }
+
+    /** Records the exact quantity the owner took from one concrete drop created by this body. */
+    public void recordOwnerPickup(UUID dropId, String itemId, int picked) {
+        if (dropId == null || itemId == null || itemId.isBlank() || picked <= 0) return;
+        var entry = delivered.entries().stream()
+                .filter(row -> row.drop().equals(dropId) && row.itemId().equals(itemId))
+                .findFirst()
+                .orElse(null);
+        if (entry != null) {
+            int cap = entry.count();
+            ownerPickedDrops.merge(dropId, Math.min(cap, picked), (old, add) -> Math.min(cap, old + add));
+            trimPickupReceipts();
+        } else {
+            ownerForeignPickupTicks.put(itemId, level().getGameTime());
+            trimPickupReceipts();
+        }
+    }
+
+    private void trimPickupReceipts() {
+        while (ownerPickedDrops.size() > MAX_OWNER_PICKUP_RECEIPTS) {
+            var oldest = ownerPickedDrops.keySet().iterator();
+            oldest.next();
+            oldest.remove();
+        }
+        while (ownerForeignPickupTicks.size() > MAX_OWNER_PICKUP_RECEIPTS) {
+            var oldest = ownerForeignPickupTicks.keySet().iterator();
+            oldest.next();
+            oldest.remove();
+        }
+    }
+
+    /** Verified owner pickups of matching drops for a criterion after its start tick. */
+    public int confirmedOwnerPickups(String itemId, long afterTick, long nowTick) {
+        int total = 0;
+        for (var entry : delivered.entries()) {
+            if (!entry.itemId().equals(itemId) || entry.tick() < afterTick || entry.tick() > nowTick) continue;
+            total += Math.min(entry.count(), ownerPickedDrops.getOrDefault(entry.drop(), 0));
+        }
+        return total;
+    }
+
+    /** Whether any real owner pickup in this window makes the legacy inventory baseline unreliable for the item. */
+    public boolean hasOwnerPickupEvent(String itemId, long afterTick, long nowTick) {
+        Long foreign = ownerForeignPickupTicks.get(itemId);
+        if (foreign != null && foreign >= afterTick && foreign <= nowTick) return true;
+        for (var entry : delivered.entries()) {
+            if (!entry.itemId().equals(itemId) || entry.tick() < afterTick || entry.tick() > nowTick) continue;
+            if (ownerPickedDrops.containsKey(entry.drop())) return true;
+        }
+        return false;
     }
 
     /**
