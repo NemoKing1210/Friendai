@@ -620,6 +620,33 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void beaconConfigurationRefusesUnknownEffectOrMissingPayment(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos beacon = new BlockPos(8, 2, 8);
+        for (int x = 7; x <= 9; x++) {
+            for (int z = 7; z <= 9; z++) h.setBlock(new BlockPos(x, 1, z), Blocks.IRON_BLOCK);
+        }
+        h.setBlock(beacon, Blocks.BEACON);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var unknown = new dev.friendai.features.interaction.minecraft.task.ConfigureBeaconTask(
+                h.absolutePos(beacon), "teleport");
+        unknown.start(context);
+        h.assertTrue(unknown.tick(context) == TaskStatus.FAILED, "unknown effect must fail");
+        h.assertTrue(unknown.resultSummary().contains("unknown beacon effect"), unknown.resultSummary());
+        var unpaid = new dev.friendai.features.interaction.minecraft.task.ConfigureBeaconTask(
+                h.absolutePos(beacon), "speed");
+        unpaid.start(context);
+        h.runAfterDelay(60, () -> {
+            TaskStatus status = TaskStatus.RUNNING;
+            for (int i = 0; i < 80 && status == TaskStatus.RUNNING; i++) status = unpaid.tick(context);
+            h.assertTrue(status == TaskStatus.FAILED, "status " + status);
+            h.assertTrue(unpaid.resultSummary().contains("payment"), unpaid.resultSummary());
+            h.succeed();
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void approachReachesBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
