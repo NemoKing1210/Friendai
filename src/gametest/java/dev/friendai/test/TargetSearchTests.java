@@ -369,7 +369,7 @@ public final class TargetSearchTests {
     }
 
     @GameTest(maxTicks = 80, structure = GameTestArenas.ARENA_16)
-    public void aStrongholdSearchSpendsOneEyeAsAHint(GameTestHelper h) {
+    public void aStrongholdSearchKeepsTheEyeWhenNoHeadingCanBeDerived(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         var owner = GameTestSupport.onlinePlayer(h, "stronghold-owner", 2, 2, 2, true)
                 .player();
@@ -385,8 +385,13 @@ public final class TargetSearchTests {
                         new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
         h.assertTrue(!started.error(), started.content());
         ItemMatcher eyes = ItemMatcher.parse("minecraft:ender_eye").orElseThrow();
-        h.succeedWhen(() ->
-                h.assertValueEqual(InventoryOps.count(companion.inventory(), eyes), 1, "one eye is spent on the clue"));
+        h.runAfterDelay(5, () -> {
+            h.assertValueEqual(
+                    InventoryOps.count(companion.inventory(), eyes),
+                    2,
+                    "with no structure heading in this level the eye is not spent");
+            h.succeed();
+        });
     }
 
     private static ToolCall structureCall(String structure) {

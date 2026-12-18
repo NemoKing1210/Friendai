@@ -84,11 +84,11 @@ public final class StructureMarkers {
                 "minecraft:bastion_remnant",
                 new Entry(
                         Set.of(
-                                "minecraft:blackstone",
                                 "minecraft:polished_blackstone_bricks",
                                 "minecraft:chiseled_polished_blackstone",
-                                "minecraft:magma_block"),
-                        1));
+                                "minecraft:gilded_blackstone",
+                                "minecraft:polished_blackstone"),
+                        2));
         entries.put(
                 "minecraft:ancient_city",
                 new Entry(
@@ -108,15 +108,7 @@ public final class StructureMarkers {
                                 "minecraft:copper_bulb",
                                 "minecraft:chiseled_tuff_bricks"),
                         1));
-        entries.put(
-                "minecraft:stronghold",
-                new Entry(
-                        Set.of(
-                                "minecraft:mossy_stone_bricks",
-                                "minecraft:cracked_stone_bricks",
-                                "minecraft:end_portal_frame",
-                                "minecraft:infested_stone_bricks"),
-                        1));
+        entries.put("minecraft:stronghold", new Entry(Set.of("minecraft:end_portal_frame"), 1));
         entries.put(
                 "minecraft:woodland_mansion",
                 new Entry(Set.of("minecraft:dark_oak_planks", "minecraft:birch_planks", "minecraft:dark_oak_log"), 2));

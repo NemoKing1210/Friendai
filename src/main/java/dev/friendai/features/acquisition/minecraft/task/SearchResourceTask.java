@@ -428,9 +428,16 @@ public final class SearchResourceTask implements Task {
         if (matcher == null || InventoryOps.count(context.companion().inventory(), matcher) < 1) return;
         var level = (net.minecraft.server.level.ServerLevel) context.level();
         var at = context.companion().blockPosition();
-        InventoryOps.remove(context.companion().inventory(), matcher, 1);
         var found = level.findNearestMapStructure(StructureTags.EYE_OF_ENDER_LOCATED, at, 1_000, true);
-        if (found == null) return;
+        if (found == null) {
+            // No heading can be derived, so the eye is not spent; the result stays honest about the missing clue.
+            context.decision(
+                    dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION,
+                    "stronghold_clue_unavailable",
+                    Map.of("item", "minecraft:ender_eye"));
+            return;
+        }
+        InventoryOps.remove(context.companion().inventory(), matcher, 1);
         SearchPlanner.Heading direction = dev.friendai.features.knowledge.search.StrongholdClue.heading(
                 new dev.friendai.foundation.spatial.Pos(at.getX(), at.getY(), at.getZ()),
                 new dev.friendai.foundation.spatial.Pos(found.getX(), found.getY(), found.getZ()));

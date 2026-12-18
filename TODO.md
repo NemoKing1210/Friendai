@@ -202,7 +202,7 @@ The vanilla capability follow-up starts at item 250. Items 251–258 and 260 bui
 
   **Done when.** Start from a newly created portal, travel beyond the local entry radius, reload, and return through the actual paired portal without spare obsidian or owner movement. An obstructed exit does not silently succeed. The existing direct travel contract still passes.
 
-- [ ] **254. Verify structure identity and reach a usable entrance.**
+- [x] **254. Verify structure identity and reach a usable entrance.**
 
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/knowledge/search/StructureMarkers.java:75` includes a one-marker bastion entry with naturally occurring materials. `src/main/java/dev/friendai/features/acquisition/minecraft/search/SearchTargets.java:109` returns the remembered structure as a place. `src/main/java/dev/friendai/features/acquisition/minecraft/task/SearchResourceTask.java:385` uses a stronghold eye as a directional clue, and `src/gametest/java/dev/friendai/test/TargetSearchTests.java:372` checks eye spending.
 

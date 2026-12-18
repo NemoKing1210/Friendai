@@ -79,6 +79,38 @@ class StructurePolicyTest {
     }
 
     @Test
+    void naturalNetherMaterialsAndOneStrongholdBrickAreNotEnoughProof() {
+        var bastion = StructureMarkers.get("minecraft:bastion_remnant").orElseThrow();
+        assertFalse(bastion.markers().contains("minecraft:blackstone"), "natural blackstone is not a bastion marker");
+        assertFalse(bastion.markers().contains("minecraft:magma_block"), "natural magma is not a bastion marker");
+        assertTrue(bastion.minimum() >= 2, "a bastion needs corroborating structure blocks");
+
+        var stronghold = StructureMarkers.get("minecraft:stronghold").orElseThrow();
+        assertFalse(
+                stronghold.markers().contains("minecraft:mossy_stone_bricks"),
+                "an ordinary stronghold wall brick does not prove the End portal room");
+        assertTrue(stronghold.markers().contains("minecraft:end_portal_frame"));
+        var bastionTarget =
+                new TargetKind.Structure("minecraft:bastion_remnant", bastion.markers(), bastion.minimum(), 64);
+        assertTrue(bastionTarget.matches(new TargetKind.CandidateFacts(
+                new dev.friendai.foundation.spatial.Pos(0, 64, 0),
+                StructurePolicy.NETHER,
+                "",
+                Set.of("minecraft:polished_blackstone_bricks", "minecraft:chiseled_polished_blackstone"),
+                Set.of(),
+                Set.of(),
+                Set.of())));
+        assertFalse(bastionTarget.matches(new TargetKind.CandidateFacts(
+                new dev.friendai.foundation.spatial.Pos(0, 64, 0),
+                StructurePolicy.NETHER,
+                "",
+                Set.of("minecraft:blackstone", "minecraft:magma_block"),
+                Set.of(),
+                Set.of(),
+                Set.of())));
+    }
+
+    @Test
     void normalizeAddsTheDefaultNamespace() {
         assertEquals("minecraft:village", StructurePolicy.normalize("Village"));
         assertEquals("minecraft:village", StructurePolicy.normalize("minecraft:village"));
