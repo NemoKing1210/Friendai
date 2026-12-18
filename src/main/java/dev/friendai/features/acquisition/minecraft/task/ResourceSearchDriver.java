@@ -5,10 +5,12 @@ import dev.friendai.debug.WorkCell;
 import dev.friendai.debug.WorkKind;
 import dev.friendai.debug.WorkSet;
 import dev.friendai.debug.WorkStatus;
+import dev.friendai.features.acquisition.minecraft.kit.ExpeditionKit;
 import dev.friendai.features.acquisition.minecraft.search.SearchFrontierFacts;
 import dev.friendai.features.acquisition.minecraft.search.SearchTargets;
 import dev.friendai.features.knowledge.ResourceKnowledgeText;
 import dev.friendai.features.knowledge.ResourceQuery;
+import dev.friendai.features.knowledge.search.ExpeditionKitPolicy;
 import dev.friendai.features.knowledge.search.ResourceSearchProfile;
 import dev.friendai.features.knowledge.search.SearchCoverage;
 import dev.friendai.features.knowledge.search.SearchFailureText;
@@ -42,6 +44,7 @@ public final class ResourceSearchDriver implements Task {
     private final int radius;
     private final boolean expedition;
     private final ResourceSearchProfile.Strategy selectedStrategy;
+    private ResourceSearchProfile.Strategy activeStrategy;
     private final String requestedHeading;
     private final CaveEntranceObservation caveEntrance;
     private final SearchHint hint;
@@ -184,6 +187,7 @@ public final class ResourceSearchDriver implements Task {
         this.radius = Math.max(16, radius);
         this.expedition = expedition;
         this.selectedStrategy = selectedStrategy;
+        this.activeStrategy = selectedStrategy;
         this.requestedHeading = requestedHeading;
         this.caveEntrance = caveEntrance;
         this.hint = hint;
@@ -295,27 +299,33 @@ public final class ResourceSearchDriver implements Task {
                     summary = diagnostic(returnFailureReason);
                     return;
                 }
-                // The whole family goes to the child: an ore and its deepslate variant are the same find, and the
-                // parent's per-tick check accepts either, so the child must not dig for one arbitrary id.
-                Set<String> blockIds =
-                        target instanceof TargetKind.BlockFamily family ? family.blockIds() : Set.of(target.label());
-                Pos from = current(context);
-                miningSearch = exploreTaskFactory.create(
-                        blockIds,
-                        true,
-                        profile.shallowStone()
-                                ? from.y() - 8
-                                : profile.targetY().orElse(context.level().getMinY() + 16),
-                        session.snapshot().limits().radius(),
-                        remainingExcavation,
-                        (int) Math.min(
-                                Integer.MAX_VALUE,
-                                session.snapshot().limits().ticks()
-                                        - session.snapshot().spentTicks()));
-                miningSearch.start(context);
+                startMiningSearch(context, remainingExcavation);
             }
         }
         summary = diagnostic("searching for " + target.label() + " within " + radius + " blocks");
+    }
+
+    /**
+     * Starts the bounded mining child for the whole target family: an ore and its deepslate variant are the same
+     * find, and the parent's per-tick check accepts either, so the child must not dig for one arbitrary id.
+     */
+    private void startMiningSearch(TaskContext context, int remainingExcavation) {
+        Set<String> blockIds =
+                target instanceof TargetKind.BlockFamily family ? family.blockIds() : Set.of(target.label());
+        Pos from = current(context);
+        miningSearch = exploreTaskFactory.create(
+                blockIds,
+                true,
+                profile.shallowStone()
+                        ? from.y() - 8
+                        : profile.targetY().orElse(context.level().getMinY() + 16),
+                session.snapshot().limits().radius(),
+                remainingExcavation,
+                (int) Math.min(
+                        Integer.MAX_VALUE,
+                        session.snapshot().limits().ticks() - session.snapshot().spentTicks()));
+        accountedExcavation = miningSearch.excavationBlocks();
+        miningSearch.start(context);
     }
     /** Freezes the search at a safe point while the owner catches up; the summary says why. */
     public void holdForOwner(TaskContext context, String reason) {
@@ -582,11 +592,35 @@ public final class ResourceSearchDriver implements Task {
             context.observations().observer(context.companion()).scheduleSweep(logicalTick(context));
             if (caveScanTicks < 240 && !budgetReturn) return TaskStatus.RUNNING;
             caveScanning = false;
+            String dimension = context.level().dimension().identifier().toString();
+            context.ownerKnowledge()
+                    .recordCoverage(
+                            dimension,
+                            activeFrontier == null ? position : activeFrontier.approach(),
+                            profile.family(),
+                            strategy(),
+                            SearchCoverage.Outcome.INSPECTED,
+                            logicalTick(context));
+            activeFrontier = null;
+            inspected++;
             session.advance(input(context, null, SearchSession.LegOutcome.NONE, false, 0));
             session.advance(input(context, null, SearchSession.LegOutcome.NONE, false, 0));
             session.advance(input(context, null, SearchSession.LegOutcome.NONE, false, 0));
+            int remainingExcavation = Math.max(
+                    0,
+                    session.snapshot().limits().excavationBlocks()
+                            - session.snapshot().excavationBlocks());
+            if (canFallBackToMining(context, dimension, remainingExcavation)) {
+                activeStrategy = ResourceSearchProfile.Strategy.MINE;
+                startMiningSearch(context, remainingExcavation);
+                summary = diagnostic("cave inspection ended without confirmed evidence; switching to a mining leg");
+                return TaskStatus.RUNNING;
+            }
             returning = true;
-            summary = diagnostic("cave inspection budget ended; returning to origin");
+            returnFailureReason = "cave inspection ended without confirmed evidence for " + target.label()
+                    + " after " + caveScanTicks + " scan ticks at " + inspected + " inspected viewpoint"
+                    + (inspected == 1 ? "" : "s");
+            summary = diagnostic(returnFailureReason + "; returning to origin");
             if (distance(position, origin) <= 2) return finishReturn(context);
             journey = returnJourney(context);
             return TaskStatus.RUNNING;
@@ -689,6 +723,25 @@ public final class ResourceSearchDriver implements Task {
                 0,
                 returnEstimate));
         return decision.frontier().isPresent();
+    }
+
+    /**
+     * A cave scan that found nothing may spend the remaining budget on the mining strategy when the target allows
+     * it and the carried pickaxes still cover the stage. Without a usable pickaxe the scan returns home instead of
+     * starting a dig it cannot finish.
+     */
+    private boolean canFallBackToMining(TaskContext context, String dimension, int remainingExcavation) {
+        if (!(target instanceof TargetKind.BlockFamily family)
+                || exploreTaskFactory == ExploreTaskFactory.UNAVAILABLE
+                || remainingExcavation <= 0
+                || session.snapshot().limits().ticks() <= session.snapshot().spentTicks()
+                || !profile.allows(dimension, ResourceSearchProfile.Strategy.MINE)) {
+            return false;
+        }
+        ExpeditionKitPolicy.Stage stage =
+                profile.shallowStone() ? ExpeditionKitPolicy.Stage.MINE_SHALLOW : ExpeditionKitPolicy.Stage.MINE_DEEP;
+        return ExpeditionKitPolicy.hasPickaxe(
+                stage, new ExpeditionKit(context.companion(), family.blockIds()).facts(expedition));
     }
 
     private SearchPlanner.Request plannerRequest(TaskContext context, long now) {
@@ -861,7 +914,7 @@ public final class ResourceSearchDriver implements Task {
     }
 
     private ResourceSearchProfile.Strategy strategy() {
-        return selectedStrategy;
+        return activeStrategy;
     }
 
     private SearchPlanner.Heading heading() {
@@ -959,10 +1012,8 @@ public final class ResourceSearchDriver implements Task {
     @Override
     public String resultSummary() {
         String base = summary;
-        if (selectedStrategy != null
-                && selectedStrategy != ResourceSearchProfile.Strategy.AUTO
-                && !base.contains("strategy ")) {
-            base = base + " (strategy " + selectedStrategy.name().toLowerCase(Locale.ROOT) + ")";
+        if (strategy() != null && strategy() != ResourceSearchProfile.Strategy.AUTO && !base.contains("strategy ")) {
+            base = base + " (strategy " + strategy().name().toLowerCase(Locale.ROOT) + ")";
         }
         if (historicalEvidence.isBlank()) return base;
         String suffix = "; " + historicalEvidence;

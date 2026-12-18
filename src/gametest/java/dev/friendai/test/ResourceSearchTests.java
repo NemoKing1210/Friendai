@@ -15,6 +15,7 @@ import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.ResourceSearchDriver;
 import dev.friendai.features.knowledge.ResourceObservation;
 import dev.friendai.features.knowledge.search.ResourceSearchProfile;
+import dev.friendai.features.knowledge.search.SearchCoverage;
 import dev.friendai.features.knowledge.search.SearchPlanner;
 import dev.friendai.features.knowledge.search.SearchSession;
 import dev.friendai.features.knowledge.search.TargetKind;
@@ -1134,6 +1135,53 @@ public final class ResourceSearchTests {
                 "the active cave search must carry a resumable checkpoint");
         companion.executionCoordinator().stop("test cleanup");
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void caveScanWithoutEvidenceNamesTheCaveInspectionAndRecordsCoverage(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        var state = GameTestSupport.runtime(h.getLevel().getServer());
+        String dimension = h.getLevel().dimension().identifier().toString();
+        BlockPos base = companion.blockPosition();
+        Pos entrance = new Pos(base.getX(), base.getY(), base.getZ());
+        state.resourceCandidates()
+                .observeCaveEntrance(
+                        companion,
+                        new CaveEntranceObservation(
+                                dimension,
+                                entrance,
+                                entrance,
+                                entrance,
+                                h.getLevel().getServer().overworld().getGameTime()));
+        Result result = new Result();
+        companion.executionCoordinator().setEventSink(result);
+
+        var started = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
+                .bind(companion)
+                .execute(
+                        searchCall("minecraft:coal_ore", "cave", "local"),
+                        new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
+
+        h.assertTrue(!started.error(), "an observed cave entrance should start: " + started.content());
+        h.succeedWhen(() -> {
+            h.assertTrue(result.status != null, "the cave scan should finish");
+            h.assertTrue(
+                    result.status == TaskStatus.FAILED, "no coal is present: " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("cave inspection"), result.summary);
+            h.assertTrue(result.summary.contains("minecraft:coal"), result.summary);
+            h.assertFalse(result.summary.contains("after 0 viewpoints"), result.summary);
+            var visits =
+                    state.knowledge().book(owner.getUUID()).searchCoverage().snapshot();
+            h.assertTrue(
+                    visits.stream()
+                            .anyMatch(v -> v.strategy() == ResourceSearchProfile.Strategy.CAVE
+                                    && v.viewpoint().equals(entrance)
+                                    && v.outcome() == SearchCoverage.Outcome.INSPECTED),
+                    "the scanned cave viewpoint must be recorded as inspected: " + visits);
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 80)
