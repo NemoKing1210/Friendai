@@ -590,6 +590,93 @@ public class SocialOpeningTests {
      * A fresh Russian owner must never receive the invented cave: with no happenings and an empty book, the only
      * topic available is a neutral question from the bank, and no fabricated recollection may reach the request.
      */
+    /** Three idle companions all get turns opening a teammate line, without exceeding the owner-wide cadence. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void threeIdleTeammatesAllTakePartInSocialOpenings(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "social-rotation", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        var manager = CompanionManager.get(h.getLevel().getServer());
+        var first = manager.create(owner, "RotationOne");
+        h.assertTrue(
+                first.created(), "first companion created: " + first.reason().orElse("ok"));
+        var second = manager.create(owner, "RotationTwo");
+        h.assertTrue(
+                second.created(), "second companion created: " + second.reason().orElse("ok"));
+        var third = manager.create(owner, "RotationThree");
+        h.assertTrue(
+                third.created(), "third companion created: " + third.reason().orElse("ok"));
+        CompanionEntity speakerA = first.body().orElseThrow();
+        CompanionEntity speakerB = second.body().orElseThrow();
+        CompanionEntity speakerC = third.body().orElseThrow();
+        speakerA.snapTo(
+                h.absolutePos(new net.minecraft.core.BlockPos(4, 2, 3)).getX() + 0.5,
+                2,
+                h.absolutePos(new net.minecraft.core.BlockPos(4, 2, 3)).getZ() + 0.5,
+                0,
+                0);
+        speakerB.snapTo(
+                h.absolutePos(new net.minecraft.core.BlockPos(6, 2, 3)).getX() + 0.5,
+                2,
+                h.absolutePos(new net.minecraft.core.BlockPos(6, 2, 3)).getZ() + 0.5,
+                0,
+                0);
+        speakerC.snapTo(
+                h.absolutePos(new net.minecraft.core.BlockPos(5, 2, 5)).getX() + 0.5,
+                2,
+                h.absolutePos(new net.minecraft.core.BlockPos(5, 2, 5)).getZ() + 0.5,
+                0,
+                0);
+        Script ownerScript = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), ownerScript);
+        java.util.Map<String, Script> scripts = new java.util.LinkedHashMap<>();
+        for (CompanionEntity body : java.util.List.of(speakerA, speakerB, speakerC)) {
+            Script script = new Script();
+            scripts.put(body.getName().getString(), script);
+            runtime.sessions().setGatewayOverride(body.companionId().orElseThrow(), script);
+        }
+        long[] clock = {1_000};
+        h.succeedWhen(() -> {
+            // Drive the social clock directly so rotation across three companions does not cost minutes of wall time.
+            if (h.getTick() % 5 == 0) {
+                clock[0] += 3_200;
+                runtime.socialDirector().tickOpenings(runtime, clock[0]);
+                return;
+            }
+            java.util.Set<String> speakers = new java.util.HashSet<>();
+            java.util.Set<String> listeners = new java.util.HashSet<>();
+            scripts.forEach((name, script) -> {
+                synchronized (script.requests) {
+                    for (java.util.List<Message> request : script.requests) {
+                        String text = request.toString();
+                        if (text.contains("[event] social") || text.contains("[event] a chance to talk")) {
+                            speakers.add(name);
+                        }
+                        if (text.contains("[event] a chance to talk to teammate ")) {
+                            int at = text.indexOf("[event] a chance to talk to teammate ");
+                            String rest = text.substring(at + "[event] a chance to talk to teammate ".length());
+                            int finish = rest.length();
+                            for (int i = 0; i < rest.length(); i++) {
+                                char ch = rest.charAt(i);
+                                if (!Character.isLetterOrDigit(ch) && ch != '-' && ch != '_') {
+                                    finish = i;
+                                    break;
+                                }
+                            }
+                            if (finish > 0) listeners.add(rest.substring(0, finish));
+                        }
+                    }
+                }
+            });
+            h.assertTrue(
+                    speakers.size() >= 3,
+                    "all three idle companions got a turn to speak: " + speakers + " listeners=" + listeners);
+            h.assertTrue(listeners.size() >= 2, "listeners rotate across the crew: " + listeners);
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void aFreshRussianOwnerGetsNoInventedMemory(GameTestHelper h) {
         GameTestSupport.platform(h, 12);

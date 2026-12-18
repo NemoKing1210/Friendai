@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -154,6 +155,51 @@ class ConversationCadenceTest {
         int plateau = backoffs.getLast();
         assertEquals(plateau, backoffs.get(backoffs.size() - 2), "the backoff stops growing: " + backoffs);
         assertTrue(plateau > 1);
+    }
+
+    @Test
+    void partnersRotateUntilEveryEligibleMemberHasParticipated() {
+        ConversationCadence cadence = new ConversationCadence();
+        CompanionId a = CompanionId.create();
+        CompanionId b = CompanionId.create();
+        CompanionId c = CompanionId.create();
+        List<ConversationCadence.Partner> all = List.of(
+                new ConversationCadence.Partner(a, 4.0),
+                new ConversationCadence.Partner(b, 2.0),
+                new ConversationCadence.Partner(c, 3.0));
+        assertEquals(b, cadence.choosePartner(all, 0).orElseThrow(), "the first partner is the closest");
+        cadence.partnerSpoke(b, 0);
+        assertEquals(b, cadence.choosePartner(all, 100).orElseThrow(), "a short exchange keeps its pair");
+        assertEquals(b, cadence.activePartner(100).orElseThrow());
+        assertEquals(
+                c,
+                cadence.choosePartner(all, 700).orElseThrow(),
+                "after the exchange the next unaddressed partner is nearest");
+        cadence.partnerSpoke(c, 700);
+        assertEquals(a, cadence.choosePartner(all, 1_400).orElseThrow(), "the last never-addressed partner is next");
+        cadence.partnerSpoke(a, 1_400);
+        assertEquals(
+                b,
+                cadence.choosePartner(
+                                List.of(
+                                        new ConversationCadence.Partner(b, 1.0),
+                                        new ConversationCadence.Partner(c, 9.0)),
+                                2_000)
+                        .orElseThrow(),
+                "a busy or absent member is skipped");
+    }
+
+    @Test
+    void anOwnerLineReleasesTheReservedPairAndSpeakersRotateFairly() {
+        ConversationCadence cadence = new ConversationCadence();
+        CompanionId a = CompanionId.create();
+        CompanionId b = CompanionId.create();
+        cadence.partnerSpoke(a, 0);
+        cadence.ownerSpoke(10);
+        assertTrue(cadence.activePartner(10).isEmpty(), "the owner interrupted the exchange");
+        cadence.speakerOpened(a);
+        assertEquals(1, cadence.speakerTurns(a));
+        assertTrue(cadence.speakerTurns(a) > cadence.speakerTurns(b), "a quieter sibling comes first");
     }
 
     @Test

@@ -145,7 +145,17 @@ public final class SocialDirector {
         if (ticks > 0 && ticks % REPORT_EVERY_TICKS == 0) {
             reportActivity(runtime);
         }
-        long now = runtime.server().overworld().getGameTime();
+        tickOpenings(runtime, runtime.server().overworld().getGameTime());
+    }
+
+    /**
+     * Runs one opening decision for every loaded companion at the supplied game time. Called by {@link #tick} on its
+     * look cadence; exposed for deterministic fixtures that advance the social clock without waiting real ticks.
+     */
+    public void tickOpenings(ServerRuntime runtime, long now) {
+        if (!runtime.config().chat.ambientSpeech) {
+            return;
+        }
         expireAnswers(now);
         int hearing = runtime.config().chat.hearingRadius;
         var companions = runtime.companions().all();
@@ -155,7 +165,11 @@ public final class SocialDirector {
                 workingOwners.add(companion.ownerUuid());
             }
         }
-        for (CompanionEntity companion : companions) {
+        List<CompanionEntity> speakers = new ArrayList<>(companions);
+        speakers.sort(java.util.Comparator.comparingInt(this::speakerTurns)
+                .thenComparingLong(companion ->
+                        companion.companionId().map(Object::hashCode).orElse(0)));
+        for (CompanionEntity companion : speakers) {
             UUID owner = companion.ownerUuid();
             if (owner == null) {
                 continue;
@@ -216,6 +230,7 @@ public final class SocialDirector {
                                         false));
                 // A statement, not a question: nothing waits for an answer.
                 pace.recordLine(scene, (int) now, false, false);
+                pace.speakerOpened(companion.companionId().orElse(null));
                 activityOf(owner).line(true);
                 continue;
             }
@@ -238,8 +253,9 @@ public final class SocialDirector {
             if (runtime.freeTime().state(owner).on()) {
                 continue;
             }
-            CompanionEntity listener =
-                    pace.prefersTeammate() ? idleListener(runtime, companion, player, companions, hearing) : null;
+            CompanionEntity listener = pace.prefersTeammate()
+                    ? idleListener(pace, runtime, companion, player, companions, hearing, (int) now)
+                    : null;
             boolean mayAsk = listener != null || pace.mayAskQuestion();
             TopicCandidate topic = nextTopic(runtime, owner, mayAsk, listener == null);
             if (topic == null) {
@@ -260,6 +276,10 @@ public final class SocialDirector {
             runtime.sessions().post(owner, companion.companionId().orElse(null), opening);
             // Only a question to the owner waits for an owner answer.
             pace.recordTopic(scene, (int) now, listener == null && asks, listener != null);
+            pace.speakerOpened(companion.companionId().orElse(null));
+            if (listener != null) {
+                pace.partnerSpoke(listener.companionId().orElse(null), (int) now);
+            }
             activityOf(owner).line(false);
         }
     }
@@ -351,14 +371,32 @@ public final class SocialDirector {
         }
     }
 
-    private static CompanionEntity idleListener(
+    private int speakerTurns(CompanionEntity companion) {
+        if (companion.ownerUuid() == null || companion.companionId().isEmpty()) {
+            return 0;
+        }
+        return cadenceOf(companion.ownerUuid())
+                .speakerTurns(companion.companionId().orElse(null));
+    }
+
+    private ConversationCadence cadenceOf(UUID owner) {
+        return cadence.computeIfAbsent(owner, ignored -> new ConversationCadence());
+    }
+
+    /**
+     * The eligible partner to address next: nearby, available, with no pending turn, and chosen by least recent
+     * participation, distance and stable identity. A reserved short exchange keeps its pair until it ends.
+     */
+    private CompanionEntity idleListener(
+            ConversationCadence pace,
             ServerRuntime runtime,
             CompanionEntity speaker,
             ServerPlayer player,
             Iterable<CompanionEntity> companions,
-            int hearing) {
-        CompanionEntity nearest = null;
-        double best = Double.POSITIVE_INFINITY;
+            int hearing,
+            int now) {
+        List<CompanionEntity> available = new ArrayList<>();
+        List<ConversationCadence.Partner> candidates = new ArrayList<>();
         for (CompanionEntity candidate : companions) {
             if (!speaker.ownerUuid().equals(candidate.ownerUuid())
                     || !CompanionSpeaker.canHearTeammate(speaker, candidate, hearing)
@@ -370,13 +408,20 @@ public final class SocialDirector {
                             .orElse(false)) {
                 continue;
             }
-            double distance = speaker.distanceToSqr(candidate);
-            if (distance < best) {
-                best = distance;
-                nearest = candidate;
+            available.add(candidate);
+            candidates.add(new ConversationCadence.Partner(
+                    candidate.companionId().orElseThrow(), speaker.distanceToSqr(candidate)));
+        }
+        var chosen = pace.choosePartner(candidates, now).orElse(null);
+        if (chosen == null) {
+            return null;
+        }
+        for (CompanionEntity candidate : available) {
+            if (candidate.companionId().filter(chosen::equals).isPresent()) {
+                return candidate;
             }
         }
-        return nearest;
+        return null;
     }
 
     /**
