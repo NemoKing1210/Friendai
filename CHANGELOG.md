@@ -42,6 +42,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Planning a blocked stage now receives the matching recovery guidance even when only the failure names the problem, and staged plans are told to recheck the world, keep verified partial work and report a missing capability as a blocker.
 - The companion can now tame a wild horse for you and equip one carried saddle, leaving occupied or other-owned horses alone.
 - Crafting now supports plain firework rockets with flight duration 1 and smithing armor trims that keep the base piece's enchantment and wear.
+- An unengaged companion can now warn you once about a hostile mob standing very close, without repeating the same warning while it stays there.
 
 ## [0.254.0] - 2026-12-18
 

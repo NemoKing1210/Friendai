@@ -19,6 +19,8 @@ import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.runtime.ServerRuntime;
+import dev.friendai.world.movement.EntityTargets;
+import dev.friendai.world.targeting.Threats;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -166,7 +168,7 @@ public final class SocialDirector {
                 continue;
             }
             boolean allowRoutine = allowsRoutineSpeech(owner);
-            Fact fact = nextFact(runtime, owner, allowRoutine);
+            Fact fact = nextFact(runtime, owner, companion, allowRoutine);
             if (fact == null && !allowRoutine) {
                 continue;
             }
@@ -267,7 +269,7 @@ public final class SocialDirector {
      * a fact never marks it as spoken; the caller commits its identity only when the line is actually posted, so a
      * quiet window, a threat or a hold cannot swallow a happening silently.
      */
-    private Fact nextFact(ServerRuntime runtime, UUID owner, boolean allowRoutine) {
+    private Fact nextFact(ServerRuntime runtime, UUID owner, CompanionEntity companion, boolean allowRoutine) {
         long now = runtime.server().overworld().getGameTime();
         java.util.Set<String> spoken = announced.computeIfAbsent(owner, ignored -> new java.util.HashSet<>());
         Held waiting = held.get(owner);
@@ -281,6 +283,10 @@ public final class SocialDirector {
             } else if (!waiting.deferDuringOwnerJob()) {
                 return new Fact(waiting.text(), waiting.key(), false);
             }
+        }
+        Fact danger = dangerFact(runtime, companion, spoken);
+        if (danger != null) {
+            return danger;
         }
         Fact lowPriority = null;
         for (var happening : runtime.memory().book(owner).journal(owner).recent(6)) {
@@ -314,6 +320,24 @@ public final class SocialDirector {
             return new Fact(waiting.text(), waiting.key(), true);
         }
         return allowRoutine ? lowPriority : null;
+    }
+
+    /**
+     * A verified hostile mob close to the companion is a fact that may interrupt the usual pace; its stable identity
+     * keeps the same danger from being announced twice until it is gone or its identity changes.
+     */
+    private static Fact dangerFact(ServerRuntime runtime, CompanionEntity companion, java.util.Set<String> spoken) {
+        if (companion == null || companion.getTarget() != null) return null;
+        var danger = Threats.dangersNear(
+                        (net.minecraft.server.level.ServerLevel) companion.level(), companion.position(), 12, companion)
+                .stream()
+                .findFirst()
+                .orElse(null);
+        if (danger == null) return null;
+        String key = "danger:" + danger.getUUID();
+        if (spoken.contains(key)) return null;
+        String label = EntityTargets.label(danger).replace('_', ' ');
+        return new Fact("I see a " + label + " very close to me.", key, false);
     }
 
     /** A raised subject nobody answered stops counting as liked once its window closes. */

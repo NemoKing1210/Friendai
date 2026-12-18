@@ -119,6 +119,53 @@ public class SocialOpeningTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void aVerifiedNearbyDangerOpensOneToollessLine(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        Zombie zombie = h.spawn(EntityTypes.ZOMBIE, 5, 2, 4);
+        long[] first = {0};
+        h.succeedWhen(() -> {
+            int seen = socialOpeningsAbout(script, "zombie");
+            if (seen == 0) return;
+            if (first[0] == 0) {
+                first[0] = h.getTick();
+                h.assertValueEqual(seen, 1, "the danger is announced once");
+                synchronized (script.requests) {
+                    for (int i = 0; i < script.requests.size(); i++) {
+                        if (script.requests.get(i).toString().contains("[event] social")
+                                && script.requests.get(i).toString().contains("zombie")) {
+                            h.assertValueEqual(script.toolCounts.get(i), 0, "a social opening offers no tools");
+                        }
+                    }
+                }
+                return;
+            }
+            if (h.getTick() > first[0] + 80) {
+                h.assertValueEqual(socialOpeningsAbout(script, "zombie"), 1, "an unchanged danger does not repeat");
+                h.assertTrue(companion.isAlive(), "the companion is still there");
+                h.assertTrue(zombie.isAlive(), "the danger is still there");
+            }
+        });
+    }
+
+    private static int socialOpeningsAbout(Script script, String word) {
+        int count = 0;
+        synchronized (script.requests) {
+            for (List<Message> request : script.requests) {
+                String text = request.toString();
+                if (text.contains("[event] social") && text.contains(word)) count++;
+            }
+        }
+        return count;
+    }
+
     @GameTest(maxTicks = 300)
     public void anAdvancementLandsInTheJournal(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

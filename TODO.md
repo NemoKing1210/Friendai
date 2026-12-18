@@ -590,7 +590,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** After a question about oak or spruce, a later “spruce” in the appropriate owner conversation updates the intended task. The same reply cannot mutate a completed or replaced task, cross an audience boundary or pick between two plausible tasks by guessing. Test interleaved chat and voice and a delayed answer.
 
-- [ ] **297. Make unsolicited companion speech timely and sparing.**
+- [x] **297. Make unsolicited companion speech timely and sparing.**
 
   **Problem and files.** `src/main/java/dev/friendai/server/agent/social/SocialDirector.java` tracks topics and defers some notices. `engine/src/main/java/dev/friendai/agent/turn/CompanionSpeechPolicy.java` filters events and repeat blockers, and `BrainEvent.SocialOpening` carries urgency. A nearby danger, a blocker that needs an owner decision and the latest repeat of a known blocker have different reasons to interrupt the player.
 

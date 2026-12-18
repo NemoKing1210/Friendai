@@ -1127,3 +1127,4 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Join with this build while the server runs the previous release: the roster tab reports the server does not
       support it instead of sending requests, and every ordinary order still works.
 - [ ] Force a staged plan to fail with a missing capability: the planner gets the recovery guidance and answers with a named blocker instead of promising a future result.
+- [ ] Stand an unengaged companion near a hostile mob without ordering an attack: it may mention the nearby danger once in a short line, then stay quiet while that same mob remains nearby; a direct question still gets an answer.
