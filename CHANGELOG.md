@@ -53,6 +53,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Ordinary chat and voice phrases no longer start or stop tasks before the model interprets them; explicit stop remains available from the companion menu and `/friendai stop` without a provider.
 - Exploration now records each inspected sector and skips already checked sectors shared with other search orders instead of restarting the same spiral over visited ground.
 - Resource searches now prefer biomes that suit the resource, such as birch forests for birch logs and desert for cactus, while ores keep their neutral terrain scoring.
+- Exploration that runs out of new ground now reports that every sector in range was already inspected instead of claiming nothing exists nearby.
 
 ## [0.254.0] - 2026-12-18
 

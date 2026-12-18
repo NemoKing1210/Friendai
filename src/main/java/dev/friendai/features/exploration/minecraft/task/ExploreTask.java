@@ -68,6 +68,7 @@ public final class ExploreTask implements Task {
 
     private Spiral spiral;
     private Vec3 waypoint;
+    private boolean coveredExhausted;
 
     private Direction heading;
     private MiningSession miningSession;
@@ -227,13 +228,21 @@ public final class ExploreTask implements Task {
     }
 
     private @Nullable Vec3 nextWaypoint(TaskContext c) {
+        boolean skipped = false;
         for (int attempts = 0; attempts < 256; attempts++) {
             var next = spiral.next();
-            if (next.isEmpty()) return null;
+            if (next.isEmpty()) {
+                coveredExhausted = skipped;
+                return null;
+            }
             double[] point = next.get();
-            if (alreadyCovered(c, point[0], point[1])) continue;
+            if (alreadyCovered(c, point[0], point[1])) {
+                skipped = true;
+                continue;
+            }
             return new Vec3(point[0], origin.y, point[1]);
         }
+        coveredExhausted = skipped;
         return null;
     }
 
@@ -357,6 +366,9 @@ public final class ExploreTask implements Task {
         if (down) {
             summary = "dug " + blocksDug + " blocks down to Y "
                     + c.companion().blockPosition().getY() + " without finding " + target.label();
+        } else if (coveredExhausted) {
+            summary = "every sector within " + maxRadius
+                    + " blocks was already inspected; no new ground left to look for " + target.label();
         } else {
             summary = "no " + target.label() + " within " + maxRadius + " blocks";
         }
