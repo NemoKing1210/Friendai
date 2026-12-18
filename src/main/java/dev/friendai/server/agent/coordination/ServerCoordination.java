@@ -111,6 +111,22 @@ public final class ServerCoordination {
         return java.util.List.copyOf(claims);
     }
 
+    /** Block positions currently named by loaded siblings' active task targets, bounded for cheap per-tick reads. */
+    public java.util.Set<net.minecraft.core.BlockPos> claimedBlockPositions(CompanionEntity self) {
+        if (self == null || self.ownerUuid() == null) return java.util.Set.of();
+        java.util.Set<net.minecraft.core.BlockPos> positions = new java.util.HashSet<>();
+        for (CompanionEntity sibling : runtime.companions().loadedForOwner(self.ownerUuid())) {
+            if (sibling == self || !sibling.isAlive()) continue;
+            sibling.executionCoordinator().current().ifPresent(task -> {
+                for (var target : task.debugTargets()) {
+                    if (positions.size() >= 64) break;
+                    positions.add(new net.minecraft.core.BlockPos(target.x(), target.y(), target.z()));
+                }
+            });
+        }
+        return java.util.Set.copyOf(positions);
+    }
+
     /** Targets of one tool already claimed by a loaded sibling of {@code self}. */
     public java.util.Set<String> claimedTargets(CompanionEntity self, String tool) {
         return SiblingClaims.claimedTargets(siblingClaims(self), self == null ? null : self.getUUID(), tool);
