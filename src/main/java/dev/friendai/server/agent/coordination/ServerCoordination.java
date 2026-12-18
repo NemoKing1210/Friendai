@@ -516,6 +516,32 @@ public final class ServerCoordination {
         }
     }
 
+    /** Durable tool tier carried by one body for a tool tag: 0 none, 1 wood, 2 stone, 3 iron, 4 diamond, 5 netherite. */
+    private static int toolTier(CompanionEntity body, net.minecraft.tags.TagKey<net.minecraft.world.item.Item> tag) {
+        int best = 0;
+        List<net.minecraft.world.item.ItemStack> stacks = new ArrayList<>();
+        stacks.add(body.getMainHandItem());
+        stacks.add(body.getOffhandItem());
+        for (int slot = 0; slot < body.inventory().getContainerSize(); slot++) {
+            stacks.add(body.inventory().getItem(slot));
+        }
+        for (var stack : stacks) {
+            if (stack == null || stack.isEmpty() || !stack.is(tag)) continue;
+            String path = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+            int tier = path.startsWith("netherite_")
+                    ? 5
+                    : path.startsWith("diamond_")
+                            ? 4
+                            : path.startsWith("iron_")
+                                    ? 3
+                                    : path.startsWith("stone_")
+                                            ? 2
+                                            : path.startsWith("golden_") || path.startsWith("wooden_") ? 1 : 2;
+            best = Math.max(best, tier);
+        }
+        return best;
+    }
+
     private List<TeamAssignment.WorkerFacts> workerFacts(
             ServerPlayer sender, ServerLevel level, List<CompanionEntity> crew) {
         List<TeamAssignment.WorkerFacts> facts = new ArrayList<>();
@@ -551,7 +577,14 @@ public final class ServerCoordination {
                     runner.hasWork(),
                     body.distanceTo(sender),
                     creationOrder,
-                    claims));
+                    claims,
+                    toolTier(body, net.minecraft.tags.ItemTags.PICKAXES),
+                    toolTier(body, net.minecraft.tags.ItemTags.AXES),
+                    body.getMaxHealth() <= 0 ? 0 : Math.round(body.getHealth() * 100f / body.getMaxHealth()),
+                    body.hunger().food(),
+                    (int) runner.queue().jobs().stream()
+                            .filter(job -> !JobQueue.terminal(job))
+                            .count()));
         }
         return facts;
     }
@@ -1302,7 +1335,14 @@ public final class ServerCoordination {
                     runner.hasWork(),
                     body.getX(),
                     0,
-                    List.of()));
+                    List.of(),
+                    toolTier(body, net.minecraft.tags.ItemTags.PICKAXES),
+                    toolTier(body, net.minecraft.tags.ItemTags.AXES),
+                    body.getMaxHealth() <= 0 ? 0 : Math.round(body.getHealth() * 100f / body.getMaxHealth()),
+                    body.hunger().food(),
+                    (int) runner.queue().jobs().stream()
+                            .filter(job -> !JobQueue.terminal(job))
+                            .count()));
         }
         return facts;
     }

@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Team orders now match work to the most suitable available companion: a worker carrying the right pickaxe or axe, healthy and well fed, with the lightest load, is chosen first, injured or overloaded bodies are deprioritized, and each companion's readiness comes from its own inventory and condition.
 - When a teammate's delegated task fails or finishes only part of its share, the crew now gives the unfinished remainder one bounded second chance on an eligible free sibling (or the same worker when nobody else can take it), adds verified progress without counting work twice, and otherwise keeps the exact blocker visible in the team status.
 - Free time now runs on every released companion independently: starting it on one sibling no longer leaves the others idle, each companion keeps its own shift, activity choice, planner request and plan ownership, siblings refuse duplicate work, and stop, resume and reload preserve each body's own shift.
 - Teammates can now hold a short natural back-and-forth conversation with bounded continuity: a reply may ask one clarification question and see the earlier lines of that exchange, a runaway conversation stops at its turn limit, and an owner line or stop interrupts it safely.

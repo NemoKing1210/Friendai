@@ -56,23 +56,25 @@ final class AutonomyFactsBuilder {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
 
-    private record Cached(AutonomyFacts facts, long at) {}
+    private record Cached(UUID owner, AutonomyFacts facts, long at) {}
 
+    /** Keyed by the body, never by the owner: a sibling must never read another body's inventory and health. */
     private final Map<UUID, Cached> cache = new HashMap<>();
 
     AutonomyFacts build(CompanionEntity companion, UUID owner, long nowMillis, PlaceService placeService) {
-        Cached cached = cache.get(owner);
-        if (cached != null && nowMillis - cached.at() < CACHE_MILLIS) {
+        UUID body = companion.getUUID();
+        Cached cached = cache.get(body);
+        if (cached != null && cached.owner().equals(owner) && nowMillis - cached.at() < CACHE_MILLIS) {
             return cached.facts();
         }
         AutonomyFacts facts = read(companion, nowMillis, placeService);
-        cache.put(owner, new Cached(facts, nowMillis));
+        cache.put(body, new Cached(owner, facts, nowMillis));
         return facts;
     }
 
-    /** Forget the cached facts, so the next decision sees a change made right now. */
+    /** Forget this owner's cached facts, so the next decision sees a change made right now. */
     void invalidate(UUID owner) {
-        cache.remove(owner);
+        cache.entrySet().removeIf(entry -> entry.getValue().owner().equals(owner));
     }
 
     private static AutonomyFacts read(CompanionEntity companion, long nowMillis, PlaceService placeService) {

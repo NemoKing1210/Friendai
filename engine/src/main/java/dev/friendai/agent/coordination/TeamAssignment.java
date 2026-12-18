@@ -115,10 +115,50 @@ public final class TeamAssignment {
             boolean busy,
             double distance,
             long creationOrder,
-            List<WorkTarget> claims) {
+            List<WorkTarget> claims,
+            int pickaxeTier,
+            int axeTier,
+            int healthPercent,
+            int foodPoints,
+            int load) {
         public WorkerFacts {
             if (id == null) throw new IllegalArgumentException("id");
             claims = claims == null ? List.of() : List.copyOf(claims);
+            pickaxeTier = Math.max(0, Math.min(5, pickaxeTier));
+            axeTier = Math.max(0, Math.min(5, axeTier));
+            healthPercent = Math.max(0, Math.min(100, healthPercent));
+            foodPoints = Math.max(0, foodPoints);
+            load = Math.max(0, load);
+        }
+
+        /** The historical shape: unknown capabilities and a healthy idle body. */
+        public WorkerFacts(
+                CompanionId id,
+                boolean present,
+                boolean paused,
+                boolean busy,
+                double distance,
+                long creationOrder,
+                List<WorkTarget> claims) {
+            this(id, present, paused, busy, distance, creationOrder, claims, 3, 3, 100, 20, 0);
+        }
+
+        /** Soft suitability for one workload: the matching durable tool is better, never an artificial boost. */
+        public int capability(Workload workload) {
+            if (workload == Workload.BLOCK_MINING) return pickaxeTier;
+            if (workload == Workload.TREE_FELLING) return axeTier;
+            return Math.max(pickaxeTier, axeTier);
+        }
+
+        /** Busy, injured or overburdened bodies are deprioritized behind equally capable healthy idle siblings. */
+        public int suitability() {
+            int score = 0;
+            if (healthPercent >= 60) score += 4;
+            else if (healthPercent >= 30) score += 2;
+            if (foodPoints >= 6) score += 2;
+            if (busy) score -= 6;
+            score -= Math.min(4, load);
+            return score;
         }
 
         /**
@@ -495,7 +535,11 @@ public final class TeamAssignment {
                 ? List.of()
                 : workers.stream()
                         .filter(WorkerFacts::eligible)
-                        .sorted(java.util.Comparator.comparingLong(WorkerFacts::creationOrder)
+                        .sorted(java.util.Comparator.comparingInt(
+                                        (WorkerFacts worker) -> -worker.capability(order.workload()))
+                                .thenComparingInt(worker -> -worker.suitability())
+                                .thenComparingDouble(WorkerFacts::distance)
+                                .thenComparingLong(WorkerFacts::creationOrder)
                                 .thenComparing(WorkerFacts::id))
                         .toList();
         List<WorkTarget> wanted = targets == null ? List.of() : targets;

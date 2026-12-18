@@ -242,6 +242,34 @@ final class TeamAssignmentTest {
     }
 
     @Test
+    void suitableCapableHealthyWorkersWinOverIncapableInjuredOrLoadedSiblings() {
+        WorkTarget block = new WorkTarget(OW, new Cell(4, 64, 4), List.of(new Cell(4, 64, 4)));
+        WorkerFacts capable = new WorkerFacts(id(2), true, false, false, 18, 2, List.of(), 3, 0, 100, 20, 0);
+        WorkerFacts bareHands = new WorkerFacts(id(1), true, false, false, 2, 1, List.of(), 0, 0, 100, 20, 0);
+        Decision mined = TeamAssignment.allocate(
+                new TeamOrder(Workload.BLOCK_MINING, 1), List.of(bareHands, capable), List.of(block));
+        assertEquals(capable.id(), mined.assignments().getFirst().worker(), "the pickaxe carrier gets the mining");
+
+        WorkerFacts healthy = new WorkerFacts(id(3), true, false, false, 20, 3, List.of(), 2, 0, 100, 20, 0);
+        WorkerFacts injured = new WorkerFacts(id(2), true, false, false, 2, 2, List.of(), 2, 0, 20, 20, 0);
+        Decision healthyWins = TeamAssignment.allocate(
+                new TeamOrder(Workload.BLOCK_MINING, 1), List.of(injured, healthy), List.of(block));
+        assertEquals(healthy.id(), healthyWins.assignments().getFirst().worker(), "an injured body is deprioritized");
+
+        WorkerFacts loaded = new WorkerFacts(id(1), true, false, false, 2, 1, List.of(), 2, 0, 100, 20, 3);
+        WorkerFacts free = new WorkerFacts(id(2), true, false, false, 5, 2, List.of(), 2, 0, 100, 20, 0);
+        Decision freeWins =
+                TeamAssignment.allocate(new TeamOrder(Workload.BLOCK_MINING, 1), List.of(loaded, free), List.of(block));
+        assertEquals(free.id(), freeWins.assignments().getFirst().worker(), "a lighter queue gets the next share");
+
+        // Tree felling looks at the axe tier, not the pickaxe tier.
+        WorkerFacts miner = new WorkerFacts(id(1), true, false, false, 2, 1, List.of(), 4, 0, 100, 20, 0);
+        WorkerFacts lumberjack = new WorkerFacts(id(2), true, false, false, 6, 2, List.of(), 0, 2, 100, 20, 0);
+        Decision felled = TeamAssignment.allocate(FELL, List.of(miner, lumberjack), List.of(tree(10, 10)));
+        assertEquals(lumberjack.id(), felled.assignments().getFirst().worker(), "the axe carrier fells the tree");
+    }
+
+    @Test
     void partialWorkRecoversOnceOnAnEligibleSiblingOrEndsHonestlyBlocked() {
         TeamAssignment.AssignmentRef first = new TeamAssignment.AssignmentRef(UUID.randomUUID(), id(1), 7);
         TeamAssignment.Report partial = TeamAssignment.summarize(List.of(
