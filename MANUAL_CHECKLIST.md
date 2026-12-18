@@ -1122,3 +1122,4 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       the roster tab is absent rather than empty with broken actions, and a typed order reaches the primary companion.
 - [ ] Join with this build while the server runs the previous release: the roster tab reports the server does not
       support it instead of sending requests, and every ordinary order still works.
+- [ ] Force a staged plan to fail with a missing capability: the planner gets the recovery guidance and answers with a named blocker instead of promising a future result.
