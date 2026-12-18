@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Teammates now see bounded, fresh work context about each other: the public team job and hold blocker of a nearby sibling and their own role and remaining work in an active crew plan, while stale observations and private orders or dialogue stay out of the prompt.
 - When a leader hands work to a teammate, the teammate now checks its own readiness first: a paused, stopped, busy or under-equipped companion declines with the concrete reason before anything is queued, so the leader can pick or prepare a suitable sibling and an accepted job still lands exactly once.
 - A crew order that asks for more work than fits the first split no longer drops the rest: when a worker becomes free the next outstanding share is handed out automatically, and any target nobody can take stays visibly counted as remaining instead of disappearing from the report.
 - Team orders now match work to the most suitable available companion: a worker carrying the right pickaxe or axe, healthy and well fed, with the lightest load, is chosen first, injured or overloaded bodies are deprioritized, and each companion's readiness comes from its own inventory and condition.

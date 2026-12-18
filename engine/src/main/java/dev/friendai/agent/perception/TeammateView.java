@@ -19,12 +19,28 @@ import java.util.Locale;
  * @param leader whether this teammate is the owner's leader companion
  */
 public record TeammateView(
-        CompanionId id, String name, double distance, String activity, long observedTick, boolean leader) {
+        CompanionId id,
+        String name,
+        double distance,
+        String activity,
+        long observedTick,
+        boolean leader,
+        String job,
+        String blocker) {
 
     /** A teammate entry from before the leader role existed; it is simply not the leader. */
     public TeammateView(CompanionId id, String name, double distance, String activity, long observedTick) {
-        this(id, name, distance, activity, observedTick, false);
+        this(id, name, distance, activity, observedTick, false, "", "");
     }
+
+    /** The shape with the leader flag but before the public work fields existed. */
+    public TeammateView(
+            CompanionId id, String name, double distance, String activity, long observedTick, boolean leader) {
+        this(id, name, distance, activity, observedTick, leader, "", "");
+    }
+
+    /** How old one cached teammate observation may be before the prompt drops it. */
+    public static final long MAX_AGE_TICKS = 200;
 
     /** The most teammates one snapshot lists; the execution contract asks for at most eight visible entries. */
     public static final int MAX_VISIBLE = 8;
@@ -36,12 +52,30 @@ public record TeammateView(
         if (!Double.isFinite(distance) || distance < 0) {
             throw new IllegalArgumentException("distance must be finite and non-negative");
         }
+        job = job == null ? "" : job.strip();
+        blocker = blocker == null ? "" : blocker.strip();
     }
 
-    /** The prompt line for this teammate: name, distance, what it is doing and its role, nothing it said. */
+    /**
+     * The prompt line for this teammate: name, distance, what it is doing, its role and the public coarse job or
+     * blocker, never private task text the sibling did not publish.
+     */
     public String toPromptText() {
         return name + " (" + String.format(Locale.ROOT, "%.1f", distance) + " blocks, " + activity
-                + (leader ? ", leader" : "") + ")";
+                + (leader ? ", leader" : "")
+                + (job.isBlank() ? "" : ", doing " + job)
+                + (blocker.isBlank() ? "" : ", blocked by " + blocker)
+                + ")";
+    }
+
+    /** Drops observations that are too old for the current tick, so the model never reads stale teammate state. */
+    public static List<TeammateView> fresh(List<TeammateView> all, long nowTick) {
+        if (all == null || all.isEmpty()) {
+            return List.of();
+        }
+        return all.stream()
+                .filter(view -> view.observedTick() <= nowTick && nowTick - view.observedTick() <= MAX_AGE_TICKS)
+                .toList();
     }
 
     /**

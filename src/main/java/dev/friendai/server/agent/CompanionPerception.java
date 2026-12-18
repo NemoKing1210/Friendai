@@ -72,16 +72,26 @@ public final class CompanionPerception implements PerceptionSource {
             }
         }
         String teamSummary = "";
-        if (self.equals(leader)) {
-            try {
-                teamSummary = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
-                        .map(runtime -> runtime.coordination().teamSummary(owner))
-                        .orElse("");
-            } catch (RuntimeException unavailable) {
-                teamSummary = "";
+        String crewWork = "";
+        try {
+            var coordination = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                    .map(runtime -> runtime.coordination())
+                    .orElse(null);
+            if (coordination != null) {
+                if (self.equals(leader)) {
+                    teamSummary = coordination.teamSummary(owner);
+                }
+                crewWork = coordination.crewWorkSummary(owner, self);
             }
+        } catch (RuntimeException unavailable) {
+            teamSummary = "";
+            crewWork = "";
         }
-        return perception + "\n" + CrewText.line(self.equals(leader), leaderName, others, teamSummary);
+        String crew = CrewText.line(self.equals(leader), leaderName, others, teamSummary);
+        if (!crewWork.isBlank()) {
+            crew = crew + " " + crewWork;
+        }
+        return perception + "\n" + crew;
     }
 
     /** The one fact the model must be able to answer "what happened?" with, bounded to a single sentence. */

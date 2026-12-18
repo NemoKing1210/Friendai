@@ -1579,6 +1579,52 @@ public final class ServerCoordination {
         return text.toString().strip();
     }
 
+    /**
+     * One bounded work fact for a crew member, derived from the active team run only: its own job state, the verified
+     * and remaining work and how many siblings are counting on it. No private task text, owner dialogue or job id.
+     */
+    public String crewWorkSummary(UUID owner, CompanionId self) {
+        TeamRun run = owner == null ? null : teamRuns.get(owner);
+        if (run == null || self == null) return "";
+        TeamAssignment.Report report = reportOf(run);
+        String own = "idle";
+        for (var entry : run.refs.entrySet()) {
+            if (entry.getKey().worker().equals(self)) {
+                DelegatedCall call = run.delegatedCalls.get(entry.getKey());
+                own = "working on "
+                        + (call != null
+                                ? call.tool().replace('_', ' ')
+                                : run.workload.tool().replace('_', ' '));
+                break;
+            }
+        }
+        if ("idle".equals(own)) {
+            for (PendingAssignment pending : run.pending) {
+                if (pending.assignment().worker().equals(self)) {
+                    own = "queued for " + run.workload.tool().replace('_', ' ');
+                    break;
+                }
+            }
+        }
+        if ("idle".equals(own)) {
+            for (TeamAssignment.Outcome outcome : run.outcomes) {
+                if (outcome.ref().worker().equals(self)) {
+                    own = outcome.blocked() ? "blocked" : outcome.complete() ? "done" : "partly done";
+                    break;
+                }
+            }
+        }
+        long others = run.refs.keySet().stream()
+                .map(JobKey::worker)
+                .filter(worker -> !worker.equals(self))
+                .distinct()
+                .count();
+        String line = "Crew work: active team plan, " + report.verified() + "/" + report.requested() + " verified, "
+                + report.remaining() + " remaining, " + report.blocked() + " blocked; you: " + own
+                + "; other workers active: " + others + ".";
+        return line.length() <= 300 ? line : line.substring(0, 299) + ".";
+    }
+
     /** The active or most recent crew report, for the menu and tests. */
     public Optional<TeamAssignment.Report> teamReport(UUID owner) {
         TeamRun run = owner == null ? null : teamRuns.get(owner);

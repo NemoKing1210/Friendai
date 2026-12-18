@@ -60,6 +60,20 @@ class TeammateViewTest {
     }
 
     @Test
+    void publicTeamJobAndBlockerAppearWithoutPrivateProseAndStaleViewsAreDropped() {
+        TeammateView busy =
+                new TeammateView(id(3), "Ember", 12.25, "working", 40, false, "mine blocks", "waiting for planks");
+        assertEquals(
+                "Ember (12.3 blocks, working, doing mine blocks, blocked by waiting for planks)", busy.toPromptText());
+        TeammateView old = new TeammateView(id(4), "Old", 2, "idle", 40 - TeammateView.MAX_AGE_TICKS - 1);
+        List<TeammateView> fresh = TeammateView.fresh(List.of(busy, old), 40);
+        assertEquals(List.of(busy), fresh, "a stale teammate observation is dropped");
+        assertTrue(
+                TeammateView.fresh(List.of(busy), 500).isEmpty(),
+                "an observation older than the freshness window is dropped");
+    }
+
+    @Test
     void anUnaddressableOrImpossibleTeammateIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> new TeammateView(id(4), " ", 1, "idle", 1));
         assertThrows(IllegalArgumentException.class, () -> new TeammateView(id(4), "Ok", -1, "idle", 1));

@@ -85,7 +85,9 @@ public interface TeammateSource {
                         Math.sqrt(body.distanceToSqr(observer)),
                         activityOf(body),
                         tick,
-                        id.equals(leader)));
+                        id.equals(leader),
+                        jobOf(body),
+                        blockerOf(body)));
             }
             // Nearest first, and bounded: a body standing next to ten siblings still reads the eight closest.
             found.sort(java.util.Comparator.comparingDouble(TeammateView::distance));
@@ -102,6 +104,25 @@ public interface TeammateSource {
                 return "paused";
             }
             return coordinator.hasWork() ? "working" : "idle";
+        }
+
+        /** The public team job currently running; an unrelated private order never enters this view. */
+        private static String jobOf(CompanionEntity body) {
+            if (!body.isAlive()) return "";
+            for (var job : body.executionCoordinator().queue().jobs()) {
+                if (!dev.friendai.execution.queue.JobQueue.terminal(job)
+                        && !job.team().isBlank()) {
+                    return job.tool().replace('_', ' ');
+                }
+            }
+            return "";
+        }
+
+        /** A bounded hold or waiting reason already exposed on the coordination envelope. */
+        private static String blockerOf(CompanionEntity body) {
+            if (!body.isAlive()) return "";
+            String reason = body.executionCoordinator().holdReason();
+            return reason == null ? "" : reason.replace('_', ' ');
         }
     }
 

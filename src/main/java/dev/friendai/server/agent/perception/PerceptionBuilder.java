@@ -145,7 +145,9 @@ public final class PerceptionBuilder {
      */
     private static List<TeammateView> teammates(CompanionEntity c, PerceptionContext context) {
         TeammateSource source = context.teammates();
-        return TeammateView.visible(source == null ? List.of() : source.near(c));
+        if (source == null) return List.of();
+        long now = c.level() == null ? 0L : c.level().getGameTime();
+        return TeammateView.visible(TeammateView.fresh(source.near(c), now));
     }
 
     private static String equipmentText(CompanionEntity c) {
