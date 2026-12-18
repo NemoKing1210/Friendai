@@ -57,6 +57,9 @@ public class CompanionRenderer
     /** Small enough to sit beside the name tag like another player-made mark rather than a HUD badge. */
     private static final float SPEAKING_SCALE = 0.45F;
 
+    /** Marks the owner's leader before its name tag, matching the menu strip. */
+    private static final String LEADER_MARK = "\u2605 ";
+
     public CompanionRenderer(EntityRendererProvider.Context context) {
         super(context, new CompanionModel(context.bakeLayer(ModelLayers.PLAYER)), 0.5F);
         this.wideModel = this.model;
@@ -70,6 +73,12 @@ public class CompanionRenderer
     @Override
     public CompanionRenderState createRenderState() {
         return new CompanionRenderState();
+    }
+
+    @Override
+    protected Component getNameTag(CompanionEntity companion) {
+        Component name = super.getNameTag(companion);
+        return companion.syncedLeader() ? Component.literal(LEADER_MARK).append(name) : name;
     }
 
     @Override

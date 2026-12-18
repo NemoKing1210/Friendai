@@ -81,15 +81,22 @@ public class CompanionRosterTests {
         var online = GameTestSupport.onlinePlayer(h, "roster-leader", 2, floor + 1, 2, true);
         ServerPlayer owner = online.player();
         CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
-        h.assertTrue(created(manager, owner, "Ada").created(), "first create should be admitted");
+        var first = created(manager, owner, "Ada");
+        h.assertTrue(first.created(), "first create should be admitted");
         var second = created(manager, owner, "Beck");
         h.assertTrue(second.created(), "second create should be admitted");
         CompanionId firstId = manager.resolveName(owner.getUUID(), "Ada").orElseThrow();
         CompanionId secondId = manager.resolveName(owner.getUUID(), "Beck").orElseThrow();
+        CompanionEntity firstBody = first.body().orElseThrow();
+        CompanionEntity secondBody = second.body().orElseThrow();
         h.assertValueEqual(manager.primaryId(owner.getUUID()), Optional.of(firstId), "the first created leads");
+        h.assertTrue(firstBody.syncedLeader(), "the first body carries the leader mark");
+        h.assertTrue(!secondBody.syncedLeader(), "a sibling does not carry the leader mark");
 
         h.assertTrue(manager.promote(owner.getUUID(), secondId), "the owner can promote a live sibling");
         h.assertValueEqual(manager.primaryId(owner.getUUID()), Optional.of(secondId), "the chosen leader is primary");
+        h.assertTrue(!firstBody.syncedLeader(), "the previous leader loses the mark");
+        h.assertTrue(secondBody.syncedLeader(), "the chosen leader carries the mark");
 
         var page = CompanionRosterRequests.page(manager, owner.getUUID(), Optional.empty());
         h.assertTrue(
@@ -118,6 +125,8 @@ public class CompanionRosterTests {
                 reloaded.roster().primaryId(owner.getUUID()),
                 Optional.of(secondId),
                 "the chosen leader survives a save and load");
+        h.assertTrue(manager.dismiss(owner, secondId), "the leader can be dismissed");
+        h.assertTrue(firstBody.syncedLeader(), "the remaining companion takes the leader mark");
         h.assertTrue(
                 !manager.promote(owner.getUUID(), CompanionId.create()),
                 "an identity outside the roster cannot be promoted");

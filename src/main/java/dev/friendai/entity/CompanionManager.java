@@ -215,6 +215,7 @@ public final class CompanionManager {
                     .map(CompanionRoster.Entry::name)
                     .filter(name -> !name.equals(displayNameOf(entity)))
                     .ifPresent(name -> CompanionRenamer.applyToBody(entity, name));
+            applyLeaderFlag(entity, owner);
             return;
         }
         entity.syncCreativeModePreference();
@@ -225,6 +226,7 @@ public final class CompanionManager {
                 .add(id);
         // A body's own save may predate the roster: publish it so the identity has a roster row and can be found.
         roster().ensurePublished(owner, id, entity.getUUID(), displayNameOf(entity));
+        applyLeaderFlag(entity, owner);
         if (existing != entity) runtime().skinHandler().restore(entity);
         if (entity.hasCustomName()) {
             // Saves made before the name tag was shown carry a name but not the visible flag.
@@ -273,6 +275,18 @@ public final class CompanionManager {
 
     private static String displayNameOf(CompanionEntity entity) {
         return entity.hasCustomName() ? entity.getCustomName().getString() : "";
+    }
+
+    /** Copies the roster's leader selection into the synced flag of every loaded body of the owner. */
+    private void syncLeaderFlags(UUID owner) {
+        for (CompanionEntity body : loadedForOwner(owner)) {
+            applyLeaderFlag(body, owner);
+        }
+    }
+
+    private void applyLeaderFlag(CompanionEntity body, UUID owner) {
+        CompanionId id = body.companionId().orElse(null);
+        body.setLeader(id != null && roster().roster().primaryId(owner).equals(Optional.of(id)));
     }
 
     public void addListener(Listener listener) {
@@ -668,6 +682,7 @@ public final class CompanionManager {
         // Only a known body may complete the reservation it was created for, so a coincidental load callback
         // cannot publish the slot first.
         store.publishExpected(id, companion.getUUID());
+        applyLeaderFlag(companion, ownerId);
         runtime().sessions().onEntityReplaced(ownerId, id);
         if (CompanionCarryData.get(server).carry(id).isPresent()) {
             restoreCarry(companion, ownerId);
@@ -840,6 +855,7 @@ public final class CompanionManager {
         companion.discard();
         unregister(companion);
         roster().retire(id);
+        syncLeaderFlags(owner);
         CompanionCarryData.get(server).clearCarry(id);
         transientCarry.remove(id);
         return new CompanionControlResult.Ok(id);
@@ -938,7 +954,11 @@ public final class CompanionManager {
         if (entry == null || !entry.owner().equals(owner) || entry.state() != CompanionRoster.State.PUBLISHED) {
             return false;
         }
-        return roster().promote(id);
+        boolean changed = roster().promote(id);
+        if (changed) {
+            syncLeaderFlags(owner);
+        }
+        return changed;
     }
 
     /** Resolves one of the owner's companions by the address chat and commands use, refusing an unknown name. */

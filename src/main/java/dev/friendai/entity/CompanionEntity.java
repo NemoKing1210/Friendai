@@ -137,6 +137,9 @@ public class CompanionEntity extends PathfinderMob {
      */
     private static final EntityDataAccessor<Boolean> DATA_OUTLINE =
             SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.BOOLEAN);
+    /** Synced so the client can mark the owner's leader with a star before its name tag. */
+    private static final EntityDataAccessor<Boolean> DATA_LEADER =
+            SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.BOOLEAN);
 
     private static final EntityDataAccessor<Integer> DATA_BUNDLED_SKIN =
             SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
@@ -287,6 +290,7 @@ public class CompanionEntity extends PathfinderMob {
         builder.define(DATA_OWNER, "");
         builder.define(DATA_MOOD, 0);
         builder.define(DATA_OUTLINE, false);
+        builder.define(DATA_LEADER, false);
         builder.define(DATA_BUNDLED_SKIN, BundledCompanionSkin.GREEN.ordinal());
     }
     /** The companion's experience; after changing it directly call {@link #syncExperience()}. */
@@ -1510,6 +1514,16 @@ public class CompanionEntity extends PathfinderMob {
                             .companionLife()
                             .outline(ownerUuid));
         }
+    }
+
+    /** Whether this companion is its owner's leader, as the client sees it. */
+    public boolean syncedLeader() {
+        return entityData.get(DATA_LEADER);
+    }
+
+    /** Mirrors the roster's leader selection so the client can mark the name tag. */
+    public void setLeader(boolean leader) {
+        entityData.set(DATA_LEADER, leader);
     }
 
     /**

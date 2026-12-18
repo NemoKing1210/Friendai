@@ -337,7 +337,10 @@ through the synced owner id (`DATA_OWNER`). The outline switch belongs to the wo
 per owner in the world's `CompanionLifeData`, synced as `DATA_OUTLINE` (`CompanionEntity.syncedOutline`), starts off
 in every world, and is changed only through the typed CONTROL `ToggleOutline` request sent by the companion menu's
 Settings tab or the **Companion outline** key. The decision itself is the pure
-`presentation/companion/CompanionOutline.shouldDraw(...)`, so the rule is unit-tested without a frame.
+`presentation/companion/CompanionOutline.shouldDraw(...)`, so the rule is unit-tested without a frame. The roster's
+leader selection is mirrored to the client as `DATA_LEADER` (`CompanionEntity.syncedLeader`); `CompanionRenderer`
+puts a star before the leader's name tag and `CompanionManager` refreshes the flag when a body registers, is promoted
+or leaves the roster.
 
 The owner's gift is a physical errand, not an inventory write: `CompanionPickup.ownerGifts` finds the owner's own throws that are on the ground, past the vanilla pickup delay and not the companion's own drops; when the companion is idle and not paused, stopped, held, fighting or sleeping, it starts a quiet `CollectOwnerGiftTask` for the nearest one. That task walks within `REACH` of the drop, waits out the delay there and calls `CompanionEntity.takeOwnerGift`, whose server-side helper moves only what the inventory accepts and records the gift only for the moved share. An unreachable drop is left in the world, and the errand is bounded by `MAX_TICKS`.
 
