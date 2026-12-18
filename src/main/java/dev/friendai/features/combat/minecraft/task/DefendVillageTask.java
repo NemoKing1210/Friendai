@@ -1,6 +1,7 @@
 package dev.friendai.features.combat.minecraft.task;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.combat.RaidVerdict;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -22,6 +23,7 @@ public final class DefendVillageTask implements Task {
     private EntityApproach approach;
     private int waitTicks;
     private int ticks;
+    private boolean engaged;
     private boolean failed;
     private boolean done;
     private String summary = "";
@@ -50,13 +52,25 @@ public final class DefendVillageTask implements Task {
                 return TaskStatus.RUNNING;
             }
         }
-        if (raid.isVictory()) {
-            summary = "defended the village against the raid";
-            done = true;
-            return TaskStatus.SUCCESS;
+        RaidVerdict.Outcome outcome =
+                RaidVerdict.decide(true, raid.isVictory(), raid.isLoss(), raid.isStopped(), engaged);
+        switch (outcome) {
+            case VICTORY -> {
+                summary = "defended the village against the raid";
+                done = true;
+                return TaskStatus.SUCCESS;
+            }
+            case LOST -> {
+                return fail("the village raid was lost");
+            }
+            case STOPPED -> {
+                return fail("the raid stopped before it was won");
+            }
+            case NOT_ATTRIBUTED -> {
+                return fail("the raid was won without my help");
+            }
+            case WAITING -> {}
         }
-        if (raid.isLoss()) return fail("the village raid was lost");
-        if (raid.isStopped()) return fail("the raid stopped before it was won");
         CompanionEntity companion = c.companion();
         List<Raider> raiders = level.getEntitiesOfClass(
                 Raider.class,
@@ -86,6 +100,7 @@ public final class DefendVillageTask implements Task {
             if (companion.combatController().target().orElse(null) != fighting) {
                 companion.combatController().fight(fighting, true);
             }
+            engaged = true;
             return TaskStatus.RUNNING;
         }
         fighting = null;

@@ -78,6 +78,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - End ships are now searchable as a distinct End structure with dragon-head and purpur markers.
 - End gateways are now catalogued as an End-only route marker for outer-island travel.
 - Companions can now bind to a live village raid with `defend_village`, fight its raiders and report only a real raid victory.
+- A village defence now credits victory only when the same raid was observed and the companion actually joined the fight.
 
 ## [0.254.0] - 2026-12-18
 
