@@ -79,6 +79,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - End gateways are now catalogued as an End-only route marker for outer-island travel.
 - Companions can now bind to a live village raid with `defend_village`, fight its raiders and report only a real raid victory.
 - A village defence now credits victory only when the same raid was observed and the companion actually joined the fight.
+- Village defence retries a temporarily unreachable raid attacker instead of abandoning the defence immediately.
 
 ## [0.254.0] - 2026-12-18
 

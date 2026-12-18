@@ -93,7 +93,9 @@ public final class DefendVillageTask implements Task {
                     }
                     case REACHED, TARGET_GONE -> approach = null;
                     case UNREACHABLE -> {
-                        return fail("I can't reach a raid attacker");
+                        approach = null;
+                        fighting = null;
+                        return TaskStatus.RUNNING;
                     }
                 }
             }
