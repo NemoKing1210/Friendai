@@ -1154,3 +1154,4 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Place a configured trial spawner with a nearby survival owner and ask for `complete_trial_chamber`: the companion fights the spawned mobs and collects the ejected trial key; then `open_vault` opens the active vault with the matching key and ejects its reward. Wrong keys, missing payments, protected or in-use vaults and unbuilt pyramids refuse safely.
 - [ ] Search for `end_city` in the End: two corroborating purpur/end-stone-brick markers are required before the city is accepted; full travel, gateway route and loot retrieval still require the remaining expedition stages.
 - [ ] Search for `end_ship` separately from `end_city`: dragon head/purpur stairs/slab markers verify the ship while the city markers verify the city.
+- [ ] Search for `end_gateway` in the End: a real End gateway/bedrock marker is recognized only in the End as the route hint toward the outer islands.

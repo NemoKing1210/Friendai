@@ -76,6 +76,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Opening a vault now uses the key item configured on the vault, so ominous vaults with ominous trial keys open correctly.
 - End cities are now in the structure catalog with corroborating purple/end-stone-brick markers and End-dimension search policy.
 - End ships are now searchable as a distinct End structure with dragon-head and purpur markers.
+- End gateways are now catalogued as an End-only route marker for outer-island travel.
 
 ## [0.254.0] - 2026-12-18
 

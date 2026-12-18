@@ -122,6 +122,7 @@ public final class StructureMarkers {
         entries.put(
                 "minecraft:ruined_portal",
                 new Entry(Set.of("minecraft:netherrack", "minecraft:magma_block", "minecraft:crying_obsidian"), 1));
+        entries.put("minecraft:end_gateway", new Entry(Set.of("minecraft:end_gateway", "minecraft:bedrock"), 1));
         entries.put(
                 "minecraft:end_ship",
                 new Entry(

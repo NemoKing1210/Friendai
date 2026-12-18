@@ -91,6 +91,7 @@ public final class StructurePolicy {
         entries.put("minecraft:mineshaft", new Entry(Set.of(OVERWORLD, NETHER), Strategy.UNDERGROUND));
         entries.put("minecraft:end_city", new Entry(Set.of(END), Strategy.SURFACE));
         entries.put("minecraft:end_ship", new Entry(Set.of(END), Strategy.SURFACE));
+        entries.put("minecraft:end_gateway", new Entry(Set.of(END), Strategy.INDIRECT));
         return Map.copyOf(entries);
     }
 
