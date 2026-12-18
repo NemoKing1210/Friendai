@@ -4,6 +4,7 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.combat.minecraft.CombatController;
 import dev.friendai.features.combat.minecraft.task.AttackPlayerTask;
+import dev.friendai.features.combat.minecraft.task.DefendVillageTask;
 import dev.friendai.features.combat.minecraft.task.HuntTask;
 import dev.friendai.features.inventory.minecraft.task.EquipTask;
 import dev.friendai.features.knowledge.search.ExpeditionKitPolicy;
@@ -29,6 +30,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.PoiTypeTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -43,6 +45,7 @@ import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.monster.zombie.ZombieVillager;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.entity.raid.Raid;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.item.Items;
@@ -1205,6 +1208,59 @@ public class CombatTests {
                                 + ", notices " + notices.texts);
                 h.assertTrue(!c.executionCoordinator().paused(), "the runner must be unpaused");
             }
+        });
+    }
+
+    /** A real raid at a village: the companion fights its raiders through every wave and earns the victory. */
+    @GameTest(structure = GameTestArenas.ARENA_32, maxTicks = 12000)
+    public void defendsARealRaidToVictory(GameTestHelper h) {
+        GameTestSupport.platform(h, 32);
+        BlockPos center = h.absolutePos(new BlockPos(16, 2, 16));
+        h.setBlock(new BlockPos(16, 2, 16), Blocks.BELL);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "raid-owner", 16, 2, 18, true).player();
+        owner.getAbilities().invulnerable = true;
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 16, 2, 12);
+        c.setOwner(owner.getUUID());
+        c.getAttribute(Attributes.MAX_HEALTH).setBaseValue(200);
+        c.setHealth(200.0F);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_SWORD));
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_HELMET));
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_CHESTPLATE));
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_LEGGINGS));
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_BOOTS));
+        c.inventory().addItem(new ItemStack(Items.SHIELD));
+        var level = h.getLevel();
+        Notices notices = listen(c);
+        Raid[] raid = {null};
+        h.succeedWhen(() -> {
+            if (raid[0] == null) {
+                if (!level.isVillage(center)) {
+                    level.getPoiManager().take(type -> type.is(PoiTypeTags.VILLAGE), (type, pos) -> true, center, 16);
+                    return;
+                }
+                Raid created = level.getRaids().createOrExtendRaid(owner, center);
+                h.assertTrue(created != null, "a real raid should be created at the village");
+                raid[0] = created;
+                c.executionCoordinator().start(new DefendVillageTask(center), "defend_village");
+                return;
+            }
+            if (notices.finalStatus == TaskStatus.FAILED) {
+                h.fail("village defence failed: " + notices.finalSummary
+                        + ", raid victory=" + raid[0].isVictory()
+                        + ", lost=" + raid[0].isLoss()
+                        + ", stopped=" + raid[0].isStopped()
+                        + ", alive=" + raid[0].getTotalRaidersAlive());
+            }
+            if (notices.finalStatus != TaskStatus.SUCCESS) {
+                h.assertTrue(
+                        !raid[0].isLoss() && !raid[0].isStopped(), "the raid ended outside the companion's victory");
+                return;
+            }
+            h.assertTrue(raid[0].isVictory(), "success only after the real raid settles as a victory");
+            h.assertTrue(raid[0].getGroupsSpawned() > 0, "at least one real wave must have spawned");
+            h.assertValueEqual(raid[0].getTotalRaidersAlive(), 0, "no raiders remain");
+            h.assertValueEqual(c.getHealth(), 200.0F, "the companion survived the raid");
         });
     }
 
