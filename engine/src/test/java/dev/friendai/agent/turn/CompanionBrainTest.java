@@ -2163,6 +2163,46 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aPartialHandoverStaysGroundedInHistoryForAFollowUpQuestion() {
+        TaskWorkResult partial = new TaskWorkResult(
+                List.of(new TaskWorkResult.Line("minecraft:wheat", 8, 3, TaskWorkResult.Evidence.HANDED_OVER)),
+                "partial",
+                "",
+                "bring the remaining 5 wheat");
+        gateway.enqueue(text("I delivered 3 of the 8 wheat."));
+        brain.post(new BrainEvent.TaskFinished(
+                4, 0, 0, "give_items", true, "handed over 3 wheat", "", Optional.of(partial)));
+        assertTrue(
+                lastUser(gateway.requests.getFirst()).text().contains("minecraft:wheat handed_over=3/8 remaining=5"),
+                lastUser(gateway.requests.getFirst()).text());
+
+        gateway.enqueue(text("Three of the eight, so five are still with me."));
+        brain.post(said("how many wheat did you hand over?"));
+        String followUp = gateway.requests.getLast().messages().toString();
+        assertTrue(followUp.contains("minecraft:wheat handed_over=3/8 remaining=5"), followUp);
+        assertEquals(
+                List.of("I delivered 3 of the 8 wheat.", "Three of the eight, so five are still with me."),
+                speaker.said);
+    }
+
+    @Test
+    void failedHandoverKeepsItsBlockerAndMeasuredShortfallInTheOutcome() {
+        TaskWorkResult failed = new TaskWorkResult(
+                List.of(new TaskWorkResult.Line("minecraft:bread", 5, 0, TaskWorkResult.Evidence.HANDED_OVER)),
+                "blocked",
+                "the owner is offline",
+                "wait for the owner to return");
+        gateway.enqueue(text("I could not hand over the bread."));
+        brain.post(new BrainEvent.TaskFinished(
+                5, 0, 0, "give_items", false, "owner out of reach", "", Optional.of(failed)));
+        String event = lastUser(gateway.requests.getFirst()).text();
+        assertTrue(event.contains("give_items failed:"), event);
+        assertTrue(event.contains("minecraft:bread handed_over=0/5 remaining=5"), event);
+        assertTrue(event.contains("blocker=the owner is offline"), event);
+        assertTrue(event.contains("next=wait for the owner to return"), event);
+    }
+
+    @Test
     void repeatedEventReplyIsSpokenOnce() {
         gateway.enqueue(text("Done."));
         brain.post(new BrainEvent.TaskFinished(1, "mine_blocks", true, "done"));

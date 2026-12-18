@@ -550,7 +550,7 @@ The following work removes word and phrase matching from decisions about what th
 
   **Done when.** During a partial delivery, “make it twelve” changes the outstanding count without repeating an accepted handover, and “spruce instead” credits only spruce against the new request. An obsolete planner result cannot apply after a newer correction, including when the old step was about to commit. Cover chat and voice, ambiguous targets and an unrelated active task.
 
-- [ ] **292. Give the companion verified outcomes for natural conversation.**
+- [x] **292. Give the companion verified outcomes for natural conversation.**
 
   **Problem and files.** `engine/src/main/java/dev/friendai/agent/turn/BrainEvent.java`, `CompanionSpeechPolicy.java` and `CompanionBrain.java` carry outcomes and decide whether a turn owes the player a reply. `src/main/java/dev/friendai/server/net/SnapshotBuilder.java` and `src/client/java/dev/friendai/client/ui/TasksTab.java` surface task status. The model needs enough verified evidence to answer precisely when asked, while routine work should still feel conversational.
 
