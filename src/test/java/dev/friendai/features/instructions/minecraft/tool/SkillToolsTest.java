@@ -153,6 +153,32 @@ class SkillToolsTest {
         assertEquals(1, access.listCalls);
     }
 
+    @Test
+    void helpAndListRouteThroughThePerCompanionAccessFunction() {
+        FakeAccess access = new FakeAccess();
+        SkillTools tools = new SkillTools(companion -> access);
+
+        ToolResult listed = tools.listSkills(true, null, OWNER, OWNER_CALLER, 3);
+        ToolResult help = tools.helpSkills(true, null, OWNER, OWNER_CALLER);
+
+        assertEquals("listed:3", listed.content());
+        assertEquals(OWNER, access.listOwner);
+        assertEquals(3, access.listPage);
+        assertEquals("help", help.content());
+        assertEquals(1, access.helpCalls);
+
+        ToolResult guest =
+                tools.listSkills(true, null, OWNER, new Caller(UUID.randomUUID(), "Guest", AccessLevel.GUEST), 0);
+        assertEquals("Skill access denied.", guest.content());
+        ToolResult trusted = tools.helpSkills(true, null, OWNER, new Caller(OWNER, "Owner", AccessLevel.TRUSTED));
+        assertEquals("Skill access denied.", trusted.content());
+        ToolResult otherOwner =
+                tools.helpSkills(true, null, OWNER, new Caller(UUID.randomUUID(), "Other", AccessLevel.OWNER));
+        assertEquals("Skill access denied.", otherOwner.content());
+        assertEquals(1, access.listCalls, "denied callers never reach the access implementation");
+        assertEquals(1, access.helpCalls);
+    }
+
     private static Set<String> names(List<ToolSpec> specs) {
         return specs.stream().map(ToolSpec::name).collect(Collectors.toSet());
     }

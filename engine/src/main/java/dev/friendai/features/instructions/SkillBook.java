@@ -48,7 +48,9 @@ public final class SkillBook {
         if (source == InstructionSkill.Source.BUILTIN)
             throw new IllegalArgumentException("Builtin resources are immutable.");
         int count = scope == InstructionSkill.Scope.SERVER ? limits.serverCount() : limits.ownerCount();
-        if (records.size() >= count) throw new IllegalArgumentException("Skill count limit reached.");
+        if (records.size() >= count) {
+            throw new IllegalArgumentException("skill count limit reached (at most " + count + ").");
+        }
         String prefix = scope == InstructionSkill.Scope.SERVER
                 ? "server:"
                 : source == InstructionSkill.Source.MODEL ? "model:" : "owner:";
@@ -106,7 +108,7 @@ public final class SkillBook {
     private InstructionSkill checked(String id, int expected) {
         InstructionSkill old = records.get(id);
         if (old == null || old.version() != expected)
-            throw new IllegalArgumentException("Skill changed; refresh before editing.");
+            throw new IllegalArgumentException("expectedVersion does not match; refresh before editing.");
         return old;
     }
 
@@ -143,7 +145,10 @@ public final class SkillBook {
         long total = textSize(skill);
         for (InstructionSkill existing : records.values())
             if (!existing.id().equals(skill.id())) total += textSize(existing);
-        if (total > limits.totalChars()) throw new IllegalArgumentException("Skill text budget reached.");
+        if (total > limits.totalChars()) {
+            throw new IllegalArgumentException(
+                    "skill text budget reached (at most " + limits.totalChars() + " characters).");
+        }
         records.put(skill.id(), skill);
         revision++;
     }

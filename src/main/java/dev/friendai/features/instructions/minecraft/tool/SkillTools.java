@@ -153,6 +153,11 @@ public final class SkillTools implements FeatureToolContributor {
         return fixedAccess.list(companionOwner, page);
     }
 
+    ToolResult helpSkills(boolean serverContext, CompanionEntity companion, UUID companionOwner, Caller caller) {
+        if (!mayUse(serverContext, companionOwner, caller)) return ToolResult.error(ACCESS_DENIED);
+        return access.apply(companion).help();
+    }
+
     ToolResult helpSkills(boolean serverContext, UUID companionOwner, Caller caller) {
         if (!mayUse(serverContext, companionOwner, caller) || fixedAccess == null)
             return ToolResult.error(ACCESS_DENIED);
@@ -161,7 +166,8 @@ public final class SkillTools implements FeatureToolContributor {
 
     private ToolResult listSkills(CompanionEntity companion, Caller caller, JsonObject args) {
         if (companion == null) return ToolResult.error(ACCESS_DENIED);
-        return listSkills(companion.level() instanceof ServerLevel, companion.ownerUuid(), caller, page(args));
+        return listSkills(
+                companion.level() instanceof ServerLevel, companion, companion.ownerUuid(), caller, page(args));
     }
 
     private static int page(JsonObject args) {
@@ -174,7 +180,7 @@ public final class SkillTools implements FeatureToolContributor {
 
     private ToolResult helpSkill(CompanionEntity companion, Caller caller, JsonObject args) {
         if (companion == null) return ToolResult.error(ACCESS_DENIED);
-        return helpSkills(companion.level() instanceof ServerLevel, companion.ownerUuid(), caller);
+        return helpSkills(companion.level() instanceof ServerLevel, companion, companion.ownerUuid(), caller);
     }
 
     private ToolResult useSkill(CompanionEntity companion, Caller caller, JsonObject args) {

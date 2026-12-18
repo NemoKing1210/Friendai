@@ -16,44 +16,61 @@ public final class SkillText {
     private SkillText() {}
 
     public static String body(String raw, UnaryOperator<String> redact) {
-        return clean(raw, SkillLimits.BODY, true, redact);
+        return clean(raw, SkillLimits.BODY, true, redact, "body");
     }
 
     public static String clean(String raw, int max, boolean multiline, UnaryOperator<String> redact) {
-        if (raw == null || raw.length() > max || !raw.equals(redact.apply(raw))) throw invalid();
+        return clean(raw, max, multiline, redact, "text");
+    }
+
+    private static String clean(String raw, int max, boolean multiline, UnaryOperator<String> redact, String field) {
+        if (raw == null || raw.length() > max) {
+            throw new IllegalArgumentException(field + " must be at most " + max + " characters.");
+        }
+        if (!raw.equals(redact.apply(raw))) {
+            throw new IllegalArgumentException(field + " must not contain a secret value.");
+        }
         String value = CompanionDescription.plain(raw, max, multiline);
-        if (UNSAFE.matcher(value).find()) throw invalid();
+        if (UNSAFE.matcher(value).find()) {
+            throw new IllegalArgumentException(field + " must be plain instructions, not code, links or secrets.");
+        }
         return value;
     }
 
     public static SkillDraft validate(SkillDraft draft, UnaryOperator<String> redact) {
-        String name = clean(draft.name(), 80, false, redact);
-        String body = body(draft.body(), redact);
-        if (name.isBlank() || body.isBlank()) throw invalid();
+        String name = clean(draft.name() == null ? "" : draft.name(), SkillLimits.NAME, false, redact, "name");
+        if (name.isBlank()) throw new IllegalArgumentException("name is required.");
+        String body = body(draft.body() == null ? "" : draft.body(), redact);
+        if (body.isBlank()) throw new IllegalArgumentException("body is required.");
         return new SkillDraft(
                 name,
-                clean(draft.description(), 200, false, redact),
+                clean(
+                        draft.description() == null ? "" : draft.description(),
+                        SkillLimits.DESCRIPTION,
+                        false,
+                        redact,
+                        "description"),
                 body,
                 draft.enabled(),
                 draft.alwaysOn(),
                 draft.turnKinds(),
-                terms(draft.triggers(), redact),
-                terms(draft.tags(), redact),
+                terms(draft.triggers(), redact, "triggers"),
+                terms(draft.tags(), redact, "tags"),
                 draft.includeProfile());
     }
 
-    private static List<String> terms(List<String> values, UnaryOperator<String> redact) {
-        if (values.size() > 12) throw invalid();
+    private static List<String> terms(List<String> values, UnaryOperator<String> redact, String field) {
+        if (values.size() > SkillLimits.TERMS) {
+            throw new IllegalArgumentException(field + " may contain at most " + SkillLimits.TERMS + " entries.");
+        }
         List<String> result = new ArrayList<>();
         for (String value : values) {
-            String text = clean(value, 40, false, redact);
-            if (text.isBlank()) throw invalid();
+            String text = clean(value, SkillLimits.TERM, false, redact, field + " entry");
+            if (text.isBlank()) {
+                throw new IllegalArgumentException(field + " entries must not be blank.");
+            }
             if (!result.contains(text)) result.add(text);
         }
         return List.copyOf(result);
-    }
-
-    private static IllegalArgumentException invalid() {
-        return new IllegalArgumentException("Invalid instruction text.");
     }
 }
