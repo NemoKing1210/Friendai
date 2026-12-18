@@ -56,6 +56,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Exploration that runs out of new ground now reports that every sector in range was already inspected instead of claiming nothing exists nearby.
 - Resource search results now name the chosen search strategy, and exploration remembers covered sectors across orders so repeated searches do not re-walk checked ground.
 - Short answers such as "spruce" now bind to the companion's earlier unanswered question for the same owner and chat/voice channel, even after another turn intervenes.
+- Companions now avoid targets already named by a loaded sibling's active mining or tree-felling task when another target is available.
 
 ## [0.254.0] - 2026-12-18
 

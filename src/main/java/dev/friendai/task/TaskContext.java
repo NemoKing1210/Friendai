@@ -313,6 +313,10 @@ public record TaskContext(
         return runtime().knowledge().book(owner);
     }
 
+    public dev.friendai.server.agent.coordination.ServerCoordination coordination() {
+        return runtime().coordination();
+    }
+
     public SearchHintStore searchHints() {
         return runtime().searchHints();
     }
