@@ -302,6 +302,38 @@ public class InteractTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aChangedEndPortalFrameFailsSafely(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        int cx = 8;
+        int cy = 2;
+        int cz = 8;
+        for (int d = -1; d <= 1; d++) {
+            endPortalFrame(h, cx + d, cy, cz - 2, false, Direction.SOUTH);
+            endPortalFrame(h, cx + d, cy, cz + 2, false, Direction.NORTH);
+            endPortalFrame(h, cx - 2, cy, cz + d, false, Direction.EAST);
+            endPortalFrame(h, cx + 2, cy, cz + d, false, Direction.WEST);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, cx, cy, cz - 1);
+        c.inventory().addItem(new ItemStack(Items.ENDER_EYE, 12));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.ActivateEndPortalTask(
+                h.absolutePos(new BlockPos(cx, cy, cz)));
+        task.start(context);
+        h.setBlock(new BlockPos(cx - 1, cy, cz - 2), Blocks.AIR);
+        TaskStatus status = task.tick(context);
+        h.assertTrue(status == TaskStatus.FAILED, "status " + status);
+        h.assertTrue(task.resultSummary().contains("changed"), task.resultSummary());
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(
+                        c.inventory(),
+                        dev.friendai.task.inventory.ItemMatcher.parse("minecraft:ender_eye")
+                                .orElseThrow()),
+                12,
+                "a changed frame consumes no eyes");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void anIncompleteEndPortalRingConsumesNoEyes(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         int cx = 8;
