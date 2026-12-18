@@ -567,8 +567,21 @@ final class PlannerFacade {
                 dev.friendai.agent.plan.PlanProposal proposal) {
             if (subject instanceof dev.friendai.agent.plan.PlanSubject.OwnerOrder order) {
                 // The proposal's own steps name the place it will build, so the order it answers is measured there.
-                return java.util.Optional.of(dev.friendai.agent.goal.OrderIntent.parse(order.text())
-                        .withBuildSites(sitesOf(proposal.plan())));
+                // A translated or paraphrased order is measured from the typed criteria the model recorded for it.
+                var parsed = dev.friendai.agent.goal.OrderIntent.parse(order.text());
+                if (!parsed.recognised()) {
+                    for (var recorded : board.all()) {
+                        if (!recorded.order()
+                                .strip()
+                                .equalsIgnoreCase(order.text().strip())) continue;
+                        var typed = recorded.intent();
+                        if (typed.recognised()) {
+                            parsed = typed;
+                            break;
+                        }
+                    }
+                }
+                return java.util.Optional.of(parsed.withBuildSites(sitesOf(proposal.plan())));
             }
             if (subject instanceof dev.friendai.agent.plan.PlanSubject.ActiveGoal goal) {
                 // The whole stored order is passed as the contract; queue admission shrinks it by the goal's own met

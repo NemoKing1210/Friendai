@@ -139,7 +139,10 @@ public record Goal(
      * carried no order when it was set measures nothing, which is the same answer a plan label gets.
      */
     public OrderIntent intent() {
-        return OrderIntent.parse(order);
+        OrderIntent parsed = OrderIntent.parse(order);
+        if (parsed.recognised()) return parsed;
+        OrderIntent typed = OrderIntent.fromCriteria(order, criteria);
+        return typed.recognised() ? typed : parsed;
     }
 
     /** A goal without a deadline; zero is the built-in "no deadline", never a fixed date. */

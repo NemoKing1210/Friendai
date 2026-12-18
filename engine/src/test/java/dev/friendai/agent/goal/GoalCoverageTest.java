@@ -452,6 +452,60 @@ class GoalCoverageTest {
                 GoalCoverage.checkPlan(residual, plan).describeMissing());
     }
 
+    @Test
+    void aTranslatedOrderIsMeasuredFromItsTypedModelCriteria() {
+        List<Criterion> criteria =
+                List.of(criterion("twelve bread handed over", new Guard.HandedOver("minecraft:bread", 12, 10)));
+        OrderIntent intent = OrderIntent.fromCriteria("Принеси мне 12 хлеба", criteria);
+
+        assertTrue(intent.recognised(), "the typed criteria make the translated order measurable");
+        assertEquals(1, intent.items().size());
+        assertEquals("minecraft:bread", intent.items().getFirst().item());
+        assertEquals(12, intent.items().getFirst().ownerCount());
+        assertFalse(
+                GoalCoverage.checkPlan(intent, plan(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":8}")))
+                        .covered(),
+                "the wrong quantity is still rejected");
+        assertFalse(
+                GoalCoverage.checkPlan(
+                                intent, plan(step("give_items", "{\"item\":\"minecraft:oak_log\",\"count\":12}")))
+                        .covered(),
+                "the wrong item is still rejected");
+        assertTrue(
+                GoalCoverage.checkPlan(intent, plan(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":12}")))
+                        .covered(),
+                "the covering delivery is admitted");
+    }
+
+    @Test
+    void aTypedGoalIntentUsesCriteriaForABuildSiteAndDimension() {
+        List<Criterion> criteria = List.of(criterion(
+                "a stone floor at the site", new Guard.BlockAt("minecraft:stone", 10, 64, -3, "minecraft:overworld")));
+        Goal goal = new Goal(
+                1,
+                "Построй площадку",
+                criteria,
+                GoalStatus.ACTIVE,
+                0,
+                0,
+                List.of(),
+                0,
+                false,
+                0L,
+                "Построй площадку из камня там, где я стою",
+                null,
+                null,
+                null);
+
+        OrderIntent intent = goal.intent();
+
+        assertTrue(intent.recognised());
+        assertEquals(1, intent.builds().size());
+        assertEquals("minecraft:overworld", intent.builds().getFirst().dimension());
+        assertTrue(intent.builds().getFirst().hasSite());
+        assertTrue(GoalCoverage.checkProof(intent, criteria).covered(), "the typed site criterion proves the build");
+    }
+
     /** A partial hand-over shrinks the outstanding count without repeating what the owner already accepted. */
     @Test
     void anAcceptedPartialHandOverShrinksTheOutstandingCount() {

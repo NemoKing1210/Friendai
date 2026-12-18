@@ -1,5 +1,6 @@
 package dev.friendai.agent.goal;
 
+import dev.friendai.execution.queue.Guard;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -229,6 +230,54 @@ public final class OrderIntent {
     /** Verbs that ask for an item to be obtained or handed over; a noun without one is not an order for it. */
     private static final Set<String> ORDER_VERBS = Set.of(
             "give", "bring", "hand", "deliver", "get", "fetch", "gather", "collect", "mine", "craft", "make", "obtain");
+
+    /**
+     * The typed order the model interpreted into goal criteria: delivered and retained item counts and the exact
+     * block criteria that prove a build site. Used when the original line is not in the English word lists, so a
+     * translated or paraphrased order reaches the same admission checks as an English one.
+     */
+    public static OrderIntent fromCriteria(String orderText, List<Criterion> criteria) {
+        String normalized = orderText == null ? "" : orderText.strip();
+        if (normalized.length() > MAX_TEXT) normalized = normalized.substring(0, MAX_TEXT);
+        java.util.Map<String, int[]> counts = new java.util.LinkedHashMap<>();
+        List<BuildNeed> builds = new ArrayList<>();
+        boolean possession = false;
+        boolean delivered = false;
+        if (criteria != null) {
+            for (Criterion criterion : criteria) {
+                if (criterion == null) continue;
+                Guard guard = criterion.check().orElse(null);
+                if (guard == null) continue;
+                if (guard instanceof Guard.HandedOver handover) {
+                    counts.computeIfAbsent(handover.item(), ignored -> new int[2])[0] =
+                            Math.max(counts.get(handover.item())[0], handover.count());
+                    delivered = true;
+                } else if (guard instanceof Guard.PickedUp pickup) {
+                    counts.computeIfAbsent(pickup.item(), ignored -> new int[2])[0] =
+                            Math.max(counts.get(pickup.item())[0], pickup.count());
+                    delivered = true;
+                } else if (guard instanceof Guard.Possesses possesses) {
+                    counts.computeIfAbsent(possesses.item(), ignored -> new int[2])[0] =
+                            Math.max(counts.get(possesses.item())[0], possesses.count());
+                    possession = true;
+                } else if (guard instanceof Guard.HasItem held) {
+                    counts.computeIfAbsent(held.item(), ignored -> new int[2])[1] =
+                            Math.max(counts.get(held.item())[1], held.count());
+                } else if (guard instanceof Guard.BlockAt block) {
+                    builds.add(new BuildNeed("", Set.of(), block.x(), block.y(), block.z(), block.dimension()));
+                }
+            }
+        }
+        if (possession && delivered) possession = false;
+        List<ItemNeed> items = new ArrayList<>();
+        for (var entry : counts.entrySet()) {
+            int[] value = entry.getValue();
+            if (value[0] < 0 || value[1] < 0 || value[0] + value[1] < 1) continue;
+            items.add(new ItemNeed(entry.getKey(), value[0], value[1]));
+        }
+        if (items.isEmpty() && builds.isEmpty()) return parse(normalized);
+        return new OrderIntent(normalized, items, builds, List.of(), possession);
+    }
 
     public static OrderIntent parse(String order) {
         String normalized = order == null ? "" : order.strip();
