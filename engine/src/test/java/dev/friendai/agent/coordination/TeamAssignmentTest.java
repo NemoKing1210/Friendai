@@ -72,6 +72,25 @@ final class TeamAssignmentTest {
     }
 
     @Test
+    void aMiningTargetIsOneExactBlockAndTwoWorkersSplitTwoBlocks() {
+        WorkTarget first = new WorkTarget(OW, new Cell(1, 2, 3), List.of(new Cell(1, 2, 3)));
+        WorkTarget second = new WorkTarget(OW, new Cell(1, 2, 4), List.of(new Cell(1, 2, 4)));
+        Decision decision = TeamAssignment.allocate(
+                new TeamOrder(Workload.BLOCK_MINING, 2), List.of(idle(1, 4), idle(2, 5)), List.of(first, second));
+        assertEquals(Decision.Kind.ASSIGNED, decision.kind());
+        assertEquals(2, decision.assignments().size());
+        assertTrue(!decision.assignments()
+                .get(0)
+                .target()
+                .equals(decision.assignments().get(1).target()));
+        assertEquals(
+                Set.of(first.footprint().getFirst(), second.footprint().getFirst()),
+                Set.of(
+                        decision.assignments().get(0).target().footprint().getFirst(),
+                        decision.assignments().get(1).target().footprint().getFirst()));
+    }
+
+    @Test
     void busyPausedAndDistantWorkersStayOut() {
         List<WorkerFacts> workers = List.of(
                 new WorkerFacts(id(1), true, false, true, 3, 1, List.of()),
@@ -247,7 +266,8 @@ final class TeamAssignmentTest {
     void onlyAKnownPartitionableToolIsDividedAndAnythingElseStaysWhole() {
         assertEquals(Workload.TREE_FELLING, Workload.ofTool("fell_tree"));
         assertEquals(Workload.TREE_FELLING, Workload.ofTool(" fell_tree "));
-        assertEquals(Workload.UNSUPPORTED, Workload.ofTool("mine_blocks"), "mining does not partition targets yet");
+        assertEquals(Workload.BLOCK_MINING, Workload.ofTool("mine_block_at"));
+        assertEquals(Workload.UNSUPPORTED, Workload.ofTool("mine_blocks"), "bulk mining does not partition targets");
         assertEquals(Workload.UNSUPPORTED, Workload.ofTool(null));
 
         Decision whole = TeamAssignment.allocate(

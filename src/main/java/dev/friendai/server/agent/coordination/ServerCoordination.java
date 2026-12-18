@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.FriendaiMod;
+import dev.friendai.agent.chat.TeamWorkload;
 import dev.friendai.agent.coordination.CompanionClaim;
 import dev.friendai.agent.coordination.HandoffBook;
 import dev.friendai.agent.coordination.HandoffRequest;
@@ -40,6 +41,7 @@ import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
+import dev.friendai.world.block.BlockMatcher;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -312,7 +314,11 @@ public final class ServerCoordination {
      * land in each worker's ordinary queue. Nothing here is a second queue or a persisted team store.
      */
     public boolean startCrewOrder(ServerPlayer sender, List<CompanionEntity> crew) {
-        if (sender == null || crew == null || crew.isEmpty()) {
+        return startCrewOrder(sender, crew, new TeamWorkload.Parsed(TeamAssignment.Workload.TREE_FELLING, "", 0));
+    }
+
+    public boolean startCrewOrder(ServerPlayer sender, List<CompanionEntity> crew, TeamWorkload.Parsed order) {
+        if (sender == null || crew == null || crew.isEmpty() || order == null) {
             return false;
         }
         UUID owner = sender.getUUID();
@@ -324,7 +330,7 @@ public final class ServerCoordination {
             send(owner, Component.translatable("friendai.team.failed"));
             return false;
         }
-        CrewPlan plan = planCrewOrder(sender, level, crew);
+        CrewPlan plan = planCrewOrder(sender, level, crew, order);
         if (plan == null) {
             return false;
         }
@@ -334,7 +340,8 @@ public final class ServerCoordination {
                 clock(),
                 false,
                 teamToken(),
-                speaker == null ? null : speaker.companionId().orElse(null));
+                speaker == null ? null : speaker.companionId().orElse(null),
+                plan.workload());
         for (TeamAssignment.Assignment assignment : plan.decision().assignments()) {
             run.pending.add(new PendingAssignment(
                     assignment, plan.types().getOrDefault(assignment.target().key(), "")));
@@ -348,12 +355,48 @@ public final class ServerCoordination {
     }
 
     /** The one decision, or null after a typed refusal has been sent. */
-    private CrewPlan planCrewOrder(ServerPlayer sender, ServerLevel level, List<CompanionEntity> crew) {
+    private CrewPlan planCrewOrder(
+            ServerPlayer sender, ServerLevel level, List<CompanionEntity> crew, TeamWorkload.Parsed order) {
         int radius = Math.max(4, Math.min(64, runtime.config().tasks.treeSearchRadius));
-        List<TreeFinder.TreeInfo> trees =
-                TreeFinder.find(level, sender.blockPosition(), radius, null, TEAM_TARGET_LIMIT, true);
         List<TeamAssignment.WorkTarget> targets = new ArrayList<>();
         Map<String, String> types = new LinkedHashMap<>();
+        if (order.workload() == TeamAssignment.Workload.BLOCK_MINING) {
+            collectMiningTargets(sender, level, order, radius, targets, types);
+        } else {
+            collectTreeTargets(sender, level, radius, targets, types);
+        }
+        if (targets.isEmpty()) {
+            send(sender.getUUID(), Component.translatable("friendai.team.no_target"));
+            return null;
+        }
+        List<TeamAssignment.WorkerFacts> workers = workerFacts(sender, level, crew);
+        if (workers.isEmpty()) {
+            send(sender.getUUID(), Component.translatable("friendai.team.no_workers"));
+            return null;
+        }
+        TeamAssignment.Decision decision = TeamAssignment.allocate(
+                new TeamAssignment.TeamOrder(order.workload(), order.quantity()), workers, targets);
+        if (decision.kind() == TeamAssignment.Decision.Kind.BLOCKED
+                || decision.assignments().isEmpty()) {
+            send(
+                    sender.getUUID(),
+                    Component.translatable(
+                            "no-target".equals(decision.reason())
+                                    ? "friendai.team.no_target"
+                                    : "friendai.team.no_workers"));
+            return null;
+        }
+        return new CrewPlan(decision, Map.copyOf(types), order.workload());
+    }
+
+    private static void collectTreeTargets(
+            ServerPlayer sender,
+            ServerLevel level,
+            int radius,
+            List<TeamAssignment.WorkTarget> targets,
+            Map<String, String> types) {
+        List<TreeFinder.TreeInfo> trees =
+                TreeFinder.find(level, sender.blockPosition(), radius, null, TEAM_TARGET_LIMIT, true);
         for (TreeFinder.TreeInfo tree : trees) {
             BlockPos base = tree.base();
             BlockState state = level.getBlockState(base);
@@ -376,28 +419,51 @@ public final class ServerCoordination {
                     target.key(),
                     BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
         }
-        if (targets.isEmpty()) {
-            send(sender.getUUID(), Component.translatable("friendai.team.no_target"));
-            return null;
+    }
+
+    /**
+     * Exact single-block targets of the named block type around the owner, nearest first and capped by the order's
+     * quantity (or the team target limit). Each target is its own footprint, so no two workers ever receive the same
+     * block and every assigned job sets vein:false to keep the reservation exact.
+     */
+    private static void collectMiningTargets(
+            ServerPlayer sender,
+            ServerLevel level,
+            TeamWorkload.Parsed order,
+            int radius,
+            List<TeamAssignment.WorkTarget> targets,
+            Map<String, String> types) {
+        BlockMatcher matcher = BlockMatcher.parseTarget(order.target()).orElse(null);
+        if (matcher == null) return;
+        int scan = Math.max(4, Math.min(16, radius));
+        BlockPos center = sender.blockPosition();
+        List<BlockPos> found = new ArrayList<>();
+        for (int dx = -scan; dx <= scan; dx++) {
+            for (int dy = -scan; dy <= scan; dy++) {
+                for (int dz = -scan; dz <= scan; dz++) {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(pos)) continue;
+                    if (matcher.test(level.getBlockState(pos))) {
+                        found.add(pos.immutable());
+                    }
+                }
+            }
         }
-        List<TeamAssignment.WorkerFacts> workers = workerFacts(sender, level, crew);
-        if (workers.isEmpty()) {
-            send(sender.getUUID(), Component.translatable("friendai.team.no_workers"));
-            return null;
+        found.sort(java.util.Comparator.comparingDouble(pos -> pos.distSqr(center)));
+        int limit = order.quantity() > 0 ? Math.min(TEAM_TARGET_LIMIT, order.quantity()) : TEAM_TARGET_LIMIT;
+        for (BlockPos pos : found) {
+            if (targets.size() >= limit) break;
+            TeamAssignment.Cell cell = new TeamAssignment.Cell(pos.getX(), pos.getY(), pos.getZ());
+            TeamAssignment.WorkTarget target =
+                    new TeamAssignment.WorkTarget(level.dimension().identifier().toString(), cell, List.of(cell));
+            if (targets.contains(target)) continue;
+            targets.add(target);
+            types.put(
+                    target.key(),
+                    BuiltInRegistries.BLOCK
+                            .getKey(level.getBlockState(pos).getBlock())
+                            .toString());
         }
-        TeamAssignment.Decision decision = TeamAssignment.allocate(
-                new TeamAssignment.TeamOrder(TeamAssignment.Workload.TREE_FELLING, 0), workers, targets);
-        if (decision.kind() == TeamAssignment.Decision.Kind.BLOCKED
-                || decision.assignments().isEmpty()) {
-            send(
-                    sender.getUUID(),
-                    Component.translatable(
-                            "no-target".equals(decision.reason())
-                                    ? "friendai.team.no_target"
-                                    : "friendai.team.no_workers"));
-            return null;
-        }
-        return new CrewPlan(decision, Map.copyOf(types));
     }
 
     private List<TeamAssignment.WorkerFacts> workerFacts(
@@ -570,7 +636,7 @@ public final class ServerCoordination {
         }
         boolean created = false;
         if (run == null) {
-            run = new TeamRun(owner, clock(), true, teamToken(), leader);
+            run = new TeamRun(owner, clock(), true, teamToken(), leader, TeamAssignment.Workload.TREE_FELLING);
             teamRuns.put(owner, run);
             created = true;
         }
@@ -871,13 +937,22 @@ public final class ServerCoordination {
             return false;
         }
         TeamAssignment.Cell base = assignment.target().base();
-        List<BlockPos> logs = new ArrayList<>(assignment.target().footprint().size());
-        for (TeamAssignment.Cell cell : assignment.target().footprint()) {
-            logs.add(new BlockPos(cell.x(), cell.y(), cell.z()));
+        BlockPos basePos = new BlockPos(base.x(), base.y(), base.z());
+        String toolName;
+        JsonObject args;
+        if (run.workload == TeamAssignment.Workload.BLOCK_MINING) {
+            toolName = TeamAssignment.Workload.BLOCK_MINING.tool();
+            args = GatheringTools.assignedMineArgs(dimension, basePos, pending.type());
+        } else {
+            List<BlockPos> logs =
+                    new ArrayList<>(assignment.target().footprint().size());
+            for (TeamAssignment.Cell cell : assignment.target().footprint()) {
+                logs.add(new BlockPos(cell.x(), cell.y(), cell.z()));
+            }
+            toolName = TeamAssignment.Workload.TREE_FELLING.tool();
+            args = GatheringTools.assignedFellArgs(dimension, basePos, logs, pending.type());
         }
-        JsonObject args = GatheringTools.assignedFellArgs(
-                dimension, new BlockPos(base.x(), base.y(), base.z()), logs, pending.type());
-        ToolCall call = new ToolCall("team-" + assignment.assignmentId(), "fell_tree", args, args.toString(), null);
+        ToolCall call = new ToolCall("team-" + assignment.assignmentId(), toolName, args, args.toString(), null);
         ToolResult started = runtime.sessions()
                 .runTool(worker, call, new Caller(run.owner, playerName(run.owner), AccessLevel.OWNER));
         if (started.error()) {
@@ -1136,7 +1211,8 @@ public final class ServerCoordination {
 
     private record JobKey(CompanionId worker, long jobId) {}
 
-    private record CrewPlan(TeamAssignment.Decision decision, Map<String, String> types) {}
+    private record CrewPlan(
+            TeamAssignment.Decision decision, Map<String, String> types, TeamAssignment.Workload workload) {}
 
     private record TeamResult(TeamAssignment.Report report, List<TeamAssignment.Outcome> outcomes) {}
 
@@ -1152,6 +1228,8 @@ public final class ServerCoordination {
         /** The body that hands out a crew order; null when the order began as a direct delegation. */
         private final CompanionId speaker;
 
+        private final TeamAssignment.Workload workload;
+
         private final ArrayDeque<PendingAssignment> pending = new ArrayDeque<>();
         private final Map<JobKey, TeamAssignment.AssignmentRef> refs = new LinkedHashMap<>();
         private final List<TeamAssignment.Outcome> outcomes = new ArrayList<>();
@@ -1159,12 +1237,19 @@ public final class ServerCoordination {
         private final Set<CompanionId> announced = new HashSet<>();
         private int blockedWithoutJob;
 
-        private TeamRun(UUID owner, long startedTick, boolean delegated, String team, CompanionId speaker) {
+        private TeamRun(
+                UUID owner,
+                long startedTick,
+                boolean delegated,
+                String team,
+                CompanionId speaker,
+                TeamAssignment.Workload workload) {
             this.owner = owner;
             this.startedTick = startedTick;
             this.delegated = delegated;
             this.team = team;
             this.speaker = speaker;
+            this.workload = workload;
         }
     }
 

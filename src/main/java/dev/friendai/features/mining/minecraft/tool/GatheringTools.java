@@ -255,6 +255,9 @@ public final class GatheringTools implements FeatureToolContributor {
                                         "expect",
                                         "The block id the order meant, such as minecraft:oak_log; the job refuses when the "
                                                 + "block there is no longer that id")
+                                .string(
+                                        "dimension",
+                                        "Dimension id of the order; leave unset to mine in the companion's current dimension")
                                 .required("x", "y", "z")
                                 .build(),
                         (c, a) -> createMineBlockAt(c, a),
@@ -475,6 +478,22 @@ public final class GatheringTools implements FeatureToolContributor {
     }
 
     /**
+     * The exact-target mining request one crew assignment sends: one reserved block, its expected block id and
+     * dimension, with vein expansion off so the reservation stays exact and the drop collection on.
+     */
+    public static JsonObject assignedMineArgs(String dimension, BlockPos pos, String blockId) {
+        JsonObject args = new JsonObject();
+        args.addProperty("x", pos.getX());
+        args.addProperty("y", pos.getY());
+        args.addProperty("z", pos.getZ());
+        args.addProperty("vein", false);
+        args.addProperty("collect", true);
+        if (blockId != null && !blockId.isBlank()) args.addProperty("expect", blockId);
+        args.addProperty("dimension", dimension == null ? "" : dimension);
+        return args;
+    }
+
+    /**
      * The exact-target path a team assignment uses: the reserved base, logs and dimension are re-read from the world
      * and only a tree that still matches them by its log footprint is handed to the task. A reserved tree that is
      * gone from the world fails here instead of turning into a search or a neighbouring tree.
@@ -564,7 +583,7 @@ public final class GatheringTools implements FeatureToolContributor {
     }
 
     private MineBlockAtTask createMineBlockAt(CompanionEntity c, JsonObject args) {
-        rejectUnknown(args, "x", "y", "z", "vein", "vein_limit", "collect", "expect");
+        rejectUnknown(args, "x", "y", "z", "vein", "vein_limit", "collect", "expect", "dimension");
         int x = args.get("x").getAsInt();
         int y = args.get("y").getAsInt();
         int z = args.get("z").getAsInt();
@@ -582,7 +601,9 @@ public final class GatheringTools implements FeatureToolContributor {
                 intArg(args, "vein_limit", 32),
                 boolArg(args, "collect", mineCollectDrops.getAsBoolean()),
                 expected,
-                c.level().dimension().identifier().toString());
+                stringOrNull(args, "dimension") != null
+                        ? stringOrNull(args, "dimension")
+                        : c.level().dimension().identifier().toString());
     }
 
     /** The block id the order meant, normalized to a full id; null when the caller gave only coordinates. */

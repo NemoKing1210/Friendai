@@ -77,7 +77,8 @@ public final class TeamOrdersHandler {
             }
             return true;
         }
-        if (TeamWorkload.classify(order) == TeamAssignment.Workload.UNSUPPORTED) {
+        TeamWorkload.Parsed parsed = TeamWorkload.parse(order);
+        if (parsed.workload() == TeamAssignment.Workload.UNSUPPORTED) {
             sender.sendSystemMessage(
                     Components.of(UserMessage.of("friendai.team.unsupported", Integer.toString(crew.size()))));
             return true;
@@ -85,7 +86,8 @@ public final class TeamOrdersHandler {
         runtime.coordination()
                 .startCrewOrder(
                         sender,
-                        crew.stream().map(CompanionRouting.Candidate::companion).toList());
+                        crew.stream().map(CompanionRouting.Candidate::companion).toList(),
+                        parsed);
         return true;
     }
 }

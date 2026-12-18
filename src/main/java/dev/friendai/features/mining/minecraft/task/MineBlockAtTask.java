@@ -3,6 +3,7 @@ package dev.friendai.features.mining.minecraft.task;
 import dev.friendai.FriendaiMod;
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.DebugTarget;
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.features.mining.ClusterFill;
 import dev.friendai.features.mining.MineReport;
 import dev.friendai.features.mining.MiningBounds;
@@ -29,6 +30,7 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -517,6 +519,27 @@ public final class MineBlockAtTask implements Task {
     @Override
     public String resultSummary() {
         return summary;
+    }
+
+    /**
+     * The verified pickup of the blocks this job actually broke. An assigned crew target expects one block; an
+     * ordinary pointed call counts every block it mined, so the receipt can never overstate more than it broke.
+     */
+    @Override
+    public Optional<TaskWorkResult> workResult() {
+        if (startBlock == null || mined == 0) return Optional.empty();
+        int taken = 0;
+        for (ItemStack stack : receipts) {
+            if (!stack.isEmpty()) taken += stack.getCount();
+        }
+        int verified = Math.min(mined, taken);
+        String item = expect != null && !expect.isBlank() ? expect : blockId();
+        String reason = verified >= mined ? "complete" : verified > 0 ? "partial" : "blocked";
+        return Optional.of(new TaskWorkResult(
+                List.of(new TaskWorkResult.Line(item, mined, verified, TaskWorkResult.Evidence.PICKED_UP)),
+                reason,
+                verified > 0 ? "" : summary,
+                verified >= mined ? "keep the mined block as it is" : "try another block"));
     }
 
     private String coords() {

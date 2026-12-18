@@ -1094,6 +1094,7 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       acknowledges, the leader asks each worker in chat and aloud and each answers, two different trees are felled by
       the two companions, and one report names how many logs the crew
       collected. A tree outside the immediate area is left standing.
+- [ ] With two idle companions carrying pickaxes beside two iron ore blocks (and a third outside the scanned area), say "everyone mine iron": one leader acknowledgement appears and is spoken, the two ore blocks are mined by different companions, the third is untouched, and the team status shows two verified receipts.
 - [ ] Queue an unrelated `fell_tree` on one companion, then say "everyone stop" while the crew is working: only the
       crew's two trees stop, and the unrelated order keeps running.
 - [ ] Say "everyone dance" to two companions: the typed "team work is not available" refusal appears and neither body

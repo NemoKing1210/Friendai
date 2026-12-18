@@ -52,6 +52,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -1124,6 +1125,76 @@ public class CompanionCoordinationTests {
             h.assertFalse(
                     keys.contains("friendai.team.report"),
                     "the aggregate report is logged, not posted to chat: " + keys);
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void aMiningCrewOrderSplitsExactBlocksAndReportsTheAggregate(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "crew-mining", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(
+                second.created(),
+                "a second worker is admitted: " + second.reason().orElse("ok"));
+        CompanionEntity secondBody = second.body().orElseThrow();
+        first.inventory().addItem(new ItemStack(Items.IRON_PICKAXE));
+        secondBody.inventory().addItem(new ItemStack(Items.IRON_PICKAXE));
+        var config = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        config.tasks.treeSearchRadius = 8;
+        runtime.applyConfig(config);
+
+        BlockPos firstOre = new BlockPos(4, 2, 4);
+        BlockPos secondOre = new BlockPos(6, 2, 2);
+        BlockPos independentOre = new BlockPos(14, 2, 14);
+        h.setBlock(firstOre, Blocks.IRON_ORE);
+        h.setBlock(secondOre, Blocks.IRON_ORE);
+        h.setBlock(independentOre, Blocks.IRON_ORE);
+
+        ChatRouter.onChat(runtime, owner, "everyone mine");
+        h.assertTrue(
+                ownerOnline.drainSystemMessages().stream()
+                        .anyMatch(message -> hasKey(message, "friendai.team.unsupported")),
+                "a crew line without a block type keeps the typed refusal");
+
+        ChatRouter.onChat(runtime, owner, "everyone mine iron");
+        h.succeedWhen(() -> {
+            first.executionCoordinator().tick();
+            secondBody.executionCoordinator().tick();
+            List<TeamAssignment.Outcome> outcomes = runtime.coordination().teamOutcomes(owner.getUUID());
+            long workers = outcomes.stream()
+                    .map(outcome -> outcome.ref().worker())
+                    .distinct()
+                    .count();
+            if (workers < 2) {
+                return;
+            }
+            TeamAssignment.Report report =
+                    runtime.coordination().teamReport(owner.getUUID()).orElseThrow();
+            h.assertValueEqual(workers, 2L, "two separately scoped receipts: " + outcomes);
+            h.assertValueEqual(report.workers(), 2, "the aggregate counts both workers");
+            h.assertValueEqual(report.remaining(), 0, "the aggregate is complete: " + report);
+            h.assertValueEqual(report.blocked(), 0, "nothing is blocked: " + report);
+            h.assertValueEqual(report.verified(), 2, "two exact iron ore blocks were verified: " + report);
+            h.assertTrue(h.getBlockState(firstOre).isAir(), "the first reserved block was mined");
+            h.assertTrue(h.getBlockState(secondOre).isAir(), "the second reserved block was mined");
+            h.assertTrue(
+                    h.getBlockState(independentOre).is(Blocks.IRON_ORE),
+                    "the ore outside the order area was never touched");
+            ownerOnline.channel().flushOutbound();
+            List<Component> messages = ownerOnline.drainSystemMessages();
+            boolean reported = false;
+            for (Component message : messages) {
+                if (message.getContents() instanceof TranslatableContents text
+                        && text.getKey().contains("team_report")) {
+                    reported = true;
+                    break;
+                }
+            }
+            h.assertFalse(reported, "the aggregate report is logged, not posted to chat: " + messages);
         });
     }
 

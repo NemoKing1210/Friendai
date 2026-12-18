@@ -32,6 +32,7 @@ public final class TeamAssignment {
     /** A workload this policy can divide; anything else stays whole on one worker. */
     public enum Workload {
         TREE_FELLING("fell_tree"),
+        BLOCK_MINING("mine_block_at"),
         UNSUPPORTED("");
 
         private final String tool;
@@ -258,9 +259,13 @@ public final class TeamAssignment {
      * arguments, never a second store.
      */
     public static WorkTarget targetOf(Job job) {
-        if (job == null
-                || job.args() == null
-                || !Workload.TREE_FELLING.tool().equals(job.tool())
+        if (job == null || job.args() == null) {
+            return null;
+        }
+        if (Workload.BLOCK_MINING.tool().equals(job.tool())) {
+            return miningTargetOf(job);
+        }
+        if (!Workload.TREE_FELLING.tool().equals(job.tool())
                 || !job.args().has("target")
                 || !job.args().get("target").isJsonObject()) {
             return null;
@@ -281,6 +286,27 @@ public final class TeamAssignment {
                         log.get("z").getAsInt()));
             }
             return new WorkTarget(dimension, base, logs);
+        } catch (RuntimeException malformed) {
+            return null;
+        }
+    }
+
+    /**
+     * One exact block a team mining assignment reserved: its coordinates and dimension are the identity a restart
+     * re-reads from the job arguments. An ordinary pointed call has no dimension argument and stays outside this.
+     */
+    private static WorkTarget miningTargetOf(Job job) {
+        var args = job.args();
+        if (!args.has("dimension") || !args.has("x") || !args.has("y") || !args.has("z")) {
+            return null;
+        }
+        try {
+            String dimension = args.get("dimension").getAsString();
+            Cell cell = new Cell(
+                    args.get("x").getAsInt(),
+                    args.get("y").getAsInt(),
+                    args.get("z").getAsInt());
+            return new WorkTarget(dimension, cell, List.of(cell));
         } catch (RuntimeException malformed) {
             return null;
         }
