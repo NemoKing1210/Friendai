@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Streamed speech now handles long replies and failures safely: long sentences are split into ordered bounded frames, malformed frames are dropped with a diagnostic instead of crashing the client, and every early stream is closed on an error, stop or silent reply so the client buffer never leaks; the closing frame still reaches its addressee even after the speaker walks away.
+- Plain greetings and thanks now get the lighter conversational prompt and start speaking the first safe sentence while the model is still replying, while work orders keep the full acting prompt and tools.
 - Combat kills are now credited only when the companion itself landed the fatal blow: a mob finished by the owner or another actor is reported as dying to someone else and no longer counts toward a hunt. Unprompted combat lines are grouped and kept to one routine line per encounter window, with urgent danger warnings still getting through, and turning ambient speech off or asking the crew to stop chatter keeps them quiet.
 - The companion's perception now reports when the visible blocks around it prove a known structure such as a village or a Nether fortress, reusing the existing marker knowledge.
 - The companion's perception now says whether it stands on the surface or underground, naming a shallow or deep cave and how many blocks below the surface it is, without loading unloaded chunks.

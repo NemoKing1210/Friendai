@@ -292,6 +292,24 @@ public final class CompanionSpeaker implements Speaker {
             return;
         }
         List<ServerPlayer> recipients = recipients(AudienceOrigin.speechFor(audience), addressee);
+        if (last && addressee != null) {
+            // The addressee's client owns the stream: the closing frame must arrive even after the companion moved
+            // out of the audible range or the nearby recipient list changed.
+            boolean present = false;
+            for (ServerPlayer player : recipients) {
+                if (player.getUUID().equals(addressee)) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) {
+                ServerPlayer target = server.getPlayerList().getPlayer(addressee);
+                if (target != null) {
+                    recipients = new ArrayList<>(recipients);
+                    recipients.add(target);
+                }
+            }
+        }
         if (recipients.isEmpty()) {
             return;
         }

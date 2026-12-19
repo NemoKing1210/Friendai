@@ -33,7 +33,7 @@ class TurnRouterTest {
                 "build a house and bring iron",
                 "Построй дом и принеси железо",
                 "qwrtp zxcvb",
-                "Hello!",
+                "hello, build a house",
                 "where is the nearest village?",
                 "mine some iron",
                 "plan the farm for me",
@@ -43,6 +43,17 @@ class TurnRouterTest {
             assertEquals(ToolCatalog.playerGroups(), d.groups(), text);
             assertEquals(PlanNeed.NONE, d.planning().need(), text);
             assertFalse(d.wantPlanner(), text);
+        }
+    }
+
+    @Test
+    void aPlainConversationRoutesToChatWithTheReadOnlyCatalogue() {
+        for (String greeting : List.of("Hello!", "hi", "Thanks.", "good morning", "Привет!", "спасибо")) {
+            RouteDecision d = player(greeting);
+            assertEquals(TurnMode.CHAT, d.mode(), greeting);
+            assertEquals(ToolCatalog.readOnlyGroups(), d.groups(), greeting);
+            assertEquals(PlanNeed.NONE, d.planning().need(), greeting);
+            assertFalse(d.wantPlanner(), greeting);
         }
     }
 

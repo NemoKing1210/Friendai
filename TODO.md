@@ -190,7 +190,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A GameTest where the owner lands the killing blow on a zombie the companion was fighting produces no "killed" claim in notices or state, leaves `lastFightKilled()` false, and does not advance a `HuntTask` quota, while a companion melee, arrow or potion kill still counts. A cadence/director test with several mobs or consecutive fights in one encounter yields at most one routine danger/outcome line within the window while an urgent warning still gets through; `chat.ambientSpeech=false` or `set_companion_chatter enabled=false` suppresses unprompted combat lines, and the speech prompt/goldens and `CHANGELOG.md` are updated for the player-visible behavior.
 
-- [ ] **474. Fix streamed speech crash and leaked speech streams from the liveliness audit.**
+- [x] **474. Fix streamed speech crash and leaked speech streams from the liveliness audit.**
 
   **Evidence and entry points.** `SpeechStreamBuffer.Sentence` rejects `text.length() > MAX_TEXT` (`1_000`) with `IllegalArgumentException` (`engine/src/main/java/dev/friendai/agent/llm/stream/SpeechStreamBuffer.java:20-38`), while `CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES = 2_000` (`engine/src/main/java/dev/friendai/protocol/speech/CompanionSpeechProtocolViewCodec.java:15`) and `CompanionSpeaker.streamSentence` clamps only bytes (`src/main/java/dev/friendai/server/agent/chat/CompanionSpeaker.java:282-317`). `SpeechRuntime.onCompanionStreamSentence` constructs `new Sentence(...)` without a catch on a client-thread task (`src/client/java/dev/friendai/client/tts/SpeechRuntime.java:360-367`), and `CompanionBrain.deliverSpeech` sends the whole final reply as one frame when `earlySequence == 0` (`engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:2098-2112`). Separately, early streams are not closed on provider error/empty (`:2172-2180`), `StopIncomplete` (`:2032-2040`), or a suppressed final reply; incomplete client streams cannot be evicted and `MAX_STREAMS = 16` then rejects every new stream (`SpeechStreamBuffer.java:156-172`). `CompanionSpeaker.streamSentence` also returns before sending `last=true` when the recipient list is empty (`:294-297`).
 
@@ -198,7 +198,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A streamed reply longer than 1,000 characters (including a 1,500-character final sentence) speaks without a client exception; two early-sentence-then-error turns leave no incomplete client stream and 16 such turns do not exhaust `SpeechStreamBuffer`; the closing frame reaches the addressee after the speaker walks out of range.
 
-- [ ] **475. Restore a real conversational turn mode and early streamed speech.**
+- [x] **475. Restore a real conversational turn mode and early streamed speech.**
 
   **Evidence and entry points.** `TurnRouter.route` returns only `RECOVERY`, `EVENT` or `ACTION` (`engine/src/main/java/dev/friendai/agent/route/TurnRouter.java:55-74`); no server path assigns `TurnMode.CHAT`. `CompanionBrain.releaseEarly` requires `decision.mode() == TurnMode.CHAT` (`CompanionBrain.java:2004-2022`), and `PromptAssembler.forMode`/`DefaultSections.chat()` plus the `trade_item` hiding branch are likewise unreachable (`PromptAssembler.java:29-31`, `DefaultSections.java:57-76`, `CompanionBrain.java:2292`). `ARCHITECTURE.md:234` says greetings use the chat route.
 

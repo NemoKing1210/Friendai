@@ -1542,10 +1542,12 @@ unaddressed line reaches only the sender's own companion, and only with `chat.li
    error path and lets the next queued turn proceed.
 4. `maybeStartTurn` batches the events for one principal, fixes `turnCaller`, appends one USER message and calls
 `requestStep`.
-4a. The batch is routed (`TurnRouter` → `RouteDecision`) from typed signals and settings, never from the player's
-words: a failed or blocked plan with replans left whose principal still holds every step's access (`PlanAuthority`)
-routes to `RECOVERY` with the repair kit and a `TroubledPlan` subject, an event turn routes to `EVENT` with the event
-groups, and every player message starts in `ACTION` with the bounded player catalogue (`ToolCatalog.playerGroups()`:
+4a. The batch is routed (`TurnRouter` → `RouteDecision`) from typed signals and settings: a failed or blocked plan
+with replans left whose principal still holds every step's access (`PlanAuthority`) routes to `RECOVERY` with the
+repair kit and a `TroubledPlan` subject, an event turn routes to `EVENT` with the event groups, an exact whole-utterance
+greeting or thanks (`IntentVocabulary.isConversation`) routes to `CHAT` with the read-only catalogue and the lighter
+reply-only prompt, and every other player message starts in `ACTION` with the bounded player catalogue
+(`ToolCatalog.playerGroups()`:
 looking, moving, remembering, inventory, crew and the queue controls) so a request in any language reaches the same
 tool families and the same planning path. The model chooses how to handle the message: answer, ask one short
 clarifying question, call a tool, unlock another family with `request_tools`, or call the core `request_plan` tool
@@ -1662,9 +1664,10 @@ captured at start, `thinking` set before any request, `turnCaller` fixed for the
 `RouteDecision`. A spend scope is minted only when the batch carries the owner's own words, the route is not `CHAT`,
 the route exposes `TRADING`, the turn is not a plan proposal, and the owner's message is an affirmative trade
 instruction. It must not start a turn while one is in flight or reuse another principal's history.
-5. `TurnRouter.route` — decides mode and groups from typed signals without reading the player's words: `RECOVERY` for
-a failed plan, `EVENT` for an event turn, `ACTION` with `playerGroups()` for every player message (the model stays in
-charge of what it does with it). Contract: the refusal for any other tool names the `request_tools` group that unlocks
+5. `TurnRouter.route` — decides mode and groups from typed signals; only the exact whole-utterance conversation
+markers in `IntentVocabulary` route a player message to `CHAT` with `readOnlyGroups()` and no planning: `RECOVERY` for
+a failed plan, `EVENT` for an event turn, `CHAT` for a plain greeting or thanks, and `ACTION` with `playerGroups()` for
+any order or other player message (the model stays in charge of what it does with it). Contract: the refusal for any other tool names the `request_tools` group that unlocks
 it, so the bounded catalogue costs one round trip at worst and never capability; the planner is asked by
 `PlanningPolicy.beforeTurn(signals, plannerMode)` under `agent.plannerMode` for typed occasions only, plus `always`
 for owner text; only an affirmative owner trade instruction mints a spend scope
@@ -2293,8 +2296,12 @@ is selected. New bundles live in `<gameDir>/friendai/models/stt/<id>/`, legacy W
 Streamed replies use the same family: `CompanionSpeechStreamView` (operation 129) carries `streamId`, `sessionId`,
 `sequence` and `last`. Each brain response gets a process-wide unique `streamId`, so concurrent replies from several
 companions never collide; the client feeds every stream to `SpeechStreamBuffer`, which tracks up to 16 streams at
-once, orders and de-duplicates sentences per stream, validates each stream's session and drops a stale one, and evicts
-completed streams before refusing new ones. `voice.streamReplies` buffers the sentences locally per stream when off;
+once, orders and de-duplicates sentences per stream (accepting up to the protocol's 2,000-character text bound), validates
+ each stream's session and drops a stale one, and evicts completed streams before refusing new ones; a malformed frame
+is logged and dropped on the client thread instead of throwing. The brain splits long streamed text into ordered frames
+bounded by 1,000 characters and 2,000 UTF-8 bytes, sends one `last=true` closing frame on completion, cancellation,
+error, suppression or stop, and `CompanionSpeaker` ensures that closing frame still reaches its addressee when the
+nearby recipient list no longer contains them. `voice.streamReplies` buffers the sentences locally per stream when off;
 stopping cancels every open stream — its buffered and late sentences are dropped, the buffer stays open, and the next
 reply starts fresh — while a disconnect invalidates the buffer; one incomplete-stream notice is reported when a stream
 was cut off. The client writes speech diagnostics (`speech.stream`, `speech.play`, `speech.drop`, `speech.error`) with

@@ -4,10 +4,14 @@ import dev.friendai.agent.tools.ToolCatalog;
 import dev.friendai.agent.turn.TurnKind;
 
 /**
- * Routes a turn from typed signals and settings, never from the player's words. Every player message starts with the
- * same bounded catalogue and the model chooses what to do: answer, ask a question, call a tool, unlock a family with
- * {@code request_tools} or ask the planner with {@code request_plan}. Typed events keep their own routes: a failed or
- * blocked plan is {@link TurnMode#RECOVERY} with the repair kit, and an event turn is {@link TurnMode#EVENT}.
+ * Routes a turn from typed signals and settings. A work order starts with the bounded acting catalogue and the model
+ * chooses what to do: answer, ask a question, call a tool, unlock a family with {@code request_tools} or ask the
+ * planner with {@code request_plan}. Typed events keep their own routes: a failed or blocked plan is
+ * {@link TurnMode#RECOVERY} with the repair kit, and an event turn is {@link TurnMode#EVENT}.
+ *
+ * <p>A whole message that is only a plain conversational marker (a greeting or thanks, in English or Russian) routes
+ * to {@link TurnMode#CHAT}: the lighter reply-only prompt, the read-only catalogue and early streamed speech. Any
+ * extra words make it an order again.
  *
  * <p>The remaining word-based questions — correcting an in-flight order, approving a shown plan and giving an
  * affirmative trade instruction — stay here until items 284 and 285 migrate their callers.
@@ -65,6 +69,13 @@ public final class TurnRouter {
         if (s.turn() == TurnKind.EVENT) {
             return new RouteDecision(
                     TurnMode.EVENT, ToolCatalog.eventGroups(), plan(mode, TurnMode.EVENT, s, ""), "no player message");
+        }
+        if (vocabulary.isConversation(text)) {
+            return new RouteDecision(
+                    TurnMode.CHAT,
+                    ToolCatalog.readOnlyGroups(),
+                    plan(mode, TurnMode.CHAT, s, text),
+                    "a plain conversational message");
         }
         return new RouteDecision(
                 TurnMode.ACTION,

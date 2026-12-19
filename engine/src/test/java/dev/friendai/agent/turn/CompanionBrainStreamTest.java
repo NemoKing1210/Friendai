@@ -163,6 +163,7 @@ class CompanionBrainStreamTest {
     /** Records each request's delta sink and answers from futures the test completes. */
     private static final class ScriptedStreamingGateway implements StreamingLlmGateway {
         final List<Consumer<StreamDelta>> deltas = new ArrayList<>();
+        final List<String> systems = new ArrayList<>();
         final Queue<CompletableFuture<LlmResponse>> answers = new ArrayDeque<>();
 
         @Override
@@ -174,6 +175,7 @@ class CompanionBrainStreamTest {
         public CompletableFuture<LlmResponse> completeStreaming(
                 String system, List<Message> messages, List<ToolSpec> tools, Consumer<StreamDelta> onDelta) {
             deltas.add(onDelta);
+            systems.add(system);
             CompletableFuture<LlmResponse> answer = answers.poll();
             return answer == null
                     ? CompletableFuture.failedFuture(new IllegalStateException("no answer scripted"))
@@ -256,7 +258,7 @@ class CompanionBrainStreamTest {
     }
 
     @Test
-    void theGuardedReplyIsStreamedOnceAfterTheStreamCompletes() {
+    void aWorkOrderWaitsForTheWholeResponseBeforeStreaming() {
         CompletableFuture<LlmResponse> pending = new CompletableFuture<>();
         StreamingLlmGateway gateway = new StreamingLlmGateway() {
             @Override
@@ -275,11 +277,11 @@ class CompanionBrainStreamTest {
         RecordingSpeaker speaker = new RecordingSpeaker();
         CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker);
 
-        brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
+        brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "build a house", BrainEvent.Source.CHAT));
 
         assertTrue(
                 speaker.streamed.isEmpty(),
-                "a player turn waits for the whole response before speaking: " + speaker.streamed);
+                "a work order waits for the whole response before speaking: " + speaker.streamed);
         pending.complete(new LlmResponse("Hello. There.", List.of(), StopReason.END, null));
         assertEquals(
                 "Hello. There.",
@@ -289,6 +291,35 @@ class CompanionBrainStreamTest {
                 speaker.streamed.stream().allMatch(frame -> frame.audience() == Audience.PUBLIC),
                 "the brain streams the turn's public intent and the speaker decides how it sounds: "
                         + speaker.streamed);
+    }
+
+    @Test
+    void aPlainConversationStreamsEarlyWithTheLighterPromptWhileAWorkOrderActs() {
+        ScriptedStreamingGateway gateway = new ScriptedStreamingGateway();
+        CompletableFuture<LlmResponse> pending = new CompletableFuture<>();
+        gateway.answers.add(pending);
+        gateway.answers.add(CompletableFuture.completedFuture(reply("On it.")));
+        RecordingSpeaker speaker = new RecordingSpeaker();
+
+        CompanionBrain brain = brain(gateway, new FakeToolExecutor().offers("queue_add"), speaker);
+        brain.post(said("Hello!"));
+        gateway.deltas.getFirst().accept(new StreamDelta.Text("Hi there."));
+
+        assertFalse(speaker.streamed.isEmpty(), "the first safe sentence streams before the provider finishes");
+        assertEquals("Hi there.", speaker.streamed.getFirst().text());
+        assertFalse(speaker.streamed.getFirst().last(), "the reply is not finished yet");
+        String chatPrompt = gateway.systems.getFirst();
+        assertFalse(chatPrompt.contains("queue_add"), "a chat turn carries the lighter prompt");
+        assertFalse(chatPrompt.contains("finish_goal"), chatPrompt);
+        pending.complete(reply("Hi there."));
+        assertTrue(speaker.streamed.getLast().last());
+        assertEquals(
+                "Hi there.",
+                speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat));
+
+        brain.post(said("build a house"));
+        String actingPrompt = gateway.systems.get(1);
+        assertTrue(actingPrompt.contains("queue_add"), "a work order keeps the full acting prompt");
     }
 
     @Test
@@ -467,15 +498,16 @@ class CompanionBrainStreamTest {
         pending.complete(new LlmResponse("Hello. ```unfinished", List.of(), StopReason.END, null));
 
         assertEquals(
-                0,
+                1,
                 speaker.errors.stream()
                         .filter(m -> m.key().equals("friendai.voice.stream_incomplete"))
                         .count(),
-                "no early sentence was sent, so no incomplete-stream notice is owed: " + speaker.errors);
+                "the early sentence was spoken, so the incomplete stream is reported once: " + speaker.errors);
         assertTrue(
                 speaker.streamed.stream().noneMatch(frame -> frame.text().contains("```")),
                 "a fenced fragment is never spoken: " + speaker.streamed);
-        assertFalse(direct.contains("friendai.voice.stream_incomplete"), "direct=" + direct);
+        assertTrue(speaker.streamed.getLast().last(), "the early stream is closed: " + speaker.streamed);
+        assertTrue(direct.contains("friendai.voice.stream_incomplete"), "direct=" + direct);
     }
 
     @Test
@@ -507,7 +539,10 @@ class CompanionBrainStreamTest {
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
 
         assertEquals(List.of(UserMessage.of("friendai.error.llm.parse")), speaker.errors);
-        assertTrue(speaker.streamed.isEmpty(), "a missing completion speaks no delta: " + speaker.streamed);
+        assertFalse(speaker.streamed.isEmpty(), "the early sentence was already spoken: " + speaker.streamed);
+        assertEquals("First. Second.", speaker.streamed.getFirst().text());
+        assertTrue(
+                speaker.streamed.getLast().last(), "a missing completion closes the early stream: " + speaker.streamed);
         assertFalse(brain.isThinking());
 
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "again", BrainEvent.Source.CHAT));
@@ -537,12 +572,17 @@ class CompanionBrainStreamTest {
         RecordingSpeaker speaker = new RecordingSpeaker();
         CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker);
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
-        assertTrue(speaker.streamed.isEmpty(), "nothing speaks before the stream completes");
+        assertEquals("First. Second.", speaker.streamed.getFirst().text());
+        assertFalse(speaker.streamed.getFirst().last(), "the early sentence is not the end yet");
         brain.cancel();
         late.getFirst().accept(new StreamDelta.Text("Third."));
         pending.complete(new LlmResponse("First. Second. Third.", List.of(), StopReason.END, null));
 
-        assertTrue(speaker.streamed.isEmpty(), "a cancelled stream speaks nothing");
+        assertEquals(
+                "First. Second.",
+                speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat),
+                "a cancelled stream drops later sentences");
+        assertTrue(speaker.streamed.getLast().last(), "cancelling closes the early stream: " + speaker.streamed);
         assertTrue(speaker.said.isEmpty(), "a cancelled stream says nothing in chat");
     }
 
@@ -615,7 +655,7 @@ class CompanionBrainStreamTest {
         assertTrue(
                 frames.stream().noneMatch(frame -> frame.text().contains("There")),
                 "the failed final sentence is not retried: " + frames);
-        assertTrue(speaker.rejected.contains("0:Hello. There."), speaker.rejected.toString());
+        assertTrue(speaker.rejected.contains("0:Hello."), speaker.rejected.toString());
 
         SpeechStreamBuffer buffer = new SpeechStreamBuffer();
         buffer.activate();
@@ -683,6 +723,80 @@ class CompanionBrainStreamTest {
         assertEquals(
                 "One.Two.",
                 speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat));
+    }
+
+    @Test
+    void aLongFinalReplyIsSplitIntoOrderedBoundedFrames() {
+        String longSentence = "a".repeat(1_499) + ".";
+        StreamingGateway gateway = new StreamingGateway();
+        gateway.steps.add(new Step(
+                List.of(new StreamDelta.Text(longSentence), new StreamDelta.Done()),
+                new LlmResponse(longSentence, List.of(), StopReason.END, new Usage(1, 2))));
+        RecordingSpeaker speaker = new RecordingSpeaker();
+
+        brain(gateway, new FakeToolExecutor(), speaker)
+                .post(new BrainEvent.PlayerSaid(OWNER, "Steve", "tell me a long story", BrainEvent.Source.CHAT));
+
+        assertTrue(speaker.streamed.size() > 1, "a 1 500 character sentence is split: " + speaker.streamed.size());
+        for (RecordingSpeaker.Streamed frame : speaker.streamed) {
+            assertTrue(
+                    frame.text().length() <= 1_000,
+                    "frame exceeds the bound: " + frame.text().length());
+        }
+        assertEquals(
+                longSentence,
+                speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat));
+        assertEquals(
+                1,
+                speaker.streamed.stream()
+                        .filter(RecordingSpeaker.Streamed::last)
+                        .count());
+        SpeechStreamBuffer client = new SpeechStreamBuffer();
+        client.activate();
+        for (RecordingSpeaker.Streamed frame : speaker.streamed) {
+            assertTrue(client.offer(new SpeechStreamBuffer.Sentence(
+                                    frame.streamId(), frame.sessionId(), frame.sequence(), frame.text(), frame.last()))
+                            .ready()
+                            .size()
+                    <= 1);
+        }
+        assertFalse(client.hasIncomplete(), "the long reply completes on the client without an exception");
+    }
+
+    @Test
+    void earlySentenceThenProviderErrorsCloseEveryClientStream() {
+        ScriptedStreamingGateway gateway = new ScriptedStreamingGateway();
+        List<CompletableFuture<LlmResponse>> answers = new ArrayList<>();
+        for (int i = 0; i < 16; i++) {
+            CompletableFuture<LlmResponse> pending = new CompletableFuture<>();
+            answers.add(pending);
+            gateway.answers.add(pending);
+        }
+        RecordingSpeaker speaker = new RecordingSpeaker();
+        SpeechStreamBuffer client = new SpeechStreamBuffer();
+        client.activate();
+        CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker);
+
+        for (int turn = 0; turn < 16; turn++) {
+            int before = speaker.streamed.size();
+            brain.post(said("Hello!"));
+            gateway.deltas.get(turn).accept(new StreamDelta.Text("Turn " + turn + "."));
+            answers.get(turn).completeExceptionally(new LlmException(LlmErrorKind.NETWORK, "down"));
+            List<RecordingSpeaker.Streamed> frames = speaker.streamed.subList(before, speaker.streamed.size());
+            assertFalse(frames.isEmpty(), "turn " + turn + " should have streamed early");
+            for (RecordingSpeaker.Streamed frame : frames) {
+                client.offer(new SpeechStreamBuffer.Sentence(
+                        frame.streamId(), frame.sessionId(), frame.sequence(), frame.text(), frame.last()));
+            }
+            assertFalse(client.hasIncomplete(), "turn " + turn + " left an incomplete client stream");
+            assertTrue(client.isOpen(), "the client keeps accepting later replies");
+            assertFalse(brain.isThinking(), "the error ended the turn");
+        }
+        assertEquals(
+                16,
+                speaker.streamed.stream()
+                        .filter(RecordingSpeaker.Streamed::last)
+                        .count());
     }
 
     @Test

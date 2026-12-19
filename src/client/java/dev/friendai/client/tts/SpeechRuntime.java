@@ -363,8 +363,23 @@ public final class SpeechRuntime {
         if (cfg == null || !cfg.enabled) return;
         long streamId = payload.streamId();
         boolean knownBefore = STREAM.known(streamId);
-        SpeechStreamBuffer.Result result = STREAM.offer(new SpeechStreamBuffer.Sentence(
-                streamId, payload.sessionId(), payload.sequence(), payload.text(), payload.last()));
+        SpeechStreamBuffer.Sentence offer;
+        try {
+            offer = new SpeechStreamBuffer.Sentence(
+                    streamId, payload.sessionId(), payload.sequence(), payload.text(), payload.last());
+        } catch (IllegalArgumentException invalid) {
+            logSpeech(
+                    LogLevel.INFO,
+                    LogEvents.SPEECH_DROP,
+                    "malformed stream sentence",
+                    payload.companionId(),
+                    Map.of(
+                            "stream", Long.toString(streamId),
+                            "session", Long.toString(payload.sessionId()),
+                            "sequence", Long.toString(payload.sequence())));
+            return;
+        }
+        SpeechStreamBuffer.Result result = STREAM.offer(offer);
         if (!knownBefore && STREAM.known(streamId)) {
             logSpeech(
                     LogLevel.INFO,

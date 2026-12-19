@@ -443,6 +443,7 @@ public final class CompanionBrain {
         CompletableFuture<LlmResponse> request = requestFuture;
         requestFuture = null;
         if (request != null) request.cancel(true);
+        if (streamedTurn && earlySequence > 0) closeStreamQuietly();
         teachingContext = null;
         skillSession = SkillTurnSession.NONE;
         streamInFlight = false;
@@ -468,6 +469,7 @@ public final class CompanionBrain {
         CompletableFuture<LlmResponse> request = requestFuture;
         requestFuture = null;
         if (request != null) request.cancel(true);
+        if (streamedTurn && earlySequence > 0) closeStreamQuietly();
         teachingContext = null;
         skillSession = SkillTurnSession.NONE;
         streamInFlight = false;
@@ -612,6 +614,7 @@ public final class CompanionBrain {
         CompletableFuture<LlmResponse> request = requestFuture;
         requestFuture = null;
         if (request != null) request.cancel(true);
+        if (streamedTurn && earlySequence > 0) closeStreamQuietly();
         teachingContext = null;
         skillSession = SkillTurnSession.NONE;
         activePrincipal = null;
@@ -723,6 +726,8 @@ public final class CompanionBrain {
     private boolean turnFreeTimeChoice;
 
     private boolean streamedTurn;
+    /** True once the current stream sent its closing frame, so an early failure never closes it twice. */
+    private boolean speechStreamFinished;
     /** Releases only whole, guard-parity fragments while the rest of the reply is still arriving. */
     private StreamSpeechPolicy speechPolicy;
 
@@ -1869,6 +1874,7 @@ public final class CompanionBrain {
                 earlyIncomplete = false;
                 earlyText = "";
                 streamSpeechFailed = false;
+                speechStreamFinished = false;
                 streamInFlight = true;
                 speechStream = NEXT_SPEECH_STREAM.incrementAndGet();
                 long stream = speechStream;
@@ -2032,6 +2038,7 @@ public final class CompanionBrain {
             case StreamSpeechPolicy.StopIncomplete ignored -> {
                 earlyIncomplete = true;
                 if (earlySequence > 0) {
+                    closeStreamQuietly();
                     speakSafely(
                             "stream incomplete notice",
                             () -> speaker.error(
@@ -2044,25 +2051,48 @@ public final class CompanionBrain {
     }
 
     /**
-     * One streamed sentence. The sequence advances only when the transport accepted the frame, so a failure leaves
-     * no gap the client would wait in. After the first failure the request sends no more text and makes one
-     * best-effort empty closing frame at the failed sequence; a text retry would duplicate audio the player may
-     * already have heard.
+     * One streamed sentence, split into ordered bounded frames when it is longer than a frame may carry. The sequence
+     * advances only when the transport accepted the frame, so a failure leaves no gap the client would wait in. After
+     * the first failure the request sends no more text and makes one best-effort empty closing frame at the failed
+     * sequence; a text retry would duplicate audio the player may already have heard.
      */
     private void sendStreamed(String text, boolean last) {
-        if (streamSpeechFailed) {
+        if (streamSpeechFailed || speechStreamFinished) {
             return;
         }
-        try {
-            speaker.streamSentence(
-                    speechStream, speechStream, earlySequence, text, last, turnAudience, turnCaller.uuid());
-            earlySequence++;
-        } catch (RuntimeException e) {
-            streamSpeechFailed = true;
-            LOGGER.warn("Streamed speech delivery failed; closing the stream", e);
-            closeStreamQuietly();
+        List<String> frames = dev.friendai.features.speech.tts.SpeechText.splitUtf8(
+                text, MAX_STREAM_FRAME_CHARS, MAX_STREAM_FRAME_BYTES);
+        if (frames.isEmpty()) {
+            frames = List.of("");
+        }
+        for (int i = 0; i < frames.size(); i++) {
+            boolean frameLast = last && i == frames.size() - 1;
+            try {
+                speaker.streamSentence(
+                        speechStream,
+                        speechStream,
+                        earlySequence,
+                        frames.get(i),
+                        frameLast,
+                        turnAudience,
+                        turnCaller.uuid());
+                earlySequence++;
+                if (frameLast) {
+                    speechStreamFinished = true;
+                }
+            } catch (RuntimeException e) {
+                streamSpeechFailed = true;
+                LOGGER.warn("Streamed speech delivery failed; closing the stream", e);
+                closeStreamQuietly();
+                return;
+            }
         }
     }
+
+    /** Bounded frame limits for one streamed speech frame: at most 1 000 characters and the protocol's UTF-8 cap. */
+    private static final int MAX_STREAM_FRAME_CHARS = 1_000;
+
+    private static final int MAX_STREAM_FRAME_BYTES = 2_000;
 
     /** Bounded single-line validation reason for a rejected planner attempt, safe to log. */
     private static Map<String, String> rejectionFacts(String content) {
@@ -2074,6 +2104,10 @@ public final class CompanionBrain {
 
     /** The one empty {@code last} frame that lets the client finish an interrupted stream; never throws. */
     private void closeStreamQuietly() {
+        if (speechStreamFinished) {
+            return;
+        }
+        speechStreamFinished = true;
         try {
             speaker.streamSentence(
                     speechStream, speechStream, earlySequence, "", true, turnAudience, turnCaller.uuid());
@@ -2824,6 +2858,9 @@ public final class CompanionBrain {
     }
 
     private void endTurn() {
+        if (streamedTurn && earlySequence > 0) {
+            closeStreamQuietly();
+        }
         if (plannerFailureLine != null
                 && !turnReplyDelivered
                 && crewTurn == null

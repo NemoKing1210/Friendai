@@ -113,6 +113,56 @@ public class SpeechTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void aClosingStreamFrameReachesTheAddresseeAfterTheSpeakerWalksAway(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var online = GameTestSupport.onlinePlayer(h, "stream-close", 2, 2, 2, true);
+        ServerPlayer owner = online.player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var connections = runtime.protocolConnections();
+        connections.negotiateForTest(owner, dev.friendai.protocol.ProtocolCapabilities.friendai());
+        java.util.List<byte[]> frames = new java.util.ArrayList<>();
+        connections.setViewSenderForTest((player, frame) -> {
+            if (player.getUUID().equals(owner.getUUID())) frames.add(frame);
+        });
+        try {
+            CompanionSpeaker speaker = new CompanionSpeaker(
+                    h.getLevel().getServer(),
+                    owner.getUUID(),
+                    () -> "Nova",
+                    () -> 400,
+                    thinking -> {},
+                    () -> companion.getUUID(),
+                    () -> 8);
+            speaker.streamSentence(42L, 42L, 0, "Hello.", false, owner.getUUID());
+            h.assertValueEqual(1, frames.size(), "the early frame reaches the nearby addressee");
+            companion.snapTo(
+                    h.absolutePos(new net.minecraft.core.BlockPos(14, 2, 14)).getX() + 0.5,
+                    2,
+                    h.absolutePos(new net.minecraft.core.BlockPos(14, 2, 14)).getZ() + 0.5,
+                    0,
+                    0);
+            speaker.streamSentence(42L, 42L, 1, "", true, owner.getUUID());
+            h.assertValueEqual(
+                    2, frames.size(), "the closing frame still reaches the addressee after walking out of range");
+            var decoded = CompanionSpeechProtocolViewCodec.decodeStream(frames.getLast());
+            h.assertTrue(decoded instanceof DecodeResult.Valid<?>, "closing frame decodes: " + decoded);
+            @SuppressWarnings("unchecked")
+            var view = ((DecodeResult.Valid<ProtocolView<dev.friendai.protocol.speech.CompanionSpeechStreamView>>)
+                            decoded)
+                    .value()
+                    .value();
+            h.assertTrue(view.last(), "the frame is marked last");
+            h.assertValueEqual(owner.getUUID(), view.addressee(), "the owner is the closing frame's addressee");
+            h.assertValueEqual(1L, view.sequence(), "the closing frame keeps the stream sequence");
+        } finally {
+            connections.setViewSenderForTest(null);
+        }
+        h.succeed();
+    }
+
     @GameTest(maxTicks = 100)
     public void speechPayloadRoundTrips(GameTestHelper h) {
         UUID companionId = UUID.fromString("00000000-0000-0000-0000-0000000000c1");

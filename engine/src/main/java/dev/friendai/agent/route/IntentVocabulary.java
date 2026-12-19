@@ -118,6 +118,15 @@ public final class IntentVocabulary {
     }
 
     /**
+     * True only when the whole message is a plain conversational marker such as a greeting or thanks. Case and
+     * punctuation are ignored; any extra words, such as a greeting beside an order, make it false.
+     */
+    public boolean isConversation(String text) {
+        if (text == null || text.isBlank()) return false;
+        return isConversation(words(text.toLowerCase(java.util.Locale.ROOT)));
+    }
+
+    /**
      * True when the message opens with a marker that revises the order it answers. Only the opening counts: "no,
      * build it out of stone" replaces the pending plan, while "the wall is fine, no need to change it" is ordinary
      * conversation and "and also bring coal" is an independent order.

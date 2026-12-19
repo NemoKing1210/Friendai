@@ -19,7 +19,8 @@ import java.util.Optional;
 public final class SpeechStreamBuffer {
     public static final int MAX_STREAMS = 16;
     public static final int MAX_PENDING = 32;
-    public static final int MAX_TEXT = 1_000;
+    /** Matches the speech protocol view's text bound: one frame carries at most this many characters. */
+    public static final int MAX_TEXT = 2_000;
 
     public enum Status {
         DELIVERED,

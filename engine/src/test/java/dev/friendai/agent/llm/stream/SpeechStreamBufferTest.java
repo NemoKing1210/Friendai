@@ -18,6 +18,24 @@ class SpeechStreamBufferTest {
     }
 
     @Test
+    void acceptsTextUpToTheProtocolBoundAndRejectsLonger() {
+        SpeechStreamBuffer buffer = new SpeechStreamBuffer();
+        buffer.activate();
+        String oneThousandFiveHundred = "x".repeat(1_500);
+        assertEquals(
+                SpeechStreamBuffer.Status.DELIVERED,
+                buffer.offer(sentence(1, 0, oneThousandFiveHundred, false)).status());
+        assertEquals(
+                SpeechStreamBuffer.Status.DELIVERED,
+                buffer.offer(sentence(1, 1, "y".repeat(SpeechStreamBuffer.MAX_TEXT), true))
+                        .status());
+        assertFalse(buffer.incomplete(1));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> sentence(2, 0, "z".repeat(SpeechStreamBuffer.MAX_TEXT + 1), true));
+    }
+
+    @Test
     void sentencesAreDeliveredOnceInOrder() {
         SpeechStreamBuffer buffer = new SpeechStreamBuffer();
         buffer.activate();

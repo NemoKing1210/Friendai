@@ -15,6 +15,59 @@ public final class SpeechText {
 
     private SpeechText() {}
 
+    /**
+     * Splits already-clean text into ordered frames of at most {@code maxChars} code points and {@code maxBytes}
+     * UTF-8 bytes, preferring the last space before the bound. The concatenation of the frames is exactly the input;
+     * empty input yields no frames.
+     */
+    public static List<String> splitUtf8(String text, int maxChars, int maxBytes) {
+        if (maxChars < 1 || maxBytes < 4) {
+            throw new IllegalArgumentException("frame limit must be positive");
+        }
+        if (text == null || text.isEmpty()) {
+            return List.of();
+        }
+        List<String> chunks = new ArrayList<>();
+        int start = 0;
+        while (start < text.length()) {
+            int end = start;
+            int chars = 0;
+            int bytes = 0;
+            int lastSpace = -1;
+            while (end < text.length()) {
+                int codePoint = text.codePointAt(end);
+                int width = Character.charCount(codePoint);
+                int codePointBytes = utf8Length(codePoint);
+                if (chars + 1 > maxChars || bytes + codePointBytes > maxBytes) {
+                    break;
+                }
+                if (codePoint == ' ') {
+                    lastSpace = end;
+                }
+                end += width;
+                chars++;
+                bytes += codePointBytes;
+            }
+            if (end == start) {
+                end = text.offsetByCodePoints(start, 1);
+            }
+            int cut = end;
+            if (end < text.length() && lastSpace > start) {
+                cut = lastSpace + 1;
+            }
+            chunks.add(text.substring(start, cut));
+            start = cut;
+        }
+        return List.copyOf(chunks);
+    }
+
+    private static int utf8Length(int codePoint) {
+        if (codePoint <= 0x7F) return 1;
+        if (codePoint <= 0x7FF) return 2;
+        if (codePoint <= 0xFFFF) return 3;
+        return 4;
+    }
+
     /** @return non-blank utterances of at most {@code maxChars} characters, in reading order */
     public static List<String> cleanAndSplit(String text, int maxChars) {
         if (maxChars < 1) {
