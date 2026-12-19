@@ -967,7 +967,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit/screen tests cover transfer export/import validation, keybind round-trip, rollback on bad entries, secret omission and base-URL confirmation; a client smoke/manual check opens Quick Start links and the confirm dialog; `LangFilesTest`, docs/changelog/site updated; any GUI behavior not automated is added to `MANUAL_CHECKLIST.md`.
 
-- [ ] **561. Add an opt-in offline local control-intent layer for short orders.**
+- [x] **561. Add an opt-in offline local control-intent layer for short orders.**
 
   **Problem and observable result.** Every ordinary chat/voice line currently goes through the model: `LocalOrders.parse` always returns empty and `LocalOrderExecutor.tryRun` always returns false (`LocalOrders.java:10-16`, `LocalOrderExecutor.java:9-22`). With the provider unset/down/slow, even a short "stop", "follow me", "stay", "come here", "sleep" or "where are you?" fails or waits; the manual checklist still describes an offline stop path that the code no longer implements. After the change (if the maintainer approves the product direction — this must be a spec decision because item 487 moved spoken conversational lines to the model) a narrow, tested local router handles a small allowlist of immediate control intents without a model request, replies with the normal localized control acknowledgement, and leaves open dialogue/tool reasoning/plans to the model; a provider error on a non-control line still follows the existing silent/logged failure policy. Inspired by AI-Companion's `CompanionLocalCommands` and `CompanionLocalAnswers`, but intentionally much narrower.
 

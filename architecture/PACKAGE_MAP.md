@@ -49,7 +49,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | Package | Owns | Entry classes |
 |---|---|---|
 | `agent/autonomy` | Free time: needs assessment, shift policy/budget, reflex and wish plans, progression ladder | `FreeTime`, `AutonomyFacts`, `NeedsAssessor`, `ShiftPolicy`, `ShiftBudget`, `ReflexPlans`, `WishPlans`, `ProgressionLadder` |
-| `agent/chat` | Local and team order vocabulary and workload hints | `LocalOrders`, `TeamOrders`, `TeamWorkload` |
+| `agent/chat` | Local and team order vocabulary and workload hints | `LocalOrders`, `TeamOrders`, `TeamWorkload`, `LocalControlIntents` |
 | `agent/coordination` | Team assignment, handoffs, help requests, claims and crew formation | `TeamAssignment`, `TeamAdmission`, `HandoffBook`, `HandoffRequest`, `HandoffRun`, `HelpRequestBook`, `CompanionClaim` |
 | `agent/goal` | Goal board, criteria, goal service and save shape | `GoalBoard`, `Goal`, `Criterion`, `GoalService`, `GoalSave`, `GoalView` |
 | `agent/llm` | HTTP transport ports and request telemetry types | `JsonHttpTransport`, `StreamingHttpTransport`, `RequestAttempt`, `RequestTelemetry` |

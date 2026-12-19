@@ -782,6 +782,11 @@ loop are kernel code in `world/food/`.
   last-good retention on oversized read), and selects quiet-moment stories with theme weighting, a one-hour per-story
   cooldown, no immediate repeat and quiet/danger/work suppression.
 
+- `agent/chat/LocalControlIntents` is the narrow opt-in allowlist for immediate local control phrases (stop, follow,
+  stay, come, sleep, where/status) after prefix/name stripping: negation, other-subject words, multi-clause lines,
+  questions and open dialogue return empty so they still reach the model; the allowlist never bypasses permissions or
+  answers guests with coordinates.
+
 - `features/settings/SettingsTransferPolicy` supplies a compact first-run Quick Start with verified provider/local links
   and optional voice, versioned keybind transfer validation with unknown-control skipping and atomic rollback (never
   exporting secret-like values), and a base-URL change confirmation that names only the new host when a stored key exists.
