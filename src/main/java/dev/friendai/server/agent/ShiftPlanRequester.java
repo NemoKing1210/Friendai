@@ -232,7 +232,7 @@ final class ShiftPlanRequester {
         Request request = pending.begin(owner, body);
         logPlanner(owner, companion, subject, "request", "", -1L, 0L);
         long startedAt = System.nanoTime();
-        brains.propose(owner, input.get(), true, request::isCancelled)
+        brains.propose(owner, companion, input.get(), true, request::isCancelled)
                 .whenComplete((proposal, error) -> brains.onServerThread(() -> {
                     pending.release(owner, body, request);
                     long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;

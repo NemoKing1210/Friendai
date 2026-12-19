@@ -357,7 +357,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `GoalCoverageTest`/planner-admission tests admit a valid craft stage for a goal with a `block_at` criterion, refuse a stage claiming the build without `build_structure`, and refuse a non-staged plan lacking it; the unnamed-build error contains no blank item gap and mentions the build.
 
-- [ ] **493. Attribute sibling free-time `planner.attempt` records to the requesting companion's session/trace.**
+- [x] **493. Attribute sibling free-time `planner.attempt` records to the requesting companion's session/trace.**
 
   **Evidence and entry points.** Owner session `session-024833-57e486.jsonl`: seq 1272 `plan.request free_time_shift #1` for Maple (`companion be670041`, `trace mxttix1e`) and seq 1303 `plan.failed` for the same request, but the matching `planner.attempt` at seq 1302 carries `companion 5c631ce0`, `trace mxttjfme` with no `companionId` (Hazelglade's primary session); seq 1288 request for Fernwatch (`96aa3f8a`, `mxttjo1e`) and seq 1338 fallback match a `planner.attempt` at seq 1337 also under `5c631ce0`/`mxttjfme`. All four `planner.attempt` records (1220, 1302, 1337, 1810) carry the primary session/trace while `ShiftPlanRequester.logPlanner(owner, companion, …)` records the correct companion. `ShiftPlanRequester.java:233-235` calls owner-level `brains.propose(owner, input, …)`; `CompanionSessions.java:520-538` forwards to `PlannerFacade.propose`; `PlannerFacade.java:133-180` resolves `sessionFor.apply(owner)` (the primary session) and the primary companion for instructions/skills; `PlannerAdapter.java:80-131` logs `emitAttempt(session, …)` with that trace and companion.
 

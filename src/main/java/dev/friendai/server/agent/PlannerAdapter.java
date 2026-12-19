@@ -95,6 +95,11 @@ public final class PlannerAdapter {
         facts.put("model", selectedModel);
         facts.put("attempt", Integer.toString(event.attempt()));
         facts.put("purpose", "planner");
+        CompanionEntity companion = session.companion();
+        UUID companionId = companion == null ? null : companion.getUUID();
+        if (companion != null) {
+            companion.companionId().ifPresent(id -> facts.put("companionId", id.toString()));
+        }
         facts.put("disposition", disposition);
         if (event.durationMs() >= 0L) facts.put("durationMs", Long.toString(event.durationMs()));
         if (event.usage() != null) {
@@ -117,8 +122,6 @@ public final class PlannerAdapter {
                 + event.attempt() + " disposition=" + disposition
                 + (failure == null ? "" : " failure=" + failure.code())
                 + (reply.isBlank() ? "" : " reply=" + reply);
-        CompanionEntity companion = session.companion();
-        UUID companionId = companion == null ? null : companion.getUUID();
         debug.pipeline()
                 .emit(new LogRecord(
                         0L,

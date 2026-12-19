@@ -52,6 +52,7 @@ final class PlannerFacade {
     private final dev.friendai.agent.autonomy.FreeTimeService freeTimeService;
     private final ToolRegistry<CompanionEntity> tools;
     private final Function<UUID, CompanionSession> sessionFor;
+    private final Function<CompanionEntity, CompanionSession> companionSession;
     private final BiFunction<CompanionEntity, UUID, Caller> callerFor;
     private final QueueToolAccess queueAccess;
 
@@ -69,6 +70,7 @@ final class PlannerFacade {
             dev.friendai.agent.autonomy.FreeTimeService freeTimeService,
             ToolRegistry<CompanionEntity> tools,
             Function<UUID, CompanionSession> sessionFor,
+            Function<CompanionEntity, CompanionSession> companionSession,
             BiFunction<CompanionEntity, UUID, Caller> callerFor,
             QueueToolAccess queueAccess) {
         this.server = server;
@@ -84,13 +86,19 @@ final class PlannerFacade {
         this.freeTimeService = freeTimeService;
         this.tools = tools;
         this.sessionFor = sessionFor;
+        this.companionSession = companionSession;
         this.callerFor = callerFor;
         this.queueAccess = queueAccess;
     }
 
+    /** The session of the named body, or the owner's primary session when no body is named. */
+    private CompanionSession sessionOf(UUID owner, CompanionEntity companion) {
+        return companion == null ? sessionFor.apply(owner) : companionSession.apply(companion);
+    }
+
     /** One planner input builder for this owner's live companion; both the brain and free time ask it. */
     PlannerInputFactory inputs(UUID owner, CompanionEntity companion) {
-        CompanionSession session = sessionFor.apply(owner);
+        CompanionSession session = sessionOf(owner, companion);
         return new PlannerInputFactory(
                 companion,
                 perceptionContext,
@@ -141,6 +149,15 @@ final class PlannerFacade {
                 CompanionManager.get(server).find(owner).orElse(null));
     }
 
+    /**
+     * The same consultation for one explicitly named companion: its own session (log trace, companion identity and
+     * skill book) is used instead of the owner's primary body.
+     */
+    CompletableFuture<PlanProposal> propose(
+            UUID owner, CompanionEntity companion, PlannerInput input, boolean autonomous, BooleanSupplier cancelled) {
+        return propose(owner, input, autonomous, cancelled, null, companion);
+    }
+
     private CompletableFuture<PlanProposal> propose(
             UUID owner,
             PlannerInput input,
@@ -175,12 +192,9 @@ final class PlannerFacade {
                     35));
         }
         return planners.propose(
-                sessionFor.apply(owner), input.withInstructions(sections, config.get().agent.promptBudget), cancelled);
-    }
-
-    /** Test hook: use this planner instead of the model-backed one for one owner. */
-    void setOverride(UUID owner, dev.friendai.agent.plan.Planner planner) {
-        sessionFor.apply(owner).plannerOverride(planner);
+                sessionOf(owner, companion),
+                input.withInstructions(sections, config.get().agent.promptBudget),
+                cancelled);
     }
 
     /** The effective model used for plan drafting, after unknown or unusable profiles fall back. */

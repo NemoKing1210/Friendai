@@ -1022,6 +1022,69 @@ public class FreeTimeTests {
         });
     }
 
+    /**
+     * A sibling's model-backed planner attempt is attributed to the sibling's own companion id, log session and trace,
+     * matching the shift's request, failure and fallback records instead of the owner's primary body.
+     */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aSiblingShiftPlannerAttemptBelongsToThatSibling(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "ft-attempt-sib", 3, 2, 3, true);
+        var player = ownerOnline.player();
+        UUID owner = player.getUUID();
+        var runtime = GameTestSupport.runtime(h);
+        var manager = runtime.companions();
+        CompanionEntity leader = manager.summon(player);
+        CompanionEntity worker = manager.create(player, "Scout").body().orElseThrow();
+        var brains = runtime.sessions();
+        LlmGateway refusing = (system, messages, tools) -> CompletableFuture.completedFuture(
+                new LlmResponse("not a plan", List.of(), StopReason.END, new Usage(1, 1)));
+        brains.setGatewayOverride(leader.companionId().orElseThrow(), refusing);
+        brains.setGatewayOverride(worker.companionId().orElseThrow(), refusing);
+        driver(h).start(worker, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "practise staying");
+        String siblingSession = brains.find(worker.companionId().orElseThrow())
+                .map(dev.friendai.server.agent.CompanionSession::logSession)
+                .orElse("");
+        h.assertTrue(!siblingSession.isEmpty(), "the sibling has its own log session");
+        h.assertTrue(
+                !siblingSession.equals(brains.logSession(leader)),
+                "the sibling session differs from the primary body's");
+        String siblingId = worker.companionId().orElseThrow().toString();
+
+        h.succeedWhen(() -> {
+            List<LogRecord> records = durableRecords(h, runtime, brains.logRootFor(owner));
+            List<LogRecord> attempts = records.stream()
+                    .filter(r -> LogEvents.PLANNER_ATTEMPT.equals(r.event()))
+                    .toList();
+            List<LogRecord> shift = records.stream()
+                    .filter(r -> "free_time_shift".equals(r.data().get("subject")))
+                    .filter(r -> LogEvents.PLAN_REQUEST.equals(r.event())
+                            || LogEvents.PLAN_FAILED.equals(r.event())
+                            || LogEvents.PLAN_FALLBACK.equals(r.event()))
+                    .toList();
+            h.assertTrue(!attempts.isEmpty(), "the sibling's planner attempt is logged: " + records);
+            h.assertTrue(
+                    shift.stream().anyMatch(r -> LogEvents.PLAN_REQUEST.equals(r.event())),
+                    "the shift's request is logged: " + shift);
+            h.assertTrue(
+                    shift.stream().anyMatch(r -> LogEvents.PLAN_FALLBACK.equals(r.event())),
+                    "the shift's fallback is logged: " + shift);
+            List<LogRecord> identity = new ArrayList<>(attempts);
+            identity.addAll(shift);
+            for (LogRecord record : identity) {
+                h.assertTrue(
+                        worker.getUUID().equals(record.companion()), "attempt records the sibling body: " + record);
+                h.assertTrue(siblingSession.equals(record.session()), "record session is the sibling's: " + record);
+                h.assertTrue(
+                        siblingSession.equals(record.data().get("trace")), "record trace is the sibling's: " + record);
+                h.assertTrue(
+                        siblingId.equals(record.data().get("companionId")),
+                        "record companionId is the sibling's: " + record);
+            }
+            driver(h).stop(owner, "test over");
+        });
+    }
+
     private static List<LogRecord> durableRecords(
             GameTestHelper h, dev.friendai.server.runtime.ServerRuntime runtime, Path root) {
         runtime.fileLog().flushStatus().join();

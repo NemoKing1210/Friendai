@@ -862,6 +862,9 @@ SHA-256 values, licenses and memory guidance): `SttProtocol` with `OpenAiSttProt
     queued plan id and, for a failure, its code, diagnostic detail and measured values (limit kind, observed and
     allowed), never the order text or the plan body; `planner.attempt` also carries the bounded redacted reply from
     the model-backed planner while the menu ring receives the same row.
+    A free-time shift's `planner.attempt` carries the requesting companion's session, trace, body UUID and stable
+    `companionId`, matching that shift's `plan.request`/`plan.failed`/`plan.fallback` records rather than the owner's
+    primary body; its planner instructions and skill session begin as that companion.
   - `engine/.../execution/history/` owns `TaskHistory`/`TaskRecord`.
   - `engine/.../presentation/companion/` owns the menu's immutable snapshot/view state, log buffer, queue rows and
     memory/place tab models, plus `TaskRecordText`, which splits a history row's plain sentence from the work receipt

@@ -126,6 +126,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     private final Supplier<PerceptionContext> perceptionContext;
     private final dev.friendai.features.knowledge.search.SearchHintStore searchHints;
     private final SessionRegistry sessions = new SessionRegistry();
+    /** Owner-level planner test overrides, applied to every companion session of that owner. */
+    private final Map<UUID, dev.friendai.agent.plan.Planner> plannerOverrides = new HashMap<>();
+
     private final GoalOutcomeRecorder goalOutcomes;
     private final OwnerSkillTools ownerSkills;
     private final PlannerFacade plannersFacade;
@@ -399,6 +402,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 freeTimeService,
                 tools,
                 this::session,
+                companion -> companion
+                        .companionId()
+                        .map(id -> session(id, companion.ownerUuid()))
+                        .orElseGet(() -> session(companion.ownerUuid())),
                 this::currentCaller,
                 this);
         this.freeTime = new FreeTimeDriver(
@@ -536,6 +543,19 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             UUID owner, dev.friendai.agent.plan.PlannerInput input, boolean autonomous, BooleanSupplier cancelled) {
         return plannersFacade.propose(owner, input, autonomous, cancelled);
     }
+
+    /**
+     * Asks the owner's planner for one explicitly named companion's plan, attributing the attempt and instructions to
+     * that companion's own session; may complete on any thread.
+     */
+    CompletableFuture<dev.friendai.agent.plan.PlanProposal> propose(
+            UUID owner,
+            CompanionEntity companion,
+            dev.friendai.agent.plan.PlannerInput input,
+            boolean autonomous,
+            BooleanSupplier cancelled) {
+        return plannersFacade.propose(owner, companion, input, autonomous, cancelled);
+    }
     /** Creates the owner's brain if it does not exist yet, so its task listener is installed. */
     void ensureBrain(CompanionEntity companion) {
         entryFor(companion);
@@ -549,9 +569,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         this.config = cfg;
         gateways.reload(cfg);
     }
-    /** Test hook: use this planner instead of the model-backed one for one owner. */
+    /** Test hook: use this planner instead of the model-backed one for one owner, on every body of that owner. */
     public void setPlannerOverride(UUID owner, dev.friendai.agent.plan.Planner planner) {
-        plannersFacade.setOverride(owner, planner);
+        if (planner == null) {
+            plannerOverrides.remove(owner);
+        } else {
+            plannerOverrides.put(owner, planner);
+        }
+        for (CompanionSession session : sessions.of(owner)) {
+            session.plannerOverride(planner);
+        }
     }
     /** The effective model used for plan drafting, after unknown or unusable profiles fall back. */
     public String plannerModel() {
@@ -801,7 +828,12 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     /** One companion's session, created empty when it does not exist yet. */
     private CompanionSession session(CompanionId id, UUID owner) {
-        return sessions.getOrCreate(id, key -> new CompanionSession(key, owner, memory.book(owner)));
+        return sessions.getOrCreate(id, key -> {
+            CompanionSession created = new CompanionSession(key, owner, memory.book(owner));
+            dev.friendai.agent.plan.Planner override = plannerOverrides.get(owner);
+            if (override != null) created.plannerOverride(override);
+            return created;
+        });
     }
 
     /** The session of one body the caller already holds, without touching the manager again. */
@@ -1378,6 +1410,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     public void close() {
         stopAcceptingWork();
         sessions.clear();
+        plannerOverrides.clear();
         requestGate.reset();
     }
 

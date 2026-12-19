@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- In the companion menu's Log tab and exported logs, each companion's free-time planning attempt now appears under that companion's own session instead of the leader's, so its planner records stay together with its shift.
 - Goal plans that work in bounded stages are now admitted when a goal includes building: an earlier crafting or delivery stage no longer has to include the final building step, while a stage or unstaged plan that claims the building still requires it; refusal messages now name the missing building step instead of a blank item and a delivery hint.
 - The free-time home-building fallback now queues its building material in schema-valid steps and finishes gathering what is still missing, so a companion with no home no longer starts and immediately fails a shelter shift; when the plan queue refuses a free-time plan, the shift record now shows the queue's refusal reason.
 - Idle companions do less repeated background work: nearby experience is still collected and a bed is still found at night, while perception refreshes and nightly bed searches reuse bounded results instead of rescanning every time.
