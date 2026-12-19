@@ -141,6 +141,31 @@ public class CombatRangedTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void rangedStyleKitesWhileDrawing(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 8, 2, 8);
+        c.setCombatSettings(c.combatSettings().withStyle(dev.friendai.features.combat.FightingStyle.RANGED));
+        c.inventory().addItem(new ItemStack(Items.BOW));
+        c.inventory().addItem(new ItemStack(Items.ARROW, 8));
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 3, 2, 8);
+        zombie.setNoAi(true);
+        zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+        zombie.setHealth(100.0f);
+        c.combatController().fight(zombie);
+        double startX = c.getX();
+        double startZ = c.getZ();
+        h.runAfterDelay(35, () -> {
+            double moved = Math.hypot(c.getX() - startX, c.getZ() - startZ);
+            h.assertTrue(moved > 0.5, "the ranged companion stood still while drawing: moved " + moved);
+            h.assertTrue(
+                    c.getMainHandItem().is(Items.BOW), "the bow was not held while kiting: " + c.getMainHandItem());
+            zombie.kill(h.getLevel());
+            c.combatController().stopFight();
+            h.succeed();
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void fullInventoryDoesNotDuplicateWeapon(GameTestHelper h) {
         GameTestSupport.platform(h, 15);

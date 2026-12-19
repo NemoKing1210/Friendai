@@ -2,6 +2,7 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.combat.minecraft.CombatController;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityTypes;
@@ -161,6 +162,61 @@ public class CombatPotionTests {
                                     .size()
                             <= 1,
                     "more than one potion was thrown from one stack");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void companionEatsGoldenAppleWhileFighting(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 8);
+        c.setHealth(6.0f);
+        c.inventory().addItem(new ItemStack(Items.GOLDEN_APPLE));
+        Zombie zombie = undeadAt(h, 9, 2, 8, 100.0f);
+        c.combatController().fight(zombie);
+        h.runAfterDelay(80, () -> {
+            int left = c.inventory().countItem(Items.GOLDEN_APPLE)
+                    + (c.getMainHandItem().is(Items.GOLDEN_APPLE) ? 1 : 0);
+            h.assertValueEqual(left, 0, "the golden apple was not eaten while fighting");
+            h.assertTrue(
+                    c.getAbsorptionAmount() > 0.0f || c.getHealth() > 6.0f,
+                    "no healing effect after eating: health " + c.getHealth() + ", absorption "
+                            + c.getAbsorptionAmount());
+            zombie.kill(h.getLevel());
+            c.combatController().stopFight();
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aHitInterruptsEatingAndReturnsTheFood(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 8);
+        c.setHealth(6.0f);
+        c.inventory().addItem(new ItemStack(Items.GOLDEN_APPLE));
+        Zombie zombie = undeadAt(h, 9, 2, 8, 100.0f);
+        c.combatController().fight(zombie);
+        boolean[] hit = {false};
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(
+                    c.combatController().state() == CombatController.State.EATING,
+                    "the companion was not eating before the hit: "
+                            + c.combatController().state());
+            c.hurtServer(h.getLevel(), h.getLevel().damageSources().mobAttack(zombie), 2.0f);
+            hit[0] = true;
+        });
+        h.runAfterDelay(8, () -> {
+            h.assertTrue(hit[0], "the hit callback did not run");
+            int total = c.inventory().countItem(Items.GOLDEN_APPLE)
+                    + (c.getMainHandItem().is(Items.GOLDEN_APPLE) ? 1 : 0);
+            h.assertValueEqual(total, 1, "the interrupted golden apple was lost or duplicated");
+            h.assertTrue(
+                    c.combatController().state() == CombatController.State.FIGHTING
+                            || c.combatController().state() == CombatController.State.EATING,
+                    "the companion did not return to the fight after the hit: "
+                            + c.combatController().state());
+            zombie.kill(h.getLevel());
+            c.combatController().stopFight();
+            h.succeed();
         });
     }
 

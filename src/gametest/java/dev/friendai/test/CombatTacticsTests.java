@@ -2,16 +2,20 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.combat.RetreatPreference;
 import dev.friendai.features.combat.minecraft.CombatController;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.skeleton.Skeleton;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 
 /** Melee spacing, weapon choice and action-time permission rechecks. */
 public class CombatTacticsTests {
@@ -104,6 +108,128 @@ public class CombatTacticsTests {
             h.assertTrue(
                     c.combatController().target().isEmpty(),
                     "target after disengage: " + c.combatController().target());
+            zombie.kill(h.getLevel());
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void strafesBetweenSwingsAndKeepsFighting(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.IRON_SWORD));
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 5, 2, 4);
+        zombie.setNoAi(true);
+        zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+        zombie.setHealth(100.0f);
+        c.combatController().fight(zombie);
+        double startX = c.getX();
+        double startZ = c.getZ();
+        h.runAfterDelay(60, () -> {
+            double moved = Math.hypot(c.getX() - startX, c.getZ() - startZ);
+            h.assertTrue(moved > 0.2, "the companion stood still between swings, moved " + moved);
+            h.assertTrue(zombie.getHealth() < 100.0f, "the companion did not damage the target");
+            h.assertTrue(c.isAlive(), "the companion did not survive the exchange");
+            zombie.kill(h.getLevel());
+            c.combatController().stopFight();
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void backsOutWhenOutnumberedInReach(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 7);
+        c.inventory().addItem(new ItemStack(Items.IRON_SWORD));
+        Zombie first = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 8, 2, 7);
+        Zombie second = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 7, 2, 8);
+        Zombie third = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 6, 2, 7);
+        for (Zombie zombie : new Zombie[] {first, second, third}) {
+            zombie.setNoAi(true);
+            zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+            zombie.setHealth(100.0f);
+        }
+        c.combatController().fight(first);
+        double startX = c.getX();
+        double startZ = c.getZ();
+        h.runAfterDelay(10, () -> {
+            double moved = Math.hypot(c.getX() - startX, c.getZ() - startZ);
+            h.assertTrue(moved > 0.5, "the outnumbered companion did not back out, moved " + moved);
+            for (Zombie zombie : new Zombie[] {first, second, third}) {
+                zombie.kill(h.getLevel());
+            }
+            c.combatController().stopFight();
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void smiteWeaponChosenAgainstUndead(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_SWORD));
+        ItemStack smite = new ItemStack(Items.IRON_SWORD);
+        smite.enchant(
+                h.getLevel()
+                        .registryAccess()
+                        .lookupOrThrow(Registries.ENCHANTMENT)
+                        .getOrThrow(Enchantments.SMITE),
+                5);
+        c.inventory().addItem(smite);
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 8, 2, 4);
+        zombie.setNoAi(true);
+        zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+        zombie.setHealth(100.0f);
+        c.combatController().fight(zombie);
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(
+                    c.getMainHandItem().is(Items.IRON_SWORD),
+                    "the Smite sword was not chosen against the undead: " + c.getMainHandItem());
+            h.assertValueEqual(c.inventory().countItem(Items.DIAMOND_SWORD), 1, "the diamond sword was lost");
+            zombie.kill(h.getLevel());
+            c.combatController().stopFight();
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void axeWeaponChosenAgainstShieldedTarget(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.IRON_SWORD));
+        c.inventory().addItem(new ItemStack(Items.IRON_AXE));
+        Skeleton skeleton = h.spawn(EntityTypes.SKELETON, 8, 2, 4);
+        skeleton.setNoAi(true);
+        skeleton.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+        skeleton.setHealth(100.0f);
+        skeleton.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        c.combatController().fight(skeleton);
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(
+                    c.getMainHandItem().is(Items.IRON_AXE),
+                    "the axe was not chosen against a shielded target: " + c.getMainHandItem());
+            skeleton.kill(h.getLevel());
+            c.combatController().stopFight();
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void conservativeRetreatActuallyRetreats(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.setCombatSettings(c.combatSettings().withRetreatPreference(RetreatPreference.CONSERVATIVE));
+        c.setHealth(c.getMaxHealth() * 0.45F);
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 8, 2, 4);
+        zombie.setNoAi(true);
+        zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+        zombie.setHealth(100.0f);
+        c.combatController().fight(zombie);
+        h.runAfterDelay(5, () -> {
+            h.assertValueEqual(
+                    CombatController.State.RETREATING,
+                    c.combatController().state(),
+                    "conservative retreat did not start at 45% health");
             zombie.kill(h.getLevel());
             h.succeed();
         });

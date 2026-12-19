@@ -44,4 +44,16 @@ public final class ShieldPolicy {
         }
         return Need.LOWER;
     }
+
+    /**
+     * A swelling creeper in front is a blockable blast while a shield is carried and the companion is close
+     * enough for the shield to matter.
+     */
+    public static Need decideExplosive(
+            boolean shieldAvailable, boolean raised, boolean explosive, boolean frontal, boolean closeEnough) {
+        if (!shieldAvailable || !explosive || !frontal || !closeEnough) {
+            return Need.LOWER;
+        }
+        return raised ? Need.KEEP : Need.RAISE;
+    }
 }

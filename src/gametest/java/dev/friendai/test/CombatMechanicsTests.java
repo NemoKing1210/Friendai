@@ -54,6 +54,44 @@ public class CombatMechanicsTests {
         h.succeed();
     }
 
+    /** Sprinting does not add the Player-only sprint knockback on a PathfinderMob; damage and knockback stay equal. */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void mobMeleeHasNoSprintKnockbackBonus(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity attacker = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        attacker.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(5.0);
+
+        Chicken calm = h.spawnWithNoFreeWill(EntityTypes.CHICKEN, 4, 2, 4);
+        calm.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+        calm.setHealth(100.0f);
+        attacker.setSprinting(false);
+        attacker.doHurtTarget(h.getLevel(), calm);
+        float calmDamage = 100.0f - calm.getHealth();
+        double calmVx = calm.getDeltaMovement().x;
+        double calmVz = calm.getDeltaMovement().z;
+        calm.discard();
+
+        Chicken sprint = h.spawnWithNoFreeWill(EntityTypes.CHICKEN, 4, 2, 4);
+        sprint.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+        sprint.setHealth(100.0f);
+        attacker.setSprinting(true);
+        attacker.doHurtTarget(h.getLevel(), sprint);
+        float sprintDamage = 100.0f - sprint.getHealth();
+        double sprintVx = sprint.getDeltaMovement().x;
+        double sprintVz = sprint.getDeltaMovement().z;
+
+        h.assertTrue(calmDamage > 0.0f, "the ground hit did no damage");
+        h.assertTrue(
+                Math.abs(calmDamage - sprintDamage) < 0.001f,
+                "sprint changed melee damage: calm " + calmDamage + ", sprint " + sprintDamage);
+        h.assertTrue(
+                Math.abs(calmVx - sprintVx) < 0.25 && Math.abs(calmVz - sprintVz) < 0.25,
+                "sprint added knockback on PathfinderMob: calm (" + calmVx + ", " + calmVz + "), sprint (" + sprintVx
+                        + ", " + sprintVz + ")");
+        attacker.setSprinting(false);
+        h.succeed();
+    }
+
     /** A raised shield blocks damage from the front and leaves a rear hit unblocked. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
     public void shieldBlocksByDirectionAfterBlockDelay(GameTestHelper h) {

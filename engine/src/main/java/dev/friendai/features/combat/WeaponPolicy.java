@@ -158,4 +158,54 @@ public final class WeaponPolicy {
         IN_REACH,
         OUT_OF_REACH
     }
+
+    /** What the current target is vulnerable or resistant to. */
+    public record TargetTraits(boolean undead, boolean shielded, boolean armored, boolean arthropod) {
+        public static TargetTraits none() {
+            return new TargetTraits(false, false, false, false);
+        }
+    }
+
+    /**
+     * One melee candidate as scored against a specific target. Damage per second already folds in the attack
+     * speed; enchantment levels add their vanilla per-hit bonus times that speed.
+     */
+    public record MeleeFacts(
+            double dps,
+            double durabilityFraction,
+            double smiteLevel,
+            double sharpnessLevel,
+            double baneLevel,
+            double attackSpeed,
+            boolean axe,
+            boolean sword) {}
+
+    /**
+     * Target-aware melee utility. A nearly broken weapon is still usable but loses to a healthy comparable one,
+     * Smite and Bane of Arthropods beat Sharpness against their target types, and an axe outranks a sword of
+     * similar damage against a shielded target because it can disable the shield.
+     */
+    public static double meleeScore(MeleeFacts facts, TargetTraits target) {
+        if (facts.dps() <= 0.0) {
+            return 0.0;
+        }
+        double speed = Math.max(0.1, facts.attackSpeed());
+        double enchantPerHit = 0.0;
+        if (target.undead()) {
+            enchantPerHit += facts.smiteLevel() * 2.5;
+        }
+        if (target.arthropod()) {
+            enchantPerHit += facts.baneLevel() * 2.5;
+        }
+        if (facts.sharpnessLevel() > 0.0) {
+            enchantPerHit += facts.sharpnessLevel() * 0.5 + 0.5;
+        }
+        double utility = facts.dps() + enchantPerHit * speed;
+        if (target.shielded() && facts.axe()) {
+            utility *= 1.3;
+        }
+        double durability = Math.max(0.0, Math.min(1.0, facts.durabilityFraction()));
+        utility *= 0.7 + 0.3 * durability;
+        return utility;
+    }
 }

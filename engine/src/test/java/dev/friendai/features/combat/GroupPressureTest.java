@@ -38,4 +38,18 @@ class GroupPressureTest {
         assertEquals(0.0, step.dz(), 1e-9);
         assertTrue(Math.hypot(step.dx(), step.dz()) == 1.0);
     }
+
+    @Test
+    void explosiveOutranksRangedWhichOutranksRoutine() {
+        assertTrue(GroupPressure.priorityBonus(true, false, false) > GroupPressure.priorityBonus(false, true, false));
+        assertTrue(GroupPressure.priorityBonus(false, true, false) > GroupPressure.priorityBonus(false, false, true));
+        assertTrue(GroupPressure.priorityBonus(false, false, true) > 0.0);
+    }
+
+    @Test
+    void awayFromAllPointsAwayFromTheGroupCentroid() {
+        GroupPressure.Step step = GroupPressure.awayFromAll(0, 0, 4, 0, 6, 0);
+        assertEquals(-1.0, step.dx(), 1e-9);
+        assertEquals(0.0, step.dz(), 1e-9);
+    }
 }

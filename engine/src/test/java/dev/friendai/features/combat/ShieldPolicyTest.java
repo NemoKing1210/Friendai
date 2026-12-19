@@ -34,6 +34,15 @@ class ShieldPolicyTest {
     }
 
     @Test
+    void frontalExplosiveRaisesTheShieldWhenCloseEnough() {
+        assertEquals(ShieldPolicy.Need.RAISE, ShieldPolicy.decideExplosive(true, false, true, true, true));
+        assertEquals(ShieldPolicy.Need.KEEP, ShieldPolicy.decideExplosive(true, true, true, true, true));
+        assertEquals(ShieldPolicy.Need.LOWER, ShieldPolicy.decideExplosive(true, false, true, false, true));
+        assertEquals(ShieldPolicy.Need.LOWER, ShieldPolicy.decideExplosive(true, false, true, true, false));
+        assertEquals(ShieldPolicy.Need.LOWER, ShieldPolicy.decideExplosive(false, false, true, true, true));
+    }
+
+    @Test
     void noShieldNeverRaises() {
         assertEquals(ShieldPolicy.Need.LOWER, ShieldPolicy.decide(false, false, true, true, true, false));
         assertEquals(ShieldPolicy.Need.LOWER, ShieldPolicy.decide(false, false, false, true, true, false));

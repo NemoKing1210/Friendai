@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Companions now fight like a skilled player: they move and strafe between swings, back out when outnumbered, kite with a bow and while healing, raise a shield for draws and creeper blasts, eat a golden apple or drink a healing potion while out of reach, choose Smite against the undead or an axe against a shielded target, and keep ordinary combat scans off the per-tick path.
 - The server tick-cost log now reports the real slowest tick duration instead of the system uptime.
 - Voice commands no longer pass recognizer special tokens such as `<unk>` to the companion or its chat echo; the spoken line is cleaned before it is shown or sent.
 - Replies that leaked DeepSeek DSML or fullwidth-pipe tool-call markup are now filtered out instead of being shown or spoken to the owner, and the raw markup no longer stays in the companion's conversation history.

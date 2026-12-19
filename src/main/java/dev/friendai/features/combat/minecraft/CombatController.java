@@ -6,12 +6,17 @@ import dev.friendai.features.combat.CombatDecision;
 import dev.friendai.features.combat.CombatPolicy;
 import dev.friendai.features.combat.CombatSettings;
 import dev.friendai.features.combat.CombatSnapshot;
+import dev.friendai.features.combat.CreeperPolicy;
 import dev.friendai.features.combat.GroupPressure;
+import dev.friendai.features.combat.HealPolicy;
+import dev.friendai.features.combat.KitePolicy;
 import dev.friendai.features.combat.PotionFacts;
 import dev.friendai.features.combat.PotionPolicy;
 import dev.friendai.features.combat.ProjectileThreat;
 import dev.friendai.features.combat.ProtectionPolicy;
+import dev.friendai.features.combat.RetreatPreference;
 import dev.friendai.features.combat.ShieldPolicy;
+import dev.friendai.features.combat.SpacingPolicy;
 import dev.friendai.features.combat.ThreatTable;
 import dev.friendai.features.combat.WeaponPolicy;
 import dev.friendai.foundation.body.HungerModel;
@@ -51,7 +56,9 @@ import net.minecraft.world.entity.monster.Blaze;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Ghast;
 import net.minecraft.world.entity.monster.Phantom;
+import net.minecraft.world.entity.monster.RangedAttackMob;
 import net.minecraft.world.entity.monster.Vex;
+import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
@@ -90,6 +97,11 @@ public final class CombatController implements EatingController {
     }
 
     private static final int SCAN_INTERVAL = 10;
+    /** How long the cached threat scan stays valid between full refreshes. */
+    private static final int THREAT_CACHE_TICKS = 5;
+    /** Desired distance kept while healing in a fight. */
+    private static final double HEAL_KITE_DISTANCE = 7.0;
+
     private static final int ATTACKER_MEMORY = 100;
     private static final double OWNER_DEFENSE_RANGE = 16.0;
     /** A same-owner sibling within this range may be helped when a hostile mob is endangering it. */
@@ -185,6 +197,21 @@ public final class CombatController implements EatingController {
     private boolean lastFightKilled;
 
     private FightOutcome lastFightOutcome = FightOutcome.NONE;
+
+    private boolean eatingPotion;
+    private boolean eatingResumeFight;
+    private int carryCheckTicks;
+    private boolean cachedHasFood;
+    private boolean cachedHasGolden;
+    private boolean cachedHasHealingPotion;
+    private int lastThreatScanTick = Integer.MIN_VALUE;
+    private int lastThreatHurtTick = Integer.MIN_VALUE;
+    private List<LivingEntity> cachedThreats = List.of();
+    private int lastCreeperScanTick = Integer.MIN_VALUE;
+    private Creeper cachedSwellingCreeper;
+    private int strafeMoveTicks;
+    private int strafeSide = 1;
+    private int kiteMoveTicks;
 
     private CombatDecision decision = CombatDecision.none();
 
@@ -334,6 +361,7 @@ public final class CombatController implements EatingController {
         }
         int now = companion.tickCount;
         tickArmor();
+        tickCarry();
         if (companion.creativeMode() && !taskDriven) {
             if (state == State.FIGHTING) {
                 abandonFight();
@@ -348,11 +376,7 @@ public final class CombatController implements EatingController {
             return;
         }
         Creeper creeper = swellingCreeper(level);
-        if (creeper != null) {
-            if (state != State.RETREATING || !retreatFromCreeper) {
-                beginRetreat(level, List.of(creeper), true);
-            }
-            tickRetreat(level, now, List.of(creeper));
+        if (creeper != null && tickCreeper(level, creeper, now)) {
             return;
         }
         if (state == State.RETREATING) {
@@ -364,16 +388,18 @@ public final class CombatController implements EatingController {
                             .toList());
             return;
         }
+        if (state == State.EATING) {
+            tickEating(level);
+            return;
+        }
         List<LivingEntity> threats = threatsNear(level).stream()
                 .filter(threat -> companion.distanceTo(threat) <= RETREAT_SAFE_RADIUS)
                 .toList();
-        if (companion.getHealth() <= companion.getMaxHealth() * LOW_HEALTH_FRACTION && !threats.isEmpty()) {
+        if (state != State.FIGHTING
+                && companion.getHealth() <= companion.getMaxHealth() * LOW_HEALTH_FRACTION
+                && !threats.isEmpty()) {
             beginRetreat(level, threats, false);
             tickRetreat(level, now, threats);
-            return;
-        }
-        if (state == State.EATING) {
-            tickEating();
             return;
         }
         if (state == State.FIGHTING) {
@@ -435,11 +461,66 @@ public final class CombatController implements EatingController {
         Food.choose(companion, goldenAllowed).ifPresent(this::startEating);
     }
 
+    private void tickCarry() {
+        if (--carryCheckTicks > 0) {
+            return;
+        }
+        carryCheckTicks = 20;
+        boolean food = false;
+        boolean golden = false;
+        boolean potion = false;
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            ItemStack stack = companion.inventory().getItem(i);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (stack.is(Items.GOLDEN_APPLE) || stack.is(Items.ENCHANTED_GOLDEN_APPLE)) {
+                if (Food.isSafe(companion, stack, true)) {
+                    golden = true;
+                }
+            } else if (stack.get(DataComponents.FOOD) != null && Food.isSafe(companion, stack, false)) {
+                food = true;
+            } else if (isBeneficialPotion(stack)) {
+                potion = true;
+            }
+        }
+        cachedHasFood = food;
+        cachedHasGolden = golden;
+        cachedHasHealingPotion = potion;
+    }
+
+    private static boolean isBeneficialPotion(ItemStack stack) {
+        if (!stack.is(Items.POTION)) {
+            return false;
+        }
+        PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
+        if (contents == null) {
+            return false;
+        }
+        boolean beneficial = false;
+        for (MobEffectInstance effect : contents.getAllEffects()) {
+            MobEffectCategory category = effect.getEffect().value().getCategory();
+            if (category == MobEffectCategory.HARMFUL) {
+                return false;
+            }
+            if (category == MobEffectCategory.BENEFICIAL) {
+                beneficial = true;
+            }
+        }
+        return beneficial;
+    }
+
     private void startEating(int slot) {
+        startEating(slot, false);
+    }
+
+    private void startEating(int slot, boolean resumeFight) {
         ItemStack food = companion.inventory().removeItemNoUpdate(slot);
         if (food.isEmpty()) {
             return;
         }
+        eatingPotion = isBeneficialPotion(food);
+        eatingResumeFight = resumeFight;
         eatingItem = food.copy();
         eatingSwap = HandSwap.install(companion, slot, EquipmentSlot.MAINHAND, food);
         eatingHold = companion.taskExecution().acquireSelfCareHold();
@@ -449,37 +530,57 @@ public final class CombatController implements EatingController {
         companion.startUsingItem(InteractionHand.MAIN_HAND);
         if (!companion.isUsingItem()) {
             returnFood();
+            eatingPotion = false;
+            eatingResumeFight = false;
             state = State.IDLE;
             decision = CombatDecision.none();
         }
     }
 
-    private void tickEating() {
+    private void tickEating(ServerLevel level) {
         eatTicks++;
+        LivingEntity enemy = eatingResumeFight ? target : null;
+        if (enemy != null && enemy.isAlive() && !enemy.isRemoved()) {
+            kiteWhileConsuming(level, enemy);
+        }
         LivingEntity attacker = companion.getLastHurtByMob();
-        boolean hitRecently = attacker != null
-                && companion.tickCount - companion.getLastHurtByMobTimestamp() <= 1
-                && companion.distanceTo(attacker) <= 3.0;
+        boolean hitRecently = attacker != null && companion.tickCount - companion.getLastHurtByMobTimestamp() <= 1;
         if (hitRecently || !companion.isUsingItem()) {
-            // Only a stack that really lost one item was eaten: an emptied hand is no evidence (a task could not run
-            // here while the self-care hold is held, but a vanished food stack must never credit nutrition).
             ItemStack current = companion.getMainHandItem();
-            int remaining = current.isEmpty() ? 0 : current.getCount();
-            boolean consumed = eatingItem.getCount() - remaining == 1;
-            if (consumed) {
-                FoodProperties food = eatingItem.get(DataComponents.FOOD);
-                if (food != null) {
-                    companion.hunger().eat(food.nutrition(), food.saturation());
+            boolean consumed;
+            if (eatingPotion) {
+                // Vanilla finishUsingItem already applied the potion effects and replaced the stack.
+                consumed = !ItemStack.isSameItemSameComponents(eatingItem, current);
+            } else {
+                // Only a stack that really lost one item was eaten: an emptied hand is no evidence (a task could not
+                // run here while the self-care hold is held, but a vanished food stack must never credit nutrition).
+                int remaining = current.isEmpty() ? 0 : current.getCount();
+                consumed = eatingItem.getCount() - remaining == 1;
+                if (consumed) {
+                    FoodProperties food = eatingItem.get(DataComponents.FOOD);
+                    if (food != null) {
+                        companion.hunger().eat(food.nutrition(), food.saturation());
+                    }
                 }
             }
-            returnFood();
-            state = State.IDLE;
-            decision = CombatDecision.none();
+            resumeOrIdle();
             return;
         }
         if (eatTicks > 200) {
             companion.stopUsingItem();
-            returnFood();
+            resumeOrIdle();
+        }
+    }
+
+    private void resumeOrIdle() {
+        boolean resume = eatingResumeFight && target != null && target.isAlive() && !target.isRemoved();
+        returnFood();
+        eatingPotion = false;
+        eatingResumeFight = false;
+        if (resume) {
+            state = State.FIGHTING;
+            decision = new CombatDecision(CombatDecision.Action.ATTACK, reasonFor(targetKind));
+        } else {
             state = State.IDLE;
             decision = CombatDecision.none();
         }
@@ -493,6 +594,8 @@ public final class CombatController implements EatingController {
             companion.stopUsingItem();
         }
         returnFood();
+        eatingPotion = false;
+        eatingResumeFight = false;
         state = State.IDLE;
         decision = CombatDecision.none();
     }
@@ -511,6 +614,40 @@ public final class CombatController implements EatingController {
         eatTicks = 0;
     }
 
+    private void kiteWhileConsuming(ServerLevel level, LivingEntity enemy) {
+        if (kiteMoveTicks > 0) {
+            kiteMoveTicks--;
+            return;
+        }
+        double distance = companion.distanceTo(enemy);
+        boolean safeAway = canStepAway(level, enemy.position().x, enemy.position().z);
+        KitePolicy.Output kite =
+                KitePolicy.decide(new KitePolicy.Input(distance, HEAL_KITE_DISTANCE, false, true, safeAway, !safeAway));
+        if (kite.moveAway() && stepAwayFrom(level, enemy.position().x, enemy.position().z, 1.2)) {
+            kiteMoveTicks = 3;
+        }
+    }
+
+    private boolean canStepAway(ServerLevel level, double fromX, double fromZ) {
+        return safeStep(level, awayPoint(companion.position(), fromX, fromZ, 1.2));
+    }
+
+    private static Vec3 awayPoint(Vec3 from, double otherX, double otherZ, double distance) {
+        double dx = from.x - otherX;
+        double dz = from.z - otherZ;
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 1.0E-6) {
+            dx = 1.0;
+            dz = 0.0;
+            length = 1.0;
+        }
+        return new Vec3(from.x + dx / length * distance, from.y, from.z + dz / length * distance);
+    }
+
+    private boolean stepAwayFrom(ServerLevel level, double fromX, double fromZ, double distance) {
+        return stepToSafe(level, awayPoint(companion.position(), fromX, fromZ, distance));
+    }
+
     private void tickArmor() {
         if (--armorCheckTicks > 0) {
             return;
@@ -524,13 +661,99 @@ public final class CombatController implements EatingController {
     }
 
     private Creeper swellingCreeper(ServerLevel level) {
+        int now = companion.tickCount;
+        if (now - lastCreeperScanTick < 5
+                && cachedSwellingCreeper != null
+                && cachedSwellingCreeper.isAlive()
+                && !cachedSwellingCreeper.isRemoved()
+                && cachedSwellingCreeper.getSwellDir() > 0) {
+            return cachedSwellingCreeper;
+        }
+        lastCreeperScanTick = now;
+        cachedSwellingCreeper = null;
         for (Creeper creeper : level.getEntitiesOfClass(
                 Creeper.class, new AABB(companion.position(), companion.position()).inflate(CREEPER_FLEE_RADIUS))) {
             if (creeper.isAlive() && !creeper.isRemoved() && creeper.getSwellDir() > 0) {
+                cachedSwellingCreeper = creeper;
                 return creeper;
             }
         }
         return null;
+    }
+
+    /**
+     * Handles a swelling creeper according to {@link CreeperPolicy}: shoot from range, run, raise the
+     * shield in front, or finish it in melee when no other option exists.
+     */
+    private boolean tickCreeper(ServerLevel level, Creeper creeper, int now) {
+        if (state == State.EATING) {
+            interruptEating();
+        }
+        double distance = companion.distanceTo(creeper);
+        boolean bowReady = Equipment.hasBowAndArrows(companion) && allyInLaneSafe(creeper);
+        boolean safeAway = canStepAway(level, creeper.getX(), creeper.getZ());
+        boolean facing = companion.hasLineOfSight(creeper) && facingPoint(creeper.getX(), creeper.getZ());
+        CreeperPolicy.Action action = CreeperPolicy.decide(
+                new CreeperPolicy.Input(true, distance, bowReady, safeAway, shieldAvailable(), facing));
+        switch (action) {
+            case KITE_SHOOT -> {
+                if (state == State.FIGHTING && target != creeper) {
+                    abandonFight();
+                }
+                if (state != State.FIGHTING) {
+                    beginFight(level, new Selection(creeper, Kind.SELF), false);
+                }
+                decision = new CombatDecision(CombatDecision.Action.FIRE_BOW, reasonFor(targetKind));
+                tickRanged(level, creeper);
+                return true;
+            }
+            case RETREAT -> {
+                if (state != State.RETREATING || !retreatFromCreeper) {
+                    beginRetreat(level, List.of(creeper), true);
+                }
+                tickRetreat(level, now, List.of(creeper));
+                return true;
+            }
+            case SHIELD -> {
+                if (state == State.FIGHTING && target != creeper) {
+                    abandonFight();
+                }
+                if (state != State.FIGHTING) {
+                    beginFight(level, new Selection(creeper, Kind.SELF), false);
+                }
+                companion.getNavigation().stop();
+                companion.facing().lookAt(creeper, 2);
+                raiseShield();
+                decision = new CombatDecision(CombatDecision.Action.SHIELD, CombatDecision.Reason.IMMINENT_DANGER);
+                return true;
+            }
+            case MELEE -> {
+                if (state == State.IDLE) {
+                    beginFight(level, new Selection(creeper, Kind.SELF), false);
+                }
+                if (state == State.FIGHTING && target == creeper) {
+                    tickFight(level, now);
+                    return true;
+                }
+                return false;
+            }
+            case NONE -> {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** True when the companion's horizontal look vector points at the given position. */
+    private boolean facingPoint(double x, double z) {
+        Vec3 look = companion.getLookAngle();
+        double dx = x - companion.getX();
+        double dz = z - companion.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 1.0E-6) {
+            return true;
+        }
+        return (look.x * dx + look.z * dz) / length >= 0.25;
     }
 
     /** Rule 1: what attacked the companion or the owner, or is targeting either of them nearby. */
@@ -598,16 +821,38 @@ public final class CombatController implements EatingController {
         return List.copyOf(found);
     }
 
-    /** Rule 1 plus any hostile mob within reach; used by the low-health retreat. */
+    /**
+     * Rule 1 plus any hostile mob within reach; used by the low-health retreat and spacing checks. The scan is
+     * cached for a few ticks and invalidated immediately when a new attacker hits the companion, so the idle
+     * and combat loops do not run an entity plus teammate scan every server tick.
+     */
     private List<LivingEntity> threatsNear(ServerLevel level) {
-        List<LivingEntity> threats = new ArrayList<>(ruleOneThreats(level));
-        for (LivingEntity hostile :
-                Threats.dangersNear(level, companion.position(), RETREAT_THREAT_RADIUS, companion)) {
-            if (!threats.contains(hostile)) {
-                threats.add(hostile);
+        int now = companion.tickCount;
+        int hurtStamp = companion.getLastHurtByMobTimestamp();
+        if (lastThreatScanTick == Integer.MIN_VALUE
+                || now - lastThreatScanTick >= THREAT_CACHE_TICKS
+                || hurtStamp != lastThreatHurtTick) {
+            lastThreatScanTick = now;
+            lastThreatHurtTick = hurtStamp;
+            List<LivingEntity> threats = new ArrayList<>(ruleOneThreats(level));
+            for (LivingEntity hostile :
+                    Threats.dangersNear(level, companion.position(), RETREAT_THREAT_RADIUS, companion)) {
+                if (!threats.contains(hostile)) {
+                    threats.add(hostile);
+                }
+            }
+            cachedThreats = List.copyOf(threats);
+        }
+        if (cachedThreats.isEmpty()) {
+            return List.of();
+        }
+        List<LivingEntity> alive = new ArrayList<>(cachedThreats.size());
+        for (LivingEntity threat : cachedThreats) {
+            if (threat != null && threat.isAlive() && !threat.isRemoved() && threat.level() == level) {
+                alive.add(threat);
             }
         }
-        return threats;
+        return alive;
     }
 
     private void beginRetreat(ServerLevel level, List<LivingEntity> threats, boolean fromCreeper) {
@@ -761,15 +1006,25 @@ public final class CombatController implements EatingController {
             return null;
         }
         List<ThreatTable.Candidate> facts = new ArrayList<>(scored.size());
+        List<Double> bonuses = new ArrayList<>(scored.size());
         for (Scored candidate : scored) {
             facts.add(candidate.facts());
+            bonuses.add(priorityBonus(candidate.entity()));
         }
-        int best = ThreatTable.best(facts, settings.pursuitLimitBlocks());
+        int best = ThreatTable.best(facts, settings.pursuitLimitBlocks(), bonuses);
         if (best < 0) {
             return null;
         }
         Scored chosen = scored.get(best);
         return new Selection(chosen.entity(), chosen.kind());
+    }
+
+    /** Explosive, ranged and healing mobs outrank routine melee threats when selecting a target. */
+    private static double priorityBonus(LivingEntity entity) {
+        boolean explosive = entity instanceof Creeper;
+        boolean ranged = entity instanceof RangedAttackMob;
+        boolean healer = entity instanceof Witch;
+        return GroupPressure.priorityBonus(explosive, ranged, healer);
     }
 
     /** One believable threat and the facts the ranking needs. */
@@ -869,7 +1124,7 @@ public final class CombatController implements EatingController {
         companion.getNavigation().stop();
         if (usingBow || companion.getMainHandItem().is(Items.BOW)) {
             cancelBow();
-            swapToMelee();
+            swapToMelee(selection.entity());
         }
         decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, reasonFor(targetKind));
     }
@@ -956,16 +1211,16 @@ public final class CombatController implements EatingController {
         lastHurtTick = companion.getLastHurtByMobTimestamp();
         decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, reasonFor(selection.kind()));
         companion.stopUsingItem();
-        equipWeapon();
+        equipWeapon(selection.entity());
         if (!ordered) {
             acquireExecutionHold();
             companion.taskExecution().notice(startNotice(selection));
         }
     }
 
-    private void equipWeapon() {
+    private void equipWeapon(LivingEntity enemy) {
         weaponSwap = null;
-        int slot = Equipment.bestMeleeWeaponSlot(companion);
+        int slot = Equipment.bestMeleeWeaponSlot(companion, Equipment.targetTraits(enemy));
         if (slot < 0) {
             return;
         }
@@ -1039,6 +1294,9 @@ public final class CombatController implements EatingController {
     }
 
     private void tickFight(ServerLevel level, int now) {
+        if (strafeMoveTicks > 0) {
+            strafeMoveTicks--;
+        }
         LivingEntity enemy = target;
         if (enemy == null || enemy.isRemoved() || !enemy.isAlive()) {
             endFight(level, enemy);
@@ -1100,14 +1358,21 @@ public final class CombatController implements EatingController {
         double distance = companion.distanceTo(enemy);
         double reach = meleeReach(enemy);
         boolean inReach = companion.isWithinMeleeAttackRange(enemy) || distance * distance <= 3.0625;
+        CombatSettings settings = companion.combatSettings();
+        if (settings.retreatPreference() == RetreatPreference.CONSERVATIVE
+                && companion.getHealth() <= companion.getMaxHealth() * CombatPolicy.CONSERVATIVE_RETREAT_HEALTH) {
+            beginRetreat(level, List.of(enemy), false);
+            return;
+        }
 
         // Physical danger is independent of protective eligibility: every preset may block, dodge or deflect.
         // A shooter's draw raises the shield before the arrow exists; an arrow in flight always wins over a swing.
         ProjectileThreat.Facts incoming = incomingProjectile(level);
         LivingEntity windup = rangedWindup(level);
         boolean frontal = incoming != null ? incoming.frontal() : windup != null;
-        ShieldPolicy.Need shield = ShieldPolicy.decide(
-                shieldAvailable(), shieldRaised, incoming != null, windup != null, frontal, inReach);
+        boolean hasShield = shieldAvailable();
+        ShieldPolicy.Need shield =
+                ShieldPolicy.decide(hasShield, shieldRaised, incoming != null, windup != null, frontal, inReach);
         if (shield != ShieldPolicy.Need.LOWER) {
             if (usingBow) {
                 // The shield and the bow share the use slot; a draw must yield to the block.
@@ -1128,10 +1393,66 @@ public final class CombatController implements EatingController {
             return;
         }
 
+        if (tryCombatHeal(level, enemy, distance, reach)) {
+            return;
+        }
+
+        // The shared arbiter decides the top-level action from the real situation; healing and spacing refine it.
+        boolean bowAvailable = Equipment.hasBowAndArrows(companion);
+        boolean bowHeld = companion.getMainHandItem().is(Items.BOW);
+        boolean laneClear = allyInLaneSafe(enemy);
+        boolean bowWanted = bowAvailable && laneClear && shouldUseBow(enemy, bowHeld, bowAvailable, laneClear);
+        boolean dodgeSafe = incoming != null && canDodge(level, incoming);
+        CombatDecision planned = CombatPolicy.decide(
+                new CombatSnapshot(
+                        new CombatSnapshot.Self(
+                                companion.getHealth() / Math.max(1.0F, companion.getMaxHealth()),
+                                companion.getHealth() <= companion.getMaxHealth() * LOW_HEALTH_FRACTION
+                                        && !threatsNear(level).isEmpty(),
+                                cachedHasFood || cachedHasGolden || cachedHasHealingPotion,
+                                canStepAway(level, enemy.getX(), enemy.getZ()),
+                                hasShield,
+                                shieldRaised,
+                                frontal,
+                                incoming != null || (enemy instanceof Creeper c && c.getSwellDir() > 0),
+                                dodgeSafe,
+                                false,
+                                bowWanted,
+                                laneClear,
+                                false,
+                                false,
+                                false,
+                                false,
+                                potionBudget,
+                                windup != null),
+                        new CombatSnapshot.Target(
+                                true,
+                                companion.hasLineOfSight(enemy),
+                                validAttacker(enemy),
+                                targetKind == Kind.SELF,
+                                targetKind == Kind.OWNER || targetKind == Kind.TEAM,
+                                enemy instanceof net.minecraft.world.entity.monster.Enemy,
+                                distance,
+                                enemy.position().distanceTo(anchor),
+                                isFlying(enemy),
+                                distance < lastDistance),
+                        new CombatSnapshot.Options(inReach, 0.0, band == WeaponPolicy.Band.IN_REACH)),
+                settings);
+        if (planned.action() == CombatDecision.Action.DISENGAGE) {
+            decision = planned;
+            endFight(level, enemy);
+            return;
+        }
+        if (planned.action() == CombatDecision.Action.RETREAT
+                && planned.reason() != CombatDecision.Reason.AVOID_COMBAT) {
+            beginRetreat(level, List.of(enemy), false);
+            return;
+        }
+
         if (--weaponCheckTicks <= 0) {
             weaponCheckTicks = WEAPON_CHECK_TICKS;
             if (!usingBow) {
-                refillWeapon();
+                refillWeapon(enemy);
             }
         }
 
@@ -1139,8 +1460,7 @@ public final class CombatController implements EatingController {
             return;
         }
 
-        boolean bowHeld = companion.getMainHandItem().is(Items.BOW);
-        boolean ranged = shouldUseBow(enemy, bowHeld);
+        boolean ranged = shouldUseBow(enemy, bowHeld, bowAvailable, laneClear);
         if (ranged && companion.hasLineOfSight(enemy)) {
             decision = new CombatDecision(CombatDecision.Action.FIRE_BOW, reasonFor(targetKind));
             tickRanged(level, enemy);
@@ -1150,7 +1470,7 @@ public final class CombatController implements EatingController {
             cancelBow();
         }
         if (!ranged && bowHeld) {
-            swapToMelee();
+            swapToMelee(enemy);
         }
 
         if (distance + 0.05 < lastDistance) {
@@ -1159,7 +1479,7 @@ public final class CombatController implements EatingController {
         } else {
             unreachableTicks++;
         }
-        if (unreachableTicks > OUT_OF_SIGHT_TICKS && !Equipment.hasBowAndArrows(companion)) {
+        if (unreachableTicks > OUT_OF_SIGHT_TICKS && !bowAvailable) {
             endFight(level, enemy);
             return;
         }
@@ -1184,16 +1504,20 @@ public final class CombatController implements EatingController {
                 attackCooldown = attackInterval();
                 crowdStep(level, enemy);
             } else {
-                decision = new CombatDecision(CombatDecision.Action.ATTACK, reasonFor(targetKind));
-                // Cautious fighters raise the shield between swings.
-                if (companion.combatSettings().style() == dev.friendai.features.combat.FightingStyle.CAUTIOUS
-                        && shieldAvailable()) {
+                boolean moved = spacingMove(level, enemy, distance, reach);
+                boolean cautiousShield =
+                        settings.style() == dev.friendai.features.combat.FightingStyle.CAUTIOUS && hasShield;
+                if (cautiousShield) {
                     raiseShield();
                     decision = new CombatDecision(CombatDecision.Action.SHIELD, CombatDecision.Reason.POSITION);
+                } else if (moved) {
+                    decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, CombatDecision.Reason.POSITION);
+                } else {
+                    decision = new CombatDecision(CombatDecision.Action.ATTACK, reasonFor(targetKind));
                 }
             }
-        } else if (companion.combatSettings().style() == dev.friendai.features.combat.FightingStyle.RANGED
-                && Equipment.hasBowAndArrows(companion)
+        } else if (settings.style() == dev.friendai.features.combat.FightingStyle.RANGED
+                && bowAvailable
                 && distance < 5.0
                 && backOff(level, enemy)) {
             decision = new CombatDecision(CombatDecision.Action.KEEP_RANGE, CombatDecision.Reason.STYLE_RANGE);
@@ -1201,7 +1525,8 @@ public final class CombatController implements EatingController {
             // Pathfinding stops just outside the reach of a small mob; the move control closes the last step.
             decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, reasonFor(targetKind));
             companion.getNavigation().stop();
-            companion.getMoveControl().setWantedPosition(enemy.getX(), enemy.getY(), enemy.getZ(), 1.2);
+            Vec3 approach = approachPoint(level, enemy, distance, reach);
+            companion.getMoveControl().setWantedPosition(approach.x, approach.y, approach.z, 1.2);
         } else if (--repathTicks <= 0) {
             decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, reasonFor(targetKind));
             companion.getNavigation().moveTo(enemy, 1.0);
@@ -1211,14 +1536,229 @@ public final class CombatController implements EatingController {
         }
     }
 
+    private boolean tryCombatHeal(ServerLevel level, LivingEntity enemy, double distance, double reach) {
+        boolean threatClose = distance <= reach + 0.5;
+        if (!threatClose) {
+            for (LivingEntity threat : threatsNear(level)) {
+                if (threat != enemy && companion.distanceTo(threat) <= 3.0) {
+                    threatClose = true;
+                    break;
+                }
+            }
+        }
+        HealPolicy.Choice choice = HealPolicy.choose(new HealPolicy.Input(
+                companion.getHealth() / Math.max(1.0F, companion.getMaxHealth()),
+                companion.hunger().food(),
+                HungerModel.MAX_FOOD,
+                cachedHasFood,
+                cachedHasGolden,
+                cachedHasHealingPotion,
+                true,
+                distance,
+                threatClose));
+        if (choice == HealPolicy.Choice.NONE) {
+            return false;
+        }
+        int slot = consumableSlot(choice);
+        if (slot < 0) {
+            return false;
+        }
+        startEating(slot, true);
+        return state == State.EATING;
+    }
+
+    private int consumableSlot(HealPolicy.Choice choice) {
+        if (choice == HealPolicy.Choice.EAT_FOOD) {
+            return Food.choose(companion, false).orElse(-1);
+        }
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            ItemStack stack = companion.inventory().getItem(i);
+            if (choice == HealPolicy.Choice.EAT_GOLDEN_APPLE) {
+                if ((stack.is(Items.GOLDEN_APPLE) || stack.is(Items.ENCHANTED_GOLDEN_APPLE))
+                        && Food.isSafe(companion, stack, true)) {
+                    return i;
+                }
+            } else if (choice == HealPolicy.Choice.DRINK_HEALING_POTION && isBeneficialPotion(stack)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * One checked step during the swing cooldown: strafe around a single target, or back out of a group's reach
+     * so two mobs do not hit together. Returns true when a movement step was requested this tick.
+     */
+    private boolean spacingMove(ServerLevel level, LivingEntity enemy, double distance, double reach) {
+        List<LivingEntity> near = threatsNear(level);
+        int threatsInReach = 1;
+        LivingEntity other = null;
+        for (LivingEntity threat : near) {
+            if (threat == enemy || threat == companion) {
+                continue;
+            }
+            double threatDistance = companion.distanceTo(threat);
+            if (threatDistance <= reach + 1.0) {
+                threatsInReach++;
+                if (other == null || threatDistance < companion.distanceTo(other)) {
+                    other = threat;
+                }
+            }
+        }
+        Vec3 toward = enemy.position().subtract(companion.position());
+        double horizontal = Math.sqrt(toward.x * toward.x + toward.z * toward.z);
+        if (horizontal < 1.0E-6) {
+            toward = new Vec3(1.0, 0.0, 0.0);
+            horizontal = 1.0;
+        }
+        double ux = toward.x / horizontal;
+        double uz = toward.z / horizontal;
+        double sideX;
+        double sideZ;
+        if (other != null) {
+            GroupPressure.Step step = GroupPressure.sidestep(
+                    companion.getX(), companion.getZ(), enemy.getX(), enemy.getZ(), other.getX(), other.getZ());
+            sideX = step.dx();
+            sideZ = step.dz();
+        } else {
+            sideX = -uz * strafeSide;
+            sideZ = ux * strafeSide;
+        }
+        Vec3 sidePoint = companion.position().add(sideX * 0.9 + ux * 0.15, 0.0, sideZ * 0.9 + uz * 0.15);
+        boolean safeSide = safeStep(level, sidePoint);
+        if (!safeSide && other == null) {
+            strafeSide = -strafeSide;
+            sideX = -sideX;
+            sideZ = -sideZ;
+            sidePoint = companion.position().add(sideX * 0.9 + ux * 0.15, 0.0, sideZ * 0.9 + uz * 0.15);
+            safeSide = safeStep(level, sidePoint);
+        }
+        Vec3 backDirection;
+        if (other != null) {
+            double[] positions = new double[Math.min(8, near.size()) * 2];
+            int count = 0;
+            for (LivingEntity threat : near) {
+                if (count >= positions.length) {
+                    break;
+                }
+                positions[count++] = threat.getX();
+                positions[count++] = threat.getZ();
+            }
+            GroupPressure.Step away = positions.length >= 2
+                    ? GroupPressure.awayFromAll(companion.getX(), companion.getZ(), positions)
+                    : new GroupPressure.Step(-ux, -uz);
+            backDirection = new Vec3(away.dx(), 0.0, away.dz());
+        } else {
+            backDirection = new Vec3(-ux, 0.0, -uz);
+        }
+        Vec3 backPoint = companion.position().add(backDirection.scale(1.1));
+        boolean safeAway = backDirection.horizontalDistanceSqr() > 1.0E-6 && safeStep(level, backPoint);
+        SpacingPolicy.Output spacing = SpacingPolicy.decide(
+                new SpacingPolicy.Input(distance, reach, false, threatsInReach, safeAway, safeSide));
+        if (strafeMoveTicks > 0) {
+            return true;
+        }
+        switch (spacing.mode()) {
+            case STRAFE -> {
+                if (safeSide) {
+                    companion.getNavigation().stop();
+                    stepToSafe(level, sidePoint);
+                    strafeMoveTicks = 3;
+                    return true;
+                }
+            }
+            case BACK_OFF -> {
+                if (safeAway) {
+                    companion.getNavigation().stop();
+                    stepToSafe(level, backPoint);
+                    strafeMoveTicks = 3;
+                    return true;
+                }
+            }
+            case APPROACH -> {
+                Vec3 approach = approachPoint(level, enemy, distance, reach);
+                companion.getNavigation().stop();
+                companion.getMoveControl().setWantedPosition(approach.x, approach.y, approach.z, 1.2);
+                strafeMoveTicks = 3;
+                return true;
+            }
+            case STRIKE, HOLD -> {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** An approach point offset sideways when outnumbered or cautious so mobs do not all arrive at once. */
+    private Vec3 approachPoint(ServerLevel level, LivingEntity enemy, double distance, double reach) {
+        List<LivingEntity> near = threatsNear(level);
+        LivingEntity other = null;
+        for (LivingEntity threat : near) {
+            if (threat != enemy && threat != companion && companion.distanceTo(threat) <= reach + 4.0) {
+                if (other == null || companion.distanceTo(threat) < companion.distanceTo(other)) {
+                    other = threat;
+                }
+            }
+        }
+        boolean spread = other != null
+                || companion.combatSettings().style() == dev.friendai.features.combat.FightingStyle.CAUTIOUS;
+        if (!spread) {
+            return enemy.position();
+        }
+        Vec3 toward = enemy.position().subtract(companion.position());
+        double horizontal = Math.sqrt(toward.x * toward.x + toward.z * toward.z);
+        if (horizontal < 1.0E-6) {
+            return enemy.position();
+        }
+        double ux = toward.x / horizontal;
+        double uz = toward.z / horizontal;
+        double sx;
+        double sz;
+        if (other != null) {
+            GroupPressure.Step step = GroupPressure.sidestep(
+                    companion.getX(), companion.getZ(), enemy.getX(), enemy.getZ(), other.getX(), other.getZ());
+            sx = step.dx();
+            sz = step.dz();
+        } else {
+            sx = -uz * strafeSide;
+            sz = ux * strafeSide;
+        }
+        return new Vec3(enemy.getX() + sx * 0.8, enemy.getY(), enemy.getZ() + sz * 0.8);
+    }
+
+    private boolean canDodge(ServerLevel level, ProjectileThreat.Facts projectile) {
+        double vx = projectile.velocityX();
+        double vz = projectile.velocityZ();
+        double length = Math.sqrt(vx * vx + vz * vz);
+        if (length < 1.0E-6) {
+            return false;
+        }
+        double nx = -vz / length;
+        double nz = vx / length;
+        Vec3 left = companion.position().add(nx * DODGE_STEP, 0.0, nz * DODGE_STEP);
+        Vec3 right = companion.position().add(-nx * DODGE_STEP, 0.0, -nz * DODGE_STEP);
+        return safeStep(level, left) || safeStep(level, right);
+    }
+
     private void tickRanged(ServerLevel level, LivingEntity enemy) {
         lowerShield();
         companion.getNavigation().stop();
         companion.facing().lookAt(enemy, 2);
+        double distance = companion.distanceTo(enemy);
+        boolean safeAway = canStepAway(level, enemy.getX(), enemy.getZ());
+        KitePolicy.Output kite = KitePolicy.decide(
+                new KitePolicy.Input(distance, WeaponPolicy.BOW_DISTANCE, true, false, safeAway, !safeAway));
+        if (--kiteMoveTicks <= 0) {
+            if (kite.moveAway() && stepAwayFrom(level, enemy.getX(), enemy.getZ(), 1.0)) {
+                kiteMoveTicks = 3;
+            } else {
+                kiteMoveTicks = 0;
+            }
+        }
         if (usingBow && !companion.getMainHandItem().is(Items.BOW)) {
             // The bow broke mid-draw: stop using the stale stack and fall back to melee.
             cancelBow();
-            swapToMelee();
+            swapToMelee(enemy);
             decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, CombatDecision.Reason.NO_AMMUNITION);
             return;
         }
@@ -1273,8 +1813,8 @@ public final class CombatController implements EatingController {
         return reach;
     }
 
-    private void refillWeapon() {
-        int slot = Equipment.bestMeleeWeaponSlot(companion);
+    private void refillWeapon(LivingEntity enemy) {
+        int slot = Equipment.bestMeleeWeaponSlot(companion, Equipment.targetTraits(enemy));
         if (slot >= 0) {
             Equipment.hold(companion, slot);
         }
@@ -1394,9 +1934,13 @@ public final class CombatController implements EatingController {
         return best;
     }
 
-    private boolean shouldUseBow(LivingEntity enemy, boolean bowHeld) {
-        if (!Equipment.hasBowAndArrows(companion) || !allyInLaneSafe(enemy)) {
+    private boolean shouldUseBow(LivingEntity enemy, boolean bowHeld, boolean bowAvailable, boolean laneClear) {
+        if (!bowAvailable || !laneClear) {
             return false;
+        }
+        if (enemy instanceof Creeper && companion.distanceTo(enemy) > 3.0) {
+            // A creeper is answered at range with a bow instead of walking into its blast.
+            return true;
         }
         return WeaponPolicy.bowWanted(
                 companion.combatSettings().style(),
@@ -1586,24 +2130,27 @@ public final class CombatController implements EatingController {
     }
 
     private CombatSnapshot snapshotFor(ServerLevel level, LivingEntity enemy, boolean windup) {
+        boolean lowHealthThreats = companion.getHealth() <= companion.getMaxHealth() * LOW_HEALTH_FRACTION
+                && !threatsNear(level).isEmpty();
+        boolean canEat = cachedHasFood || cachedHasGolden || cachedHasHealingPotion;
         return new CombatSnapshot(
                 new CombatSnapshot.Self(
                         companion.getHealth() / Math.max(1.0F, companion.getMaxHealth()),
-                        false,
-                        false,
-                        false,
+                        lowHealthThreats,
+                        canEat,
+                        canStepAway(level, enemy.getX(), enemy.getZ()),
                         shieldAvailable(),
                         shieldRaised,
-                        false,
+                        windup,
                         false,
                         false,
                         false,
                         Equipment.hasBowAndArrows(companion),
+                        !allyInLane(level, enemy),
                         false,
-                        false,
+                        potionBudget > 0,
                         true,
-                        true,
-                        true,
+                        potionCooldown <= 0,
                         potionBudget,
                         windup),
                 new CombatSnapshot.Target(
@@ -1616,8 +2163,9 @@ public final class CombatController implements EatingController {
                         companion.distanceTo(enemy),
                         enemy.position().distanceTo(anchor),
                         isFlying(enemy),
-                        false),
-                new CombatSnapshot.Options(companion.isWithinMeleeAttackRange(enemy), 0.0, true));
+                        companion.distanceTo(enemy) < lastDistance),
+                new CombatSnapshot.Options(
+                        companion.isWithinMeleeAttackRange(enemy), 0.0, band == WeaponPolicy.Band.IN_REACH));
     }
 
     private void throwPotion(ServerLevel level, LivingEntity enemy, int slot, ItemStack stack) {
@@ -1659,8 +2207,8 @@ public final class CombatController implements EatingController {
         return false;
     }
 
-    private void swapToMelee() {
-        int slot = Equipment.bestMeleeWeaponSlot(companion);
+    private void swapToMelee(LivingEntity enemy) {
+        int slot = Equipment.bestMeleeWeaponSlot(companion, Equipment.targetTraits(enemy));
         if (slot < 0) {
             return;
         }

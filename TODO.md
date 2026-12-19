@@ -302,7 +302,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A scripted scenario matrix (queued plan, impossible plan/blocker, goal nudge, step limit, provider failure, free-time start/refusal/shift report, routine done/failed, team start/assignment request/reply, social opener/danger) shows every companion-spoken line is model-authored from passed facts or the companion stays silent with diagnostics in menu/log; no `UserMessage.of(...)`/fixed English template reaches the companion speech path for conversational lines; TTS receives the live lines through the normal speech view; quiet/audience/guard invariants and prompt goldens pass; provider calls per event remain bounded and no line repeats on unchanged facts.
 
-- [ ] **488. Make companion combat fight like a skilled player: spacing, strafing, kiting, shields, healing, weapons and group tactics.**
+- [x] **488. Make companion combat fight like a skilled player: spacing, strafing, kiting, shields, healing, weapons and group tactics.**
 
   **Problem and observable result.** The companion lets mobs walk right up to it, stands still trading hits, and ignores most tools a real player uses (spacing, strafing, kiting, shield timing, mid-fight healing, bow/crossbow kiting, weapon choice by target, crits/sprint knockback). After this change a companion fighting a zombie, skeleton, creeper or small group keeps useful distance, moves between swings, blocks when it matters, heals when hurt, picks the right weapon and uses ranged/healing items as a player would — and takes measurably less damage in the same fight.
 

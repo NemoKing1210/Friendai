@@ -114,6 +114,38 @@ class WeaponPolicyTest {
     }
 
     @Test
+    void smiteBeatsSharpnessAgainstTheUndead() {
+        WeaponPolicy.MeleeFacts smite = new WeaponPolicy.MeleeFacts(9.6, 0.9, 5.0, 0.0, 0.0, 1.6, false, true);
+        WeaponPolicy.MeleeFacts sharpness = new WeaponPolicy.MeleeFacts(9.6, 0.9, 0.0, 5.0, 0.0, 1.6, false, true);
+        WeaponPolicy.TargetTraits undead = new WeaponPolicy.TargetTraits(true, false, false, false);
+        WeaponPolicy.TargetTraits plain = WeaponPolicy.TargetTraits.none();
+        assertTrue(
+                WeaponPolicy.meleeScore(smite, undead) > WeaponPolicy.meleeScore(sharpness, undead),
+                "Smite should beat Sharpness on undead");
+        assertTrue(
+                WeaponPolicy.meleeScore(sharpness, plain) > WeaponPolicy.meleeScore(smite, plain),
+                "against a living target only the Sharpness bonus remains");
+    }
+
+    @Test
+    void axeOutranksASimilarSwordAgainstAShieldedTarget() {
+        WeaponPolicy.MeleeFacts axe = new WeaponPolicy.MeleeFacts(8.5, 0.9, 0.0, 0.0, 0.0, 0.9, true, false);
+        WeaponPolicy.MeleeFacts sword = new WeaponPolicy.MeleeFacts(8.8, 0.9, 0.0, 0.0, 0.0, 1.6, false, true);
+        WeaponPolicy.TargetTraits shielded = new WeaponPolicy.TargetTraits(false, true, false, false);
+        assertTrue(WeaponPolicy.meleeScore(axe, shielded) > WeaponPolicy.meleeScore(sword, shielded));
+        assertTrue(WeaponPolicy.meleeScore(sword, WeaponPolicy.TargetTraits.none())
+                > WeaponPolicy.meleeScore(axe, WeaponPolicy.TargetTraits.none()));
+    }
+
+    @Test
+    void durabilityMarginBreaksNearTies() {
+        WeaponPolicy.MeleeFacts healthy = new WeaponPolicy.MeleeFacts(10.0, 1.0, 0.0, 0.0, 0.0, 1.6, false, true);
+        WeaponPolicy.MeleeFacts nearlyBroken = new WeaponPolicy.MeleeFacts(10.0, 0.02, 0.0, 0.0, 0.0, 1.6, false, true);
+        assertTrue(WeaponPolicy.meleeScore(healthy, WeaponPolicy.TargetTraits.none())
+                > WeaponPolicy.meleeScore(nearlyBroken, WeaponPolicy.TargetTraits.none()));
+    }
+
+    @Test
     void aNearlyBrokenWeaponIsStillUsed() {
         // The game lets a player swing a weapon down to its last durability; the policy no longer discards it early.
         WeaponPolicy.Score score = WeaponPolicy.score(

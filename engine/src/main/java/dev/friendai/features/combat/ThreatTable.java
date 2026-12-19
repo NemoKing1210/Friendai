@@ -51,12 +51,30 @@ public final class ThreatTable {
         return score;
     }
 
+    public static double score(Candidate candidate, int pursuitLimit, double priorityBonus) {
+        double score = score(candidate, pursuitLimit) + priorityBonus;
+        if (candidate.anchorDistance() > pursuitLimit && priorityBonus > 0.0) {
+            // A bonus cannot make an out-of-pursuit target eligible: keep the bound decisive.
+            score -= priorityBonus;
+        }
+        return score;
+    }
+
     /** Index of the best candidate, or -1 when there is none. Ties keep the earlier candidate. */
     public static int best(List<Candidate> candidates, int pursuitLimit) {
+        return best(candidates, pursuitLimit, List.of());
+    }
+
+    /**
+     * Best candidate with a per-candidate priority bonus (explosive, ranged, healer). Bonuses reorder eligible
+     * threats only; a candidate beyond the pursuit bound stays effectively ineligible.
+     */
+    public static int best(List<Candidate> candidates, int pursuitLimit, List<Double> bonuses) {
         int best = -1;
         double bestScore = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < candidates.size(); i++) {
-            double score = score(candidates.get(i), pursuitLimit);
+            double bonus = bonuses != null && i < bonuses.size() ? bonuses.get(i) : 0.0;
+            double score = score(candidates.get(i), pursuitLimit, bonus);
             if (score > bestScore) {
                 bestScore = score;
                 best = i;

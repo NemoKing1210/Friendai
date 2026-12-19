@@ -421,10 +421,13 @@ then unknown capacity, and never a counted-full container without one; deposit o
 - `engine/.../features/combat/` — pure combat decisions: `ProtectionPolicy` (self only, bodyguard, guard, avoid
   combat), `FightingStyle`, `RetreatPreference`, immutable `CombatSettings` (persistence format and strict decode),
   `CombatSnapshot`/`CombatDecision`, deterministic `CombatPolicy` (priority, pursuit bound, target scoring, bounded
-  lead aim), `ShieldPolicy` (raise on a draw or an arrow, lower to swing), `ThreatTable` (group score and stable
-  selection), `ThreatClass`/`ThreatRules` (hostile, provoked-only, avoid, ignore; warden/dragon and piglin-group
-  rules), `GroupPressure` (sidestep away from a second threat), `WeaponPolicy` (tactical score, hysteresis band, bow
-  swap band), `ProjectileThreat` (bounded segment/box intersection; deflection scoped out),
+  lead aim), `ShieldPolicy` (raise on a draw, an arrow or a close creeper blast, lower to swing), `ThreatTable`
+  (group score, priority bonuses and stable selection), `ThreatClass`/`ThreatRules` (hostile, provoked-only, avoid,
+  ignore; warden/dragon and piglin-group rules), `GroupPressure` (sidestep away from a second threat, group centroid
+  and explosive/ranged/healer priority), `WeaponPolicy` (tactical score, target/enchantment-aware melee scoring,
+  hysteresis band, bow swap band), `SpacingPolicy` (melee strafe and back-off band), `KitePolicy` (backing away
+  while drawing or healing), `HealPolicy` (safe food/golden-apple/potion choice), `CreeperPolicy` (kite, retreat,
+  shield or melee), `ProjectileThreat` (bounded segment/box intersection; deflection scoped out),
   `PotionFacts`/`PotionDecision`/`PotionPolicy`.
   - Minecraft adapters: `features/combat/minecraft/CombatController` and `Threats`; task and tool contributors live in
     `features/combat/minecraft/`.
@@ -1057,7 +1060,7 @@ shutdown), and `PortalTrips` (the navigation adapter for feature tasks that trav
     for cleanup because the plug holds the fluid back —, `BlockMatcher`, `BlockSearch`, `MiningToolView`,
     `MiningRefusal`, `ToolSelector`, `SupportSafety`, `Scaffold` and `ScaffoldCleanupTask`); `world/food/` (`Food` and
     `EatingController`, the one vanilla use loop, plus the `BodyUse` port the reflexes share); `world/equipment/`
-    (`Equipment`, combat loadout selection by DPS, durability and armor; `equipBestArmor(companion,
+    (`Equipment`, combat loadout selection by DPS, durability, armor and target enchantment/target-type weapon scoring; `equipBestArmor(companion,
     relevantEnchantmentIds)` keeps a worn piece carrying an enchantment the current stage deliberately chose, while
     the no-argument call keeps ordinary combat's own fixed list, so the kernel never names a feature); `world/biome/`
     (`BiomeLookup` — the canonical `namespace:path` biome id and the tag-backed facts behind `BiomeTraits`, shared by
@@ -1189,8 +1192,11 @@ accounting paths (v3 checkpoints for mobile moves). `features/farming/minecraft/
 `FarmingTools` contributor.
 - `features/animals/minecraft/` — `Animals`, animal and fishing tasks, and the `AnimalTools` contributor.
 - `features/combat/minecraft/` — `CombatController` (reflex combat ticked before the task runner; one action arbiter
-for movement, shields, bow, potions and retreat), `HandSwap` (a temporary equipment swap whose displaced stack waits
-in the inventory slot the incoming stack came from, so death, saving and the menu still own it),
+for movement, shields, bow, potions and retreat, with a short cached threat scan invalidated by a fresh hit, melee
+spacing/kiting, creeper rules, in-combat healing, conservative retreat and target-aware weapon selection through
+`Equipment.targetTraits`; mob melee critical hits and sprint knockback stay pinned to the PathfinderMob limitation),
+`HandSwap` (a temporary equipment swap whose displaced stack waits in the inventory slot the incoming stack came from,
+so death, saving and the menu still own it),
 `task/AttackPlayerTask`, `HuntTask`, `DefeatWitherTask`, `FightDragonTask` (live dragon-fight crystals, bow and melee
 attacks, a bounded `EndPresence` lease for the zero-player expedition, and the victory receipt after the exit portal
 opens), and the `CombatTools` contributor; the shared threat scan lives in `world/targeting/Threats` (`threatsNear`
@@ -1223,7 +1229,7 @@ and station-lease rails), `FireHands` (a water bucket poured and taken back thro
   - A `Take` step carries no container position: execution re-resolves the same owner observations through
     `ContainerTakeRun`, tries a bounded ranked list, continues across partial withdrawals, and forgets a container it
     cannot use so the next plan no longer counts that stock; an explicit target stays pinned.
-- `world/equipment/Equipment` — combat loadout selection (weapons by DPS and durability, armor); it lives in the
+- `world/equipment/Equipment` — combat loadout selection (weapons by DPS, durability, enchantment and target type, armor); it lives in the
 kernel because both combat and inventory manage equipment slots.
 - `features/cooking/minecraft/` — `FurnaceJobs`/`FurnaceJob` (the job is the pending-work record from admission until
   its result is collected; it carries its dimension, and the watcher skips another dimension or an unloaded chunk

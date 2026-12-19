@@ -9,6 +9,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.skeleton.Skeleton;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.item.ItemStack;
@@ -154,6 +155,28 @@ public class CombatDefenseTests {
             h.assertTrue(
                     !c.executionCoordinator().paused(),
                     "the task pause was not released: " + c.combatController().state());
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void creeperExplosionIsKitedSoTheCompanionSurvives(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 8, 2, 8);
+        c.inventory().addItem(new ItemStack(Items.BOW));
+        c.inventory().addItem(new ItemStack(Items.ARROW, 16));
+        Creeper creeper = h.spawn(EntityTypes.CREEPER, 4, 2, 8);
+        creeper.setNoAi(true);
+        double creeperX = creeper.getX();
+        double creeperZ = creeper.getZ();
+        creeper.setSwellDir(1);
+        c.combatController().fight(creeper);
+        h.runAfterDelay(45, () -> {
+            h.assertTrue(
+                    c.isAlive() && c.getHealth() > c.getMaxHealth() * 0.5F,
+                    "the companion was killed or badly hurt by the creeper: " + c.getHealth() + "/" + c.getMaxHealth());
+            double distance = Math.hypot(c.getX() - creeperX, c.getZ() - creeperZ);
+            h.assertTrue(distance > 5.0, "the companion did not kite the creeper, distance " + distance);
             h.succeed();
         });
     }
