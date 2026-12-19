@@ -36,6 +36,8 @@ final class AgentIdleTick {
 
     private final Supplier<List<CompanionSession>> sessions;
     private final BiConsumer<CompanionSession, BrainEvent> poster;
+    /** Bounded blocked team facts for an owner, or empty when no team plan left anything open. */
+    private final Function<UUID, List<String>> teamBlockers;
 
     private long lastAgentCheck;
 
@@ -48,7 +50,8 @@ final class AgentIdleTick {
             Function<CompanionEntity, Optional<CompanionSession>> entryFor,
             Function<CompanionEntity, CompanionSession> lookup,
             Supplier<List<CompanionSession>> sessions,
-            BiConsumer<CompanionSession, BrainEvent> poster) {
+            BiConsumer<CompanionSession, BrainEvent> poster,
+            Function<UUID, List<String>> teamBlockers) {
         this.server = server;
         this.config = config;
         this.routines = routines;
@@ -58,6 +61,7 @@ final class AgentIdleTick {
         this.lookup = lookup;
         this.sessions = sessions;
         this.poster = poster;
+        this.teamBlockers = teamBlockers == null ? owner -> List.of() : teamBlockers;
     }
 
     void tick() {
@@ -160,13 +164,16 @@ final class AgentIdleTick {
                 session.incrementNudgeStreak();
                 var guard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
                 guard.refresh();
+                var goal = primary.get();
                 poster.accept(
                         session,
                         new BrainEvent.GoalTick(
-                                primary.get().text(),
-                                board.unmet(primary.get().id(), guard).stream()
+                                goal.text(),
+                                board.unmet(goal.id(), guard).stream()
                                         .map(dev.friendai.agent.goal.Criterion::text)
-                                        .toList()));
+                                        .toList(),
+                                teamBlockers.apply(owner),
+                                dev.friendai.agent.tick.GoalTickPolicy.checksOwnerPossession(goal)));
             }
         }
     }

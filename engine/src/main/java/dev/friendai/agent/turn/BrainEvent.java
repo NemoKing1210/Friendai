@@ -300,10 +300,36 @@ public sealed interface BrainEvent {
         }
     }
 
-    /** The queue is idle but the goal is not finished: a nudge to continue or to say what blocks it. */
-    record GoalTick(String goal, java.util.List<String> unmet) implements BrainEvent {
+    /**
+     * The queue is idle but the goal is not finished: a nudge to continue or to say what blocks it. Blocked team
+     * facts name the teammate and item that still hold the goal open, and the possession flag asks the turn to see
+     * what the owner holds.
+     */
+    record GoalTick(String goal, java.util.List<String> unmet, java.util.List<String> blocked, boolean checkPossession)
+            implements BrainEvent {
+        static final int MAX_BLOCKERS = 4;
+        static final int MAX_BLOCKER_CHARS = 180;
+
+        public GoalTick(String goal, java.util.List<String> unmet) {
+            this(goal, unmet, java.util.List.of(), false);
+        }
+
+        public GoalTick(String goal, java.util.List<String> unmet, java.util.List<String> blocked) {
+            this(goal, unmet, blocked, false);
+        }
+
         public GoalTick {
             unmet = java.util.List.copyOf(unmet);
+            java.util.List<String> clean = new java.util.ArrayList<>();
+            if (blocked != null) {
+                for (String line : blocked) {
+                    String bounded = fact(line, MAX_BLOCKER_CHARS);
+                    if (!bounded.isBlank() && clean.size() < MAX_BLOCKERS) {
+                        clean.add(bounded);
+                    }
+                }
+            }
+            blocked = java.util.List.copyOf(clean);
         }
 
         @Override
@@ -311,7 +337,11 @@ public sealed interface BrainEvent {
             String state = unmet.isEmpty()
                     ? "nothing is confirmed missing, check whether it is done"
                     : "not yet done: " + String.join("; ", unmet);
-            return "[event] your goal \"" + goal + "\" is still open; " + state
+            String team = blocked.isEmpty()
+                    ? ""
+                    : "; team not done: " + String.join("; ", blocked) + " (use team_status to check the team)";
+            String held = checkPossession ? "; check your owner's inventory" : "";
+            return "[event] your goal \"" + goal + "\" is still open; " + state + team + held
                     + "; nothing is running for it now. Pick it up, or tell your owner in one plain sentence what you"
                     + " need from them. If you already told them, reply exactly [silent].";
         }

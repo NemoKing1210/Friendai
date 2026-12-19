@@ -1600,6 +1600,70 @@ class CompanionBrainTest {
         assertTrue(brain.activeTeammateQuestion().isEmpty());
     }
 
+    @Test
+    void aGoalTickReminderStartsWithTheTeamToolsAndChecksInOneCall() {
+        tools.available.clear();
+        tools.offers("team_status", "show_inventory", "get_inventory");
+        List<String> ends = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onTurnEnd(long turn, String outcome) {
+                ends.add(outcome);
+            }
+        });
+        gateway.enqueue(calls("", call("check", "team_status")));
+        gateway.enqueue(text("[silent]"));
+
+        brain.post(new BrainEvent.GoalTick(
+                "craft a stone axe",
+                List.of(),
+                List.of("Jadevale: 0/1 minecraft:stone_axe blocked — no stone axe"),
+                true));
+
+        List<String> first = toolNames(gateway.requests.getFirst());
+        assertTrue(first.contains("team_status"), "a goal reminder carries TEAM on its first request: " + first);
+        assertTrue(
+                first.contains("show_inventory"),
+                "a possesses criterion carries INVENTORY on its first request: " + first);
+        String prompt = gateway.requests.getFirst().messages().stream()
+                .map(Message::text)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertTrue(prompt.contains("Jadevale"), "the reminder names the blocking teammate: " + prompt);
+        assertTrue(prompt.contains("minecraft:stone_axe"), "the reminder names the blocked item: " + prompt);
+        assertEquals(List.of("team_status"), tools.executed, "one team check call, no request_tools chain");
+        assertEquals(2, gateway.requests.size(), "the check and the closing reply are two requests");
+        assertFalse(brain.isThinking(), "the reminder turn ends after the check");
+        assertFalse(ends.contains("step_limit"), "the reminder turn must not hit the step limit: " + ends);
+    }
+
+    @Test
+    void aGoalTickWithoutAPossessionCriterionKeepsInventoryHidden() {
+        tools.available.clear();
+        tools.offers("team_status", "show_inventory");
+        gateway.enqueue(text("[silent]"));
+
+        brain.post(new BrainEvent.GoalTick(
+                "craft a stone axe", List.of(), List.of("Jadevale: 0/1 minecraft:stone_axe blocked — no stone axe")));
+
+        List<String> first = toolNames(gateway.requests.getFirst());
+        assertTrue(first.contains("team_status"), first.toString());
+        assertFalse(first.contains("show_inventory"), "no possessive criterion means no INVENTORY group: " + first);
+    }
+
+    @Test
+    void anOrdinaryEventTurnDoesNotOpenTheTeamTools() {
+        tools.available.clear();
+        tools.offers("team_status", "show_inventory");
+        gateway.enqueue(text("[silent]"));
+
+        brain.post(new BrainEvent.WorldNotice("the furnace finished"));
+
+        List<String> first = toolNames(gateway.requests.getFirst());
+        assertFalse(first.contains("team_status"), "a plain event turn stays on its event groups: " + first);
+        assertFalse(first.contains("show_inventory"), "a plain event turn stays on its event groups: " + first);
+    }
+
     private static dev.friendai.agent.llm.model.ToolCall crewCall(String id, String message) {
         JsonObject args = new JsonObject();
         args.addProperty("name", "Ada");

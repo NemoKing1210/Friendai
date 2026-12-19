@@ -1,10 +1,45 @@
 package dev.friendai.agent.tick;
 
+import dev.friendai.agent.goal.Criterion;
+import dev.friendai.agent.goal.Goal;
 import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.execution.queue.Guard;
 
 /** Decides when an idle companion with an unfinished goal gets a nudge to carry on. */
 public final class GoalTickPolicy {
     private GoalTickPolicy() {}
+
+    /**
+     * Whether the goal's criteria ask what the owner holds, so a reminder turn needs the inventory group beside the
+     * team check. Nested {@code all_of}/{@code any_of}/{@code not} guards keep the check.
+     */
+    public static boolean checksOwnerPossession(Goal goal) {
+        if (goal == null) {
+            return false;
+        }
+        for (Criterion criterion : goal.criteria()) {
+            if (criterion.check().map(GoalTickPolicy::possesses).orElse(false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean possesses(Guard guard) {
+        if (guard instanceof Guard.Possesses) {
+            return true;
+        }
+        if (guard instanceof Guard.AllOf all) {
+            return all.conditions().stream().anyMatch(GoalTickPolicy::possesses);
+        }
+        if (guard instanceof Guard.AnyOf any) {
+            return any.conditions().stream().anyMatch(GoalTickPolicy::possesses);
+        }
+        if (guard instanceof Guard.Not not) {
+            return possesses(not.condition());
+        }
+        return false;
+    }
 
     /** How much longer than the goal interval an autonomous companion waits before asking what to do next. */
     public static final int IDLE_ASK_FACTOR = 4;

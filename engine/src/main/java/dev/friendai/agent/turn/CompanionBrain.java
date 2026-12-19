@@ -1466,6 +1466,16 @@ public final class CompanionBrain {
                 if (turnFreeTimeChoice) named.add(ToolGroup.AUTONOMY);
                 continue;
             }
+            if (event instanceof BrainEvent.GoalTick tick) {
+                // A goal reminder checks the crew, and what the owner holds when a criterion asks for it; only this
+                // event widens to those groups.
+                named.add(ToolGroup.TEAM);
+                if (tick.checkPossession()) {
+                    named.add(ToolGroup.INVENTORY);
+                }
+                named.addAll(groupsNamedIn(event.toPromptLine()));
+                continue;
+            }
             String tool = event instanceof BrainEvent.TaskFinished task
                     ? task.toolName()
                     : event instanceof BrainEvent.PlanBlocked blocked ? blocked.toolName() : "";

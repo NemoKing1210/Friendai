@@ -1363,6 +1363,23 @@ public final class ServerCoordination {
         return text.toString();
     }
 
+    /**
+     * Bounded reminder facts for blocked or unfinished assignments in the owner's active or most recent team plan,
+     * so a goal reminder can name the teammate and item that still hold the goal open.
+     */
+    public List<String> teamBlockers(UUID owner) {
+        if (owner == null) return List.of();
+        List<String> lines = new ArrayList<>();
+        for (TeamAssignment.Outcome outcome : teamOutcomes(owner)) {
+            if (lines.size() >= MAX_STATUS_ROWS) break;
+            String line = TeamAssignment.blockerLine(nameOf(outcome.ref().worker()), outcome);
+            if (!line.isBlank()) {
+                lines.add(line);
+            }
+        }
+        return lines;
+    }
+
     private void appendOutcomes(StringBuilder text, List<TeamAssignment.Outcome> outcomes, int limit) {
         for (TeamAssignment.Outcome outcome : outcomes) {
             if (limit-- <= 0) {

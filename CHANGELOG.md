@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- When a goal stays open because a teammate's task is blocked, the periodic goal reminder now names the teammate and item and gives the companion the team and inventory tools it needs to check in a single call.
 - Bracketed pseudo tool calls a companion typed such as `[call team_status]` or `[tool team_status]` are now stripped from its replies instead of appearing in chat or speech, while ordinary bracketed text stays.
 - Companion acknowledgements, blockers, error explanations, free-time and routine reports, team notices and social lines are now written live by the model from grounded facts; when no model answer is possible the companion stays silent and the details stay in the logs and companion menu instead of posting fixed lines.
 - Companion reactions to greetings and thanks now match whole words only, so "hi!" counts as a greeting while "they", "studied", "завтрак" and "долго" no longer trigger the wrong reaction; remembered disliked manners show their real age, and the seventh recent happening is announced instead of being skipped.

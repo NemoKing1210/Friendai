@@ -420,7 +420,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 this::entryFor,
                 body -> sessionFor(body).orElse(null),
                 sessions::snapshot,
-                (session, event) -> post(session.owner(), session.id(), event));
+                (session, event) -> post(session.owner(), session.id(), event),
+                owner -> dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                        .map(runtime -> runtime.coordination().teamBlockers(owner))
+                        .orElse(List.of()));
         reload(initial);
         emitStreamStart(fileLog instanceof dev.friendai.debug.LogWriterService writer ? writer.boot() : "");
     }

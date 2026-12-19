@@ -623,6 +623,28 @@ final class TeamAssignmentTest {
                 "a reservation that names no standing log of itself is rejected, not turned into an open search");
     }
 
+    @Test
+    void blockerLineNamesTheTeammateItemAndReasonForUnfinishedOutcomes() {
+        TeamAssignment.AssignmentRef ref = new TeamAssignment.AssignmentRef(UUID.randomUUID(), id(1), 7L);
+        Outcome blocked = new Outcome(ref, "minecraft:stone_axe", 1, 0, true, null, "no stone nearby");
+        assertEquals(
+                "Jadevale: 0/1 minecraft:stone_axe blocked — no stone nearby",
+                TeamAssignment.blockerLine("Jadevale", blocked));
+        Outcome partial = new Outcome(ref, "minecraft:oak_log", 4, 2, false);
+        assertEquals("Jadevale: 2/4 minecraft:oak_log unfinished", TeamAssignment.blockerLine("Jadevale", partial));
+        Outcome finished = new Outcome(ref, "minecraft:oak_log", 4, 4, false);
+        assertEquals("", TeamAssignment.blockerLine("Jadevale", finished), "a verified outcome is not a blocker");
+    }
+
+    @Test
+    void blockerLineIsBoundedForLongReasons() {
+        TeamAssignment.AssignmentRef ref = new TeamAssignment.AssignmentRef(UUID.randomUUID(), id(1), 7L);
+        Outcome blocked = new Outcome(ref, "minecraft:stone_axe", 1, 0, true, null, "x".repeat(400));
+        String line = TeamAssignment.blockerLine("Jadevale", blocked);
+        assertTrue(line.length() <= TeamAssignment.MAX_BLOCKER_LINE, "blocker line is bounded: " + line.length());
+        assertTrue(line.startsWith("Jadevale: 0/1 minecraft:stone_axe blocked"), line);
+    }
+
     private static WorkTarget dataTarget(int n) {
         return new WorkTarget(OW, new Cell(n, 64, 0), List.of(new Cell(n, 64, 0)));
     }

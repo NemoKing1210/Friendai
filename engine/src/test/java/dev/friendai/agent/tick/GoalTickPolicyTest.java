@@ -140,6 +140,44 @@ class GoalTickPolicyTest {
     }
 
     @Test
+    void eventLineNamesBlockedTeamWorkAndTheCheckTool() {
+        String line = new BrainEvent.GoalTick(
+                        "craft a stone axe", List.of(), List.of("Jadevale: 0/1 minecraft:stone_axe blocked — no axe"))
+                .toPromptLine();
+        assertTrue(line.contains("Jadevale"), line);
+        assertTrue(line.contains("minecraft:stone_axe"), line);
+        assertTrue(line.contains("team_status"), line);
+        assertTrue(line.contains("nothing is running for it now"), line);
+    }
+
+    @Test
+    void possessionCheckFindsPossessesCriteriaIncludingNestedGuards() {
+        assertTrue(GoalTickPolicy.checksOwnerPossession(
+                goalWith(new dev.friendai.execution.queue.Guard.Possesses("minecraft:stone_axe", 1))));
+        assertTrue(GoalTickPolicy.checksOwnerPossession(goalWith(new dev.friendai.execution.queue.Guard.AllOf(List.of(
+                new dev.friendai.execution.queue.Guard.HasItem("minecraft:stick", 2),
+                new dev.friendai.execution.queue.Guard.Not(
+                        new dev.friendai.execution.queue.Guard.Possesses("minecraft:stone_axe", 1)))))));
+        assertFalse(GoalTickPolicy.checksOwnerPossession(
+                goalWith(new dev.friendai.execution.queue.Guard.HasItem("minecraft:stick", 2))));
+        assertFalse(GoalTickPolicy.checksOwnerPossession(null));
+    }
+
+    private static dev.friendai.agent.goal.Goal goalWith(dev.friendai.execution.queue.Guard guard) {
+        return new dev.friendai.agent.goal.Goal(
+                1,
+                "craft a stone axe",
+                List.of(new dev.friendai.agent.goal.Criterion(
+                        "the owner has a stone axe", java.util.Optional.of(guard))),
+                dev.friendai.agent.goal.GoalStatus.ACTIVE,
+                0,
+                0,
+                List.of(),
+                0,
+                false);
+    }
+
+    @Test
     void eventLineHasGoalAndUnmetCriteria() {
         String closing = " Pick it up, or tell your owner in one plain sentence what you need from them."
                 + " If you already told them, reply exactly [silent].";

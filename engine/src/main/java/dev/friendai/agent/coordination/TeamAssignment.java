@@ -27,6 +27,8 @@ public final class TeamAssignment {
     public static final double MAX_DISTANCE = 64.0;
     /** How many disjoint target groups one worker may take in a single order. */
     public static final int MAX_TARGETS_PER_WORKER = 8;
+    /** Longest reminder fact {@link #blockerLine} renders for one unfinished outcome. */
+    public static final int MAX_BLOCKER_LINE = 180;
 
     private TeamAssignment() {}
 
@@ -303,6 +305,32 @@ public final class TeamAssignment {
         public boolean complete() {
             return remaining() == 0;
         }
+    }
+
+    /**
+     * One bounded reminder fact for a blocked or unfinished outcome: worker, measured share, item and blocker. An
+     * outcome whose whole request is verified and unblocked returns an empty string.
+     */
+    public static String blockerLine(String workerName, Outcome outcome) {
+        if (outcome == null || (outcome.complete() && !outcome.blocked())) {
+            return "";
+        }
+        String who = workerName == null || workerName.isBlank() ? "a teammate" : workerName.strip();
+        StringBuilder line = new StringBuilder(who).append(": ");
+        if (outcome.requested() > 0) {
+            line.append(outcome.verified()).append('/').append(outcome.requested());
+            if (!outcome.itemId().isBlank()) {
+                line.append(' ').append(outcome.itemId());
+            }
+            line.append(' ');
+        } else if (!outcome.itemId().isBlank()) {
+            line.append(outcome.itemId()).append(' ');
+        }
+        line.append(outcome.blocked() ? "blocked" : "unfinished");
+        if (!outcome.blocker().isBlank()) {
+            line.append(" — ").append(outcome.blocker());
+        }
+        return line.length() <= MAX_BLOCKER_LINE ? line.toString() : line.substring(0, MAX_BLOCKER_LINE - 1) + "…";
     }
 
     /**

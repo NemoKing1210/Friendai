@@ -1357,6 +1357,8 @@ menus and server adapters. Feature services live with their feature; server-faci
     live sibling (6 messages per 1200 ticks, 200 characters each), the owner's leader may `assign_task` one queueable
     task onto a sibling's ordinary queue with the owner as principal, and `team_status` renders the roster and the
     active or last team plan.
+  - `ServerCoordination.teamBlockers` renders bounded `TeamAssignment.blockerLine` facts from the team outcomes for
+    goal reminders.
   - Every teammate line is relayed to all players near the speaker in its dimension (chat, plus positional speech for
     a client that negotiated it), and a crew order announces each enqueued worker once as the leader's request and the
     worker's answer.
@@ -2444,7 +2446,10 @@ turns that into the suffix the model reads: `facts:`, `diagnosis:`, `tried:`, `u
 replan-budget
 notice, and `all criteria confirmed: call finish_goal` on success. A `finish_goal` call posts the terminal
 `SkillOutcome` for `goal:<id>` (`GOAL_SUCCESS` or `GOAL_FAILURE`). `GoalTick` wakes an idle companion with its unmet
-list and answers a silent model with the blocked line itself, and `QueueText` renders the prompt and status view
+list, bounded blocked or unfinished team outcomes (`ServerCoordination.teamBlockers` via
+`TeamAssignment.blockerLine`), and whether a `possesses` criterion asks for the owner's inventory; a goal-tick event turn
+widens only its own catalogue with `TEAM` and, for a possession criterion, `INVENTORY`
+(`CompanionBrain.withEventToolContext`), and an unanswered silent reminder ends silently; `QueueText` renders the prompt and status view
 (`Task queue: N running, N pending`, `Blocked: #id ...`,
 `plan #id "...": current <path>`) so what the owner sees can be compared line for line with the log.
 `GoalBoard.finish`
