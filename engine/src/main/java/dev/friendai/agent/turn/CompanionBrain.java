@@ -1482,8 +1482,9 @@ public final class CompanionBrain {
             skillText = withFailure.toString();
         }
         String memoryQuery = String.join("\n", turnPlayerTexts);
-        if (memoryQuery.isBlank() && recoveryTurn) {
-            // A recovery turn has no player text: the goal and the failure lines are what memory should speak to.
+        if (memoryQuery.isBlank()) {
+            // An automatic event turn has no player text: the active goal and the event lines are what memory
+            // should speak to, so a goal reminder or free-time shift still gets relevant facts.
             String evidence = batch.stream().map(BrainEvent::toPromptLine).collect(Collectors.joining("\n"));
             memoryQuery = recoveryMemoryQuery(goalView, "", evidence);
         }

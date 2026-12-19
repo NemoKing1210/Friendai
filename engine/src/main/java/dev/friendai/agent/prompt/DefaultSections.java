@@ -296,7 +296,8 @@ public final class DefaultSections {
     }
 
     static PromptSection memory() {
-        return of("memory", 60, ctx -> {
+        // Below records, rules and speaker: over budget the memory rows give way, never the working rules.
+        return of("memory", 42, ctx -> {
             if (ctx.memoryBlock().isBlank()) {
                 return "";
             }

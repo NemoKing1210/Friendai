@@ -15,6 +15,9 @@ import java.util.UUID;
  */
 public final class MemoryPromptRenderer {
     private static final String HEADER = "Memory (ids in brackets; forget takes the id):";
+
+    /** Default character cap for the full block when a caller does not supply the configured one. */
+    public static final int DEFAULT_MAX_CHARS = 2_000;
     /** The block a book with nothing readable renders; a caller that needs "is there any memory?" checks this. */
     public static final String NOTHING_REMEMBERED = "Memory: nothing remembered yet.";
 
@@ -41,30 +44,119 @@ public final class MemoryPromptRenderer {
             MemoryLimits limits,
             int compactAtPercent,
             java.util.function.UnaryOperator<String> redactor) {
+        return render(book, owner, caller, limits, compactAtPercent, DEFAULT_MAX_CHARS, redactor);
+    }
+
+    /**
+     * The same full block with rows kept only while the whole block fits {@code maxChars}; rows are dropped from the
+     * end of the last section first, so a full book cannot crowd rules or the speaker line out of the prompt. A
+     * non-positive cap means no character bound.
+     */
+    public static String render(
+            MemoryBook book,
+            UUID owner,
+            Caller caller,
+            MemoryLimits limits,
+            int compactAtPercent,
+            int maxChars,
+            java.util.function.UnaryOperator<String> redactor) {
         String ownerLabel = ownerName(book, owner);
         List<Fact> visible = MemoryAudit.visible(book, owner, caller);
         java.util.function.UnaryOperator<String> clean = redactor == null ? text -> text : redactor;
-        List<String> parts = new ArrayList<>();
+        List<Section> sections = new ArrayList<>();
         switch (caller.access()) {
             case OWNER -> {
-                addVisibleSection(parts, visible, Subject.player(owner), book, owner, owner, ownerLabel, clean);
-                addVisibleSection(parts, visible, Subject.WORLD, book, owner, null, ownerLabel, clean);
-                addIndex(parts, book, owner);
+                addVisibleSection(sections, visible, Subject.player(owner), book, owner, owner, ownerLabel, clean);
+                addVisibleSection(sections, visible, Subject.WORLD, book, owner, null, ownerLabel, clean);
+                addIndex(sections, book, owner);
             }
             case TRUSTED -> {
-                addVisibleSection(parts, visible, Subject.WORLD, book, owner, null, ownerLabel, clean);
+                addVisibleSection(sections, visible, Subject.WORLD, book, owner, null, ownerLabel, clean);
                 addVisibleSection(
-                        parts, visible, Subject.player(caller.uuid()), book, owner, caller.uuid(), ownerLabel, clean);
+                        sections,
+                        visible,
+                        Subject.player(caller.uuid()),
+                        book,
+                        owner,
+                        caller.uuid(),
+                        ownerLabel,
+                        clean);
             }
             case GUEST ->
                 addVisibleSection(
-                        parts, visible, Subject.player(caller.uuid()), book, owner, caller.uuid(), ownerLabel, clean);
+                        sections,
+                        visible,
+                        Subject.player(caller.uuid()),
+                        book,
+                        owner,
+                        caller.uuid(),
+                        ownerLabel,
+                        clean);
         }
-        if (parts.isEmpty()) {
+        if (sections.isEmpty()) {
             return NOTHING_REMEMBERED;
         }
         String counts = MemoryAudit.counts(book, owner, caller, limits, compactAtPercent);
-        return HEADER + "\n" + counts + "\n" + String.join("\n", parts);
+        int budget = maxChars > 0 ? maxChars : Integer.MAX_VALUE;
+        int total = renderLength(counts, sections);
+        while (total > budget) {
+            int last = lastSectionWithRows(sections);
+            if (last < 0) return "";
+            Section section = sections.get(last);
+            if (section.rows.size() == 1) {
+                total -= sectionLength(section) + 1;
+                sections.remove(last);
+            } else {
+                String row = section.rows.remove(section.rows.size() - 1);
+                total -= row.length() + 1;
+            }
+        }
+        if (sections.isEmpty()) return "";
+        return HEADER + "\n" + counts + "\n" + renderSections(sections);
+    }
+
+    private static final class Section {
+        final String header;
+        final List<String> rows;
+
+        Section(String header, List<String> rows) {
+            this.header = header;
+            this.rows = rows;
+        }
+    }
+
+    private static int renderLength(String counts, List<Section> sections) {
+        int total = HEADER.length() + 1 + counts.length();
+        for (Section section : sections) {
+            total += 1 + sectionLength(section);
+        }
+        return total;
+    }
+
+    private static int sectionLength(Section section) {
+        int length = section.header != null ? section.header.length() + 1 : 0;
+        for (int i = 0; i < section.rows.size(); i++) {
+            if (i > 0) length++;
+            length += section.rows.get(i).length();
+        }
+        return length;
+    }
+
+    private static String renderSections(List<Section> sections) {
+        StringBuilder out = new StringBuilder();
+        for (Section section : sections) {
+            if (out.length() > 0) out.append('\n');
+            if (section.header != null) out.append(section.header).append('\n');
+            out.append(String.join("\n", section.rows));
+        }
+        return out.toString();
+    }
+
+    private static int lastSectionWithRows(List<Section> sections) {
+        for (int i = sections.size() - 1; i >= 0; i--) {
+            if (!sections.get(i).rows.isEmpty()) return i;
+        }
+        return -1;
     }
 
     /**
@@ -125,7 +217,7 @@ public final class MemoryPromptRenderer {
     }
 
     private static void addVisibleSection(
-            List<String> parts,
+            List<Section> sections,
             List<Fact> visible,
             Subject subject,
             MemoryBook book,
@@ -146,17 +238,18 @@ public final class MemoryPromptRenderer {
             return;
         }
         if (subject instanceof Subject.World) {
-            parts.add("World:\n" + renderFacts(facts, owner, redactor));
+            sections.add(new Section("World:", renderFacts(facts, owner, redactor)));
             return;
         }
         if (player == null) {
             return;
         }
         String label = player.equals(owner) ? ownerLabel : playerName(book, player);
-        parts.add("About " + label + " (" + role(book, owner, player) + "):\n" + renderFacts(facts, owner, redactor));
+        sections.add(new Section(
+                "About " + label + " (" + role(book, owner, player) + "):", renderFacts(facts, owner, redactor)));
     }
 
-    private static void addIndex(List<String> parts, MemoryBook book, UUID owner) {
+    private static void addIndex(List<Section> sections, MemoryBook book, UUID owner) {
         Map<UUID, Integer> counts = new LinkedHashMap<>();
         for (Fact fact : book.allFacts()) {
             if (fact.subject() instanceof Subject.Player player
@@ -174,18 +267,16 @@ public final class MemoryPromptRenderer {
             int count = counts.get(uuid);
             entries.add(playerName(book, uuid) + " (" + count + (count == 1 ? " fact" : " facts") + ")");
         }
-        parts.add("Also known: " + String.join(", ", entries) + "; use recall.");
+        sections.add(new Section(null, List.of("Also known: " + String.join(", ", entries) + "; use recall.")));
     }
 
-    private static String renderFacts(List<Fact> facts, UUID owner, java.util.function.UnaryOperator<String> redactor) {
-        StringBuilder text = new StringBuilder();
-        for (int i = 0; i < facts.size(); i++) {
-            if (i > 0) {
-                text.append('\n');
-            }
-            text.append(row(facts.get(i), owner, null, redactor));
+    private static List<String> renderFacts(
+            List<Fact> facts, UUID owner, java.util.function.UnaryOperator<String> redactor) {
+        List<String> rows = new ArrayList<>(facts.size());
+        for (Fact fact : facts) {
+            rows.add(row(fact, owner, null, redactor));
         }
-        return text.toString();
+        return rows;
     }
 
     /**

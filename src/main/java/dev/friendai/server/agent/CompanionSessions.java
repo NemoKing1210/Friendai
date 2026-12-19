@@ -1759,8 +1759,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         if (memoryText.isEmpty()) {
                             // Off, no backend or a stale index still renders the ordinary bounded book. A working
                             // index with no match does not: ranking an unrelated line against the whole book is
-                            // exactly how old facts used to fill the prompt.
-                            memoryText = retrieved.status() == MemoryRetrieval.Status.NO_MATCH
+                            // exactly how old facts used to fill the prompt. A blank query (an event turn with no
+                            // goal or event text at all) has nothing to rank, so it falls back to the bounded book.
+                            boolean blankQuery = playerText == null || playerText.isBlank();
+                            memoryText = retrieved.status() == MemoryRetrieval.Status.NO_MATCH && !blankQuery
                                     ? MemoryPromptRenderer.NOTHING_RELEVANT
                                     : MemoryPromptRenderer.render(
                                             book,
@@ -1768,6 +1770,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                             caller,
                                             config.memory.limits(),
                                             config.memory.compactAtPercent,
+                                            config.memory.retrievalMaxChars,
                                             gateways.redactor());
                         }
                         return memoryText;
@@ -1882,13 +1885,15 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 // whole, but a merely nonempty block (a language fact, say) grounds no reference.
                 memoryGrounds = retrieved.selected();
                 remembered = retrieved.text();
-                if (remembered.isEmpty() && retrieved.status() != MemoryRetrieval.Status.NO_MATCH) {
+                boolean blankQuery = playerText == null || playerText.isBlank();
+                if (remembered.isEmpty() && (retrieved.status() != MemoryRetrieval.Status.NO_MATCH || blankQuery)) {
                     remembered = MemoryPromptRenderer.render(
                             book,
                             owner,
                             caller,
                             config.memory.limits(),
                             config.memory.compactAtPercent,
+                            config.memory.retrievalMaxChars,
                             gateways.redactor());
                 }
                 if (MemoryPromptRenderer.NOTHING_REMEMBERED.equals(remembered)) remembered = "";

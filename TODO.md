@@ -517,7 +517,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A trusted caller sees the same facts in full render, retrieval and audit; a secret-looking fact written before redaction is masked in the continuity block and memory menu; tests for both paths pass.
 
-- [ ] **510. Budget the full memory block and keep memory on event turns.**
+- [x] **510.** Budget the full memory block and keep memory on event turns.**
 
   **Problem and observable result.** With the default `memory.retrieval=off`, `MemoryPromptRenderer.render` emits the whole book as one unbreakable section at priority 60 (`DefaultSections.java:298`), above `speaker` (55), `rules` (50), `records` (45) and `toolHints` (40). `PromptAssembler` cuts tool hints/trading/records/rules/speaker first and then drops the entire memory block, so a full book costs the companion its rules or all its facts. Also `MemoryRetrieval` returns `Result.NO_MATCH` for a blank/stopword-only query (`engine/src/main/java/dev/friendai/features/memory/retrieval/MemoryRetrieval.java:210`), so every event turn without player text renders `Memory: nothing relevant to this line` and loses remembered facts during goals/free time. Audit F07, F25.
 

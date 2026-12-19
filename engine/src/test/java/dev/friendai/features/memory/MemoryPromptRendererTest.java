@@ -139,6 +139,23 @@ class MemoryPromptRendererTest {
     }
 
     @Test
+    void aFullBookIsBoundedRowByRowInsteadOfCrowdingThePrompt() {
+        MemoryBook full = new MemoryBook();
+        full.ensurePlayer(O, "Steve");
+        MemoryLimits big = new MemoryLimits(512, 200, 200);
+        for (int i = 1; i <= 80; i++) {
+            full.addFact(Subject.WORLD, Category.PLACE, "place " + i + " " + "x".repeat(120), O, "Steve", i, big);
+        }
+
+        String block = MemoryPromptRenderer.render(full, O, ownerCaller, big, 90, 700, text -> text);
+
+        assertTrue(block.length() <= 700, "the block stays under its cap: " + block.length());
+        assertTrue(block.contains("World:"), block);
+        assertTrue(block.contains("[1]"), block);
+        assertFalse(block.contains("[80]"), "the last rows are dropped whole: " + block);
+    }
+
+    @Test
     void emptyBook() {
         assertEquals("Memory: nothing remembered yet.", MemoryPromptRenderer.render(new MemoryBook(), O, ownerCaller));
     }

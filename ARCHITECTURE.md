@@ -759,11 +759,15 @@ loop are kernel code in `world/food/`.
   - `MemoryAudit` renders the counts line (also shown in the prompt's memory block) and the model-facing overview;
     `MemoryCompactor` plans and applies deterministic merges (exact duplicates, superseded and near-duplicate notes)
     that never touch a promise, never drop a fact without a replacement text and never merge away an owner-authored
-    fact unless the owner asked.
+    fact unless the owner asked. The full memory block is budgeted row by row under `memory.retrievalMaxChars`, and
+    its prompt section ranks below records, rules and the speaker line, so a full book never crowds them out. An
+    automatic event turn with no player text builds its retrieval query from the active goal and event lines; a blank
+    query falls back to the bounded full renderer.
   - `features/memory/transcript/` holds the per-owner conversation transcript (`TranscriptBook` bounded by count, text
-    length and age, `TranscriptFile` format 3 with each line's audience and companion (a version-1 line loads as
-    private, so old text cannot re-enter a public request; a line tagged with a companion belongs to that companion
-    alone, while an untagged line stays owner-wide history every companion reads), `TranscriptPolicy`: owner reads
+    length and age, `TranscriptFile` format 4 with each line's audience and companion and bounded per-principal
+    rolling summaries (a version-1 line loads as private, so old text cannot re-enter a public request; a line tagged
+    with a companion belongs to that companion alone, while an untagged line stays owner-wide history every companion
+    reads), `TranscriptPolicy`: owner reads
     all, trusted their own, guest nothing; `TranscriptObserver` writes both sides from the brain observers;
     `TranscriptActions` serves `recent_chat`).
   - `MemoryStore` lives in `infrastructure/persistence/memory/` and owns only facts, player records/trust, learned

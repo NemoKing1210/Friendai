@@ -2116,6 +2116,54 @@ class CompanionBrainTest {
     }
 
     @Test
+    void anAutomaticEventTurnRetrievesFromTheGoalAndEventText() {
+        dev.friendai.features.memory.MemoryBook book = new dev.friendai.features.memory.MemoryBook();
+        book.ensurePlayer(OWNER, "Steve");
+        book.addFact(
+                dev.friendai.features.memory.Subject.WORLD,
+                dev.friendai.features.memory.Category.NOTE,
+                "The oak forest is north of the village",
+                OWNER,
+                "Steve",
+                1,
+                dev.friendai.features.memory.MemoryLimits.DEFAULTS);
+        dev.friendai.features.memory.retrieval.MemoryRetrieval.Settings retrieval =
+                new dev.friendai.features.memory.retrieval.MemoryRetrieval.Settings(true, 4, 600);
+        dev.friendai.features.memory.retrieval.RetrievalCache cache =
+                new dev.friendai.features.memory.retrieval.RetrievalCache();
+        brain = new CompanionBrain(
+                () -> new Persona("Friendai", "friendly", "auto"),
+                () -> new BrainSettings(maxSteps, 30, cooldown, guestCooldown),
+                () -> gatewaySupplier.get(),
+                tools,
+                () -> perceptionText,
+                speaker,
+                scheduler,
+                AccessResolver.of(OWNER, trusted::contains),
+                new MemorySource() {
+                    @Override
+                    public String describe(dev.friendai.execution.tool.Caller caller) {
+                        return "";
+                    }
+
+                    @Override
+                    public String describe(dev.friendai.execution.tool.Caller caller, String playerText) {
+                        String text = dev.friendai.features.memory.retrieval.MemoryRetrieval.lookup(
+                                        book, OWNER, caller, playerText, retrieval, cache, null)
+                                .text();
+                        return text.isEmpty() ? "Memory: nothing relevant to this line." : text;
+                    }
+                });
+        gateway.enqueue(text("ok"));
+
+        brain.post(new BrainEvent.GoalTick("gather logs from the oak forest", List.of("collect logs")));
+
+        String system = gateway.requests.get(0).system();
+        assertTrue(system.contains("The oak forest is north of the village"), system);
+        assertFalse(system.contains("nothing relevant to this line"), system);
+    }
+
+    @Test
     void socialPromptSourceReachesThePromptWithoutAMemoryBlock() {
         brain.setSocialPromptSource(caller -> "TONE:" + caller.access().label());
         gateway.enqueue(text("ok"));

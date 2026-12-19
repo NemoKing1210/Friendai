@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.agent.route.TurnMode;
 import dev.friendai.agent.turn.Persona;
 import dev.friendai.agent.turn.TurnKind;
 import dev.friendai.execution.tool.AccessLevel;
@@ -74,6 +75,38 @@ class PromptAssemblerTest {
         PromptAssembler a = new PromptAssembler(
                 List.of(section("core", PromptSection.NEVER_CUT, "core"), section("extra", 5, "extra")), 1);
         assertEquals("core", a.assemble(CTX));
+    }
+
+    @Test
+    void aFullMemoryBlockIsCutBeforeRulesAndSpeaker() {
+        UUID owner = UUID.randomUUID();
+        Caller caller = new Caller(owner, "S", AccessLevel.OWNER);
+        Persona persona = new Persona("F", "d", "auto");
+        String base = PromptAssembler.forMode(TurnMode.CHAT, 0)
+                .assemble(new TurnContext(persona, "state", caller, "", TurnKind.PLAYER, "", List.of(), ""));
+        TurnContext withMemory = new TurnContext(
+                persona,
+                "state",
+                caller,
+                "Memory (ids in brackets):\n" + "- [1] NOTE: fact\n".repeat(400),
+                TurnKind.PLAYER,
+                "",
+                List.of(),
+                "");
+
+        PromptAssembler.Assembly assembly =
+                PromptAssembler.forMode(TurnMode.CHAT, base.length() + 50).assembleDetailed(withMemory);
+
+        assertTrue(
+                assembly.keptSectionIds().contains("rules"),
+                assembly.keptSectionIds().toString());
+        assertTrue(
+                assembly.keptSectionIds().contains("speaker"),
+                assembly.keptSectionIds().toString());
+        assertFalse(
+                assembly.keptSectionIds().contains("memory"),
+                assembly.keptSectionIds().toString());
+        assertTrue(assembly.text().length() <= base.length() + 50, "the budget holds");
     }
 
     @Test
