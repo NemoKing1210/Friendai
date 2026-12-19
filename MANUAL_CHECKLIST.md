@@ -345,6 +345,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Die in singleplayer a few times in different places or dimensions, then ask the companion where you last died or to take you back: only your own death list is used, the newest place is reported with dimension/cause/bounded drops, and guidance within the same dimension walks you there while another dimension requires an available portal route and otherwise refuses. Check that a guest or trusted player cannot query or see your death coordinates, that a secret or URL in a death message is masked in the stored record and logs, and that forgetting an entry in the recovery list updates the world-save record.
 
+## Bridging a narrow lava or fire gap
+
+- [ ] Ask the companion to cross a one- or two-block lava or fire channel while carrying cobblestone or dirt: it places a real bridge block per cell through normal interaction before stepping forward, leaves the bridge in place and never stands in lava. With no blocks, a wider pool, flowing/overhead lava, sand/gravel, or a protected bridge cell it refuses or detours with a clear reason and does not touch lava.
+
 ## Boat handling and water routes
 
 - [ ] Ask the companion to take a boat to a riverside or island dock across open water: it boards a real nearby boat (or uses carried stock where supported), rows with visible paddles under normal vanilla physics, follows a route around land without clipping through the bank, slows and docks at a bank, and dismounts safely. Ask it to row to a completely landlocked target: it returns a clear refusal instead of pushing the boat into terrain. Stop-speaking/stop promptly stops paddling and the boat coasts to rest. Check a second player as passenger/helm where available: only the free-seat role boards, and the companion does not fight the owner's steering.

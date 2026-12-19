@@ -840,6 +840,11 @@ loop are kernel code in `world/food/`.
   `HappeningFeed.afterDeath` records the owner's death before vanilla moves them. Only the owner's store is read and
   coordinates never enter routine logs or chat.
 
+- `features/navigation/LavaBridgePolicy` permits a one- or two-cell lava/fire gap only with safe landing, side support,
+  non-protected cells, no flowing/overhead lava hazard and enough carried full solid non-falling blocks, costs one real
+  block per cell and never moves the body onto a cell before the bridge block exists; wider/unsafe cases return typed
+  refusals.
+
 - `features/navigation/WaterRoute` is the pure bounded four-neighbour water route search (launch/dock cells beside land,
   expansion budget, typed refusal reasons) and boat stock/retrieve accounting; `RideVehicleTask` resolves one route
   after boarding and drives the vanilla `AbstractBoat` through its input/paddle controls instead of moving the hull

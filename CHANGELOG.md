@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A narrow-gap bridge policy now allows one- or two-cell lava or fire crossings with real carried solid non-falling blocks placed before stepping, safe landing and side support, and typed refusals for wide pools, hazards, protected cells, missing or wrong material.
 - A chest-sorting layout policy now classifies items into seven stable groups, plans deterministic moves and partial-stack merges across bounded sortable containers, skips protected or foreign containers, returns carried leftovers on stop and converges to a no-op once sorted.
 - A task can now open one bounded request for a missing item, wait for the owning player's real drop or transfer of that item with partial count accounting and resume on satisfaction, while guests, wrong items, timeouts, cancellation and late drops are cleanly refused.
 - A routine auto-meal policy now lets a hungry or injured companion eat safe carried food with real use and remainder handling, gated by cooldown, open inventory, reserved items, combat and danger, with golden apples kept for critical emergencies.

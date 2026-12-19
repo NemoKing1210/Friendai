@@ -227,7 +227,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `features/mining/minecraft/mining` | Mining session, guards, catch platform, tree finder | `MiningSession`, `BlockFilter`, `CatchPlatform`, `DropGuard`, `DropRoom`, `TreeFinder`, `ExcavationGuard` |
 | `features/mining/minecraft/task` | Mining, felling and excavation tasks with checkpoints | `MineBlockAtTask`, `MineBlocksTask`, `MineBlocksCheckpoints`, `FellTreeTask`, `FellLogsTask`, `ExcavateTask`, `ExcavationCheckpoints`, `TreeCheckpoints` |
 | `features/mining/minecraft/tool` | Gathering, block info and excavation tool contributors | `GatheringTools`, `BlockInfoTools`, `ExcavationTools` |
-| `features/navigation` | Pure bounded water-surface boat route and boat launch/retrieve accounting | `WaterRoute` |
+| `features/navigation` | Pure bounded water-surface boat route, boat accounting and narrow lava/fire bridge policy | `WaterRoute`, `LavaBridgePolicy` |
 | `features/navigation/minecraft/nav` | Resource journey adapter | `ResourceJourney` |
 | `features/navigation/minecraft/task` | Movement, travel and approach tasks | `GoToTask`, `FollowTask`, `FlyToTask`, `CircleTask`, `ApproachEntityTask`, `TravelThroughPortalTask`, `StayTask`, `NavigationCheckpoints` |
 | `features/navigation/minecraft/tool` | Movement, relative movement and flight tool contributors | `MovementTools`, `RelativeMovementTools`, `FlightTools` |

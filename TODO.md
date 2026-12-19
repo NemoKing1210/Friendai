@@ -1019,7 +1019,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests pin group classification, capacity/overflow layout, deterministic per-chest moves, no-op convergence and stop leftovers; a GameTest with several chests/barrels sorts a mixed starting state into groups using real transfers, merges partial stacks, skips a protected/foreign chest and a full/blocked chest with a clear result, and leaves no duplicated or lost items on stop; existing `StorageTests`/`ItemTaskTests` stay green; docs/changelog/site updated and tool descriptions mention access limits.
 
-- [ ] **566. Let the companion bridge a narrow lava or fire gap with carried blocks on a route.**
+- [x] **566. Let the companion bridge a narrow lava or fire gap with carried blocks on a route.**
 
   **Problem and observable result.** Our pathfinding treats lava as a hazard (`LevelCellView.java:54,224`) and can bridge water/air gaps (`MoveGenerator.java:517-560`), and mining seals fluids before digging (`FluidSealer`), but a route refuses to cross a 1–2 block lava channel even when the companion carries cobblestone, dirt or netherrack. After the change a route may place a short bridge over a narrow lava/fire gap when safe and material is carried, crossing it like a player (real block placement, reach and item cost, never standing in lava before the block exists), leaving the bridge in place like an ordinary player bridge. A wider pool, lava above/flowing hazard, no placeable material or a protected cell still produces a typed refusal or a detour instead of risking the body. Inspired by AI-Companion's lava bridging in `CompanionNavigation`.
 
