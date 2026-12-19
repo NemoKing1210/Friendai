@@ -42,19 +42,23 @@ public final class MemoryPromptRenderer {
             int compactAtPercent,
             java.util.function.UnaryOperator<String> redactor) {
         String ownerLabel = ownerName(book, owner);
+        List<Fact> visible = MemoryAudit.visible(book, owner, caller);
+        java.util.function.UnaryOperator<String> clean = redactor == null ? text -> text : redactor;
         List<String> parts = new ArrayList<>();
         switch (caller.access()) {
             case OWNER -> {
-                addPlayerSection(parts, book, owner, owner, ownerLabel, redactor);
-                addWorldSection(parts, book, owner, redactor);
+                addVisibleSection(parts, visible, Subject.player(owner), book, owner, owner, ownerLabel, clean);
+                addVisibleSection(parts, visible, Subject.WORLD, book, owner, null, ownerLabel, clean);
                 addIndex(parts, book, owner);
             }
             case TRUSTED -> {
-                addPlayerSection(parts, book, owner, owner, ownerLabel, redactor);
-                addWorldSection(parts, book, owner, redactor);
-                addPlayerSection(parts, book, owner, caller.uuid(), ownerLabel, redactor);
+                addVisibleSection(parts, visible, Subject.WORLD, book, owner, null, ownerLabel, clean);
+                addVisibleSection(
+                        parts, visible, Subject.player(caller.uuid()), book, owner, caller.uuid(), ownerLabel, clean);
             }
-            case GUEST -> addPlayerSection(parts, book, owner, caller.uuid(), ownerLabel, redactor);
+            case GUEST ->
+                addVisibleSection(
+                        parts, visible, Subject.player(caller.uuid()), book, owner, caller.uuid(), ownerLabel, clean);
         }
         if (parts.isEmpty()) {
             return NOTHING_REMEMBERED;
@@ -120,31 +124,36 @@ public final class MemoryPromptRenderer {
                 + body;
     }
 
-    private static void addPlayerSection(
+    private static void addVisibleSection(
             List<String> parts,
+            List<Fact> visible,
+            Subject subject,
             MemoryBook book,
             UUID owner,
             UUID player,
             String ownerLabel,
             java.util.function.UnaryOperator<String> redactor) {
-        if (player == null) {
+        if (subject == null) {
             return;
         }
-        List<Fact> facts = book.facts(Subject.player(player));
+        List<Fact> facts = new ArrayList<>();
+        for (Fact fact : visible) {
+            if (subject.equals(fact.subject())) {
+                facts.add(fact);
+            }
+        }
         if (facts.isEmpty()) {
+            return;
+        }
+        if (subject instanceof Subject.World) {
+            parts.add("World:\n" + renderFacts(facts, owner, redactor));
+            return;
+        }
+        if (player == null) {
             return;
         }
         String label = player.equals(owner) ? ownerLabel : playerName(book, player);
         parts.add("About " + label + " (" + role(book, owner, player) + "):\n" + renderFacts(facts, owner, redactor));
-    }
-
-    private static void addWorldSection(
-            List<String> parts, MemoryBook book, UUID owner, java.util.function.UnaryOperator<String> redactor) {
-        List<Fact> facts = book.facts(Subject.WORLD);
-        if (facts.isEmpty()) {
-            return;
-        }
-        parts.add("World:\n" + renderFacts(facts, owner, redactor));
     }
 
     private static void addIndex(List<String> parts, MemoryBook book, UUID owner) {

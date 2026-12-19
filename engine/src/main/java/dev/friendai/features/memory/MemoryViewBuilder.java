@@ -62,6 +62,34 @@ public final class MemoryViewBuilder {
             CompanionProfile profile,
             String serverPersona,
             List<MemoryView.TranscriptRow> transcript) {
+        return build(
+                book,
+                owner,
+                ownerName,
+                online,
+                enabled,
+                limits,
+                status,
+                profile,
+                serverPersona,
+                transcript,
+                text -> text);
+    }
+
+    /** As above, with read-time redaction applied to every fact row shown in the menu. */
+    public static MemoryView build(
+            MemoryBook book,
+            UUID owner,
+            String ownerName,
+            List<PlayerRef> online,
+            boolean enabled,
+            MemoryLimits limits,
+            Optional<MenuStatus> status,
+            CompanionProfile profile,
+            String serverPersona,
+            List<MemoryView.TranscriptRow> transcript,
+            java.util.function.UnaryOperator<String> redactor) {
+        java.util.function.UnaryOperator<String> clean = redactor == null ? text -> text : redactor;
         Map<UUID, String> onlineNames = new LinkedHashMap<>();
         for (PlayerRef ref : online) {
             onlineNames.put(ref.uuid(), ref.name());
@@ -115,8 +143,8 @@ public final class MemoryViewBuilder {
         if (enabled) {
             for (Fact fact : book.allFacts()) {
                 String author = Objects.equals(fact.authorUuid(), owner) ? "" : label(fact.authorName());
-                facts.add(
-                        new MemoryView.FactRow(fact.id(), fact.subject().key(), fact.category(), fact.text(), author));
+                facts.add(new MemoryView.FactRow(
+                        fact.id(), fact.subject().key(), fact.category(), clean.apply(fact.text()), author));
             }
             if (facts.size() > MemoryViewCodec.MAX_FACTS) {
                 facts = new ArrayList<>(facts.subList(0, MemoryViewCodec.MAX_FACTS));

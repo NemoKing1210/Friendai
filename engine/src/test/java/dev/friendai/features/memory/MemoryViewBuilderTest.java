@@ -166,6 +166,25 @@ class MemoryViewBuilderTest {
     }
 
     @Test
+    void menuFactTextsAreRedactedOnRead() {
+        book.addFact(Subject.player(O), Category.NOTE, "vault key SECRET", O, "Steve", 0, L);
+        MemoryView view = MemoryViewBuilder.build(
+                book,
+                O,
+                "Steve",
+                List.of(),
+                true,
+                L,
+                Optional.empty(),
+                CompanionProfile.EMPTY,
+                "",
+                List.of(),
+                text -> text.replace("SECRET", "***"));
+        assertEquals("vault key ***", view.facts().getFirst().text());
+        assertTrue(view.facts().stream().noneMatch(fact -> fact.text().contains("SECRET")));
+    }
+
+    @Test
     void statusIsNotInventedWhenMissing() {
         assertTrue(build(List.of(), true, Optional.empty()).status().isEmpty());
     }

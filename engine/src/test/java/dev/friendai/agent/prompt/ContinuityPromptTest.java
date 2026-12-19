@@ -123,6 +123,19 @@ class ContinuityPromptTest {
     }
 
     @Test
+    void anOldPreferenceIsRedactedOnRead() {
+        String block = ContinuityPrompt.render(
+                null,
+                "",
+                null,
+                null,
+                List.of(fact(1, Category.PREFERENCE, "vault key SECRET")),
+                text -> text.replace("SECRET", "***"));
+        assertTrue(block.contains("vault key ***"), block);
+        assertFalse(block.contains("SECRET"), block);
+    }
+
+    @Test
     void blankFactsContributeNothing() {
         assertEquals(
                 "", ContinuityPrompt.render(null, "", null, List.of("  "), List.of(fact(1, Category.PREFERENCE, " "))));

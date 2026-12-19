@@ -125,7 +125,8 @@ public final class MemoryViewStream {
                 status,
                 new CompanionProfile(ownerProfile.name(), description, ownerProfile.ownerProfile()),
                 runtime.config().companion.description,
-                transcriptRows(runtime, uuid));
+                transcriptRows(runtime, uuid),
+                runtime.sessions().redactor());
         runtime.protocolConnections()
                 .sendView(player, ProtocolFamily.MEMORY, MemoryProtocolViewCodec.encodeFitting(view, requestId));
         runtime.memoryViewers().markSent(uuid, revisionOf(runtime, uuid), viewEpoch);

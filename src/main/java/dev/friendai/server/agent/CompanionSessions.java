@@ -1578,7 +1578,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         primary.map(dev.friendai.agent.goal.Goal::id).orElse(0L),
                         primary.map(dev.friendai.agent.goal.Goal::planId).orElse(0L),
                         server.getTickCount()),
-                config.memory.enabled ? book.facts(Subject.player(owner)) : List.of());
+                config.memory.enabled ? book.facts(Subject.player(owner)) : List.of(),
+                gateways.redactor());
     }
 
     /** Every tool a queued plan can run, both branches of a condition and every repeat body included. */

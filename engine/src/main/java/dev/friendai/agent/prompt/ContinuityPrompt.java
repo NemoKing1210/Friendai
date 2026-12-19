@@ -47,13 +47,32 @@ public final class ContinuityPrompt {
             List<Place> places,
             List<String> verifiedFacts,
             List<Fact> preferences) {
+        return render(journal, activeGoal, places, verifiedFacts, preferences, text -> text);
+    }
+
+    /** The same block with a read-time redactor applied to every item before it is cut to one line. */
+    public static String render(
+            HappeningJournal journal,
+            String activeGoal,
+            List<Place> places,
+            List<String> verifiedFacts,
+            List<Fact> preferences,
+            java.util.function.UnaryOperator<String> redactor) {
+        java.util.function.UnaryOperator<String> clean = redactor == null ? text -> text : redactor;
         List<String> items = new ArrayList<>(MAX_ITEMS);
-        add(items, milestone(journal));
-        add(items, project(activeGoal));
-        add(items, place(places));
-        add(items, verified(verifiedFacts));
-        add(items, preference(preferences));
+        add(items, redact(clean, milestone(journal)));
+        add(items, redact(clean, project(activeGoal)));
+        add(items, redact(clean, place(places)));
+        add(items, redact(clean, verified(verifiedFacts)));
+        add(items, preference(preferences, clean));
         return block(items);
+    }
+
+    private static String redact(java.util.function.UnaryOperator<String> redactor, String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        return redactor.apply(text);
     }
 
     /** The newest achievement on record; deaths, arrivals and respawns are not milestones and are never chosen. */
@@ -113,7 +132,7 @@ public final class ContinuityPrompt {
     }
 
     /** The newest remembered preference about the owner; any other category is already in the memory block. */
-    private static String preference(List<Fact> preferences) {
+    private static String preference(List<Fact> preferences, java.util.function.UnaryOperator<String> redactor) {
         if (preferences == null) {
             return "";
         }
@@ -129,7 +148,7 @@ public final class ContinuityPrompt {
                 newest = fact;
             }
         }
-        return newest == null ? "" : "you remember: " + newest.text();
+        return newest == null ? "" : "you remember: " + redactor.apply(newest.text());
     }
 
     private static void add(List<String> items, String item) {

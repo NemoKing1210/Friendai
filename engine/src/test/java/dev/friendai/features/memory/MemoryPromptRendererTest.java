@@ -69,13 +69,35 @@ class MemoryPromptRendererTest {
     }
 
     @Test
-    void trustedSeesOwnerWorldAndSelf() {
+    void trustedSeesWorldAndSelfButNotTheOwnersFacts() {
         String block = MemoryPromptRenderer.render(book, O, trustedCaller);
-        assertTrue(block.contains("About Steve (owner):"));
         assertTrue(block.contains("World:"));
         assertTrue(block.contains("About Tia (trusted):"));
+        assertFalse(block.contains("Do not move items between chests."), block);
+        assertFalse(block.contains("About Steve"));
         assertFalse(block.contains("Alex"));
         assertFalse(block.contains("Gus"));
+    }
+
+    @Test
+    void trustedVisibilityAgreesAcrossRenderRetrievalAndAudit() {
+        String prompt = MemoryPromptRenderer.render(book, O, trustedCaller, L, 90, text -> text);
+        String retrieved = dev.friendai.features.memory.retrieval.MemoryRetrieval.prompt(
+                book,
+                O,
+                trustedCaller,
+                "Do not move items between chests, main base",
+                new dev.friendai.features.memory.retrieval.MemoryRetrieval.Settings(true, 10, 6_000),
+                new dev.friendai.features.memory.retrieval.RetrievalCache(),
+                text -> text);
+        String audit = MemoryAudit.overview(book, O, trustedCaller, L, 90, 0L, "", 20, true, 6_000, text -> text);
+
+        assertTrue(prompt.contains("Main base at 120 64 -30"), prompt);
+        assertTrue(audit.contains("Main base at 120 64 -30"), audit);
+        assertFalse(prompt.contains("Do not move items between chests."), prompt);
+        assertFalse(audit.contains("Do not move items between chests."), audit);
+        assertFalse(retrieved.contains("Do not move items between chests."), retrieved);
+        assertTrue(retrieved.contains("Main base at 120 64 -30"), retrieved);
     }
 
     @Test

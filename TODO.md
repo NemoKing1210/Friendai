@@ -509,7 +509,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A unit/scripted test with a small and a large context model keeps more history within a larger budget, restores summary + rows after recreation, and a public turn is not starved by newer private rows; a config reload changes the cap; summary text is redacted and never treated as an instruction to replay work.
 
-- [ ] **509. Unify memory visibility and redaction across prompt, retrieval and menu.**
+- [x] **509. Unify memory visibility and redaction across prompt, retrieval and menu.**
 
   **Problem and observable result.** `MemoryPromptRenderer.render` for `TRUSTED` (`engine/src/main/java/dev/friendai/features/memory/MemoryPromptRenderer.java:52`) includes the owner's own facts, while `MemoryAudit.visible` (`MemoryAudit.java:158`) and lexical retrieval expose only world + caller facts and call themselves the one access switch; the policy thus flips with `memory.retrieval`. `ContinuityPrompt.preference` (`engine/src/main/java/dev/friendai/agent/prompt/ContinuityPrompt.java:132`) and `MemoryViewBuilder` (`engine/src/main/java/dev/friendai/features/memory/MemoryViewBuilder.java:119`) render raw fact text without the read-time redactor that `MemoryPromptRenderer`/`MemoryAudit` apply, so an old fact can bypass redaction in the prompt or menu. Audit F05, F27.
 
