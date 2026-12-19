@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
  */
 class CompanionBrainPrivacyTest {
     private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final UUID GUEST = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
     private FakeGateway gateway;
     private RecordingSpeaker speaker;
@@ -52,14 +53,19 @@ class CompanionBrainPrivacyTest {
         return new BrainEvent.PlayerSaid(OWNER, "Steve", text, BrainEvent.Source.CHAT, audience, Optional.empty());
     }
 
+    private static BrainEvent guestReady() {
+        return new BrainEvent.PlayerSaid(
+                GUEST, "Bob", "ready", BrainEvent.Source.CHAT, Audience.PUBLIC, Optional.empty());
+    }
+
     @Test
     void aPrivateLineAndAPublicLineStartSeparateTurns() {
-        // A world-notice turn is held in flight, so the private and the public player line are both queued when it
-        // ends: the same situation as a voice line followed by typed chat before the companion answers.
+        // A guest turn is held in flight, so the private and the public owner line are both queued when it ends:
+        // the same situation as a voice line followed by typed chat before the companion answers.
         CompletableFuture<dev.friendai.agent.llm.model.LlmResponse> pending = gateway.enqueuePending();
         gateway.enqueue(text("Understood, quietly."));
         gateway.enqueue(text("Hello, everyone."));
-        brain.post(new BrainEvent.WorldNotice("ready"));
+        brain.post(guestReady());
         brain.post(said("meet me at the vault", Audience.PRIVATE));
         brain.post(said("good morning", Audience.PUBLIC));
         pending.complete(text("Noted."));
@@ -83,7 +89,7 @@ class CompanionBrainPrivacyTest {
         gateway.enqueue(text("A done."));
         gateway.enqueue(text("B done."));
         gateway.enqueue(text("C done."));
-        brain.post(new BrainEvent.WorldNotice("ready"));
+        brain.post(guestReady());
         brain.post(said("A: build the wall", Audience.PUBLIC));
         brain.post(said("B: no, use sandstone", Audience.PRIVATE));
         brain.post(said("C: start now", Audience.PUBLIC));

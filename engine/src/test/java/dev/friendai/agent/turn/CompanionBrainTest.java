@@ -1172,10 +1172,11 @@ class CompanionBrainTest {
         });
         CompletableFuture<LlmResponse> first = gateway.enqueuePending();
         gateway.enqueue(text("The plan is blocked."));
-        // An event turn first: a player line posted while it runs waits for the next batch instead of replacing it.
+        // An event turn first: the owner's line preempts it, and the blocked plan queued behind waits for the next
+        // batch.
         brain.post(new BrainEvent.TaskFinished(1, "stay", true, "ok"));
-        brain.post(said("Should I buy a map from the villager?"));
         brain.post(new BrainEvent.PlanBlocked(3, "gather", 4, "obtain_item", "missing input", 1));
+        brain.post(said("Should I buy a map from the villager?"));
         first.complete(text("Noted."));
 
         assertEquals(2, gateway.requests.size(), "the question and the blocked plan are one turn");
@@ -1717,6 +1718,88 @@ class CompanionBrainTest {
                 "the owner turn took priority");
         assertTrue(tools.executed.isEmpty(), "the late crew line never ran");
         assertEquals(List.of("Yes, for you."), speaker.said);
+    }
+
+    @Test
+    void ownerSpeechPreemptsARunningEventTurn() {
+        List<String> ends = new ArrayList<>();
+        List<String> discarded = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onTurnEnd(long turn, String outcome) {
+                ends.add(outcome);
+            }
+
+            @Override
+            public void onRequestDiscarded(long requestId, String reason) {
+                discarded.add(reason);
+            }
+        });
+        gateway.enqueue(calls("", call("e1", "stay")));
+        CompletableFuture<LlmResponse> secondStep = gateway.enqueuePending();
+        gateway.enqueue(text("On it."));
+
+        brain.post(new BrainEvent.WorldNotice("the furnace finished"));
+        assertEquals(2, gateway.requests.size(), "the event turn took its second step and now waits on the model");
+
+        brain.post(said("Come here."));
+
+        assertEquals(
+                List.of("superseded", "delivered"),
+                ends,
+                "the event turn ended once through the generation path, then the owner turn answered");
+        assertEquals(3, gateway.requests.size(), "the owner turn starts without waiting for the event turn's steps");
+        String ownerRequest = lastUser(gateway.requests.get(2)).text();
+        assertTrue(ownerRequest.contains("Come here."), ownerRequest);
+        assertFalse(ownerRequest.contains("the furnace finished"), "the dropped reminder is not carried over");
+        assertTrue(discarded.contains("stale_generation"), "the cancelled event request is recorded: " + discarded);
+
+        secondStep.complete(calls("The furnace is done.", call("late", "stay")));
+        assertEquals(List.of("On it."), speaker.said, "the late event response never speaks");
+        assertEquals(List.of("stay"), tools.executed, "the late event response never runs work");
+    }
+
+    @Test
+    void anOwnerLineKeepsAnEssentialRecoveryEventAfterThePlayerLine() {
+        CompletableFuture<LlmResponse> eventReply = gateway.enqueuePending();
+        gateway.enqueue(text("On my way."));
+
+        brain.post(new BrainEvent.TaskFinished(7, "go_to", false, "no safe route"));
+        brain.post(said("Come here."));
+
+        assertEquals(2, gateway.requests.size(), "the owner turn starts at once");
+        String ownerRequest = lastUser(gateway.requests.get(1)).text();
+        assertTrue(ownerRequest.contains("[Steve (owner)]: Come here."), ownerRequest);
+        assertTrue(
+                ownerRequest.contains("no safe route"), "the failed step still reaches the next turn: " + ownerRequest);
+        assertTrue(
+                ownerRequest.indexOf("Come here.") < ownerRequest.indexOf("no safe route"),
+                "the player line comes before the kept recovery report: " + ownerRequest);
+        eventReply.complete(text("done"));
+        assertEquals(List.of("On my way."), speaker.said);
+    }
+
+    @Test
+    void aGuestLineNeverPreemptsARunningEventTurn() {
+        List<String> ends = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onTurnEnd(long turn, String outcome) {
+                ends.add(outcome);
+            }
+        });
+        CompletableFuture<LlmResponse> eventReply = gateway.enqueuePending();
+        gateway.enqueue(text("Hello Bob."));
+        brain.post(new BrainEvent.WorldNotice("the furnace finished"));
+
+        brain.post(guest("hello"));
+
+        assertTrue(brain.isThinking(), "the event turn keeps running for a guest line");
+        assertEquals(1, gateway.requests.size());
+        assertTrue(ends.isEmpty());
+        eventReply.complete(text("The furnace is done."));
+        assertFalse(ends.contains("superseded"), "the guest line did not supersede the event turn: " + ends);
+        assertEquals(List.of("The furnace is done.", "Hello Bob."), speaker.said);
     }
 
     @Test

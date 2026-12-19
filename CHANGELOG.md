@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Your message now takes priority over a companion's running automatic event turn such as a goal reminder: the companion answers you right away instead of finishing the background turn first, while a failure it was about to handle is still kept for its next reply.
 - When a goal stays open because a teammate's task is blocked, the periodic goal reminder now names the teammate and item and gives the companion the team and inventory tools it needs to check in a single call.
 - Bracketed pseudo tool calls a companion typed such as `[call team_status]` or `[tool team_status]` are now stripped from its replies instead of appearing in chat or speech, while ordinary bracketed text stays.
 - Companion acknowledgements, blockers, error explanations, free-time and routine reports, team notices and social lines are now written live by the model from grounded facts; when no model answer is possible the companion stays silent and the details stay in the logs and companion menu instead of posting fixed lines.

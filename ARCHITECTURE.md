@@ -1657,7 +1657,11 @@ reached, or the response queued a plan and answered the owner; `endTurn` applies
 reports exactly one `turn.end` (`delivered`, `silent`, `step_limit`, `truncated`, `error`, `cancelled` or
 `superseded`); a turn stopped by the step ceiling or cut at its output limit stays silent while recording
 `assistant.suppressed` (`step_limit`, `truncated`), and provider failures are diagnostics only (`provider_error`),
-not chat lines — no call from a truncated prefix runs.
+not chat lines — no call from a truncated prefix runs. An owner `PlayerSaid` posted while `turnKind ==
+`TurnKind.EVENT` and no crew turn is running supersedes the event turn through the same generation path (`superseded`,
+generation increment, cancelled model/planner future); essential recovery events (`Replan`, `PlanBlocked`, failed
+`TaskFinished`/`PlanFinished`) are requeued behind the owner line, routine reminders and notices are dropped, and
+guest lines never preempt.
 8. The owner's own hold (`/friendai pause`) is `ExecutionCoordinator.setManualPause`: it suspends the runner without
    dropping the active task, survives a rejoin or respawn because `resume` keeps `suspended = manualPause`, and
    releases with `resume`. A task under the hold is never reported as finished. The owner's explicit stop (`stop`,

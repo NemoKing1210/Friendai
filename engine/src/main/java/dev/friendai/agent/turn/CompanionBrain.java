@@ -222,6 +222,8 @@ public final class CompanionBrain {
     private Audience turnAudience = Audience.NEARBY;
     /** The event that opened the running turn, so a silent answer can be replaced by a line the mod knows. */
     private BrainEvent turnEvent;
+    /** Every event consumed by the running turn, so an owner preemption can keep essential repair reports. */
+    private List<BrainEvent> turnEvents = List.of();
     /** An isolated crew question or opening. Neither can act for the owner. */
     private BrainEvent crewTurn;
     /** One corrective step allowed after a rejected crew line, so an oversized answer can be shortened. */
@@ -407,11 +409,12 @@ public final class CompanionBrain {
         // already in flight is dropped, so the old reasoning cannot speak or act for an order the owner replaced.
         queue.addLast(e);
         if (supersedes) abortForCorrection();
-        if (e instanceof BrainEvent.PlayerSaid said
-                && said.playerUuid().equals(access.owner())
-                && (crewTurn != null || queue.stream().anyMatch(CompanionBrain::isCrewTurn))) {
+        boolean ownerLine =
+                e instanceof BrainEvent.PlayerSaid said && said.playerUuid().equals(access.owner());
+        if (ownerLine && (crewTurn != null || queue.stream().anyMatch(CompanionBrain::isCrewTurn))) {
             abortCrewForOwner();
         }
+        if (ownerLine) abortEventForOwner();
         maybeStartTurn();
     }
 
@@ -434,23 +437,7 @@ public final class CompanionBrain {
      * open the next turn. The task already running is not touched: stopping work stays the owner's explicit stop.
      */
     private void abortForCorrection() {
-        reportTurnEnd("superseded");
-        generation++;
-        CompletableFuture<PlanProposal> planning = plannerFuture;
-        plannerFuture = null;
-        if (planning != null) planning.cancel(true);
-        CompletableFuture<LlmResponse> request = requestFuture;
-        requestFuture = null;
-        if (request != null) request.cancel(true);
-        if (streamedTurn && earlySequence > 0) closeStreamQuietly();
-        teachingContext = null;
-        skillSession = SkillTurnSession.NONE;
-        streamInFlight = false;
-        thinking = false;
-        turnPhase = TurnPhase.IDLE;
-        releaseRequestSlot();
-        activePrincipal = null;
-        turnReferent = Optional.empty();
+        supersedeTurn();
         speakSafely("thinking", () -> speaker.thinking(false));
     }
 
@@ -460,6 +447,46 @@ public final class CompanionBrain {
         if (!thinking || crewTurn == null) {
             return;
         }
+        supersedeTurn();
+        crewTurn = null;
+        crewTurnLineSent = false;
+        speaker.thinking(false);
+    }
+
+    /**
+     * Owner input has priority over automatic event turns too. The conversational turn and its in-flight model or
+     * planner future are dropped; world and queue work already started is untouched. Reports of a failure or repair
+     * that the event turn was acting on are kept behind the player's line so the next turn still handles them.
+     */
+    private void abortEventForOwner() {
+        if (!thinking || turnKind != TurnKind.EVENT || crewTurn != null) {
+            return;
+        }
+        for (BrainEvent event : turnEvents) {
+            if (survivesOwnerPreemption(event)) {
+                queue.addLast(event);
+            }
+        }
+        supersedeTurn();
+        speakSafely("thinking", () -> speaker.thinking(false));
+    }
+
+    /** Recovery and repair reports still matter after an owner line; routine reminders and notices do not. */
+    private static boolean survivesOwnerPreemption(BrainEvent event) {
+        return event instanceof BrainEvent.Replan
+                || event instanceof BrainEvent.PlanBlocked
+                || (event instanceof BrainEvent.TaskFinished task
+                        && task.disposition().failure()
+                        && !FailureHandler.isCancellation(task.summary()))
+                || (event instanceof BrainEvent.PlanFinished plan
+                        && plan.disposition().failure());
+    }
+
+    /**
+     * Ends the running turn as superseded and drops its in-flight model and planner futures so a late answer is
+     * rejected by the generation check. Only the conversational turn is cancelled, never running world or queue work.
+     */
+    private void supersedeTurn() {
         reportTurnEnd("superseded");
         generation++;
         CompletableFuture<PlanProposal> planning = plannerFuture;
@@ -477,9 +504,7 @@ public final class CompanionBrain {
         releaseRequestSlot();
         activePrincipal = null;
         turnReferent = Optional.empty();
-        crewTurn = null;
-        crewTurnLineSent = false;
-        speaker.thinking(false);
+        turnEvents = List.of();
     }
 
     private boolean mayAskAuthorityQuestion(BrainEvent.PlanBlocked event) {
@@ -612,6 +637,7 @@ public final class CompanionBrain {
         incidents.cancelled();
         pendingPlans.clear();
         recoveryTurn = false;
+        turnEvents = List.of();
         turnMemoryQuery = "";
         crewTurn = null;
         recentCrewLine = null;
@@ -1223,6 +1249,7 @@ public final class CompanionBrain {
         automaticRepairSilent = false;
         acknowledgementOnlyTurn = false;
         turnEvent = batch.get(0);
+        turnEvents = List.copyOf(batch);
         // A spent incident pauses only the turn that reports its own block or failure; unrelated news keeps its
         // tools and its own work.
         recoveryTurn = batch.stream().anyMatch(CompanionBrain::isIncidentReport);
@@ -2877,6 +2904,7 @@ public final class CompanionBrain {
         lastTurnEnd = scheduler.nowMillis();
         turnPlanIds.clear();
         turnGoalIds.clear();
+        turnEvents = List.of();
         turnMemoryQuery = "";
         if (crewTurn instanceof BrainEvent.AssignmentGiven assignment && !crewTurnLineSent) {
             observe(o -> o.onCrewAssignmentReplyMissing(assignment));
