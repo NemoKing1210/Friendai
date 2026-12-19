@@ -59,11 +59,36 @@ public final class BannedTopics {
         }
         String normalized = text.toLowerCase(Locale.ROOT);
         for (String term : TERMS.getOrDefault(code(language), TERMS.get("en"))) {
-            if (normalized.contains(term)) {
+            if (containsTerm(normalized, term)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Whole-word match, so a shorter word inside a longer one ("рак" in "завтрак", "died" in "studied") does not
+     * trigger. Chinese terms match inside a sentence because that script writes no spaces between words.
+     */
+    private static boolean containsTerm(String text, String term) {
+        int from = 0;
+        while (true) {
+            int at = text.indexOf(term, from);
+            if (at < 0) {
+                return false;
+            }
+            int end = at + term.length();
+            boolean startsWord = Character.isIdeographic(term.codePointAt(0))
+                    || at == 0
+                    || !Character.isLetterOrDigit(text.codePointBefore(at));
+            boolean endsWord = Character.isIdeographic(term.codePointBefore(term.length()))
+                    || end == text.length()
+                    || !Character.isLetterOrDigit(text.codePointAt(end));
+            if (startsWord && endsWord) {
+                return true;
+            }
+            from = at + 1;
+        }
     }
 
     /** A language code or the learned name, reduced to the two-letter code the list is keyed by. */

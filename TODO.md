@@ -222,7 +222,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** GameTests show hits during a mob fight and hits inside the 30-second cooldown leave the bond unchanged, daily hits respect the cap, and reading a saved ledger/teammate bond after idle game days returns the decayed tier without another deed.
 
-- [ ] **478. Fix social text matching and memory fact hygiene.**
+- [x] **478. Fix social text matching and memory fact hygiene.**
 
   **Evidence and entry points.** `SpeechCue.matches` and `BannedTopics.banned` use `String.contains` (`engine/src/main/java/dev/friendai/features/social/SpeechCue.java:50-57`, `BannedTopics.java:56-66`) despite whole-word intent: `"they are"` matches greeting `"hey"`, `"hi!"` misses `"hi "`, and `"завтрак"`/`"долго"`/`"studied"` are banned on `"рак"`/`"долг"`/`"died"`. `CompanionEntity.rememberRejection` passes `level().getGameTime()` ticks as the millisecond `createdAt` (`CompanionEntity.java:1480-1494`), while `MemoryAudit` computes age in milliseconds (`MemoryAudit.java:186,235-263`). `SocialDirector.nextFact` scans `journal.recent(6)` although `HappeningJournal.MAX_ENTRIES = 12` (`SocialDirector.java:424`, `HappeningJournal.java:12,28-48`). `ARCHITECTURE.md:691-695` and `MemoryRecord` Javadoc still describe format 6/5 while `MemoryRecord.FORMAT_VERSION = 7` (`MemoryRecord.java:13-41`).
 

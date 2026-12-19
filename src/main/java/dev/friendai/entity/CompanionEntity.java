@@ -1501,7 +1501,7 @@ public class CompanionEntity extends PathfinderMob {
                         rejectionText(kind),
                         ownerUuid,
                         book.player(ownerUuid).map(p -> p.lastName()).orElse("owner"),
-                        level().getGameTime(),
+                        System.currentTimeMillis(),
                         runtime.config().memory.limits());
             } catch (RuntimeException ignored) {
                 // A full or refusing memory book must not undo the dropped manner.

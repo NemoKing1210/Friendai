@@ -50,11 +50,29 @@ public class SocialBondTests {
                 companion.traits().of(dev.friendai.foundation.social.Traits.Kind.HUMOUR),
                 1,
                 "drift starts with humour");
+        long beforeRejection = System.currentTimeMillis();
         companion.rejectManner(dev.friendai.foundation.social.Traits.Kind.HUMOUR);
+        long afterRejection = System.currentTimeMillis();
         h.assertValueEqual(
                 companion.traits().of(dev.friendai.foundation.social.Traits.Kind.HUMOUR),
                 0,
                 "a rejected manner drops at once");
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var rejection = runtime
+                .memory()
+                .book(owner.getUUID())
+                .facts(dev.friendai.features.memory.Subject.player(owner.getUUID()))
+                .stream()
+                .filter(fact -> fact.text().equals("dislikes a humour manner"))
+                .findFirst();
+        h.assertTrue(rejection.isPresent(), "a rejected manner is remembered as a preference");
+        long createdAt = rejection.get().createdAt();
+        h.assertTrue(
+                createdAt >= beforeRejection && createdAt <= afterRejection,
+                "the remembered rejection is stamped in wall-clock milliseconds, got " + createdAt);
+        h.assertTrue(
+                "0m".equals(dev.friendai.features.memory.MemoryAudit.age(afterRejection - createdAt)),
+                "the remembered rejection reports its real age");
 
         for (int i = 0; i < 8; i++) {
             companion.driftTrait();

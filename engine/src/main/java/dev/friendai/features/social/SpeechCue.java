@@ -15,12 +15,16 @@ public enum SpeechCue {
     CHALLENGE;
 
     private static final String[] PHRASES_GREETING = {
-        "hello", "hi ", "hey", "good morning", "привет", "здравствуй", "доброе утро"
+        "hello", "hi", "hey", "good morning", "привет", "здравствуй", "доброе утро"
     };
-    private static final String[] PHRASES_THANKS = {"thank", "thanks", "спасибо", "благодар"};
-    private static final String[] PHRASES_APOLOGY = {"sorry", "apolog", "прости", "извини"};
-    private static final String[] PHRASES_CALM_DOWN = {"calm down", "relax", "успокой", "не бойся"};
-    private static final String[] PHRASES_CHALLENGE = {"let's go", "come on", "вперёд", "давай"};
+    private static final String[] PHRASES_THANKS = {"thank", "thanks", "спасибо", "благодарю", "благодарим"};
+    private static final String[] PHRASES_APOLOGY = {
+        "sorry", "apology", "apologies", "apologize", "apologise", "прости", "простите", "извини", "извините"
+    };
+    private static final String[] PHRASES_CALM_DOWN = {
+        "calm down", "relax", "успокой", "успокойся", "успокойте", "успокойтесь", "не бойся"
+    };
+    private static final String[] PHRASES_CHALLENGE = {"let's go", "come on", "вперёд", "давай", "давайте"};
     private static final int MAX_CHARS = 200;
 
     /** The cue in one short owner line, or {@link #NONE} when nothing explicit was said. */
@@ -49,11 +53,29 @@ public enum SpeechCue {
 
     private static boolean matches(String text, String[] phrases) {
         for (String phrase : phrases) {
-            if (text.contains(phrase)) {
+            if (containsWord(text, phrase)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** True when {@code phrase} appears as whole words, never inside a longer word. */
+    private static boolean containsWord(String text, String phrase) {
+        int from = 0;
+        while (true) {
+            int at = text.indexOf(phrase, from);
+            if (at < 0) {
+                return false;
+            }
+            int end = at + phrase.length();
+            boolean startsWord = at == 0 || !Character.isLetterOrDigit(text.codePointBefore(at));
+            boolean endsWord = end == text.length() || !Character.isLetterOrDigit(text.codePointAt(end));
+            if (startsWord && endsWord) {
+                return true;
+            }
+            from = at + 1;
+        }
     }
 
     /** The face this cue asks for, or {@code null} when the cue leaves the face alone. */

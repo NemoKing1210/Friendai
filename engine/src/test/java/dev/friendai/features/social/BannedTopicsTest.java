@@ -28,11 +28,18 @@ class BannedTopicsTest {
 
     @Test
     void aPrivateSubjectIsRefusedInEverySupportedLanguage() {
-        assertTrue(BannedTopics.banned("dein Krebsbefund", "de"));
+        assertTrue(BannedTopics.banned("mein Krebs ist zurück", "de"));
         assertTrue(BannedTopics.banned("ta maladie", "fr"));
         assertTrue(BannedTopics.banned("tu enfermedad", "es"));
         assertTrue(BannedTopics.banned("sua doença", "pt"));
         assertTrue(BannedTopics.banned("твоя хвороба", "uk"));
+    }
+
+    @Test
+    void aPrivateWordInsideALongerWordIsNotBanned() {
+        assertFalse(BannedTopics.banned("завтрак уже готов", "ru"));
+        assertFalse(BannedTopics.banned("это долго", "ru"));
+        assertFalse(BannedTopics.banned("I studied hard", "en"));
     }
 
     @Test

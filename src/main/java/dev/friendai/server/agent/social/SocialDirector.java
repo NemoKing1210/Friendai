@@ -106,7 +106,7 @@ public final class SocialDirector {
 
     private record PendingTopic(String topic, long raisedAt) {}
 
-    private enum FactKind {
+    enum FactKind {
         NEWS,
         ROUTINE,
         COMBAT_ROUTINE,
@@ -114,7 +114,7 @@ public final class SocialDirector {
     }
 
     /** One line worth saying and its identity, committed only when the line is actually posted. */
-    private record Fact(String text, String key, FactKind kind) {
+    record Fact(String text, String key, FactKind kind) {
         boolean deferDuringOwnerJob() {
             return kind == FactKind.ROUTINE;
         }
@@ -479,23 +479,9 @@ public final class SocialDirector {
         if (danger != null) {
             return danger;
         }
-        Fact lowPriority = null;
-        for (var happening : runtime.memory().book(owner).journal(owner).recent(6)) {
-            if (!spoken.contains(happening.key())) {
-                Fact candidate = new Fact(
-                        happening.text(),
-                        happening.key(),
-                        happening.importance() == dev.friendai.foundation.social.Happening.Importance.LOW
-                                        || happening.kind() == dev.friendai.foundation.social.Happening.Kind.ADVANCEMENT
-                                ? FactKind.ROUTINE
-                                : FactKind.NEWS);
-                if (!candidate.deferDuringOwnerJob()) {
-                    return candidate;
-                }
-                if (lowPriority == null) {
-                    lowPriority = candidate;
-                }
-            }
+        Fact journalFact = nextJournalFact(runtime.memory().book(owner).journal(owner), spoken);
+        if (journalFact != null && !journalFact.deferDuringOwnerJob()) {
+            return journalFact;
         }
         // No journal yet (an older world, or the feed was not registered): fall back to the recorded death.
         Optional<DeathRecord> death = CompanionCarryData.get(runtime.server()).lastDeath(owner);
@@ -512,7 +498,34 @@ public final class SocialDirector {
         if (allowRoutine && waiting != null) {
             return new Fact(waiting.fact().text(), waiting.fact().key(), FactKind.ROUTINE);
         }
-        return allowRoutine ? lowPriority : null;
+        return allowRoutine ? journalFact : null;
+    }
+
+    /**
+     * The newest unspoken happening that may be said now (news before routine), or the newest deferred routine
+     * happening when only routine ones remain; null when every entry has been spoken.
+     */
+    static Fact nextJournalFact(dev.friendai.foundation.social.HappeningJournal journal, java.util.Set<String> spoken) {
+        Fact routine = null;
+        for (var happening : journal.recent(dev.friendai.foundation.social.HappeningJournal.MAX_ENTRIES)) {
+            if (spoken.contains(happening.key())) {
+                continue;
+            }
+            Fact candidate = new Fact(
+                    happening.text(),
+                    happening.key(),
+                    happening.importance() == dev.friendai.foundation.social.Happening.Importance.LOW
+                                    || happening.kind() == dev.friendai.foundation.social.Happening.Kind.ADVANCEMENT
+                            ? FactKind.ROUTINE
+                            : FactKind.NEWS);
+            if (!candidate.deferDuringOwnerJob()) {
+                return candidate;
+            }
+            if (routine == null) {
+                routine = candidate;
+            }
+        }
+        return routine;
     }
 
     /**

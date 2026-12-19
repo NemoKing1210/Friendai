@@ -25,6 +25,16 @@ class SpeechCueTest {
     }
 
     @Test
+    void aCueIsMatchedOnWholeWordsAndAStandaloneGreetingTakesPunctuation() {
+        assertEquals(SpeechCue.NONE, SpeechCue.of("they are here"));
+        assertEquals(SpeechCue.NONE, SpeechCue.of("this is not a greeting"));
+        assertEquals(SpeechCue.NONE, SpeechCue.of("thanksgiving is tomorrow"));
+        assertEquals(SpeechCue.GREETING, SpeechCue.of("hi!"));
+        assertEquals(SpeechCue.GREETING, SpeechCue.of("hi"));
+        assertEquals(SpeechCue.GREETING, SpeechCue.of("hi,"));
+    }
+
+    @Test
     void aCueAsksForAFaceOrLeavesItAlone() {
         assertEquals(Mood.PLEASED, SpeechCue.THANKS.mood());
         assertEquals(Mood.DISPLEASED, SpeechCue.APOLOGY.mood());

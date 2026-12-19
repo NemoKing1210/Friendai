@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Immutable persisted memory snapshot, on-disk format 5: format 4 plus the owner's derived retrieval index.
+ * Immutable persisted memory snapshot, on-disk format 7: format 6 plus each companion's verified work experience.
  *
  * <p>The bond entry for one owner is a {@link BondState}, whose component names ({@code points}, {@code lastDay},
  * {@code awardedToday}, {@code reasons}, {@code peaks}) are the persisted field names. A format 1 file has no bond
@@ -20,7 +20,9 @@ import java.util.Map;
  *
  * <p>The {@code retrieval} map is a derived cache, not a source of truth: it holds numbers only (never fact text) and
  * {@link RetrievalIndex#matchesFacts} decides whether a stored index still describes these facts. A format 4 file has
- * no such map and gains an empty one, so old files read unchanged and the index is rebuilt on demand.
+ * no such map and gains an empty one, so old files read unchanged and the index is rebuilt on demand. Format 6 added
+ * the per-companion drifted manner ({@code companionTraits}) and format 7 the per-companion work experience
+ * ({@code companionExperience}); an older file gains empty maps and reads unchanged.
  */
 public record MemoryRecord(
         int formatVersion,
