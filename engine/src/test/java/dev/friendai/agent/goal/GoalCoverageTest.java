@@ -125,6 +125,77 @@ class GoalCoverageTest {
         assertTrue(GoalCoverage.checkPlan(intent, withBuild).covered(), "the build step makes it");
     }
 
+    /** A goal with only a block_at criterion yields an unnamed build need; a bounded craft stage is still admitted. */
+    @Test
+    void aStagedCraftPlanIsAdmittedForABuildGoal() {
+        OrderIntent intent = OrderIntent.fromCriteria(
+                "Построить простой деревянный домик с сундуками и печкой",
+                List.of(criterion("a plank at the home", new Guard.BlockAt("minecraft:oak_planks", -20, 86, -8))));
+        assertEquals(1, intent.builds().size());
+        assertEquals("", intent.builds().getFirst().structure());
+
+        GoalStage stage = new GoalStage("craft a chest", new Guard.HasItem("minecraft:chest", 1));
+        var craft = plan(step("craft_item", "{\"item\":\"minecraft:chest\",\"count\":1}"));
+
+        assertTrue(GoalCoverage.checkPlan(intent, craft, stage).covered(), "the craft stage is admitted");
+    }
+
+    /** A stage whose done_when claims the build still requires the build step; the named stage check changes nothing. */
+    @Test
+    void aBuildStageWithoutABuildStepIsRefused() {
+        OrderIntent intent = OrderIntent.fromCriteria(
+                "Построить простой деревянный домик",
+                List.of(criterion("a plank at the home", new Guard.BlockAt("minecraft:oak_planks", -20, 86, -8))));
+        GoalStage buildStage = new GoalStage("build the house", new Guard.BlockAt("minecraft:oak_planks", -20, 86, -8));
+        var craft = plan(step("craft_item", "{\"item\":\"minecraft:chest\",\"count\":1}"));
+
+        var refused = GoalCoverage.checkPlan(intent, craft, buildStage);
+        assertFalse(refused.covered(), "a build stage without build_structure must be refused");
+        assertTrue(refused.describeMissing().contains("the building"), refused.describeMissing());
+        assertTrue(refused.describeMissing().contains("build"), refused.describeMissing());
+        assertFalse(refused.describeMissing().startsWith(" "), refused.describeMissing());
+
+        var build = plan(step("build_structure", "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\"}"));
+        assertTrue(GoalCoverage.checkPlan(intent, build, buildStage).covered(), "the build step answers the stage");
+    }
+
+    /** Without a declared stage the full order still demands the build step, and an unnamed build is named. */
+    @Test
+    void aNonStagedPlanWithoutTheBuildStepIsRefused() {
+        OrderIntent intent = OrderIntent.fromCriteria(
+                "Построить простой деревянный домик",
+                List.of(criterion("a plank at the home", new Guard.BlockAt("minecraft:oak_planks", -20, 86, -8))));
+        var craft = plan(step("craft_item", "{\"item\":\"minecraft:chest\",\"count\":1}"));
+
+        var refused = GoalCoverage.checkPlan(intent, craft);
+        assertFalse(refused.covered(), "a non-staged plan still needs the build step");
+        assertTrue(refused.describeMissing().contains("the building"), refused.describeMissing());
+        assertTrue(refused.describeMissing().contains("build"), refused.describeMissing());
+        assertFalse(refused.describeMissing().startsWith(" "), refused.describeMissing());
+
+        var build = plan(step("build_structure", "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\"}"));
+        assertTrue(GoalCoverage.checkPlan(intent, build).covered(), "the build step answers the order");
+    }
+
+    /** A stage that claims an owner delivery requires that delivery; a stage fact with no plan step is admitted. */
+    @Test
+    void aStageClaimsOnlyItsOwnDoneWhen() {
+        OrderIntent order = OrderIntent.parse("give me 2 bread and 4 oak logs");
+        GoalStage deliverBread = new GoalStage("hand over the bread", new Guard.HandedOver("minecraft:bread", 2, 10));
+        var breadOnly = plan(step("give_items", "{\"item\":\"minecraft:bread\",\"count\":2,\"retain\":0}"));
+        var logsOnly = plan(step("give_items", "{\"item\":\"minecraft:oak_log\",\"count\":4}"));
+
+        assertTrue(GoalCoverage.checkPlan(order, breadOnly, deliverBread).covered(), "the stage delivery answers it");
+        var refused = GoalCoverage.checkPlan(order, logsOnly, deliverBread);
+        assertFalse(refused.covered(), "the bread delivery is the declared stage's claim");
+        assertTrue(refused.describeMissing().contains("minecraft:bread"), refused.describeMissing());
+
+        GoalStage reachNether = new GoalStage("reach the overworld", new Guard.InDimension("minecraft:overworld"));
+        assertTrue(
+                GoalCoverage.checkPlan(order, logsOnly, reachNether).covered(),
+                "a live fact with no plan-step requirement needs no plan step");
+    }
+
     /** A completion claim needs a block at the place the plan builds, not at any block that happens to hold. */
     @Test
     void aBuildIsProvedAtItsOwnSite() {

@@ -21,7 +21,7 @@ public final class GoalCoverage {
     /** One requirement that neither the criteria nor the plan proves. */
     public record Missing(String item, int ownerCount, int companionCount, String reason) {
         public String describe() {
-            StringBuilder text = new StringBuilder(item);
+            StringBuilder text = new StringBuilder(item == null || item.isBlank() ? "the building" : item);
             if (ownerCount > 0) text.append(": owner ").append(ownerCount);
             if (companionCount > 0) {
                 if (ownerCount > 0) text.append(", ");
@@ -87,6 +87,17 @@ public final class GoalCoverage {
      * does not itself mine the item would also refuse the plan that was asked to do something else first.
      */
     public static Result checkPlan(OrderIntent intent, PlanDefinition plan) {
+        return checkPlan(intent, plan, null);
+    }
+
+    /**
+     * The same admission for a declared goal stage. A bounded stage answers its own {@code done_when} rather than the
+     * whole order, so an intermediate craft or delivery stage is admitted before the final build; a stage whose
+     * {@code done_when} claims the build still requires the {@code build_structure} step, and a plan that declares no
+     * stage keeps the full-order check. Completion proof stays on the goal's criteria.
+     */
+    public static Result checkPlan(OrderIntent intent, PlanDefinition plan, GoalStage stage) {
+        if (stage != null) return checkStage(intent, plan, stage);
         List<Missing> missing = new ArrayList<>();
         List<QueuedStep> steps = plan == null ? List.of() : actions(plan.nodes());
         for (OrderIntent.ItemNeed need : intent.items()) {
@@ -107,13 +118,68 @@ public final class GoalCoverage {
                         need.item(), need.ownerCount(), need.companionCount(), "the retained share is not planned"));
             }
         }
-        for (OrderIntent.BuildNeed build : intent.builds()) {
-            // A build is proven by the plan's own step; criteria alone cannot describe a structure's parts. A plain
-            // "build a house" names no parts, and it still needs a build step: criteria cannot make one exist.
-            if (plan == null) {
-                missing.add(new Missing(build.structure(), 0, 0, "no build step plans it"));
-                continue;
+        // A build is proven by the plan's own step; criteria alone cannot describe a structure's parts. A plain
+        // "build a house" names no parts, and it still needs a build step: criteria cannot make one exist.
+        checkBuilds(intent.builds(), steps, missing);
+        return new Result(missing, intent.unresolved());
+    }
+
+    /** Checks a stage's done_when against the plan: item deliveries and build steps the stage claims. */
+    private static Result checkStage(OrderIntent intent, PlanDefinition plan, GoalStage stage) {
+        List<Missing> missing = new ArrayList<>();
+        List<QueuedStep> steps = plan == null ? List.of() : actions(plan.nodes());
+        checkStageGuard(stage.doneWhen(), intent, plan, steps, missing);
+        return new Result(missing, intent == null ? List.of() : intent.unresolved());
+    }
+
+    private static void checkStageGuard(
+            Guard guard, OrderIntent intent, PlanDefinition plan, List<QueuedStep> steps, List<Missing> missing) {
+        switch (guard) {
+            case Guard.HandedOver handover -> requireStageDelivery(plan, handover.item(), handover.count(), missing);
+            case Guard.PickedUp pickup -> requireStageDelivery(plan, pickup.item(), pickup.count(), missing);
+            case Guard.Possesses possesses -> requireStageDelivery(plan, possesses.item(), possesses.count(), missing);
+            case Guard.OwnerHasAtLeast held -> requireStageDelivery(plan, held.item(), held.count(), missing);
+            // Companion stock is a share the stage's live fact confirms at the boundary, like any companion-only
+            // share in an order: the plan is not required to produce it itself.
+            case Guard.HasItem ignored -> {}
+            case Guard.BlockAt ignored -> requireStageBuild(intent, steps, missing);
+            case Guard.BlockWithin ignored -> requireStageBuild(intent, steps, missing);
+            case Guard.AllOf all -> {
+                for (Guard condition : all.conditions()) {
+                    checkStageGuard(condition, intent, plan, steps, missing);
+                }
             }
+            case Guard.AnyOf any -> {
+                if (any.conditions().isEmpty()) return;
+                List<Missing> fallback = List.of();
+                for (Guard condition : any.conditions()) {
+                    List<Missing> arm = new ArrayList<>();
+                    checkStageGuard(condition, intent, plan, steps, arm);
+                    if (arm.isEmpty()) return;
+                    if (fallback.isEmpty()) fallback = arm;
+                }
+                missing.addAll(fallback);
+            }
+            // A live fact with no plan-step requirement (dimension, inventory space, negation) is proved at the end.
+            default -> {}
+        }
+    }
+
+    private static void requireStageDelivery(PlanDefinition plan, String item, int count, List<Missing> missing) {
+        PlanPathWalk.Reading reading =
+                plan == null ? PlanPathWalk.Reading.NONE : PlanPathWalk.read(plan.nodes(), item, PRODUCERS);
+        if (reading.delivered() < count) {
+            missing.add(new Missing(item, count, 0, "no delivery of the requested quantity"));
+        }
+    }
+
+    private static void requireStageBuild(OrderIntent intent, List<QueuedStep> steps, List<Missing> missing) {
+        List<OrderIntent.BuildNeed> builds = intent == null ? List.of() : intent.builds();
+        checkBuilds(builds.isEmpty() ? List.of(new OrderIntent.BuildNeed("", Set.of())) : builds, steps, missing);
+    }
+
+    private static void checkBuilds(List<OrderIntent.BuildNeed> builds, List<QueuedStep> steps, List<Missing> missing) {
+        for (OrderIntent.BuildNeed build : builds) {
             Set<String> planned = new LinkedHashSet<>();
             boolean hasBuild = false;
             for (QueuedStep step : steps) {
@@ -136,7 +202,6 @@ public final class GoalCoverage {
                 missing.add(new Missing(build.structure(), 0, 0, "the build omits " + String.join(", ", absent)));
             }
         }
-        return new Result(missing, intent.unresolved());
     }
 
     /**

@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.goal.GoalStage;
 import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
@@ -338,7 +339,16 @@ public final class QueueTools implements FeatureToolContributor {
             dev.friendai.agent.goal.OrderIntent order,
             java.util.List<dev.friendai.agent.goal.Criterion> proved,
             PlanDefinition plan) {
-        return admitOrder(order, proved, null, plan);
+        return admitOrder(order, proved, plan, null);
+    }
+
+    /** The same admission for a declared goal stage, which answers only the stage's own done_when. */
+    public static ToolResult admitOrder(
+            dev.friendai.agent.goal.OrderIntent order,
+            java.util.List<dev.friendai.agent.goal.Criterion> proved,
+            PlanDefinition plan,
+            GoalStage stage) {
+        return admitOrder(order, proved, null, plan, stage);
     }
 
     /** The same admission with live delivery facts, so an accepted partial hand-over shrinks the outstanding count. */
@@ -347,6 +357,24 @@ public final class QueueTools implements FeatureToolContributor {
             java.util.List<dev.friendai.agent.goal.Criterion> criteria,
             dev.friendai.execution.queue.GuardFacts facts,
             PlanDefinition plan) {
+        return admitOrder(order, criteria, facts, plan, null);
+    }
+
+    /** The same admission with a declared goal stage, bypassing the residual because the stage states its own claim. */
+    public static ToolResult admitOrder(
+            dev.friendai.agent.goal.OrderIntent order,
+            java.util.List<dev.friendai.agent.goal.Criterion> criteria,
+            dev.friendai.execution.queue.GuardFacts facts,
+            PlanDefinition plan,
+            GoalStage stage) {
+        if (stage != null) {
+            var stageCoverage = dev.friendai.agent.goal.GoalCoverage.checkPlan(order, plan, stage);
+            if (stageCoverage.covered()) return ToolResult.ok("");
+            return ToolResult.error("Invalid plan: it does not cover the order — "
+                    + stageCoverage.describeMissing()
+                    + ". "
+                    + admissionHint(stageCoverage.missing()));
+        }
         if (order == null || !order.recognised()) return ToolResult.ok("");
         dev.friendai.agent.goal.OrderIntent owed =
                 dev.friendai.agent.goal.GoalCoverage.residual(order, criteria, facts);
@@ -355,7 +383,27 @@ public final class QueueTools implements FeatureToolContributor {
         if (coverage.covered()) return ToolResult.ok("");
         return ToolResult.error("Invalid plan: it does not cover the order — "
                 + coverage.describeMissing()
-                + ". Add the step that delivers each requested item and keeps the requested share.");
+                + ". "
+                + admissionHint(coverage.missing()));
+    }
+
+    /** Names the kind of missing work: a build step is not repaired by an item-delivery step. */
+    private static String admissionHint(java.util.List<dev.friendai.agent.goal.GoalCoverage.Missing> missing) {
+        boolean build = false;
+        boolean item = false;
+        for (var gap : missing) {
+            String reason = gap.reason() == null ? "" : gap.reason();
+            if (reason.contains("build")) build = true;
+            else item = true;
+        }
+        if (build && !item) {
+            return "Add the build_structure step that builds the requested structure with the requested parts.";
+        }
+        if (build) {
+            return "Add the missing build_structure step and the step that delivers each requested item and keeps"
+                    + " the requested share.";
+        }
+        return "Add the step that delivers each requested item and keeps the requested share.";
     }
 
     /**
@@ -401,7 +449,7 @@ public final class QueueTools implements FeatureToolContributor {
             Caller caller,
             JsonObject args,
             Map<String, TaskToolDefinition> all) {
-        return addPlan(access, c, caller, args, all, false, java.util.Set.of(), null, null, null, true, true);
+        return addPlan(access, c, caller, args, all, false, java.util.Set.of(), null, null, null, true, true, null);
     }
 
     /**
@@ -441,8 +489,37 @@ public final class QueueTools implements FeatureToolContributor {
             dev.friendai.agent.goal.OrderIntent order,
             java.util.function.LongConsumer onQueued,
             boolean releaseStop) {
+        return addPlan(access, c, caller, args, all, linkGoal, denied, recordStart, order, onQueued, releaseStop, null);
+    }
+
+    /** The same enqueue under a declared goal stage, admitted against the stage's own done_when. */
+    public static ToolResult addPlan(
+            QueueToolAccess access,
+            CompanionEntity c,
+            Caller caller,
+            JsonObject args,
+            Map<String, TaskToolDefinition> all,
+            boolean linkGoal,
+            java.util.Set<String> denied,
+            Runnable recordStart,
+            dev.friendai.agent.goal.OrderIntent order,
+            java.util.function.LongConsumer onQueued,
+            boolean releaseStop,
+            GoalStage stage) {
         return addPlan(
-                access, c, caller, args, all, linkGoal, denied, recordStart, order, onQueued, releaseStop, false);
+                access,
+                c,
+                caller,
+                args,
+                all,
+                linkGoal,
+                denied,
+                recordStart,
+                order,
+                onQueued,
+                releaseStop,
+                false,
+                stage);
     }
 
     private static ToolResult addPlan(
@@ -457,7 +534,8 @@ public final class QueueTools implements FeatureToolContributor {
             dev.friendai.agent.goal.OrderIntent order,
             java.util.function.LongConsumer onQueued,
             boolean releaseStop,
-            boolean forceFlat) {
+            boolean forceFlat,
+            GoalStage stage) {
         JsonArray input = args.getAsJsonArray("steps");
         String forbidden = findDeniedTool(input, denied);
         if (forbidden != null)
@@ -542,16 +620,17 @@ public final class QueueTools implements FeatureToolContributor {
         // goal's already-met criteria shrink that order once, here: a recovery plan answers the remaining work, and
         // demanding a delivery the world already proved would refuse it or force a second hand-over. An order with
         // nothing measurable left is accounted for the same way as no order at all.
-        if (orderIntent.isPresent() && orderIntent.get().recognised()) {
-            java.util.List<dev.friendai.agent.goal.Criterion> orderCriteria = selected.filter(goalValue -> goalValue
-                            .order()
-                            .strip()
-                            .equalsIgnoreCase(orderIntent.get().text().strip()))
-                    .map(dev.friendai.agent.goal.Goal::criteria)
+        if ((orderIntent.isPresent() && orderIntent.get().recognised()) || stage != null) {
+            java.util.List<dev.friendai.agent.goal.Criterion> orderCriteria = orderIntent
+                    .flatMap(intent -> selected.filter(goalValue -> goalValue
+                                    .order()
+                                    .strip()
+                                    .equalsIgnoreCase(intent.text().strip()))
+                            .map(dev.friendai.agent.goal.Goal::criteria))
                     .orElse(java.util.List.of());
             dev.friendai.task.queue.CompanionGuardFacts orderFacts = c == null ? null : new CompanionGuardFacts(c);
             if (orderFacts != null) orderFacts.refresh();
-            ToolResult refused = admitOrder(orderIntent.get(), orderCriteria, orderFacts, bound);
+            ToolResult refused = admitOrder(orderIntent.orElse(null), orderCriteria, orderFacts, bound, stage);
             if (refused.error()) return refused;
         }
         if (!optimize

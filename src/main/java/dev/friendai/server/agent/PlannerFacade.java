@@ -568,7 +568,8 @@ final class PlannerFacade {
                     null,
                     order,
                     onQueued,
-                    ownerOrderPlan);
+                    ownerOrderPlan,
+                    proposalStage);
             debugLog(owner, result.error() ? "planner disposition=queued refused" : "planner disposition=queued");
             return result;
         }

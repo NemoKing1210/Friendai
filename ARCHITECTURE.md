@@ -1974,7 +1974,12 @@ companion's world into a `block_at` criterion, refuses one that names a differen
 in `GoalCoverage.checkProof`. The place outlives the plan: `GoalBoard.linkPlan(goalId, planId, sites, owner)` records
 the sites on the goal itself (`Goal.sites`, persisted by `GoalSave`, the world written only when bound), a later plan
 replaces it, and `releasePlan` keeps it, so a released or reloaded goal still proves completion at the intended place
-instead of accepting a block that happened to match. The link also records the companion whose own queue holds the
+instead of accepting a block that happened to match. A declared goal stage is admitted against its own `done_when` rather than the whole order: an item-delivery
+guard requires that delivery, `block_at`/`block_within` requires a `build_structure` step, `has_item` remains a
+completion fact proved at the stage boundary, and a plan without a declared stage keeps the full-order build
+requirement. An unnamed build in a `Missing` description is reported as "the building", and the
+`QueueTools.admitOrder` refusal hint names `build_structure` for a build gap instead of item delivery or
+retained share. The link also records the companion whose own queue holds the
 plan id (`Goal.planOwner`, persisted by `GoalSave`): a sibling reads that plan as running on the named body instead of
 queueing a second copy under the same number, and only the owning body's plan end frees the goal. An order that was
 never linked to a plan keeps the older rule that some block criterion must exist. `finish_goal` refuses `done:true`

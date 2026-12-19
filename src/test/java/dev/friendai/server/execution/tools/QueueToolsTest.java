@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import dev.friendai.agent.goal.Criterion;
+import dev.friendai.agent.goal.GoalStage;
 import dev.friendai.agent.goal.OrderIntent;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.ToolSpec;
@@ -169,6 +170,42 @@ class QueueToolsTest {
         assertFalse(
                 QueueTools.admitOrder(order, proved, logsOnly).error(),
                 "the bread is already proved, so the logs alone answer the rest");
+    }
+
+    /**
+     * The unnamed build a block_at-only goal yields names itself in the error, asks for the build step, and a staged
+     * plan answers the stage's own done_when instead of the whole build order.
+     */
+    @Test
+    void theOrderAdmissionNamesTheBuildStepForAnUnnamedBuildAndAdmitsAStage() {
+        OrderIntent order = OrderIntent.fromCriteria(
+                "Построить простой деревянный домик",
+                List.of(new Criterion(
+                        "a plank at the home",
+                        java.util.Optional.of(new Guard.BlockAt("minecraft:oak_planks", -20, 86, -8)))));
+        PlanDefinition craft = new PlanDefinition(
+                List.of(new PlanNode.Action(step("craft_item", "{\"item\":\"minecraft:chest\",\"count\":1}"))));
+
+        ToolResult refused = QueueTools.admitOrder(order, List.of(), craft);
+        assertTrue(refused.error(), "a build order without a build step is refused");
+        assertTrue(refused.content().contains("does not cover the order"), refused.content());
+        assertTrue(refused.content().contains("the building"), refused.content());
+        assertTrue(refused.content().contains("build_structure"), refused.content());
+        assertFalse(refused.content().contains("—  ("), "no blank item gap: " + refused.content());
+        assertFalse(
+                refused.content().contains("delivers each requested item"),
+                "a build gap gets the build hint: " + refused.content());
+
+        GoalStage craftStage = new GoalStage("craft a chest", new Guard.HasItem("minecraft:chest", 1));
+        assertFalse(
+                QueueTools.admitOrder(order, List.of(), craft, craftStage).error(),
+                "the craft stage is admitted against the stage's own done_when");
+
+        GoalStage buildStage = new GoalStage("build the house", new Guard.BlockAt("minecraft:oak_planks", -20, 86, -8));
+        ToolResult stageRefused = QueueTools.admitOrder(order, List.of(), craft, buildStage);
+        assertTrue(stageRefused.error(), "a build stage without build_structure is refused");
+        assertTrue(stageRefused.content().contains("the building"), stageRefused.content());
+        assertTrue(stageRefused.content().contains("build_structure"), stageRefused.content());
     }
 
     private static QueuedStep step() {
