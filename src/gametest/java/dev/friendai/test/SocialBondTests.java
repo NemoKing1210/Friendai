@@ -9,13 +9,16 @@ import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.social.BondLedger;
 import dev.friendai.features.social.BondPrompt;
+import dev.friendai.features.social.BondRules;
 import dev.friendai.features.social.Mood;
+import dev.friendai.foundation.social.BondState;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.net.SnapshotBuilder;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -24,6 +27,8 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 
@@ -310,15 +315,15 @@ public class SocialBondTests {
         h.assertFalse(
                 social.creditTeammateDeed(owner.getUUID(), a, b, "handoff:one", "received a handoff", 4, 1),
                 "the same verified event pays only once");
-        h.assertValueEqual(social.teammateBondScore(owner.getUUID(), a, b), 4, "the pair holds the deed");
-        h.assertValueEqual(social.teammateBondScore(owner.getUUID(), a, c), 0, "another pair stays neutral");
+        h.assertValueEqual(social.teammateBondScore(owner.getUUID(), a, b, 1), 4, "the pair holds the deed");
+        h.assertValueEqual(social.teammateBondScore(owner.getUUID(), a, c, 1), 0, "another pair stays neutral");
         h.assertTrue(
-                social.teammateBondLine(owner.getUUID(), a, b).contains("teammate"), "the pair reaches the prompt");
+                social.teammateBondLine(owner.getUUID(), a, b, 1).contains("teammate"), "the pair reaches the prompt");
         h.assertTrue(
                 manager.rename(owner.getUUID(), a, "RenamedBond")
                         instanceof dev.friendai.entity.CompanionControlResult.Ok,
                 "rename succeeds");
-        h.assertValueEqual(social.teammateBondScore(owner.getUUID(), a, b), 4, "rename keeps the relationship");
+        h.assertValueEqual(social.teammateBondScore(owner.getUUID(), a, b, 1), 4, "rename keeps the relationship");
         h.assertFalse(
                 social.creditTeammateDeed(owner.getUUID(), a, b, "handoff:one", "received a handoff", 4, 1),
                 "the same receipt still pays nothing after rename");
@@ -467,5 +472,152 @@ public class SocialBondTests {
             h.assertValueEqual(companion.bondTier(), tier, "a guest turn moved the bond tier");
             h.assertValueEqual(companion.bondReasons(), reasons, "a guest turn changed the bond reasons");
         });
+    }
+
+    private static int bondPoints(ServerRuntime runtime, ServerPlayer owner) {
+        return runtime.memory()
+                .book(owner.getUUID())
+                .bond(owner.getUUID())
+                .orElseThrow()
+                .points();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void ownerHitsInAFightOrInsideTheCooldownLeaveTheBondUnchanged(GameTestHelper h) {
+        ServerPlayer owner = ready(h);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        int today = (int) (h.getLevel().getGameTime() / 24_000L);
+        runtime.memory()
+                .book(owner.getUUID())
+                .putBond(
+                        owner.getUUID(), new BondState(BondLedger.ACQUAINTANCE, today, 0, List.of("rescue"), Map.of()));
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 4, 2, 4);
+
+        companion.setTarget(zombie);
+        companion.setInvulnerableTime(0);
+        companion.damageCooldownTime = 0;
+        companion.hurtServer(h.getLevel(), h.getLevel().damageSources().playerAttack(owner), 1.0f);
+        h.assertValueEqual(
+                bondPoints(runtime, owner), BondLedger.ACQUAINTANCE, "a hit while fighting a mob is not a bond deed");
+
+        companion.setTarget(null);
+        companion.setInvulnerableTime(0);
+        companion.damageCooldownTime = 0;
+        companion.hurtServer(h.getLevel(), h.getLevel().damageSources().playerAttack(owner), 1.0f);
+        h.assertValueEqual(bondPoints(runtime, owner), BondLedger.ACQUAINTANCE - 2, "a hit outside a fight counts");
+        h.assertValueEqual(companion.bondTier(), BondLedger.Tier.STRANGER, "the tier reads the lowered score");
+
+        companion.setTarget(null);
+        companion.setInvulnerableTime(0);
+        companion.damageCooldownTime = 0;
+        companion.hurtServer(h.getLevel(), h.getLevel().damageSources().playerAttack(owner), 1.0f);
+        h.assertValueEqual(
+                bondPoints(runtime, owner),
+                BondLedger.ACQUAINTANCE - 2,
+                "a second hit inside the 30-second cooldown leaves the bond unchanged");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void ownerHitsRespectTheDailyCap(GameTestHelper h) {
+        ServerPlayer owner = ready(h);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        int today = (int) (h.getLevel().getGameTime() / 24_000L);
+        runtime.memory()
+                .book(owner.getUUID())
+                .putBond(owner.getUUID(), new BondState(10, today, 4, List.of(), Map.of()));
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+
+        companion.setInvulnerableTime(0);
+        companion.damageCooldownTime = 0;
+        companion.hurtServer(h.getLevel(), h.getLevel().damageSources().playerAttack(owner), 1.0f);
+        h.assertValueEqual(bondPoints(runtime, owner), 8, "the owner hit costs two points");
+        h.assertValueEqual(
+                runtime.memory()
+                        .book(owner.getUUID())
+                        .bond(owner.getUUID())
+                        .orElseThrow()
+                        .awardedToday(),
+                6,
+                "the owner hit charges the daily counter");
+
+        companion.tickCount += (int) BondRules.OWNER_HIT_COOLDOWN_TICKS;
+        companion.setInvulnerableTime(0);
+        companion.damageCooldownTime = 0;
+        companion.hurtServer(h.getLevel(), h.getLevel().damageSources().playerAttack(owner), 1.0f);
+        h.assertValueEqual(bondPoints(runtime, owner), 8, "a second hit the same day is refused by the daily cap");
+        h.assertValueEqual(
+                runtime.memory()
+                        .book(owner.getUUID())
+                        .bond(owner.getUUID())
+                        .orElseThrow()
+                        .reasons()
+                        .size(),
+                1,
+                "a refused hit leaves no reason behind");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aSavedBondDecaysOnReadAfterIdleDays(GameTestHelper h) {
+        ServerPlayer owner = ready(h);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        int today = (int) (companion.level().getGameTime() / 24_000L);
+        runtime.memory()
+                .book(owner.getUUID())
+                .putBond(
+                        owner.getUUID(),
+                        new BondState(BondLedger.ACQUAINTANCE, today - 3, 0, List.of("rescue"), Map.of()));
+
+        h.assertValueEqual(
+                companion.bondTier(),
+                BondLedger.Tier.STRANGER,
+                "three idle days decay the saved bond below acquaintance without another deed");
+        h.assertValueEqual(companion.bondReasons(), List.of("rescue"), "decay keeps the remembered reasons");
+        var saved = runtime.memory().book(owner.getUUID()).bond(owner.getUUID()).orElseThrow();
+        h.assertValueEqual(saved.points(), BondLedger.ACQUAINTANCE - 3, "the decayed score is saved back");
+        h.assertValueEqual(saved.lastDay(), today, "the saved ledger records the day it was read on");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aSavedTeammateBondDecaysOnReadAfterIdleDays(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "bond-decay-477", 2, 2, 2, true).player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "BondDecayWorker").body().orElseThrow();
+        var a = first.companionId().orElseThrow();
+        var b = second.companionId().orElseThrow();
+        var social = runtime.socialDirector();
+
+        h.assertTrue(
+                social.creditTeammateDeed(owner.getUUID(), a, b, "decay:one", "shared team work", 6, 1),
+                "the first deed credits the pair");
+        h.assertTrue(
+                social.creditTeammateDeed(owner.getUUID(), a, b, "decay:two", "shared team work", 5, 2),
+                "the second day's deed credits the pair");
+        h.assertValueEqual(
+                social.teammateBondScore(owner.getUUID(), a, b, 2),
+                10,
+                "two deeds across days reach the acquaintance tier");
+        h.assertTrue(
+                social.teammateBondLine(owner.getUUID(), a, b, 2).contains("started to get used"),
+                "the pair starts at the acquaintance tier");
+        h.assertValueEqual(
+                social.teammateBondScore(owner.getUUID(), a, b, 5),
+                7,
+                "three idle days decay the saved teammate pair without another deed");
+        h.assertFalse(
+                social.teammateBondLine(owner.getUUID(), a, b, 5).contains("started to get used"),
+                "the decayed teammate tier is read back");
+        h.succeed();
     }
 }

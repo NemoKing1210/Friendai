@@ -58,6 +58,26 @@ class TeammateBondsTest {
     }
 
     @Test
+    void advanceDayDecaysEveryPairAndResetsItsDailyCounter() {
+        TeammateBonds bonds = new TeammateBonds();
+        assertTrue(bonds.credit(A, B, "r1", "shared team work", 5, 1));
+        assertTrue(bonds.credit(A, B, "r2", "shared team work", 1, 1));
+        assertFalse(bonds.credit(A, B, "r3", "shared team work", 1, 1), "the daily cap is full");
+        assertEquals(6, bonds.score(A, B));
+
+        assertTrue(bonds.advanceDay(3), "two elapsed days decay every pair");
+        assertEquals(4, bonds.score(A, B), "two elapsed days drop two points");
+        assertTrue(bonds.credit(A, B, "r4", "shared team work", 2, 3), "the new day resets the daily cap");
+        assertEquals(6, bonds.score(A, B));
+
+        assertFalse(bonds.advanceDay(3), "the same day changes nothing");
+        assertFalse(bonds.advanceDay(2), "an earlier clock moves nothing back");
+        assertEquals(6, bonds.score(A, B));
+        assertTrue(bonds.advanceDay(1_000), "a far day clamps the score at zero");
+        assertEquals(0, bonds.score(A, B));
+    }
+
+    @Test
     void snapshotRestoresTheSamePairState() {
         TeammateBonds bonds = new TeammateBonds();
         bonds.credit(A, B, "r1", "shared team work", 3, 1);

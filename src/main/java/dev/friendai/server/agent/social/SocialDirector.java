@@ -720,18 +720,34 @@ public final class SocialDirector {
         return true;
     }
 
-    /** The bounded score of one teammate pair, zero for pairs with no verified shared deed. */
-    public int teammateBondScore(UUID owner, CompanionId a, CompanionId b) {
+    /** The bounded score of one teammate pair at the current game day, zero for pairs with no verified deed. */
+    public int teammateBondScore(UUID owner, CompanionId a, CompanionId b, int day) {
         if (owner == null) return 0;
-        return new TeammateBonds(memory.state(owner).teammates()).score(a, b);
+        return teammateBonds(owner, day).score(a, b);
     }
 
-    /** The familiarity line for one teammate pair, or empty while the relationship is still neutral. */
-    public String teammateBondLine(UUID owner, CompanionId self, CompanionId other) {
+    /** The familiarity line for one teammate pair at the current game day, empty while still neutral. */
+    public String teammateBondLine(UUID owner, CompanionId self, CompanionId other, int day) {
         if (owner == null || self == null || other == null || self.equals(other)) return "";
-        TeammateBonds bonds = new TeammateBonds(memory.state(owner).teammates());
+        TeammateBonds bonds = teammateBonds(owner, day);
         return dev.friendai.features.social.BondPrompt.teammateLine(
                 bonds.tier(self, other), bonds.reasons(self, other));
+    }
+
+    /** The stored teammate pairs advanced to the game day, saved back when decay moved any of them. */
+    private TeammateBonds teammateBonds(UUID owner, int day) {
+        SocialMemorySave current = memory.state(owner);
+        TeammateBonds bonds = new TeammateBonds(current.teammates());
+        if (bonds.advanceDay(day)) {
+            memory.save(
+                    owner,
+                    new SocialMemorySave(
+                            topicRing(owner).entries(),
+                            tasteOf(owner).weights(),
+                            current.routineSpeech(),
+                            bonds.snapshot()));
+        }
+        return bonds;
     }
 
     /** Hands the current ring and taste to the owner record; the shared flush writes them on its next tick. */

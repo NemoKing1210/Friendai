@@ -214,7 +214,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** An owner answer within `ANSWER_WINDOW_TICKS` marks the subject liked and prevents backoff growth; a matched silence marks it ignored; an answered question clears `backoff`; director/cadence tests cover the production path.
 
-- [ ] **477. Apply bond rules and decay consistently.**
+- [x] **477. Apply bond rules and decay consistently.**
 
   **Evidence and entry points.** `CompanionEntity.hurtServer` calls `noteOwnerHit()` for every surviving owner hit without combat/cooldown checks (`src/main/java/dev/friendai/entity/CompanionEntity.java:937-946`), while `BondRules.ownerHitCounts` (`engine/src/main/java/dev/friendai/features/social/BondRules.java:17-20`) has no production caller. `BondLedger.hurtByOwner` checks the daily cap but never increments `awardedToday` (`BondLedger.java:101-109`). `BondLedger.advanceDay` runs only inside deed methods and `BondRules.forDay` is unused (`CompanionEntity.java:1361-1371,1554-1562`); `TeammateBonds` decay also runs only when another deed is credited (`SocialDirector.java:640-652`).
 

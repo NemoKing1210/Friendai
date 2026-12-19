@@ -148,6 +148,8 @@ public class CompanionEntity extends PathfinderMob {
     private final dev.friendai.features.social.BondLedger bondLedger = new dev.friendai.features.social.BondLedger();
     /** The bond is read from the owner's memory book once, on first use, and written back after every change. */
     private boolean bondLoaded;
+    /** Tick count of the last owner hit that counted, so the cooldown spans hits without being saved. */
+    private long lastCountedOwnerHitTick = -dev.friendai.features.social.BondRules.OWNER_HIT_COOLDOWN_TICKS;
 
     private dev.friendai.foundation.social.Traits traits = dev.friendai.foundation.social.Traits.NEUTRAL;
     private boolean traitsLoaded;
@@ -1361,13 +1363,13 @@ public class CompanionEntity extends PathfinderMob {
 
     /** The tier the bond has reached; loaded lazily so a body without an owner costs nothing. */
     public dev.friendai.features.social.BondLedger.Tier bondTier() {
-        ensureBond();
+        applyBondDay();
         return bondLedger.tier();
     }
 
     /** At most three remembered reasons, newest first, for the prompt and the status command. */
     public java.util.List<String> bondReasons() {
-        ensureBond();
+        applyBondDay();
         return bondLedger.reasons();
     }
 
@@ -1381,8 +1383,16 @@ public class CompanionEntity extends PathfinderMob {
                 tickCount));
     }
 
-    /** The owner hit their companion: the face turns displeased and the bond loses a little, within the daily cap. */
+    /**
+     * The owner hit their companion: the face turns displeased and the bond loses a little, within the daily cap.
+     * Hits while the body is fighting a mob, or again inside the cooldown, are not deeds and leave the bond alone.
+     */
     public void noteOwnerHit() {
+        long sinceLastHit = (long) tickCount - lastCountedOwnerHitTick;
+        if (!dev.friendai.features.social.BondRules.ownerHitCounts(true, getTarget() != null, sinceLastHit)) {
+            return;
+        }
+        lastCountedOwnerHitTick = tickCount;
         ensureBond();
         if (bondLedger.hurtByOwner(gameDay())) {
             saveBond();
@@ -1560,6 +1570,20 @@ public class CompanionEntity extends PathfinderMob {
         ServerRuntimeRegistry.find(serverLevel.getServer())
                 .ifPresent(runtime -> bondLedger.restore(
                         runtime.memory().book(ownerUuid).bond(ownerUuid).orElse(null)));
+    }
+
+    /** Applies the elapsed-day decay before a bond read and saves it when the score or daily counter moved. */
+    private void applyBondDay() {
+        ensureBond();
+        if (ownerUuid == null || !(level() instanceof ServerLevel)) {
+            return;
+        }
+        var before = bondLedger.snapshot();
+        dev.friendai.features.social.BondRules.forDay(bondLedger, gameDay());
+        var after = bondLedger.snapshot();
+        if (before.points() != after.points() || before.awardedToday() != after.awardedToday()) {
+            saveBond();
+        }
     }
 
     private void saveBond() {

@@ -103,6 +103,7 @@ public final class BondLedger {
         if (awardedToday + 2 > DAILY_CAP) {
             return false;
         }
+        awardedToday += 2;
         score = Math.max(BASE, score - 2);
         addReason("owner hit");
         return true;

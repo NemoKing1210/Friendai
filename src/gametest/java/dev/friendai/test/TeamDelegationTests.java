@@ -368,7 +368,8 @@ public class TeamDelegationTests {
                                     .teammateBondScore(
                                             owner.getUUID(),
                                             leader.companionId().orElseThrow(),
-                                            sibling.companionId().orElseThrow())
+                                            sibling.companionId().orElseThrow(),
+                                            (int) (runtime.server().overworld().getGameTime() / 24_000L))
                             >= 2,
                     "the verified team assignment credits the leader and worker pair");
         });
@@ -486,7 +487,8 @@ public class TeamDelegationTests {
                                     .teammateBondScore(
                                             owner.getUUID(),
                                             giver.companionId().orElseThrow(),
-                                            recipient.companionId().orElseThrow())
+                                            recipient.companionId().orElseThrow(),
+                                            (int) (runtime.server().overworld().getGameTime() / 24_000L))
                             >= 2,
                     "the confirmed teammate handoff credits their relationship");
         });

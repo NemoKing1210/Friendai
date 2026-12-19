@@ -2066,7 +2066,10 @@ only for the moved share. An unreachable or unaccepted drop is left in the world
 still records its bond deed through `noteGift`).
 
 The bond is owner-private and never an accessor. `BondLedger` counts only deeds — shared work, a gift past its
-previous peak, a rescue, and an owner hit within the daily cap — with one point of decay per elapsed game day;
+previous peak, a rescue, and an owner hit outside a mob fight and at most once per 30 seconds
+(`BondRules.ownerHitCounts`), charged against the daily cap — with one point of decay per elapsed game day;
+`CompanionEntity` keeps a transient tick of the last counted owner hit for the cooldown and `bondTier`/`bondReasons`
+apply `BondRules.forDay` before reading, saving the decayed ledger when the score or daily counter moved;
 `BondRules` holds the windows that decide whether a deed counts, `BondState` is its save shape, and
 `BondPrompt.line` renders at most 160 characters of tier, mood and newest reason into the prompt's dedicated
 tone/continuity section (`DefaultSections.social`) for the owner only, independently of `memory.enabled`; its
@@ -2115,7 +2118,10 @@ pending, so an owner answer within the answer window marks it answered and clear
 while a matched silence marks it ignored. Both the ring and the taste learned from answers live in
 the owner's versioned `SocialMemorySave` record (`infrastructure/persistence/social/SocialMemoryStore`), which also
 carries the bounded pair bonds of verified teammate deeds (`TeammateBonds`), loaded on first
-use and saved whenever they change, so a restart neither repeats a subject nor forgets a preference.
+use and saved whenever they change, so a restart neither repeats a subject nor forgets a preference;
+`SocialDirector.teammateBondScore`/`teammateBondLine` advance stored pairs to the current game day through
+`TeammateBonds.advanceDay` (one point per elapsed day, daily counter reset) before reading and save when decay moved
+a pair.
 
 A chatter-only batch carries no tools at all: when a `SocialOpening` is batched with nothing but a world notice, a
 taught-run outcome, a stop or a successful report, `CompanionBrain` sends `List.of()` schemas and an empty tool-name

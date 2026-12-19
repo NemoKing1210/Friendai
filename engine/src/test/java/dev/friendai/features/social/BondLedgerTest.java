@@ -59,7 +59,15 @@ class BondLedgerTest {
         assertTrue(bond.hurtByOwner(1));
         assertEquals(1, bond.score(), "an owner hit costs two points");
         assertEquals(List.of("owner hit", "gift: diamond"), bond.reasons(), "the newest reason comes first");
+        assertEquals(5, bond.snapshot().awardedToday(), "the hit charges the daily counter");
 
+        assertFalse(bond.hurtByOwner(1), "the first hit spent the rest of the day's cap");
+        assertEquals(1, bond.score(), "a refused hit changes nothing");
+    }
+
+    @Test
+    void anOwnerHitNeverDropsBelowTheBase() {
+        BondLedger bond = new BondLedger();
         assertTrue(bond.hurtByOwner(1));
         assertEquals(BondLedger.BASE, bond.score(), "the score never drops below the base");
     }
@@ -75,6 +83,20 @@ class BondLedgerTest {
         assertFalse(bond.hurtByOwner(1), "a hit next to a full day of awards would spend past the cap");
         assertEquals(BondLedger.DAILY_CAP, bond.score());
         assertFalse(bond.reasons().contains("owner hit"), "a refused hit leaves no reason behind: " + bond.reasons());
+    }
+
+    @Test
+    void ownerHitsChargeTheDailyCounterAndStopAtTheCap() {
+        BondLedger bond = new BondLedger();
+        bond.restore(new BondState(10, 1, 4, List.of(), Map.of()));
+
+        assertTrue(bond.hurtByOwner(1), "four charged points leave room for one hit");
+        assertEquals(8, bond.score());
+        assertEquals(6, bond.snapshot().awardedToday());
+
+        assertFalse(bond.hurtByOwner(1), "a second hit the same day would pass the cap of six");
+        assertEquals(8, bond.score());
+        assertEquals(List.of("owner hit"), bond.reasons());
     }
 
     @Test

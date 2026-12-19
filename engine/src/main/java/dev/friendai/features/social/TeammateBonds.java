@@ -59,6 +59,25 @@ public final class TeammateBonds {
     }
 
     /**
+     * One point of decay per elapsed game day for every stored pair, resetting the pair's daily counter on the new
+     * day. Returns whether any pair moved; the same or an earlier day changes nothing.
+     */
+    public boolean advanceDay(int day) {
+        boolean changed = false;
+        for (var entry : pairs.entrySet()) {
+            PairState previous = entry.getValue();
+            if (day <= previous.lastDay()) {
+                continue;
+            }
+            long elapsed = (long) day - previous.lastDay();
+            int points = (int) Math.max(0L, (long) previous.points() - elapsed);
+            entry.setValue(new PairState(points, day, 0, previous.reasons(), previous.receipts()));
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
      * Records one verified deed between two teammates. Returns true only when it was a new receipt identity, the
      * pair is distinct and the daily cap allowed the points; a repeated receipt, a blank reason or a self-pair is
      * ignored and changes nothing.
