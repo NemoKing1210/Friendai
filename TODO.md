@@ -286,7 +286,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Gold/chain sets no longer satisfy `IRON` and mixed sets no longer satisfy `DIAMOND`; existing iron/diamond full sets keep their tier.
 
-- [ ] **486. Remove repeated perception and idle scan costs.**
+- [x] **486. Remove repeated perception and idle scan costs.**
 
   **Evidence and entry points.** `CompanionEntity.tick` calls `collectExperienceOrbs()` every server tick (`CompanionEntity.java:620`), which runs an `~17³` `getEntitiesOfClass(ExperienceOrb.class, ...)` query and allocates a list (`:339-369`). `PerceptionContext` defaults `teammates` to a fresh `TeammateSource.managers()` (`src/main/java/dev/friendai/server/agent/perception/PerceptionContext.java:11-20`), and `CompanionSessions.java:236`/`SnapshotBuilder.java:151` create a new context per call; because `Caching` has identity equality, `PerceptionBuilder.DetailedCache` and the 20-tick teammate cache never hit (`PerceptionBuilder.java:54-94`, `TeammateSource.java:129-151`). At night `tickAutomaticBedRest` runs `SleepTask.findNearbyBeds` every 100 ticks (`CompanionEntity.java:649-669`), which loops the −16..16 cube with sphere check and `hasChunkAt`/`getBlockState` (~17,000 checks, `SleepTask.java:172-215`).
 

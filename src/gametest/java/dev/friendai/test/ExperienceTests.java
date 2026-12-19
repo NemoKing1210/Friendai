@@ -43,6 +43,26 @@ public class ExperienceTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void orbInReachWaitsForTheScanIntervalThenIsAbsorbed(GameTestHelper h) {
+        GameTestSupport.platformAt(h, BAND_Y, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, BAND_Y + 1, 2);
+        var orb = new ExperienceOrb(h.getLevel(), c.getX(), c.getY() + c.getBbHeight() / 2.0, c.getZ(), 4);
+        h.getLevel().addFreshEntity(orb);
+        h.runAfterDelay(2, () -> {
+            h.assertTrue(!noOrbsNear(h, c, 2), "the orb scan runs on its interval, not every tick");
+            h.assertTrue(c.experience().points() == 0, "experience waits for the scan tick");
+        });
+        h.runAfterDelay(CompanionEntity.ORB_SCAN_INTERVAL * 2, () -> {
+            h.assertTrue(
+                    c.experience().points() == 4,
+                    "an orb inside the pickup radius is absorbed on a scan, points were "
+                            + c.experience().points());
+            h.assertTrue(noOrbsNear(h, c, 2), "the absorbed orb is gone");
+            h.succeed();
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void absorbsTwoOrbsOnce(GameTestHelper h) {
         GameTestSupport.platformAt(h, BAND_Y, 16);

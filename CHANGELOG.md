@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Idle companions do less repeated background work: nearby experience is still collected and a bed is still found at night, while perception refreshes and nightly bed searches reuse bounded results instead of rescanning every time.
 - The companion microphone badge now moves to the companion whose reply is actually playing instead of staying lit on the earlier speaker, and a centred reply keeps playing when the companion dies, unloads or leaves tracking range; the READMEs and manual checklist now state the 64-block default hearing radius.
 - Companion replies hide coordinates again unless you asked where something is, keep a changed item or count from being silenced as a repeat, remember a quoted Chinese question for your short follow-up, and no longer record replies you could not hear while away as delivered.
 - Turning memory off no longer drops your chosen companion tone, its bond and mood, or your recent shared history from its replies, and a companion asked to stop routine chatter no longer repeats the stuck-goal message.

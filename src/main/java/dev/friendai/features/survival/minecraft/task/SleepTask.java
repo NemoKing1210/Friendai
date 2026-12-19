@@ -24,6 +24,14 @@ import org.jetbrains.annotations.Nullable;
 /** Walks to a bed and sleeps in it, until morning or until woken or told to get up. */
 public final class SleepTask implements Task {
     private static final int BED_SEARCH_RADIUS = 24;
+    /** Horizontal reach, in blocks, of the automatic search around the companion. */
+    private static final int NEARBY_BED_RADIUS = 16;
+    /** How far above or below the companion the automatic search looks for a bed. */
+    private static final int NEARBY_BED_VERTICAL_RADIUS = 6;
+    /** The most block states one automatic search reads before returning what it has found. */
+    private static final int NEARBY_BED_BUDGET = 8_192;
+    /** Columns inside {@link #NEARBY_BED_RADIUS}, nearest first; built once and never mutated. */
+    private static final int[][] NEARBY_BED_COLUMNS = nearbyBedColumns();
 
     @Nullable
     private final BlockPos requestedBed;
@@ -169,49 +177,70 @@ public final class SleepTask implements Task {
         return !automatic;
     }
 
-    /** Finds accessible, unoccupied beds in distance order without reading unloaded chunks. */
+    /**
+     * Finds accessible, unoccupied beds near the companion without reading unloaded chunks or an unbounded volume:
+     * the search covers columns within {@link #NEARBY_BED_RADIUS} of {@code center}, looks
+     * {@link #NEARBY_BED_VERTICAL_RADIUS} blocks above and below, checks each column's chunk once, and reads at most
+     * {@link #NEARBY_BED_BUDGET} block states per call. Vertical layers run outward from the companion's own floor,
+     * so a same-floor bed is reached anywhere inside the horizontal radius.
+     */
     public static List<BlockPos> findNearbyBeds(ServerLevel level, BlockPos center) {
         if (!bedsWork(level)) {
             return List.of();
         }
         List<BlockPos> beds = new ArrayList<>();
-        for (int x = -16; x <= 16; x++) {
-            for (int y = -16; y <= 16; y++) {
-                for (int z = -16; z <= 16; z++) {
-                    double distance = x * x + y * y + z * z;
-                    if (distance > 16 * 16) {
-                        continue;
-                    }
-                    BlockPos foot = center.offset(x, y, z);
-                    if (!level.hasChunkAt(foot)) {
-                        continue;
-                    }
-                    BlockState state = level.getBlockState(foot);
-                    if (!state.is(BlockTags.BEDS)
-                            || !state.hasProperty(BlockStateProperties.BED_PART)
-                            || !state.hasProperty(HorizontalDirectionalBlock.FACING)
-                            || state.getValue(BlockStateProperties.BED_PART) != BedPart.FOOT) {
-                        continue;
-                    }
-                    BlockPos head = foot.relative(state.getValue(HorizontalDirectionalBlock.FACING));
-                    if (!level.hasChunkAt(head)) {
-                        continue;
-                    }
-                    BlockState headState = level.getBlockState(head);
-                    if (!headState.is(BlockTags.BEDS)
-                            || !headState.hasProperty(BedBlock.OCCUPIED)
-                            || headState.getValue(BedBlock.OCCUPIED)) {
-                        continue;
-                    }
-                    if (!hasSafeApproach(level, foot, head)) {
-                        continue;
-                    }
-                    beds.add(foot);
+        byte[] columnLoaded = new byte[NEARBY_BED_COLUMNS.length];
+        int budget = NEARBY_BED_BUDGET;
+        for (int layer = 0; layer <= NEARBY_BED_VERTICAL_RADIUS * 2 && budget > 0; layer++) {
+            int dy = layer == 0 ? 0 : (layer & 1) == 1 ? (layer + 1) / 2 : -(layer / 2);
+            for (int i = 0; i < NEARBY_BED_COLUMNS.length && budget > 0; i++) {
+                int[] column = NEARBY_BED_COLUMNS[i];
+                if (columnLoaded[i] == 0) {
+                    columnLoaded[i] = level.hasChunkAt(center.offset(column[0], 0, column[1])) ? (byte) 2 : (byte) 1;
                 }
+                if (columnLoaded[i] != 2) {
+                    continue;
+                }
+                budget--;
+                BlockPos foot = center.offset(column[0], dy, column[1]);
+                BlockState state = level.getBlockState(foot);
+                if (!state.is(BlockTags.BEDS)
+                        || !state.hasProperty(BlockStateProperties.BED_PART)
+                        || !state.hasProperty(HorizontalDirectionalBlock.FACING)
+                        || state.getValue(BlockStateProperties.BED_PART) != BedPart.FOOT) {
+                    continue;
+                }
+                BlockPos head = foot.relative(state.getValue(HorizontalDirectionalBlock.FACING));
+                if (!level.hasChunkAt(head)) {
+                    continue;
+                }
+                BlockState headState = level.getBlockState(head);
+                if (!headState.is(BlockTags.BEDS)
+                        || !headState.hasProperty(BedBlock.OCCUPIED)
+                        || headState.getValue(BedBlock.OCCUPIED)) {
+                    continue;
+                }
+                if (!hasSafeApproach(level, foot, head)) {
+                    continue;
+                }
+                beds.add(foot);
             }
         }
         beds.sort(Comparator.comparingDouble(pos -> pos.distSqr(center)));
         return List.copyOf(beds);
+    }
+
+    private static int[][] nearbyBedColumns() {
+        List<int[]> columns = new ArrayList<>();
+        for (int dx = -NEARBY_BED_RADIUS; dx <= NEARBY_BED_RADIUS; dx++) {
+            for (int dz = -NEARBY_BED_RADIUS; dz <= NEARBY_BED_RADIUS; dz++) {
+                if (dx * dx + dz * dz <= NEARBY_BED_RADIUS * NEARBY_BED_RADIUS) {
+                    columns.add(new int[] {dx, dz});
+                }
+            }
+        }
+        columns.sort(java.util.Comparator.comparingInt(column -> column[0] * column[0] + column[1] * column[1]));
+        return columns.toArray(int[][]::new);
     }
 
     public static boolean isNight(ServerLevel level) {

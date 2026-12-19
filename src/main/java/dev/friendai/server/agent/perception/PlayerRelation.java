@@ -12,12 +12,22 @@ public interface PlayerRelation {
     /** Relationship of {@code player} to the companion's {@code owner}. */
     String relation(UUID owner, UUID player);
 
-    /** Reads relationship from the existing access service: owner, trusted, known guest, else stranger. */
+    /**
+     * Reads relationship from the existing access service: owner, trusted, known guest, else stranger. The returned
+     * resolver compares by its access service so contexts built per call from one runtime stay equal for the
+     * detailed-perception cache.
+     */
     static PlayerRelation of(TrustAccess trust) {
         if (trust == null) {
             return UNKNOWN;
         }
-        return (owner, player) -> {
+        return new TrustRelation(trust);
+    }
+
+    /** A value-equal relationship reader over one trust access service. */
+    record TrustRelation(TrustAccess trust) implements PlayerRelation {
+        @Override
+        public String relation(UUID owner, UUID player) {
             if (owner == null || player == null) {
                 return "stranger";
             }
@@ -28,6 +38,6 @@ public interface PlayerRelation {
                 return "trusted";
             }
             return trust.isKnown(owner, player) ? "guest" : "stranger";
-        };
+        }
     }
 }

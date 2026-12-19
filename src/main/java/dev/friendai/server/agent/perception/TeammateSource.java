@@ -32,9 +32,20 @@ public interface TeammateSource {
     /** The teammates of {@code observer} in its own dimension, unbounded to the source; the snapshot bounds them. */
     List<TeammateView> near(CompanionEntity observer);
 
-    /** Reads the owner's loaded siblings through the world's companion index. */
+    /**
+     * Reads the owner's loaded siblings through the world's companion index. The returned source is shared so its
+     * {@link #CACHE_TICKS}-tick observation window is reused across perception contexts instead of being restarted
+     * on every call; the cache is keyed weakly by observing body.
+     */
     static TeammateSource managers() {
-        return new Caching(new ManagerSource());
+        return Shared.MANAGERS;
+    }
+
+    /** Lazily built shared default source; its cache lives as long as the observing bodies do. */
+    final class Shared {
+        private static final TeammateSource MANAGERS = new Caching(new ManagerSource());
+
+        private Shared() {}
     }
 
     /** A fixed answer, for tests and for a world with no companion index. */

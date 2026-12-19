@@ -1014,7 +1014,10 @@ runtime's tick count and companion set, so it lives with the other server-facing
 `features/cartography/` keeps the pure grid, sampler and selection policy.
 - `entity/` — `EquipmentText` (one bounded prompt label per stack: short item id plus `GearStatus` wear and
 enchantments, with a line cap shared by the equipment line), `CompanionEntity` (a `PathfinderMob` with a 27-slot
-inventory, hunger, combat, furnace jobs, never despawns), `CompanionBody` (crouch/sit posture that outlives one task),
+inventory, hunger, combat, furnace jobs, never despawns; orb collection scans every `ORB_SCAN_INTERVAL` (5) ticks
+with a scaled pull impulse, and the nightly automatic bed check calls `SleepTask.findNearbyBeds`, which searches a
+horizontal radius of 16 and vertical band of 6 outward from the current floor, caches the column's chunk check and
+reads at most 8192 block states per search), `CompanionBody` (crouch/sit posture that outlives one task),
 `CompanionSwim` (player-style water behaviour: the swimming pose while it travels through deep water and treading
 water instead of a mob's float goal), `CompanionFacing` (the only writer of the body's `yRot`/`yBodyRot`, head
 `yHeadRot` and pitch `xRot`: every task feeds it a claim and it applies the bounded policy once per tick, including
@@ -1430,7 +1433,9 @@ and client rendering use engine `presentation/layout/CompanionInventoryLayout`.
   companion and runtime context for the current game tick so the menu and the `perceive` tool share one world scan),
   `TeammateSource` (the observer's owner's loaded siblings in the observer's own dimension, read from the companion
   manager instead of a world scan, capped at 16 candidates and cached for 20 ticks; a reserved slot with no body,
-  another owner's companion and a body in another dimension never appear), `OwnerFocusBuilder` (the speaker's
+  another owner's companion and a body in another dimension never appear; `managers()` returns one shared `Caching`
+  source and `PlayerRelation.of(trust)` a value-equal relation, so equal runtime contexts reuse the detailed snapshot
+  within a tick and the 20-tick teammate window across contexts), `OwnerFocusBuilder` (the speaker's
   position, look target, both hands and worn armor; a named speaker who is offline is reported as offline rather than
   replaced by the owner, while a caller-less run reads the owner; `capture` stores the aim as an engine
   `UtteranceReferent` when a chat or voice line is accepted, and `of(c, principal, referent)` prints that aim as a

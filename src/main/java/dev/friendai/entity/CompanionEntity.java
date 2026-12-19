@@ -201,6 +201,9 @@ public class CompanionEntity extends PathfinderMob {
     public static final double XP_PULL_RADIUS = 8.0;
 
     public static final double XP_PICKUP_RADIUS = 1.0;
+
+    /** Every this many server ticks the companion looks for nearby experience orbs. */
+    public static final int ORB_SCAN_INTERVAL = 5;
     /** How often the companion looks for stations it left out, and how far it will walk back for one. */
     private static final int STATION_WATCH_INTERVAL = 20;
 
@@ -265,6 +268,7 @@ public class CompanionEntity extends PathfinderMob {
     private int hungerWatchTicks;
     private int stationWatchTicks;
     private int ownerPickupTicks;
+    private int orbScanTicks;
     private int automaticBedSearchTicks;
     /** How many players have the companion's inventory window open; the runner stands still while it is above zero. */
     private int inventoryViewers;
@@ -358,8 +362,10 @@ public class CompanionEntity extends PathfinderMob {
             }
             double pull = 1.0 - distance / XP_PULL_RADIUS;
             if (pull > 0.0) {
+                // The scan runs once per interval, so one scaled impulse keeps the same average pull per tick.
+                double impulse = pull * pull * 0.1 * ORB_SCAN_INTERVAL;
                 orb.setDeltaMovement(
-                        orb.getDeltaMovement().add(toward.normalize().scale(pull * pull * 0.1)));
+                        orb.getDeltaMovement().add(toward.normalize().scale(impulse)));
             }
         }
         if (absorbed) {
@@ -617,7 +623,9 @@ public class CompanionEntity extends PathfinderMob {
             if (++moodTicks % 10 == 0) {
                 updateMood();
             }
-            collectExperienceOrbs();
+            if (++orbScanTicks % ORB_SCAN_INTERVAL == 0) {
+                collectExperienceOrbs();
+            }
             // The cooldown advances before the tasks tick, so an interval of one still places on the very next tick.
             placement.tick();
             CompanionExecution.tick(this);
