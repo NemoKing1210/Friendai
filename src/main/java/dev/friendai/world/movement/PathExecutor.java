@@ -50,6 +50,8 @@ public final class PathExecutor {
     private static final int PLACE_TIMEOUT = 40;
     /** How many ticks the companion may take to rise one block after the jump of a pillar. */
     private static final int JUMP_TIMEOUT = 20;
+    /** How long a step waits for a companion standing in its target cell before it fails and the route is replanned. */
+    private static final int BLOCK_WAIT_LIMIT = 80;
 
     private static final double MOVE_SPEED = 1.0;
     /** Blocks per tick while swimming; set directly, because a mob's own water acceleration is very slow. */
@@ -121,6 +123,10 @@ public final class PathExecutor {
     private int stepTicks;
     private int placeTicks;
     private int jumpTicks;
+    /** The companion standing in the next cell, while this step waits for it to move. */
+    private CompanionEntity waitingFor;
+
+    private int blockedTicks;
     /** The drop of a just-broken cell, taken at the feet once the vanilla pickup delay has run out. */
     private DropSettle settle;
     /** Ticks between two pickup scans; the delay is ten ticks, so every other tick is enough and halves the scans. */
@@ -235,6 +241,19 @@ public final class PathExecutor {
             return State.DONE;
         }
         PathStep step = path.steps().get(index);
+        if (waitingFor != null) {
+            if (waitingStill(c, companion, step, waitingFor)) {
+                if (++blockedTicks > BLOCK_WAIT_LIMIT) {
+                    return fail(c);
+                }
+                holdStill(companion);
+                return State.RUNNING;
+            }
+            // The cell cleared (or the blocker went away): resume the step with a fresh progress window.
+            waitingFor = null;
+            blockedTicks = 0;
+            progress.reset(companion.getX(), companion.getY(), companion.getZ());
+        }
         if (++stepTicks > (int) (step.cost() * 3) + 40) {
             return fail(c);
         }
@@ -262,6 +281,8 @@ public final class PathExecutor {
             action = null;
         }
         settle = null;
+        waitingFor = null;
+        blockedTicks = 0;
         releaseRunUp(c.companion());
         c.companion().getNavigation().stop();
         c.companion().setPathing(false);
@@ -279,6 +300,8 @@ public final class PathExecutor {
         places.clear();
         places.addAll(step.places());
         action = null;
+        waitingFor = null;
+        blockedTicks = 0;
         jumped = false;
         leaping = false;
         gapAlignTicks = 0;
@@ -429,10 +452,19 @@ public final class PathExecutor {
 
     /** A pillar has no horizontal leg; old movement input and momentum must not carry it under the next ceiling. */
     private static void holdPillar(CompanionEntity companion) {
+        holdStill(companion);
+    }
+
+    /** Stops horizontal drive while waiting for another companion to leave the next cell. */
+    private static void holdStill(CompanionEntity companion) {
         companion.getMoveControl().setWait();
         companion.setZza(0.0f);
         companion.setXxa(0.0f);
         companion.setDeltaMovement(0.0, companion.getDeltaMovement().y, 0.0);
+    }
+
+    private static boolean waitingStill(TaskContext c, CompanionEntity self, PathStep step, CompanionEntity blocker) {
+        return blocker.level() == c.level() && PassageYield.blocksCell(blocker, step.to());
     }
 
     /**
@@ -530,6 +562,14 @@ public final class PathExecutor {
         }
         switch (progress.sample(companion.getX(), companion.getY(), companion.getZ())) {
             case NUDGE -> {
+                CompanionEntity blocker = PassageYield.blockerInCell(c, companion, step.to());
+                if (blocker != null) {
+                    // Another companion stands in the next cell: wait for it to clear instead of bumping or replanning.
+                    waitingFor = blocker;
+                    blockedTicks = 0;
+                    holdStill(companion);
+                    return State.RUNNING;
+                }
                 // A nudge is a jump: under an overhang it is the head collision itself. Skip it when the body has
                 // no room to rise, so the next window reports the stall and the route is replanned once.
                 if (BodyClearance.rise(liveView, companion.getX(), companion.getY(), companion.getZ(), NUDGE_RISE)) {
@@ -537,6 +577,13 @@ public final class PathExecutor {
                 }
             }
             case STALLED -> {
+                CompanionEntity blocker = PassageYield.blockerInCell(c, companion, step.to());
+                if (blocker != null) {
+                    waitingFor = blocker;
+                    blockedTicks = 0;
+                    holdStill(companion);
+                    return State.RUNNING;
+                }
                 return fail(c);
             }
             case MOVING -> {}

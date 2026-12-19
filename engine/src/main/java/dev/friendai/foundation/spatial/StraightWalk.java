@@ -74,6 +74,9 @@ public final class StraightWalk {
                 if (!foot.free() || foot.kind() == Cell.Kind.WATER) {
                     return false;
                 }
+                if (view.penalty(cx, feetY, cz) > 0.0) {
+                    return false;
+                }
                 if (!view.at(cx, feetY + 1, cz).free()) {
                     return false;
                 }

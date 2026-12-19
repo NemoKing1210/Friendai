@@ -40,6 +40,7 @@ import dev.friendai.task.TaskExecutionPort;
 import dev.friendai.task.interact.CompanionHands;
 import dev.friendai.world.food.EatingController;
 import dev.friendai.world.movement.Pace;
+import dev.friendai.world.movement.PassageYield;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -285,6 +286,7 @@ public class CompanionEntity extends PathfinderMob {
     private final CompanionSwim swim = new CompanionSwim(this);
     private final CompanionPlacement placement = new CompanionPlacement(this);
     private final CompanionFacing facing = new CompanionFacing(this);
+    private final PassageYield passageYield = new PassageYield(this);
 
     public CompanionEntity(EntityType<? extends CompanionEntity> type, Level level) {
         super(type, level);
@@ -408,6 +410,11 @@ public class CompanionEntity extends PathfinderMob {
 
     public ExecutionCoordinator executionCoordinator() {
         return executionCoordinator;
+    }
+
+    /** Shared passage etiquette: steps aside for a sibling or holds still while another passes. */
+    public PassageYield passageYield() {
+        return passageYield;
     }
 
     /** The task currently running on this companion, for feature code that must not name the server coordinator. */
@@ -614,6 +621,7 @@ public class CompanionEntity extends PathfinderMob {
             // The cooldown advances before the tasks tick, so an interval of one still places on the very next tick.
             placement.tick();
             CompanionExecution.tick(this);
+            passageYield.tick();
             tickAutomaticBedRest((ServerLevel) level());
             body.tick();
             swim.tick();

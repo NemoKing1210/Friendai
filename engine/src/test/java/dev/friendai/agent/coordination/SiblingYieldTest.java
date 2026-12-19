@@ -33,6 +33,23 @@ class SiblingYieldTest {
     }
 
     @Test
+    void waitingYieldsToTravellersAndWorkersAndTheyIgnoreWaiting() {
+        assertTrue(SiblingYield.yields(A, SiblingYield.Role.WAITING, B, SiblingYield.Role.TRAVELLING));
+        assertTrue(SiblingYield.yields(A, SiblingYield.Role.WAITING, B, SiblingYield.Role.WORKING));
+        assertFalse(SiblingYield.yields(A, SiblingYield.Role.TRAVELLING, B, SiblingYield.Role.WAITING));
+        assertFalse(SiblingYield.yields(A, SiblingYield.Role.WORKING, B, SiblingYield.Role.WAITING));
+        assertFalse(SiblingYield.yields(A, SiblingYield.Role.TRAVELLING, B, SiblingYield.Role.WORKING));
+        assertFalse(SiblingYield.yields(A, SiblingYield.Role.WAITING, B, SiblingYield.Role.WAITING));
+        assertFalse(SiblingYield.yields(A, SiblingYield.Role.WORKING, B, SiblingYield.Role.WORKING));
+    }
+
+    @Test
+    void headOnTravellersYieldOnlyTheLowerId() {
+        assertTrue(SiblingYield.yields(A, SiblingYield.Role.TRAVELLING, B, SiblingYield.Role.TRAVELLING));
+        assertFalse(SiblingYield.yields(B, SiblingYield.Role.TRAVELLING, A, SiblingYield.Role.TRAVELLING));
+    }
+
+    @Test
     void sideStepsArePerpendicularAndBounded() {
         List<Pos> steps = SiblingYield.sideSteps(new Pos(0, 64, 0), new Pos(1, 64, 0));
         assertEquals(List.of(new Pos(0, 64, 1), new Pos(0, 64, -1), new Pos(-1, 64, 0)), steps);

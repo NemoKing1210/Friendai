@@ -19,6 +19,16 @@ public final class SiblingYield {
         }
     }
 
+    /** What a companion is doing with its body right now, highest claim to the spot first. */
+    public enum Role {
+        /** Standing at work, such as mining, building, fighting or an explicit wait: keeps the spot. */
+        WORKING,
+        /** Walking a route: passes a waiting sibling, avoids a working one and yields to a lower id traveller. */
+        TRAVELLING,
+        /** Idle, staying or parked near the owner: clears the way for anyone who needs to pass. */
+        WAITING
+    }
+
     private SiblingYield() {}
 
     /** True when {@code self} should clear the way for {@code other}. */
@@ -26,6 +36,21 @@ public final class SiblingYield {
         if (selfId == null || other == null || selfId.equals(other.id())) return false;
         if (selfWorking != other.working()) return !selfWorking;
         return selfId.compareTo(other.id()) < 0;
+    }
+
+    /**
+     * Role-aware passage rule: a working companion keeps its spot; a waiting one steps aside for a worker or a
+     * traveller; a traveller steps aside for a worker and, against another traveller, only the lower id yields so a
+     * head-on pair never both backs away. Two waiting or two working companions never disturb each other.
+     */
+    public static boolean yields(UUID selfId, Role selfRole, UUID otherId, Role otherRole) {
+        if (selfId == null || otherId == null || selfId.equals(otherId) || selfRole == null || otherRole == null) {
+            return false;
+        }
+        if (selfRole == Role.WORKING || otherRole == Role.WAITING) return false;
+        if (selfRole == Role.WAITING) return true;
+        // Both are travelling: a deterministic loser clears the passage while the other keeps walking.
+        return otherRole == Role.TRAVELLING && selfId.compareTo(otherId) < 0;
     }
 
     /**

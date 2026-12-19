@@ -2,6 +2,7 @@ package dev.friendai.world.movement;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.foundation.spatial.BlockList;
+import dev.friendai.foundation.spatial.CellView;
 import dev.friendai.foundation.spatial.CostModel;
 import dev.friendai.foundation.spatial.GoalPoint;
 import dev.friendai.foundation.spatial.MaterialReserve;
@@ -94,6 +95,8 @@ public final class Navigator {
     private @Nullable TaskContext lastContext;
     /** A stopped navigator stays parked until a new goal arrives; it never restarts a search on its own. */
     private boolean stopped;
+    /** Whether a passage yield interrupted this route and the route must be planned again from the new spot. */
+    private boolean yielded;
 
     public Navigator(TaskContext context) {
         this(context, true, null, null);
@@ -283,6 +286,25 @@ public final class Navigator {
     public State tick(TaskContext c) {
         lastContext = c;
         companion.noteNavigator(this);
+        if (companion.passageYield().active()) {
+            // The shared passage override walks the body aside; hold the route without spending search budget.
+            yielded = true;
+            return state;
+        }
+        if (yielded) {
+            yielded = false;
+            if (!stopped
+                    && state != State.ARRIVED
+                    && state != State.UNREACHABLE
+                    && (executor != null || search != null)) {
+                // The body left the route to make room: plan again from where it now stands, with siblings costed in.
+                abandonExecutor(c);
+                search = null;
+                searchNanos = 0;
+                state = State.SEARCHING;
+                startSearch();
+            }
+        }
         long nowTick = c.level().getGameTime();
         routeMetrics.observe(companion.getX(), companion.getZ(), executor != null || state == State.MOVING, nowTick);
         if (stopped || state == State.ARRIVED || state == State.UNREACHABLE) {
@@ -329,6 +351,7 @@ public final class Navigator {
         probing = false;
         search = null;
         landingWaitTicks = -1;
+        yielded = false;
         stopped = true;
         state = State.SEARCHING;
         companion.getNavigation().stop();
@@ -365,7 +388,8 @@ public final class Navigator {
     /** Searches once more as if the companion carried every block it needs, to learn how many it is short of. */
     private void beginProbe() {
         PathingConfig settings = config();
-        LevelCellView view = new LevelCellView(companion, settings, CostModel.DEFAULTS, breakList);
+        CellView view = SiblingOccupancy.around(
+                companion, new LevelCellView(companion, settings, CostModel.DEFAULTS, breakList));
         availableAtProbe = materials(settings).count(companion.inventory());
         probing = true;
         searchNanos = 0;
@@ -544,7 +568,10 @@ public final class Navigator {
         }
         Path trimmed = path.afterPosition(node().pos(), TRIM_LOOKAHEAD);
         if (trimmed.steps().size() < path.steps().size()) routeMetrics.trimmed();
-        plan = PathSmoother.simplify(trimmed, new LevelCellView(companion, config(), CostModel.DEFAULTS, breakList));
+        plan = PathSmoother.simplify(
+                trimmed,
+                SiblingOccupancy.around(
+                        companion, new LevelCellView(companion, config(), CostModel.DEFAULTS, breakList)));
         executor = new PathExecutor(plan, materials(config()), config(), PathExecutionGuard.DEFAULT, ledger, breakList);
         state = State.MOVING;
     }
@@ -625,7 +652,8 @@ public final class Navigator {
     private void startSearch() {
         PathingConfig settings = config();
         Node start = node();
-        LevelCellView view = new LevelCellView(companion, settings, CostModel.DEFAULTS, breakList);
+        CellView view = SiblingOccupancy.around(
+                companion, new LevelCellView(companion, settings, CostModel.DEFAULTS, breakList));
         // An unsupported dry start cannot generate a route. A grounded spawn may have support before its first tick.
         if (!hasFooting() && !MoveGenerator.standable(view, start)) {
             search = null;

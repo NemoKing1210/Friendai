@@ -112,6 +112,10 @@ public final class MoveHelper {
 
     public State tick(TaskContext context, Vec3 target) {
         CompanionEntity companion = context.companion();
+        if (companion.passageYield().active()) {
+            // The passage override steers the body aside; hold the route state for when it hands the body back.
+            return State.MOVING;
+        }
         boolean followingOwner = !Double.isNaN(ownerDistance);
         double paceDistance =
                 followingOwner ? ownerDistance : (navigator != null ? navigator.remainingDistance() : 0.0);
@@ -195,6 +199,9 @@ public final class MoveHelper {
      */
     State align(TaskContext context, double x, double z, double horizontalAllowance) {
         CompanionEntity companion = context.companion();
+        if (companion.passageYield().active()) {
+            return State.MOVING;
+        }
         double horizontal = Math.hypot(x - companion.getX(), z - companion.getZ());
         if (horizontal <= horizontalAllowance) {
             if (navigator != null) {

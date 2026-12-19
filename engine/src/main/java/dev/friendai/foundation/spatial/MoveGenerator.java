@@ -655,6 +655,10 @@ public final class MoveGenerator {
         if (nextToDanger(to)) {
             cost += costs.lavaNear();
         }
+        double penalty = view.penalty(to.x(), to.y(), to.z());
+        if (penalty > 0.0 && Double.isFinite(penalty)) {
+            cost += penalty;
+        }
         out.accept(new PathStep(from, to, move, breaks, places, cost, headUnderwater));
     }
 

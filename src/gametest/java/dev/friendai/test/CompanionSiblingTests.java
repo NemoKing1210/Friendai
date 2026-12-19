@@ -28,6 +28,7 @@ import dev.friendai.features.inventory.DeliveredLedger;
 import dev.friendai.features.mining.minecraft.task.MineBlockAtTask;
 import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
+import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.server.agent.chat.ChatRouter;
@@ -734,6 +735,59 @@ public class CompanionSiblingTests {
             double secondMoved = pair.second().position().distanceTo(secondAt);
             if (firstMoved > 0.5 || secondMoved > 0.5) cleared[0] = true;
             h.assertTrue(cleared[0], "one follower should back out of the narrow passage");
+        });
+    }
+
+    /**
+     * A companion staying in a one-wide corridor with a side alcove clears the passage for a walking sibling: the
+     * walker waits for the cell to clear instead of stalling into a replan loop and reaches its destination.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aStayingCompanionStepsAsideSoATravellerCanPass(GameTestHelper h) {
+        int floor = 310;
+        Pair pair = twoCompanions(h, floor);
+        // A closed corridor along z=4 from x=2..8 with a one-cell alcove at (5, 3) that the stayer can step into.
+        for (int x = 2; x <= 8; x++) {
+            for (int z = 3; z <= 5; z++) {
+                h.setBlock(new BlockPos(x, floor + 3, z), Blocks.BEDROCK);
+            }
+            for (int y = floor + 1; y <= floor + 2; y++) {
+                if (x == 5 && y <= floor + 2) {
+                    // Leave the alcove cell (5, y, 3) open; close its back from the rest of the world.
+                    h.setBlock(new BlockPos(5, y, 2), Blocks.BEDROCK);
+                } else {
+                    h.setBlock(new BlockPos(x, y, 3), Blocks.BEDROCK);
+                }
+                h.setBlock(new BlockPos(x, y, 5), Blocks.BEDROCK);
+            }
+        }
+        for (int y = floor + 1; y <= floor + 2; y++) {
+            h.setBlock(new BlockPos(2, y, 4), Blocks.BEDROCK);
+            h.setBlock(new BlockPos(8, y, 4), Blocks.BEDROCK);
+        }
+        Vec3 stayerAt = h.absoluteVec(new Vec3(5.5, floor + 1, 4.5));
+        Vec3 walkerAt = h.absoluteVec(new Vec3(3.5, floor + 1, 4.5));
+        Vec3 target = h.absoluteVec(new Vec3(7.4, floor + 1, 4.5));
+        pair.first().teleportTo(stayerAt.x, stayerAt.y, stayerAt.z);
+        pair.second().teleportTo(walkerAt.x, walkerAt.y, walkerAt.z);
+        pair.first().executionCoordinator().start(new StayTask(2000), "stay");
+        pair.second().executionCoordinator().start(new GoToTask(target), "go_to");
+        boolean[] steppedAside = {false};
+        h.onEachTick(() -> {
+            if (pair.first().isAlive() && Math.abs(pair.first().getZ() - stayerAt.z) > 0.5) {
+                steppedAside[0] = true;
+            }
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    steppedAside[0],
+                    "the staying companion should step into the alcove; stayer at "
+                            + pair.first().position());
+            h.assertTrue(
+                    pair.second().position().distanceTo(target) <= 1.6,
+                    "the walker should pass the staying companion; walker at "
+                            + pair.second().position() + ", stayer at "
+                            + pair.first().position());
         });
     }
 
