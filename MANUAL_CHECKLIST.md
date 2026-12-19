@@ -337,6 +337,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Ask the companion to take a boat to a riverside or island dock across open water: it boards a real nearby boat (or uses carried stock where supported), rows with visible paddles under normal vanilla physics, follows a route around land without clipping through the bank, slows and docks at a bank, and dismounts safely. Ask it to row to a completely landlocked target: it returns a clear refusal instead of pushing the boat into terrain. Stop-speaking/stop promptly stops paddling and the boat coasts to rest. Check a second player as passenger/helm where available: only the free-seat role boards, and the companion does not fight the owner's steering.
 
+## New voice providers
+
+- [ ] Select ElevenLabs STT, Inworld STT/TTS or the opt-in dialogue-key OpenRouter microphone fallback in voice settings: keys stay masked and are sent only in headers, the fallback shows the provider/model/URL that receives microphone audio and stays disabled until opted in, a failed paid request is not retried automatically, and local/wake-word remains the default. Real live provider calls are manual and require the user's keys.
+
 ## Operating-system voices
 
 - [ ] On Windows (SAPI/OneCore) and macOS (`/usr/bin/say`), synthesize a reply in a language with an installed system voice: the reply plays through the normal output queue and stop-speaking/push-to-talk cuts it off. Leave the configured language without a matching installed voice: the companion stays silent, shows one hint for the session and falls back without crashing. Confirm no network request is made and no model download is triggered, and that a long or markup-heavy reply is capped and neutralized. These platform checks are manual because the test environment may not have the system voices installed.

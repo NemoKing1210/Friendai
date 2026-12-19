@@ -782,6 +782,11 @@ loop are kernel code in `world/food/`.
   last-good retention on oversized read), and selects quiet-moment stories with theme weighting, a one-hour per-story
   cooldown, no immediate repeat and quiet/danger/work suppression.
 
+- The speech presets now include `elevenlabs_stt` (ElevenLabs speech-to-text, `xi-api-key` header), `inworld_stt`
+  and `inworld_tts` (Inworld Basic auth header, JSON/PCM reply) and the opt-in `openrouter_stt` microphone fallback
+  which validates an OpenRouter/OpenAI-compatible HTTPS endpoint, reuses the dialogue key only when explicitly enabled,
+  discloses the audio destination/model without the key and never retries a paid request automatically.
+
 - `features/conversation/music/MusicLibrary` parses campfire music tracks from filenames only (leading 0-999 mood
   number, title from the stem), scans at most 128 unique OGG paths, and selects next/another/sadder/happier or vanilla
   without repeating until the list wraps; no track title is invented.

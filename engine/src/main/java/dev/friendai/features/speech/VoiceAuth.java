@@ -9,7 +9,8 @@ public enum VoiceAuth {
     ELEVENLABS,
     GOOGLE,
     DEEPGRAM,
-    YANDEX;
+    YANDEX,
+    INWORLD;
 
     /** @param apiKey resolved key; blank means no header is sent at all */
     public Map<String, String> headers(String apiKey) {
@@ -23,6 +24,7 @@ public enum VoiceAuth {
             case GOOGLE -> Map.of("X-Goog-Api-Key", apiKey);
             case DEEPGRAM -> Map.of("Authorization", "Token " + apiKey);
             case YANDEX -> Map.of("Authorization", "Api-Key " + apiKey);
+            case INWORLD -> Map.of("Authorization", "Basic " + apiKey);
         };
     }
 }

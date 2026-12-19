@@ -933,7 +933,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests pin trigger/eligibility, wool/plank recipe selection and bed spot safety; GameTests show a companion joining an owner's sleep in a spare bed, placing/crafting its own bed when none exists, waking and removing only its own bed, refusing in a no-bed dimension/unsafe spot and respecting toggles; existing `SleepTask`/survival tests stay green; translations/docs/changelog/site updated.
 
-- [ ] **558. Add missing voice providers: ElevenLabs STT, Inworld STT/TTS and an opt-in OpenRouter STT fallback.**
+- [x] **558. Add missing voice providers: ElevenLabs STT, Inworld STT/TTS and an opt-in OpenRouter STT fallback.**
 
   **Problem and observable result.** Voice recognition supports local, OpenAI, Google, Deepgram, Groq and Yandex, and synthesis supports local, OpenAI, Google, ElevenLabs and Yandex; there is no ElevenLabs speech-to-text, no Inworld provider, and a player who configured OpenRouter for dialogue still needs a separate STT key even when an OpenRouter model could transcribe. After the change:
   - ElevenLabs speech-to-text is selectable as a recognition preset with its own key/voice/language/speed fields;
