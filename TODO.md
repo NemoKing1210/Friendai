@@ -783,7 +783,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin trait bounds, one-step drift, immediate drops, topic validation, reset and prompt rendering; owner-record migration/round-trip tests pass and an unsupported version stays untouched; a scripted condensation moves a trait and adds a safe topic, rejects a banned/private topic; prompt goldens updated; `LangFilesTest`, docs/site/changelog updated.
 
-- [ ] **542. Add operating-system voices as a zero-download local TTS fallback.**
+- [x] **542. Add operating-system voices as a zero-download local TTS fallback.**
 
   **Problem and observable result.** Local synthesis currently requires downloading a Piper voice and only ships Russian and English options; players on the other six interface languages have no offline voice without a cloud key. After the change Windows SAPI/OneCore and macOS `/usr/bin/say` can synthesize replies in the selected/configured language using an installed system voice, with no network, no API key and no model download; when no suitable voice exists the companion stays silent, shows one hint per session, and falls back to configured cloud/Piper behavior. Inspired by AI-Companion's `WindowsVoice` and `MacOsVoice`; added to our existing `TtsPresets`/`VoiceRuntime` instead of a parallel speech runtime.
 

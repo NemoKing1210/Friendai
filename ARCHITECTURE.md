@@ -749,6 +749,11 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/speech/tts/OsVoice` is the zero-download operating-system speech path: fixed `powershell.exe`/SAPI or
+  `/usr/bin/say` executables, text on stdin (never in arguments or through a shell), neutralized markup and control
+  characters, a 500-character cap, a strict timeout, temp output deleted after reading, platform detection and voice
+  selection that matches only the configured/game language and never substitutes a different language.
+
 - `features/social/OwnTopics` bounds companion-authored conversation topics (safe question text, no private keys, URLs
   or coordinate lists, deduped against the ring and banned filter) and feeds them into `SocialDirector.nextTopic`
   beside the fixed `TopicBank`; own topics persist as ordinary `NOTE` facts authored `own-topic`, so the existing
