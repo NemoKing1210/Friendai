@@ -873,7 +873,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin parser limits, block format, dedupe, invalid-entry counts, cooldown/no-repeat/theme weighting, danger/quiet suppression and file-reload failure retention; a director/GameTest shows a joke fires only in a quiet eligible window and respects toggles; a client/manual check confirms custom file reload and speech output; translations (all locales), `LangFilesTest`, docs/changelog/site updated; what audio pause behavior cannot be automated is listed in `MANUAL_CHECKLIST.md`.
 
-- [ ] **551. Add consent-gated activity offers for small chores.**
+- [x] **551. Add consent-gated activity offers for small chores.**
 
   **Problem and observable result.** Our autonomy starts free-time shifts and the social director may ask questions, but there is no narrow "offer one concrete small chore and wait for a yes/no answer" flow tied to real places/chests/farms/traders. After the change an idle companion near the owner can occasionally offer a bounded chore (fetch water from a remembered well place, carry carried resources to the home chest, harvest a ripe plot, scout nearby traders, and optionally invite the owner to fish), wait up to a minute for yes/no, validate the world again at acceptance, and enqueue the ordinary task; decline, timeout, two ignored offers or any danger suppress it cleanly. Inspired by AI-Companion's `CompanionActivityOffers` and `CompanionActivityOfferSession`.
 

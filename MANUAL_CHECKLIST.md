@@ -281,6 +281,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Let the companion drift a manner through normal interaction or a drifted companion from an older save: the tone clause appears in the prompt and the Memory tab shows the trait; reject that manner by voice or the self reset and confirm it drops to neutral at once and does not drift back on later interactions, while the other manners continue. Confirm a reset-all clears the manner and any companion-authored topics without touching ordinary remembered facts.
 
+## Consent-gated chore offers
+
+- [ ] Leave the companion idle near the owner with a valid target (well, home chest, ripe farm, traders or fishing spot): it may offer one concrete bounded chore; answer yes within a minute with the owner blink and the ordinary task starts after the world is rechecked, while no, silence/expiry, a guest answer or an out-of-range/invalid target starts nothing. Two ignored offers pause further offers, and danger or queued owner work suppresses them.
+
 ## Joke and anecdote bank
 
 - [ ] Add a custom joke file in both line-per-joke and `# format: blocks` forms with comments, duplicates, oversized entries and markup: the loader status counts skipped entries, invalid/oversized files retain the last good set, and a quiet eligible pause chooses a story weighted by recent context without repeating the same story within an hour or twice in a row; danger, active work, speaking-disabled or quiet settings suppress it, and the optional short intro plays through the normal speech path.

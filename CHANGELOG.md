@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A consent-gated chore offer policy now supports bounded water, home-chest, harvest, trader-scout and fishing offers with target validation, owner-only yes/no resolution, a one-minute expiry, cooldown and a pause after two ignored offers.
 - A bounded joke and anecdote bank now parses custom line-per-joke and block-format files with status counts, limits, duplicate and markup rejection, retains the last good set on a bad reload, and picks quiet-moment stories with context weighting, cooldown and no immediate repeat.
 - A bounded campfire music library now parses mood numbers and titles from OGG filenames only, scans up to 128 unique custom tracks and selects another, sadder, happier or vanilla tracks without repeating until the list wraps.
 - A bounded campfire music library now parses mood numbers and titles from OGG filenames only, scans up to 128 unique custom tracks and selects another, sadder, happier or vanilla tracks without repeating until the list wraps.
