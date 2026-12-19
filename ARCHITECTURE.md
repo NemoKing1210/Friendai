@@ -749,7 +749,7 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
-- `features/social/ActivityOfferPolicy` defines closed consent-gated small-chore offers (fetch water, carry to home
+- `features/conversation/ActivityOfferPolicy` defines closed consent-gated small-chore offers (fetch water, carry to home
   chest, harvest ripe plot, scout traders, invite to fish), eligibility (idle, safe, owner near, no queued work,
   target in range and valid, 10-minute cooldown, pause after two missed offers), a 60-second expiry and owner-only
   yes/no resolution that rechecks the world before accepted work may start.
