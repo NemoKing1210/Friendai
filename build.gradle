@@ -207,6 +207,23 @@ dependencies {
 	gametestImplementation(testFixtures(project(':engine')))
 }
 
+// JUnit's @TempDir cleanup races with Windows releasing file handles and intermittently fails unrelated tests with
+// DirectoryNotEmptyException. On Windows, keep test temp directories inside build/ and let the next run clear them.
+def configureTestTempDir = { testTask, File tempDir ->
+	if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows')) {
+		testTask.systemProperty 'java.io.tmpdir', tempDir.absolutePath
+		testTask.systemProperty 'junit.jupiter.tempdir.cleanup.mode.default', 'NEVER'
+		testTask.doFirst {
+			for (int attempt = 0; attempt < 5 && tempDir.exists(); attempt++) {
+				tempDir.deleteDir()
+				if (tempDir.exists()) Thread.sleep(100L * (attempt + 1))
+			}
+			tempDir.mkdirs()
+		}
+	}
+}
+configureTestTempDir(tasks.named('test').get(), layout.buildDirectory.dir('tmp/junit').get().asFile)
+
 test {
 	dependsOn ':engine:test'
 	useJUnitPlatform()
@@ -243,6 +260,11 @@ def engineTestRequested = requestedTaskNames.any { it == ':engine:test' }
 def rootTestFiltered = requestedTaskNames.any { it == '--tests' || it.startsWith('--tests=') }
 
 project(':engine').plugins.withId('java') {
+	project(':engine').tasks.withType(org.gradle.api.tasks.testing.Test).configureEach { engineTask ->
+		configureTestTempDir(
+				engineTask,
+				project(':engine').layout.buildDirectory.dir('tmp/junit').get().asFile)
+	}
 	project(':engine').tasks.named('test').configure { engineTask ->
 		engineTask.onlyIf('Skip engine tests for a filtered root-only test invocation') { task ->
 			if (rootTestRequested && !engineTestRequested && rootTestFiltered) {

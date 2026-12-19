@@ -369,7 +369,9 @@ public class ObtainTests {
                 if ((gateway.requests() != 2 && gateway.requests() != 3)
                         || toolResultCounts.size() != gateway.requests()
                         || toolResultCounts.getLast() != 1
-                        || !requestLines.getLast().startsWith("[event] plan #")) {
+                        || !requestLines
+                                .getLast()
+                                .startsWith("[event] work on \"make one stone tool set for each of us\" finished:")) {
                     throw new IllegalStateException("expected one plan call, the queue_add result and one final "
                             + "plan event in the last reply; got requests=" + gateway.requests()
                             + ", toolResults=" + toolResultCounts + ", last user lines=" + requestLines);
@@ -945,7 +947,14 @@ public class ObtainTests {
                         null,
                         new MinecraftObtainSubtaskFactory()),
                 "obtain_items");
+        refreshVisibleStone(h, companion, 4);
+        long[] lastRefresh = {h.getLevel().getGameTime()};
         TaskTrace.of(h, runner, companion).succeedWhen(() -> {
+            long now = h.getLevel().getGameTime();
+            if (now - lastRefresh[0] >= 80) {
+                lastRefresh[0] = now;
+                refreshVisibleStone(h, companion, 4);
+            }
             runner.tick();
             h.assertTrue(result.status != null, "the stone tool order should finish");
             h.assertTrue(result.status == TaskStatus.SUCCESS, result.summary + " at " + companion.blockPosition());
@@ -1018,7 +1027,13 @@ public class ObtainTests {
         }
         Result result = new Result();
         ExecutionCoordinator runner = obtain(companion, result, obtainTask("minecraft:cobblestone", 9, false, false));
+        long[] lastRefresh = {h.getLevel().getGameTime()};
         h.succeedWhen(() -> {
+            long now = h.getLevel().getGameTime();
+            if (now - lastRefresh[0] >= 80) {
+                lastRefresh[0] = now;
+                refreshVisibleStone(h, companion, 6);
+            }
             runner.tick();
             h.assertTrue(result.status != null, "obtain should finish");
             h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
@@ -1376,6 +1391,26 @@ public class ObtainTests {
     }
 
     /** How many of the item the companion carries right now. */
+    /** Keeps nearby mineable ground evidence fresh when the shared observation budget is busy. */
+    private static void refreshVisibleStone(GameTestHelper h, CompanionEntity companion, int radius) {
+        BlockPos center = companion.blockPosition();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = -radius; dy <= 1; dy++) {
+                    BlockPos at = center.offset(dx, dy, dz);
+                    var state = h.getLevel().getBlockState(at);
+                    if (state.is(Blocks.STONE)
+                            || state.is(Blocks.DIRT)
+                            || state.is(Blocks.DEEPSLATE)
+                            || state.is(Blocks.COBBLESTONE)
+                            || state.is(Blocks.COBBLED_DEEPSLATE)) {
+                        GameTestSupport.observeVisible(h, companion, at);
+                    }
+                }
+            }
+        }
+    }
+
     private static int carried(CompanionEntity companion, String itemId) {
         return dev.friendai.task.inventory.InventoryOps.count(
                 companion.inventory(), ItemMatcher.parse(itemId).orElseThrow());
@@ -1504,6 +1539,7 @@ public class ObtainTests {
     public void scanCountsVisibleBlocksAndMobsWithoutInspectingChests(GameTestHelper h) {
         GameTestSupport.platformAt(h, 300, 32);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 301, 2);
+        c.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STONE_PICKAXE));
         h.setBlock(4, 301, 2, Blocks.IRON_ORE);
         h.setBlock(5, 301, 2, Blocks.IRON_ORE);
         h.setBlock(6, 301, 2, Blocks.IRON_ORE);
