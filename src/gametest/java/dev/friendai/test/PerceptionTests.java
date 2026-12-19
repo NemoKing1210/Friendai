@@ -70,6 +70,23 @@ public class PerceptionTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void selfReportsCanonicalBiomeWithTraits(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        PerceptionSnapshot p = brief(c);
+        String id = h.getLevel()
+                .getBiome(c.blockPosition())
+                .unwrapKey()
+                .map(key -> key.identifier().toString())
+                .orElseThrow();
+        h.assertTrue(p.toPromptText().contains("biome: " + id + " ("), p.toPromptText());
+        h.assertTrue(
+                p.toPromptText().matches("(?s).*biome: minecraft:[a-z0-9_/]+ \\([a-z]+, [a-z]+, [a-z]+\\).*"),
+                p.toPromptText());
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void selfReportsAWaterBlockAtItsFeet(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         h.setBlock(2, 2, 2, Blocks.WATER);

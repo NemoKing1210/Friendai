@@ -16,6 +16,7 @@ import dev.friendai.features.survival.minecraft.selfcare.SelfCareItems;
 import dev.friendai.foundation.spatial.RelativeDirection;
 import dev.friendai.perception.resource.ResourceCandidates;
 import dev.friendai.server.configuration.ServerSettings;
+import dev.friendai.world.biome.BiomeLookup;
 import dev.friendai.world.block.BlockMatcher;
 import dev.friendai.world.targeting.Threats;
 import java.util.Comparator;
@@ -98,10 +99,7 @@ public final class PerceptionBuilder {
             CompanionEntity c, int blockRadius, OwnerFocus focus, PerceptionContext context) {
         ServerLevel level = (ServerLevel) c.level();
         BlockPos pos = c.blockPosition();
-        String biome = level.getBiome(pos)
-                .unwrapKey()
-                .map(k -> k.identifier().getPath())
-                .orElse("unknown");
+        String biome = BiomeLookup.label(level.getBiome(pos));
         String weather = level.isThundering() ? "thunder" : level.isRaining() ? "rain" : "clear";
         String timeOfDay =
                 level.dimensionType().hasFixedTime() ? DayTime.NO_CYCLE : DayTime.describe(level.getDefaultClockTime());

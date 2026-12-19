@@ -446,6 +446,32 @@ class PerceptionSnapshotTest {
     }
 
     @Test
+    void promptShowsCanonicalBiomeIdWithTraits() {
+        PerceptionSnapshot desert = new PerceptionSnapshot(
+                "0 0 0",
+                "overworld",
+                20f,
+                20f,
+                20,
+                "day",
+                BiomeTraits.text("minecraft:desert", new BiomeTraits(2.0F, false, false, false)),
+                "clear",
+                null,
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "Wearing: nothing; holding: nothing; combat: bodyguard/balanced",
+                "none",
+                null,
+                null,
+                null,
+                null,
+                List.of());
+        assertTrue(
+                desert.toPromptText().contains("biome: minecraft:desert (hot, dry, desert)\n"), desert.toPromptText());
+    }
+
+    @Test
     void runningTaskIsMarkedUnfinished() {
         assertEquals("mining ore (running; no result yet)", PerceptionSnapshot.runningTask("mining ore"));
         assertEquals("none", PerceptionSnapshot.runningTask(null));

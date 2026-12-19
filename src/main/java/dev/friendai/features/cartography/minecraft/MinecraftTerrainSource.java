@@ -1,6 +1,7 @@
 package dev.friendai.features.cartography.minecraft;
 
 import dev.friendai.features.cartography.TerrainSampler;
+import dev.friendai.world.biome.BiomeLookup;
 import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -33,10 +34,7 @@ public final class MinecraftTerrainSource implements TerrainSampler.Source {
         }
         int surfaceY = height - 1;
         BlockPos pos = new BlockPos(x, surfaceY, z);
-        String biome = level.getBiome(pos)
-                .unwrapKey()
-                .map(key -> key.identifier().toString())
-                .orElse("");
+        String biome = BiomeLookup.idAt(level, pos);
         boolean water = !level.getFluidState(pos).isEmpty();
         return Optional.of(new TerrainSampler.Observation(dimension, x, z, biome, surfaceY, water, ""));
     }

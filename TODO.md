@@ -108,7 +108,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests cover dawn, noon, dusk and midnight boundaries and the no-day-cycle case; the prompt shows the phase and time until the transition with no extra world scan.
 
-- [ ] **464. Normalize the biome id in perception and expose simple biome traits.**
+- [x] **464. Normalize the biome id in perception and expose simple biome traits.**
 
   **Evidence and entry points.** `PerceptionBuilder.java:100-103` emits only the path (`plains`), while guards, search and tools compare full ids (`CompanionGuardFacts.java:363-371`, `SearchTargets.java:118-125`, `TargetKind.java:224-259`) and terrain cells store full ids (`MinecraftTerrainSource.java:36-39`). No temperature, precipitation or tag fact reaches the model; only `ResourcePlacePolicy.java:41-59` matches biome path substrings for search scoring.
 

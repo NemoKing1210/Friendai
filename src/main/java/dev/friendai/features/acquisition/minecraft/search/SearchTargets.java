@@ -9,6 +9,7 @@ import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.perception.resource.ResourceCandidates;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.autonomy.PlaceGuard;
+import dev.friendai.world.biome.BiomeLookup;
 import dev.friendai.world.movement.Sight;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -198,10 +199,7 @@ public final class SearchTargets {
     }
 
     public static String biomeAt(ServerLevel level, Pos pos) {
-        return level.getBiome(new BlockPos(pos.x(), pos.y(), pos.z()))
-                .unwrapKey()
-                .map(key -> key.identifier().toString())
-                .orElse("");
+        return BiomeLookup.idAt(level, new BlockPos(pos.x(), pos.y(), pos.z()));
     }
 
     public static boolean landAt(ServerLevel level, Pos pos) {

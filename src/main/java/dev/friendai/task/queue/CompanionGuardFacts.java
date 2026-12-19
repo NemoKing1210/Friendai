@@ -11,6 +11,7 @@ import dev.friendai.execution.queue.PlanStatus;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import dev.friendai.task.inventory.ItemMatcher;
+import dev.friendai.world.biome.BiomeLookup;
 import dev.friendai.world.block.BlockMatcher;
 import dev.friendai.world.block.BlockSearch;
 import java.util.HashMap;
@@ -363,12 +364,7 @@ public final class CompanionGuardFacts implements GuardFacts {
     public String biome() {
         BlockPos feet = companion.blockPosition();
         if (!companion.level().hasChunkAt(feet)) return "";
-        return companion
-                .level()
-                .getBiome(feet)
-                .unwrapKey()
-                .map(key -> key.identifier().toString())
-                .orElse("");
+        return BiomeLookup.idAt(companion.level(), feet);
     }
 
     @Override
