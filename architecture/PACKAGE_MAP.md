@@ -341,9 +341,9 @@ The client-only YACL settings GameTests run through `test/client/FriendaiClientG
 |---|---|
 | `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` | Rules, harness specifics and the human summary. |
 | `ARCHITECTURE.md` | Package contracts, runtime flows, persistence, protocol and permissions; grep its headings first. |
-| `architecture/` | This map, enforced dependency rules (`RULES.md`), coupling baseline and settings inventory. |
+| `architecture/` | This map, `MINECRAFT_API.md` (26.3 API notes and lookup commands), enforced dependency rules (`RULES.md`), coupling baseline and settings inventory. |
 | `GLOSSARY.md` | Definition of domain terms. |
-| `.agents/skills/` | Conditional procedures shared by all agents (`navigating-code`, `writing-gametests`, `executing-todo-items`, …). |
+| `.agents/skills/` | Conditional procedures shared by all agents (`navigating-code`, `mixins`, `common-recipes`, `testing-workflow`, `writing-gametests`, `executing-todo-items`, …); `.claude/skills/` mirrors them for Claude Code. |
 | `.claude/agents/`, `.codex/agents/`, `.opencode/agents/` | Per-harness read-only explorer, implementer and reviewer agents. |
 | `src/main/resources/assets/friendai/lang/` | Player-facing translations; `en_us.json` is the source of truth and every locale mirrors its keys. |
 | `src/main/resources/assets/friendai/skills/` | Builtin instruction skill bodies and index (`BuiltinSkills`). |

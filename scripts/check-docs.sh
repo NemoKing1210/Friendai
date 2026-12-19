@@ -4,19 +4,20 @@
 #   scripts/check-docs.sh [file...]
 #
 # Defaults to AGENTS.md, ARCHITECTURE.md, CONTRIBUTING.md, GLOSSARY.md, README.md, MANUAL_CHECKLIST.md,
-# architecture/PACKAGE_MAP.md and the pull request template. Every relative link must point at an existing
-# path, every #anchor must match a heading of its file (GitHub slug rules: lowercase, punctuation dropped,
-# spaces turned into hyphens), and every table row must have the same number of cells as its header.
-# Every Java package directory under the engine, main and client source roots must also have a row in
-# architecture/PACKAGE_MAP.md, so the lookup table cannot silently go stale. External links are not
-# fetched: CI has no network dependency, and a moved web page is not this repository's problem.
+# architecture/PACKAGE_MAP.md, architecture/MINECRAFT_API.md and the pull request template. Every relative
+# link must point at an existing path, every #anchor must match a heading of its file (GitHub slug rules:
+# lowercase, punctuation dropped, spaces turned into hyphens), and every table row must have the same number
+# of cells as its header. Every Java package directory under the engine, main and client source roots must
+# also have a row in architecture/PACKAGE_MAP.md, so the lookup table cannot silently go stale, and every
+# file under .agents/skills must have an identical copy under .claude/skills for the Claude harness. External
+# links are not fetched: CI has no network dependency, and a moved web page is not this repository's problem.
 set -eu
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 if [ "$#" -eq 0 ]; then
-    set -- AGENTS.md ARCHITECTURE.md CONTRIBUTING.md GLOSSARY.md README.md MANUAL_CHECKLIST.md architecture/PACKAGE_MAP.md .github/PULL_REQUEST_TEMPLATE.md
+    set -- AGENTS.md ARCHITECTURE.md CONTRIBUTING.md GLOSSARY.md README.md MANUAL_CHECKLIST.md architecture/PACKAGE_MAP.md architecture/MINECRAFT_API.md .agents/skills/*/SKILL.md .github/PULL_REQUEST_TEMPLATE.md
 fi
 
 errors=$(mktemp)
@@ -134,6 +135,18 @@ if [ -f "$package_map" ]; then
     ' "$package_map" "$packages" >>"$errors"
     rm -f "$packages"
     packages=
+fi
+
+# The Claude harness loads skills from .claude/skills, so that tree mirrors .agents/skills file for file.
+skills_dir=.agents/skills
+mirror_dir=.claude/skills
+if [ -d "$skills_dir" ]; then
+    find "$skills_dir" -type f | while IFS= read -r file; do
+        rel=${file#"$skills_dir"/}
+        if [ ! -f "$mirror_dir/$rel" ] || ! cmp -s "$file" "$mirror_dir/$rel"; then
+            echo "check-docs: $file is missing from or differs in $mirror_dir" >>"$errors"
+        fi
+    done
 fi
 
 if [ -s "$errors" ]; then

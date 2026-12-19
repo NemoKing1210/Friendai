@@ -104,7 +104,7 @@ The first build downloads Minecraft and takes minutes; later builds take seconds
 | `build.gradle`, `engine/build.gradle`, `gradle.properties` | Loom + engine setup, dependencies and all versions including `mod_version`. |
 | `scripts/`, `.github/workflows/`, `.githooks/` | Docs/release/gametest scripts, CI, and the local `commit-msg` hook (enable with `git config core.hooksPath .githooks`). |
 | `docs/superpowers/{specs,plans}/` | Local design specs and plans. **Git-ignored**; read for context, never commit. |
-| `architecture/` | The package map `PACKAGE_MAP.md` (one row per package with entry classes, checked by `scripts/check-docs.sh`), enforced dependency rules, coupling baseline, settings inventory and migration inventories. |
+| `architecture/` | The package map `PACKAGE_MAP.md` (one row per package with entry classes, checked by `scripts/check-docs.sh`), `MINECRAFT_API.md` (26.3 API notes), enforced dependency rules, coupling baseline, settings inventory and migration inventories. |
 | `test-builds/`, `run/`, `build/`, `logs/`, `.gradle/`, `config/` | Local artifacts; git-ignored. |
 | `index.html`, `site/` | The capability map: `site/app.js` holds the data, `site/style.css` the look, `site/i18n.ru.js` the Russian text. Keep it current (see Definition of done). |
 | `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `README.md` | Rules, reference, the human summary, the term list and the player-facing guide. |
@@ -150,12 +150,7 @@ Everything else — a naming choice, a file layout inside your own package, whic
 
 ## Mixins
 
-The mod ships one mixin set — `friendai.mixins.json`, package `dev.friendai.mixin`, `defaultRequire: 1` — so failures here are easy to cause and expensive to find:
-
-- **A mixin is the last resort.** Prefer a Fabric event, a `Mob` goal, entity data or another vanilla hook. When vanilla offers no seam, as with hostile goals that ask for `Player`, the class javadoc says why, next to the code it patches.
-- One file per target class, named `<Target>Mixin`; prefix every injected member with `friendai$`; never `@Overwrite` — inject or redirect and leave the vanilla path intact.
-- `defaultRequire: 1` turns a renamed or removed vanilla method into a boot failure, not a compile error. A mixin change is verified by loading the game (GameTest boot or `runClient`), never by compilation alone, and the behavior it enables needs a GameTest.
-- The authoritative list is `src/main/resources/friendai.mixins.json`; the sources live in `dev.friendai.mixin`. They cover four seams: mob targeting (`PiglinAiInvoker`, `NearestAttackableTargetGoalMixin`, `TargetGoalAccessor`), barter (`BehaviorUtilsBarterOutputMixin`, exact vanilla drop UUIDs), advancements (`PlayerAdvancementsMixin`, feeding the happenings journal because Fabric has no advancement event) and the End dragon fight (`EnderDragonFightMixin`, `EnderDragonFightAccessor`: keep an approved expedition's bounded synthetic participant in vanilla's boss event while its task holds an `EndPresence` lease, and read the live boss event and exit portal).
+**A mixin is the last resort.** The mod ships one mixin set — `friendai.mixins.json`, package `dev.friendai.mixin`, `defaultRequire: 1` — and its naming, injection, verification and authoritative-list rules are in the [`mixins`](.agents/skills/mixins/SKILL.md) skill. A mixin change is verified by loading the game (GameTest boot or `runClient`), never by compilation alone.
 
 ## Language and localization
 
@@ -177,7 +172,7 @@ Java layout is not a matter of taste: `build.gradle` wires [Spotless](https://gi
 
 ## Testing
 
-The detailed GameTest mechanics — arenas, chunk loading, `TaskTrace`, shard isolation — are in the [`writing-gametests`](.agents/skills/writing-gametests/SKILL.md) skill. The rules below always apply.
+The detailed GameTest mechanics — arenas, chunk loading, `TaskTrace`, shard isolation — are in the [`writing-gametests`](.agents/skills/writing-gametests/SKILL.md) skill; the batch-the-loop workflow, test-honesty rules and CI triage steps are in the [`testing-workflow`](.agents/skills/testing-workflow/SKILL.md) skill. The rules below always apply.
 
 ### Test scope: fast feedback, full verification
 
@@ -189,25 +184,6 @@ The detailed GameTest mechanics — arenas, chunk loading, `TaskTrace`, shard is
 - **A world change is exercised once before the commit.** Unit tests prove logic, not that a task runs: a change to a `Task`, `ExecutionCoordinator`, the entity, a builder or a menu is run once — a filtered GameTest class, or a real `runClient`/`runServer` session — and the report says what was run. Compiling is not running.
 - **A client-side UI change is checked with `runClientGameTest` or a scenario in `MANUAL_CHECKLIST.md`.** A settings screen, companion menu, HUD or renderer change states what was run and what could not be verified (GUI) in the report.
 
-### Batch the loop: write everything, run once
-
-1. Write the whole slice first: logic, tests that pin it, language keys, call sites, the doc line.
-2. Run the covering group and read failures before editing again. Broaden verification after the fixes are batched.
-3. Fix all of them in one pass, then re-run. Do not restart the loop after each individual fix.
-4. Treat compilation as part of the batch: write against the type system, not the compiler's first error message.
-5. Format as part of the batch: one `spotlessApply -PspotlessFiles=<your files>` before the single test run, never after it.
-6. **One Gradle invocation per batch of edits, not per edit.** Finish the edits, then run one `compileJava` (`compileGametestJava` when you touched GameTest sources). Read every error, fix them in one pass, and rerun once.
-7. **One filtered test invocation per batch.** Pass each affected package as another `--tests` flag instead of starting a second run; run the full `test` or `check` at most once, at the end.
-8. **One GameTest boot per batch**, after the fixture code is complete; tuning one constant per boot turns a minute of work into an hour. A full engine pass takes under a minute — the cost is the number of invocations, not a single run.
-
-**Keep the tests honest while batching.**
-
-- **A test that passes on the first run has proven nothing.** Write it against the current behavior when you can; otherwise change the one guarded line, watch the red, then restore it.
-- **A failure that is not the one you are testing hides the truth.** A missing floor, an unregistered GameTest class, a throwing fixture — each makes a green run meaningless.
-- **TDD, batched.** Write the test before the implementation, but do not run it alone after each edit. Reusable pure fakes live in `engine/src/testFixtures/java/dev/friendai/testutil`; root-only helpers stay in `src/test/java/dev/friendai/testutil`. No mocking frameworks.
-- **What a test must prove:** behavior, boundaries, state transitions, precedence, error paths — nothing else. Do not pin translation wording, assert that a helper was called, echo a fake's own input, or re-pin incidental defaults. A test that only proves the code still says what it says is deleted with the change it guards.
-- **Reusable fakes:** `MockHttpServer`, `FakeGateway`, `FakeToolExecutor`, `ManualScheduler`, `GridCellView`, `RecordingSpeaker`.
-
 ### GameTest rules
 
 - **GameTests share one world and run in parallel.** Never rely on global state; give each test its own block type and filter counts by type. Use `GameTestSupport.platform(...)`/`mockPlayerAt(...)`/`enclose(...)`, load the chunks a moving entity needs, and drive an `ExecutionCoordinator` yourself in `h.succeedWhen(() -> { coordinator.tick(); ... })`.
@@ -216,46 +192,20 @@ The detailed GameTest mechanics — arenas, chunk loading, `TaskTrace`, shard is
 - **Register a new GameTest class** in the `fabric-gametest` entrypoints and in exactly one shard of `.github/gametest-shards.json`; `verifyGametestShards` fails a miss. Batch boots and filter flaky tests.
 - `CompanionSessions.setGatewayOverride`/`setSpeakerWrapper` script the LLM without the network. `MANUAL_CHECKLIST.md` lists what automation cannot cover; do not tick an item you did not perform.
 
-### CI checks and red runs
-
-- **The required checks are `CI gate` and `Commit lint gate`.** `CI gate` runs the unit suites, GameTest shards, `spotlessCheck`, packaging, `verifyGametestShards` and `Docs links`. Nothing merges on a red or pending gate.
-- **The guides are checked too.** `Docs links` runs `scripts/check-docs.sh`; a broken relative link, a bad `#anchor` or a wrong table cell count fails it. `Workflow lint` runs `shellcheck` over `scripts/*.sh`.
-- **A red GameTest shard names its class.** Reproduce it with that class's glob described above; read the uploaded `build/gametest-shards/<class>.log` before changing code.
-- **Nightly and unfiltered local runs cover cross-class interactions.** Inspect shared-world state and timing when a failure appears only there.
-- **Triage before rerunning.** Fix what is yours and report what is not with evidence; never merge around a red gate.
-
 ## Minecraft API notes (26.3)
 
-26.x is unobfuscated: **Mojang names**, no Yarn. Names differ from older versions you may remember, so look them up instead of guessing:
-
-- Decompiled sources: after `./gradlew genSources`, find `*-sources.jar` under `.gradle/loom-cache/minecraftMaven/net/minecraft/` (`minecraft-common-*` and `minecraft-clientOnly-*`). Extract them outside the repo and `grep`. Without sources, `javap -p -c -cp <minecraft.jar> <class>` still works because the jar keeps its names.
-- Fabric API / YACL / Mod Menu jars live in the Gradle cache; inspect with `javap -cp <jar> <class>`.
-- Names removed or moved in 26.x: `SavedData`/`SavedDataType` are in `net.minecraft.world.level.saveddata`; `level.getSharedSpawnPos()` → `level.getRespawnData().pos()`; `dimensionType().bedWorks()` → `level.environmentAttributes().getDimensionValue(EnvironmentAttributes.BED_RULE)` (`BedRule`); `level.getDayTime()` is gone (use `level.isDarkOutside()` or the world clock via `level.getDefaultClockTime()`).
-- Things that tripped us before: `Identifier` (not `ResourceLocation`); entity save/load uses `ValueOutput`/`ValueInput`; `Entity.snapTo`; the current screen is `minecraft.gui.screen()`, toasts are `minecraft.gui.toastManager()`, open a screen with `setScreenAndShow`; `Mob.swing(hand, SwingAnimation.DEFAULT)`; `EntityRenderers.register`; HUD via `HudElementRegistry`; keybinds via `KeyMappingHelper` and `KeyMapping.Category.register(Identifier)`; command permissions via `Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)`.
-- Item behavior lives in data components: `DataComponents.TOOL` (mining rules and speeds), `ATTRIBUTE_MODIFIERS` (damage/speed), `EQUIPPABLE`, `WEAPON`, `FOOD`. Do not hard-code tool tiers; ask the stack.
-- YACL and Mod Menu are **optional** dependencies. Code that touches them lives in `client/config` and must only be loaded when `yet_another_config_lib_v3` is present.
+26.x is unobfuscated and uses **Mojang names**. Before writing Minecraft or Fabric calls, read [`architecture/MINECRAFT_API.md`](architecture/MINECRAFT_API.md) for the decompiled-source lookup, moved 26.x names, data-component rules and the optional YACL/Mod Menu boundary; look a name up instead of guessing.
 
 ## Common recipes
 
-The step-by-step versions are in `CONTRIBUTING.md`; these are the invariants.
-
-- **Add a skill:** task adapter in `src/main/java/dev/friendai/features/<area>/minecraft/task/`, pure policy in `engine/.../features/<area>/`; register the tool in the area's `*Tools` contributor via `TaskToolDefinition`/`FeatureToolRegistry`; if restorable, contribute a checkpoint decoder with `.withCheckpoint(...)`; add language entries and a GameTest; bump `mod_version`.
-- **Add a config option:** field and default in engine `ServerConfig`/`ClientConfig` with validation; a persisted-shape change bumps the schema and adds an explicit adjacent `ConfigStores` transition with tests; expose it in `client/config`; add label/tooltip keys to every locale.
-- **Add an LLM provider or protocol:** pure wire logic in `engine/.../agent/llm/protocol/`, presets and routing in `agent/llm/provider/`, registered in `ProviderRegistry.withBuiltins`; keep key redaction and endpoint precedence; update the README provider table when user-visible.
-- **Add a command:** literal and permissions in `command/FriendaiCommands`; return a `UserMessage`/`Component` key; translate it; add a GameTest when it touches the world or permissions.
-- **Add a translation key:** `en_us.json` first, then every shipped locale with identical placeholders; reference it with `Component.translatable` or `Components.of(new UserMessage(...))`; run `LangFilesTest`.
-- **Add a client payload:** wire values and codecs in engine `protocol/`, Fabric wrappers in `transport/payload/`, registered in `FriendaiNetworking`; gate work through `ServerProtocolConnections`; hop to the correct thread; check `canSend`; enforce access and redaction on the server.
-- **Change persistence:** start from `OwnerFileStore`/`StoreCodec`; bound and version the codec; older and future formats stay untouched; keep atomic replace, backup recovery and protection from overwrite; add round-trip/unsupported/failure tests; update the persistence table in `ARCHITECTURE.md`.
-- **Upgrade Minecraft, Fabric or Java:** change versions only in `gradle.properties` and keep `fabric.mod.json` ranges in step; run `genSources` and re-check every moved name; boot the game for every mixin-affected area; run the covering tests; treat it as breaking (a MINOR bump while `0.x`).
+The invariants for adding a skill, config option, LLM provider or protocol, command, translation key, client payload or persistence change, and for upgrading Minecraft, Fabric or Java, are in the [`common-recipes`](.agents/skills/common-recipes/SKILL.md) skill; `CONTRIBUTING.md` has the step-by-step versions.
 
 ## Debugging with logs
 
-Every world owns `<world>/friendai/logs/` with `server/<date>/boot-<boot>.jsonl` and `owners/<uuid>/<date>/session-*.jsonl`; the client tree and world index stay in `<gameDir>/logs/friendai/`. Records are JSONL; follow `cause` back to the turn or task that started a failure. For a structured pass over these files and the launcher logs, follow the [`analyzing-logs`](.agents/skills/analyzing-logs/SKILL.md) skill.
+Every world owns `<world>/friendai/logs/` with `server/<date>/boot-<boot>.jsonl` and `owners/<uuid>/<date>/session-*.jsonl`; the client tree and world index stay in `<gameDir>/logs/friendai/`. Records are JSONL; follow `cause` back to the turn or task that started a failure. `/friendai logs path` prints the exact world folder; `logs level …`, `logs prune` and `logs export` apply live. For a structured pass over these files and the launcher logs, follow the [`analyzing-logs`](.agents/skills/analyzing-logs/SKILL.md) skill; the full path table, retention bounds, event table and `jq`/PowerShell recipes are in `README.md`, "Logs".
 
-- `/friendai logs path` prints the exact world folder; `/friendai logs level …`, `logs prune` and `logs export` apply live.
 - `normal` records metadata only and is the dedicated-server default; `detailed` adds prompt/reply/tool bodies after redaction. Do not raise the level on a server carrying other people's chat without their knowledge.
 - **Never paste a bundle or a `detailed` file into an issue unread** — it can contain coordinates, inventory facts and prompt/reply text.
-- The full path table, retention bounds, event table and `jq`/PowerShell recipes are in `README.md`, "Logs".
 
 ## Working with subagents
 
