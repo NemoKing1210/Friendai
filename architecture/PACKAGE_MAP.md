@@ -81,7 +81,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/combat` | Combat policy, threat table, weapon/shield/potion/retreat decisions | `CombatPolicy`, `CombatSettings`, `ThreatTable`, `WeaponPolicy`, `ShieldPolicy`, `PotionPolicy`, `ProtectionPolicy` |
 | `features/companion` | Bounded rotation helper for roster views | `BoundedRotation` |
 | `features/companion/view` | Roster and team-plan menu views | `RosterPageView`, `TeamPlanView` |
-| `features/construction` | Placement pacing | `PlacementPace` |
+| `features/construction` | Placement pacing | `PlacementPace`, `CobbleGenPlan` |
 | `features/construction/blueprint` | Blueprint model, parser, build order, generators, palette, site search, clear plan | `Blueprint`, `BlueprintParser`, `BuildOrder`, `Generators`, `ConstructionPalette`, `SiteSearch`, `ClearPlan`, `PlacementRefusal` |
 | `features/construction/clear` | Clear skip reasons and outcome counts | `ClearSkip`, `ClearOutcome` |
 | `features/construction/foundation` | Bounded foundation spec, probes, plan and typed refusals | `FoundationSpec`, `FoundationPlan`, `FoundationRefusal` |

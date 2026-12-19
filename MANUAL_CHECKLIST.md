@@ -349,6 +349,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Die in singleplayer a few times in different places or dimensions, then ask the companion where you last died or to take you back: only your own death list is used, the newest place is reported with dimension/cause/bounded drops, and guidance within the same dimension walks you there while another dimension requires an available portal route and otherwise refuses. Check that a guest or trusted player cannot query or see your death coordinates, that a secret or URL in a death message is masked in the stored record and logs, and that forgetting an entry in the recovery list updates the world-save record.
 
+## Cobblestone generator build and collection
+
+- [ ] Ask the companion to build a cobblestone generator on flat natural ground near the owner while carrying lava and water buckets (or ice) and wall blocks: it digs the channel/hole, walls leaks, pours water then lava through real buckets, confirms cobblestone appears and collects real drops while both empty buckets return to the bag. Stop/restart mid-build neither duplicates nor loses blocks/fluids and leaves the companion on a safe adjacent cell. The Nether, slopes, water, protected/foreign cells or missing materials are refused without touching the world.
+
 ## Bridging a narrow lava or fire gap
 
 - [ ] Ask the companion to cross a one- or two-block lava or fire channel while carrying cobblestone or dirt: it places a real bridge block per cell through normal interaction before stepping forward, leaves the bridge in place and never stands in lava. With no blocks, a wider pool, flowing/overhead lava, sand/gravel, or a protected bridge cell it refuses or detours with a clear reason and does not touch lava.

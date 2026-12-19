@@ -844,6 +844,10 @@ loop are kernel code in `world/food/`.
   `HappeningFeed.afterDeath` records the owner's death before vanilla moves them. Only the owner's store is read and
   coordinates never enter routine logs or chat.
 
+- `features/construction/CobbleGenPlan` defines the compact cobblestone-generator channel/hole/wall/water/lava/output
+  layout, typed refusals for the Nether, slopes, site water, protected/foreign/busy cells and missing buckets, walls or
+  tool, interruption reconstruction from real world state, step advancing without duplicates and bucket/ice accounting.
+
 - `features/navigation/LavaBridgePolicy` permits a one- or two-cell lava/fire gap only with safe landing, side support,
   non-protected cells, no flowing/overhead lava hazard and enough carried full solid non-falling blocks, costs one real
   block per cell and never moves the body onto a cell before the bridge block exists; wider/unsafe cases return typed

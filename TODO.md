@@ -1039,7 +1039,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests pin open/close eligibility, powered/already-open/foreign-opened exclusions and doorway-occupancy checks; GameTests show a companion walking through a closed wooden door and fence gate closing only the ones it opened once clear, leaving an already-open door and a redstone-powered gate unchanged, never closing on a player or sibling standing in the doorway, and stopping/arriving cleanly; existing `PathingTests`/`NavigatorStateTests` stay green; docs/changelog/site updated.
 
-- [ ] **568. Add a cobblestone generator build and collection order.**
+- [x] **568. Add a cobblestone generator build and collection order.**
 
   **Problem and observable result.** The companion can mine stone, bridge, place blocks and use a water bucket, but it cannot build a standard small cobblestone generator when the owner asks on an island/early base: there is no task for digging the channel, walling leaks, pouring water and lava from carried buckets/ice, collecting generated cobblestone and keeping both buckets. After the change a bounded task builds a compact generator on flat natural ground near the owner using its own real buckets (water bucket or ice block for water, lava bucket from carried stock), verifies each step from the world so stop/reload cannot place a cell twice, collects real cobblestone drops, and returns empty buckets to its inventory; it refuses in the Nether, on protected/foreign blocks, on unsafe slopes or with missing buckets/blocks. Inspired by AI-Companion's `CompanionCobbleGen`; niche, so kept small and bounded.
 
