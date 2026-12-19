@@ -782,6 +782,11 @@ loop are kernel code in `world/food/`.
   last-good retention on oversized read), and selects quiet-moment stories with theme weighting, a one-hour per-story
   cooldown, no immediate repeat and quiet/danger/work suppression.
 
+- `agent/llm/ReasoningPolicy` maps per-profile reasoning effort (off/low/medium/high) to known provider fields only
+  (OpenRouter/OpenAI chat/Responses, Anthropic thinking, Gemini thinkingBudget; unknown protocols send none), detects a
+  typed reasoning-field rejection for one fallback without the field, and retries an empty or truncated response at
+  most once with a bounded larger token budget while dropping cancelled generations.
+
 - The speech presets now include `elevenlabs_stt` (ElevenLabs speech-to-text, `xi-api-key` header), `inworld_stt`
   and `inworld_tts` (Inworld Basic auth header, JSON/PCM reply) and the opt-in `openrouter_stt` microphone fallback
   which validates an OpenRouter/OpenAI-compatible HTTPS endpoint, reuses the dialogue key only when explicitly enabled,

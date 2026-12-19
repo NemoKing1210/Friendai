@@ -1,0 +1,73 @@
+package dev.friendai.agent.llm;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class ReasoningPolicyTest {
+    @Test
+    void mapsEffortOnlyForKnownProtocolsAndNeverGuessesUnknownFields() {
+        assertEquals(ReasoningPolicy.Effort.OFF, ReasoningPolicy.Effort.parse("none"));
+        assertEquals(ReasoningPolicy.Effort.HIGH, ReasoningPolicy.Effort.parse("HIGH"));
+        assertThrows(IllegalArgumentException.class, () -> ReasoningPolicy.Effort.parse("max"));
+        assertTrue(
+                ReasoningPolicy.fields("openrouter", ReasoningPolicy.Effort.OFF).isEmpty());
+        assertEquals(
+                Map.of("reasoning", Map.of("effort", "high")),
+                ReasoningPolicy.fields("openrouter", ReasoningPolicy.Effort.HIGH));
+        assertEquals(
+                Map.of("reasoning_effort", "low"), ReasoningPolicy.fields("openai_chat", ReasoningPolicy.Effort.LOW));
+        assertEquals(
+                Map.of("reasoning", Map.of("effort", "medium")),
+                ReasoningPolicy.fields("openai_responses", ReasoningPolicy.Effort.MEDIUM));
+        assertEquals(
+                Map.of("thinking", Map.of("type", "enabled", "budget_tokens", 4096)),
+                ReasoningPolicy.fields("anthropic_messages", ReasoningPolicy.Effort.MEDIUM));
+        assertEquals(
+                Map.of("thinkingConfig", Map.of("thinkingBudget", 1024)),
+                ReasoningPolicy.fields("gemini", ReasoningPolicy.Effort.LOW));
+        assertTrue(ReasoningPolicy.fields("ollama", ReasoningPolicy.Effort.HIGH).isEmpty());
+        assertTrue(
+                ReasoningPolicy.fields("unknown", ReasoningPolicy.Effort.HIGH).isEmpty());
+    }
+
+    @Test
+    void reasoningRejectionFallsBackOnceWithoutTheField() {
+        assertTrue(ReasoningPolicy.isReasoningRejection("unsupported_parameter", "Unknown parameter: reasoning"));
+        assertTrue(ReasoningPolicy.isReasoningRejection("invalid_request_error", "thinking is not supported"));
+        assertFalse(ReasoningPolicy.isReasoningRejection("rate_limit", "slow down"));
+        var plan = ReasoningPolicy.nextAfterRejection(ReasoningPolicy.Effort.HIGH, 100, 1);
+        assertEquals(2, plan.attempt());
+        assertFalse(plan.includeReasoning());
+        assertTrue(plan.retryWithoutReasoning());
+        assertEquals(100, plan.maxTokens());
+        var exhausted = ReasoningPolicy.nextAfterRejection(ReasoningPolicy.Effort.HIGH, 100, 2);
+        assertFalse(exhausted.retryWithoutReasoning());
+        assertEquals(2, exhausted.attempt());
+    }
+
+    @Test
+    void emptyOrTruncatedResponseRetriesOnceWithCappedBudgetAndCancellationDropsIt() {
+        var retry = ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 1, true, false)
+                .orElseThrow();
+        assertEquals(2, retry.attempt());
+        assertTrue(retry.retryEmpty());
+        assertEquals(2048, retry.maxTokens());
+        assertTrue(
+                ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 2, true, false)
+                        .isEmpty(),
+                "never more than two attempts");
+        assertTrue(
+                ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 1, true, true)
+                        .isEmpty(),
+                "cancelled generation is dropped, not retried");
+        var capped = ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.HIGH, 10_000, 1, true, false)
+                .orElseThrow();
+        assertEquals(ReasoningPolicy.MAX_TOKEN_CAP, capped.maxTokens());
+        assertEquals(2, ReasoningPolicy.attempts(9));
+    }
+}

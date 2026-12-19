@@ -947,7 +947,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin request shape/auth headers/error mapping for each new protocol, OpenRouter fallback provider eligibility/opt-in/key masking, and no-retry behavior on failures; settings/config migration and `LangFilesTest` pass; settings screen fields validate and persist across reload; manual/live provider calls remain unverified and are stated in the report/`MANUAL_CHECKLIST.md`; docs/changelog/site updated.
 
-- [ ] **559. Add per-profile reasoning effort control and a bounded empty-response retry.**
+- [x] **559. Add per-profile reasoning effort control and a bounded empty-response retry.**
 
   **Problem and observable result.** Our profiles expose temperature and max tokens but not a reasoning/thinking effort switch; some providers/models spend latency/tokens thinking or reject unknown reasoning fields, and an empty or truncated response ends the turn. After the change a profile can request a reasoning/effort level (including off/none where the wire format supports it), the client understands the provider-specific field and retries once without it when the provider rejects that field, and one empty/truncated response is retried once with a larger bounded token budget (never more than two attempts for the turn). This complements TODO 519 (shared budget/Retry-After) and TODO 520 (streaming protocols) rather than duplicating them. Inspired by AI-Companion's reasoning/effort handling (`OpenRouterClient`, `OpenAiResponses`) and empty-answer retry.
 
