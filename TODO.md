@@ -863,7 +863,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests cover track mood/title parsing, selection/no-repeat/at-end behavior, folder limits and stop triggers; a GameTest sits the companion at a placed campfire, changes tune, stops on danger/order and removes/restores its own campfire, and `/sit` toggles a player seat on a block; client smoke/manual check with a sound device confirms positional playback, custom folder reload and stop behavior; docs/changelog/site/translations updated and `MANUAL_CHECKLIST.md` covers audio/licensing checks.
 
-- [ ] **550. Add a bounded joke/anecdote bank with a user-editable file and quiet-moment cadence.**
+- [x] **550. Add a bounded joke/anecdote bank with a user-editable file and quiet-moment cadence.**
 
   **Problem and observable result.** The companion has social topics and happenings but no story/joke bank or custom joke file; nothing lets the owner add their own short stories, choose a cadence, or hear a context-appropriate story during a quiet pause. After the change an optional deterministic subsystem reads built-in stories plus a user file (line-per-joke or `# format: blocks` separated by `---`), validates and reloads it without restarting the world, skips invalid/duplicate/oversized entries with a status summary, chooses a story with recent event/biome/activity weighting, never repeats the same story within an hour or twice in a row, respects danger/work/speaking/quiet settings, and optionally plays a short "Attention, joke" introduction through the existing speech path. Inspired by AI-Companion's `CompanionJokeBank`, `CompanionJokes`, `CompanionJokeContext` and `CompanionJokeFiles`.
 

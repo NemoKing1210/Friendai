@@ -749,6 +749,11 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/social/JokeBank` parses bounded user joke/anecdote files (line-per-joke or `# format: blocks` blocks with
+  `---`, BOM tolerated, 2 MiB/10,000-entry/150-word/1,500-character limits, control/markup rejects, duplicate counts,
+  last-good retention on oversized read), and selects quiet-moment stories with theme weighting, a one-hour per-story
+  cooldown, no immediate repeat and quiet/danger/work suppression.
+
 - `features/conversation/music/MusicLibrary` parses campfire music tracks from filenames only (leading 0-999 mood
   number, title from the stem), scans at most 128 unique OGG paths, and selects next/another/sadder/happier or vanilla
   without repeating until the list wraps; no track title is invented.

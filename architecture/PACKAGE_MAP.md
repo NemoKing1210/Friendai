@@ -108,7 +108,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/placements` | Placement ledger and query model | `PlacedBook`, `PlacedFile`, `PlacedQuery`, `PlacedBlock` |
 | `features/places` | Place registry, settings, query, auto-registration and menu view | `PlaceRegistry`, `PlaceSettings`, `PlaceQuery`, `PlaceFile`, `PlaceAutoRegistration`, `PlaceView` |
 | `features/settings` | Pure settings-screen model (catalogue, search, reset, validation) | `SettingsModel` |
-| `features/social` | Mood, bond, topics, cadence, conversation taste and social memory | `MoodModel`, `BondLedger`, `BondRules`, `ConversationCadence`, `TopicCandidates`, `SocialMemoryRepository` |
+| `features/social` | Mood, bond, topics, cadence, conversation taste and social memory | `MoodModel`, `BondLedger`, `BondRules`, `ConversationCadence`, `TopicCandidates`, `SocialMemoryRepository`, `JokeBank` |
 | `features/speech` | Shared audio/PCM codecs, voice presets, readiness and submission outbox | `VoicePreset`, `VoiceReadiness`, `VoiceOutbox`, `PcmConverter`, `PcmResampler`, `WavCodec`, `PreparedRequest` |
 | `features/speech/stt` | Recognition protocols, presets and the local model catalogue | `SttProtocol`, `OpenAiSttProtocol`, `YandexSttProtocol`, `GoogleSttProtocol`, `SttPresets`, `LocalSttCatalog` |
 | `features/speech/tts` | TTS protocols, queue/gates, voice catalog and voice-chat pacing | `SpeechQueue`, `SpeechGate`, `SpeechText`, `TtsProtocol`, `TtsPresets`, `VoiceModels`, `VoiceFrames`, `FramePacer` |
