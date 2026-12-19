@@ -1220,7 +1220,7 @@ public final class CombatController implements EatingController {
 
     private void equipWeapon(LivingEntity enemy) {
         weaponSwap = null;
-        int slot = Equipment.bestMeleeWeaponSlot(companion, Equipment.targetTraits(enemy));
+        int slot = WeaponChoice.bestSlot(companion, WeaponChoice.targetTraits(enemy));
         if (slot < 0) {
             return;
         }
@@ -1814,7 +1814,7 @@ public final class CombatController implements EatingController {
     }
 
     private void refillWeapon(LivingEntity enemy) {
-        int slot = Equipment.bestMeleeWeaponSlot(companion, Equipment.targetTraits(enemy));
+        int slot = WeaponChoice.bestSlot(companion, WeaponChoice.targetTraits(enemy));
         if (slot >= 0) {
             Equipment.hold(companion, slot);
         }
@@ -2208,7 +2208,7 @@ public final class CombatController implements EatingController {
     }
 
     private void swapToMelee(LivingEntity enemy) {
-        int slot = Equipment.bestMeleeWeaponSlot(companion, Equipment.targetTraits(enemy));
+        int slot = WeaponChoice.bestSlot(companion, WeaponChoice.targetTraits(enemy));
         if (slot < 0) {
             return;
         }
