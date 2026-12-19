@@ -913,7 +913,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin sapling matching/placement/refusal, composter layer/bone-meal accounting, bucket action reach/cost and protection refusals, and strip placement/rollback; GameTests show a felled tree replanted when a matching sapling is carried, composter produced bone meal, a real lava/fish/powder bucket action, eggs collected from a test chicken/mat and own-log strip; existing `FarmingTests`/`AnimalTests`/`BucketTests`/`InteractTests` stay green; translations/docs/changelog/site updated.
 
-- [ ] **555. Add room-entry behavior: come inside, close the door behind, stay while the owner is inside.**
+- [x] **555. Add room-entry behavior: come inside, close the door behind, stay while the owner is inside.**
 
   **Problem and observable result.** The companion opens wooden doors and gates while walking a route (`PathExecutor.java:530-576`), but it does not understand "come inside" as a social/shelter state: it does not close an opened door behind itself, has no threshold to wait inside while the owner is in a room, and may keep reacting to monsters outside or wander back out. After the change a bounded `enter_room` task/order walks to the owner's room through a real wooden door, opens it if needed, closes it behind the companion (or leaves a door that was already open open), waits inside until the owner leaves or gives a new order, and fights only threats that are inside; it respects protection, redstone gates and unstoppable blockers. Inspired by AI-Companion's `CompanionRoomEntry` and `CompanionGateGoal`.
 

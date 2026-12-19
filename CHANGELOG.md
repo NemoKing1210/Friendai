@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A room-entry policy now chooses a nearby wooden door, closes only a door the companion opened behind itself when the doorway is clear and unpowered, scopes inside threats against outside ones and exits on owner leave, new order, stop or missing route.
 - The small world chores now have bounded rules for sapling replanting, composter layers and bone meal, lava/fish/powder-snow/water bucket actions with reach and protection refusals, real egg collection, and stripping only the companion's own placed log with cancel rollback.
 - Local terrain readings now classify and format bounded first-hit biome, water, cave, descent and slope hints, and remembered cave or ore sightings keep capped vantage points with invalidation and found, disproved or unreachable escort outcomes.
 - A held-item sample order now captures the live owner main-hand item and shown stack count, refuses empty or stale hands and offline or distant owners, takes stock from carried items, containers and nearby ground before marking any shortfall for crafting confirmation.

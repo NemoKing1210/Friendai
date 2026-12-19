@@ -749,6 +749,10 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/interaction/RoomPolicy` picks a nearby wooden door, closes it behind only when the companion opened it and
+  the doorway is clear and the gate is not powered, scopes inside-vs-outside threats by room bounds and decides
+  enter/close/hold/fight/exit from bounded local facts.
+
 - `features/interaction/ChoreRules` covers the small world chores in pure policy: matching a carried sapling to felled
   wood with a safe dirt/air/protection spot and four-sapling dark-oak rule, one-layer composter feeding and bone-meal
   accounting, bounded bucket actions with reach/cost/protection/surface refusals, real egg counts and own-log

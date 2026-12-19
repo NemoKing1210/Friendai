@@ -281,6 +281,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Let the companion drift a manner through normal interaction or a drifted companion from an older save: the tone clause appears in the prompt and the Memory tab shows the trait; reject that manner by voice or the self reset and confirm it drops to neutral at once and does not drift back on later interactions, while the other manners continue. Confirm a reset-all clears the manner and any companion-authored topics without touching ordinary remembered facts.
 
+## Coming inside and room hold
+
+- [ ] Ask the companion to come inside through a wooden door while a zombie waits outside and another is inside: it walks through the real door, closes the door it opened once the doorway is clear (leaving a door that was already open and redstone-powered gates alone), defends the inside threat, ignores the outside one while the owner remains inside, and leaves on a new order, `stop`, owner exit, door removal or no route.
+
 ## Small world chores
 
 - [ ] Felled-tree replanting consumes a matching carried sapling only on safe dirt/grass with air above and skips protected or build-site spots; feeding a composter layer by layer yields bone meal only with bag room; bucket actions fill lava, scoop fish or powder snow from a solid bank with reach/cost/protection refusals and never step into fluid; real laid eggs are collected within reach; stripping works only on a log the companion placed itself and returns the stripped item on cancel.
