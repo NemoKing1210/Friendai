@@ -977,7 +977,9 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests pin matching/negation/name stripping and non-matches; root/GameTests show "stop"/"follow"/"stay"/"come" work with a scripted offline/failing gateway and stop/enqueue the same tasks as tools, a follow-up free-form line still reaches the model, unauthorized/other-player/offline-owner controls are refused, and no prompt/model call is spent for matched controls; docs/changelog/site and manual checklist updated; if the maintainer rejects the direction, record the spec decision and fix the stale checklist row instead.
 
-- [ ] **562. Evaluate zero-latency local combat cues (first-seen foe, fuse/TNT warning, owner-hit grumble).**
+- [x] **562. Evaluate zero-latency local combat cues (first-seen foe, fuse/TNT warning, owner-hit grumble).**
+
+  **Decision:** deferred without code — local non-model companion lines need the maintainer's agreement because item 487 moved spoken lines to model output and rule 13 keeps diagnostics out of chat. The decision and evidence are recorded in `docs/superpowers/specs/562-combat-cues-decision.md`; no cue deck, settings or rule change was made.
 
   **Problem and observable result.** Danger warnings, fight start/end and owner-hit reactions currently flow through event/model/ social paths (see item 473 and `CombatCommentary`), so a first sighting or an owner punch can be delayed by a model turn or be silent when the provider is unavailable. AI-Companion has a small deterministic local cue deck for newly seen hostile mobs, lit creeper/TNT and owner hits with cooldowns and quiet settings, with no model call. This is a product question first: item 487 deliberately moved companion-spoken lines to live model output, so adding local non-model dialogue requires the maintainer's agreement (and a docs/rule update if it extends that decision); this item is only to evaluate/decide and, if approved, implement a tightly bounded version rather than broad chatter.
 
