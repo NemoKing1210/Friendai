@@ -515,6 +515,15 @@ final class VoiceSettingsCategory {
                     .controller(StringControllerBuilder::create)
                     .build());
         }
+        if ("openrouter_mic".equals(preset.id())) {
+            String model = settings.model == null || settings.model.isBlank() ? preset.defaultModel() : settings.model;
+            var destination = VoiceRuntime.openRouterAudioDestination(model);
+            Component disclosure = destination
+                    .<Component>map(d -> Component.translatable(
+                            "friendai.config.voice.stt.openrouter.disclosure", d.providerId(), d.baseUrl(), d.model()))
+                    .orElseGet(() -> tr("friendai.config.voice.stt.openrouter.unavailable"));
+            options.add(LabelOption.create(disclosure));
+        }
         return options;
     }
 

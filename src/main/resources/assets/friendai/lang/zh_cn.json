@@ -319,6 +319,8 @@
   "friendai.config.voice.stt.provider.elevenlabs": "ElevenLabs（付费）",
   "friendai.config.voice.stt.provider.inworld": "Inworld（付费）",
   "friendai.config.voice.stt.provider.openrouter_mic": "OpenRouter（需要密钥）",
+  "friendai.config.voice.stt.openrouter.disclosure": "麦克风音频会发送到 %s（%s），使用对话密钥（模型 %s）。",
+  "friendai.config.voice.stt.openrouter.unavailable": "请选择带密钥的 OpenRouter 或 OpenAI 兼容对话配置以使用此预设。",
   "friendai.config.voice.stt.provider.openai": "OpenAI（付费）",
   "friendai.config.voice.stt.provider.groq": "Groq（付费）",
   "friendai.config.voice.stt.provider.yandex": "Yandex SpeechKit（付费）",

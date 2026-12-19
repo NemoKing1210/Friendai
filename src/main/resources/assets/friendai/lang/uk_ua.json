@@ -319,6 +319,8 @@
   "friendai.config.voice.stt.provider.elevenlabs": "ElevenLabs (платно)",
   "friendai.config.voice.stt.provider.inworld": "Inworld (платно)",
   "friendai.config.voice.stt.provider.openrouter_mic": "OpenRouter (потрібен ключ)",
+  "friendai.config.voice.stt.openrouter.disclosure": "Звук із мікрофона надсилається до %s за адресою %s з використанням ключа діалогу (модель %s).",
+  "friendai.config.voice.stt.openrouter.unavailable": "Виберіть профіль діалогу OpenRouter або OpenAI-сумісний із ключем, щоб використовувати цей пресет.",
   "friendai.config.voice.stt.provider.openai": "OpenAI (платно)",
   "friendai.config.voice.stt.provider.groq": "Groq (платно)",
   "friendai.config.voice.stt.provider.yandex": "Yandex SpeechKit (платно)",

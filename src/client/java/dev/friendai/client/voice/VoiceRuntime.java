@@ -1,21 +1,26 @@
 package dev.friendai.client.voice;
 
 import dev.friendai.FriendaiMod;
+import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.audio.LocalSttBundleManager;
 import dev.friendai.features.speech.ResolvedStt;
 import dev.friendai.features.speech.VoiceReadiness;
 import dev.friendai.features.speech.stt.LocalSttCatalog;
 import dev.friendai.features.speech.stt.LocalSttCatalog.LocalSttModel;
+import dev.friendai.features.speech.stt.OpenRouterSttFallback;
 import dev.friendai.features.speech.wake.WakeModelCatalog;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ClientConfig;
+import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.infrastructure.config.VoiceConfig;
 import dev.friendai.infrastructure.speech.SttClient;
 import dev.friendai.infrastructure.speech.VoiceHttp;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -311,7 +316,73 @@ public final class VoiceRuntime {
     }
 
     private static ResolvedStt resolveStt(ClientConfig.SttSection settings) {
-        return VoiceConfig.resolveStt(
+        ResolvedStt base = VoiceConfig.resolveStt(
                 settings, Minecraft.getInstance().getLanguageManager().getSelected(), System::getenv);
+        if (!"openrouter_mic".equals(base.providerId())) {
+            return base;
+        }
+        return dialogueKeyStt(base);
+    }
+
+    /**
+     * The opt-in {@code openrouter_mic} preset reuses the active dialogue profile's OpenRouter/OpenAI-compatible
+     * endpoint and key; it is only resolved on the client and never reaches a log or the URL.
+     */
+    private static ResolvedStt dialogueKeyStt(ResolvedStt base) {
+        Optional<DialogueCredentials> credentials = dialogueCredentials(base.model());
+        if (credentials.isEmpty()) {
+            return base;
+        }
+        DialogueCredentials c = credentials.get();
+        return new ResolvedStt(
+                base.providerId(),
+                base.protocol(),
+                c.baseUrl(),
+                c.apiKey(),
+                base.model(),
+                base.language(),
+                base.folderId());
+    }
+
+    /** The audio destination the opt-in OpenRouter microphone preset would send recordings to, if eligible. */
+    public static Optional<OpenRouterSttFallback.Destination> openRouterAudioDestination(String model) {
+        Optional<DialogueCredentials> credentials = dialogueCredentials(model);
+        if (credentials.isEmpty()) {
+            return Optional.empty();
+        }
+        DialogueCredentials c = credentials.get();
+        return OpenRouterSttFallback.destination(
+                new OpenRouterSttFallback.Eligibility(true, c.provider(), c.baseUrl(), c.apiKey(), model));
+    }
+
+    private record DialogueCredentials(String provider, String baseUrl, String apiKey) {}
+
+    private static Optional<DialogueCredentials> dialogueCredentials(String model) {
+        try {
+            ServerConfig server = FriendaiClient.runtime().configuration().loadServer();
+            LlmProfile profile = server.toLlmProfile(System::getenv);
+            String provider = profile.provider() == null ? "" : profile.provider();
+            String baseUrl = dialogueBaseUrl(provider, profile.baseUrl());
+            String key = profile.apiKey() == null ? "" : profile.apiKey();
+            OpenRouterSttFallback.Eligibility eligibility =
+                    new OpenRouterSttFallback.Eligibility(true, provider, baseUrl, key, model);
+            if (!OpenRouterSttFallback.eligible(eligibility)) {
+                return Optional.empty();
+            }
+            return Optional.of(new DialogueCredentials(provider, baseUrl, key));
+        } catch (RuntimeException unavailable) {
+            return Optional.empty();
+        }
+    }
+
+    private static String dialogueBaseUrl(String provider, String configured) {
+        if (configured != null && !configured.isBlank()) {
+            return configured.strip();
+        }
+        String id = provider.toLowerCase(Locale.ROOT);
+        if (id.contains("openrouter")) return "https://openrouter.ai/api/v1";
+        if (id.contains("openai")) return "https://api.openai.com/v1";
+        if (id.contains("groq")) return "https://api.groq.com/openai/v1";
+        return "";
     }
 }

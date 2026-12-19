@@ -31,6 +31,7 @@ public final class FoundationTask implements Task {
     private final boolean gather;
     private final BuildTask.ObtainFactory obtainFactory;
     private BuildTask inner;
+    private FoundationSurvey.Survey survey;
     private boolean checked;
     private String summary = "";
     private String dimension = "";
@@ -67,8 +68,15 @@ public final class FoundationTask implements Task {
     @Override
     public TaskStatus tick(TaskContext c) {
         if (!checked) {
+            if (survey == null) {
+                survey = FoundationSurvey.start(c.level(), spec, c.companion(), c.placedService());
+            }
+            survey.step(FoundationSurvey.COLUMNS_PER_TICK);
+            if (!survey.done()) {
+                return TaskStatus.RUNNING;
+            }
             checked = true;
-            FoundationPlan plan = FoundationSurvey.plan(c.level(), spec, c.companion(), c.placedService());
+            FoundationPlan plan = survey.finish();
             if (!plan.feasible()) {
                 summary = plan.refusals().stream()
                         .map(FoundationRefusal::describe)
@@ -104,13 +112,17 @@ public final class FoundationTask implements Task {
     }
 
     private BuildTask buildTask() {
-        List<BlockSpec> cells = new ArrayList<>(spec.cellCount());
+        int maxGrade = spec.maxGradeDepth();
+        List<BlockSpec> cells = new ArrayList<>(spec.cellCount() * (maxGrade + 1));
         for (int z = 0; z < spec.depth(); z++) {
             for (int x = 0; x < spec.width(); x++) {
                 cells.add(new BlockSpec(x, 0, z, spec.material().blockId()));
+                for (int y = 1; y <= maxGrade; y++) {
+                    cells.add(new BlockSpec(x, y, z, "minecraft:air"));
+                }
             }
         }
-        Blueprint top = new Blueprint("foundation", spec.width(), 1, spec.depth(), cells);
+        Blueprint top = new Blueprint("foundation", spec.width(), maxGrade + 1, spec.depth(), cells);
         BlockPos origin =
                 new BlockPos(spec.origin().x(), spec.origin().y(), spec.origin().z());
         BlockState fill = FoundationSurvey.wantedState(spec);

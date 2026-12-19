@@ -319,6 +319,8 @@
   "friendai.config.voice.stt.provider.elevenlabs": "ElevenLabs (paid)",
   "friendai.config.voice.stt.provider.inworld": "Inworld (paid)",
   "friendai.config.voice.stt.provider.openrouter_mic": "OpenRouter (key required)",
+  "friendai.config.voice.stt.openrouter.disclosure": "Microphone audio is sent to %s at %s using the dialogue key (model %s).",
+  "friendai.config.voice.stt.openrouter.unavailable": "Choose an OpenRouter or OpenAI-compatible dialogue profile with a key to use this preset.",
   "friendai.config.voice.stt.provider.openai": "OpenAI (paid)",
   "friendai.config.voice.stt.provider.groq": "Groq (paid)",
   "friendai.config.voice.stt.provider.yandex": "Yandex SpeechKit (paid)",

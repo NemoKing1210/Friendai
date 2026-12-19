@@ -61,6 +61,7 @@ public class FoundationTests {
         }
         h.setBlock(minX, 2, minZ, Blocks.AIR); // a shallow hole down to the stone floor
         h.setBlock(minX + 1, 3, minZ, Blocks.SHORT_GRASS); // natural cover on the target surface
+        h.setBlock(minX + 2, 4, minZ, Blocks.SHORT_GRASS); // natural cover above the target surface
         FoundationSpec spec = new FoundationSpec(toPos(h, minX, 3, minZ), 4, 4, FoundationMaterial.DIRT, 4);
         Result result = new Result();
         ExecutionCoordinator runner = runner(companion, result);
@@ -79,6 +80,9 @@ public class FoundationTests {
             h.assertTrue(
                     h.getBlockState(new BlockPos(minX, 2, minZ)).is(Blocks.DIRT),
                     "the shallow hole under the top layer is filled");
+            h.assertTrue(
+                    h.getBlockState(new BlockPos(minX + 2, 4, minZ)).isAir(),
+                    "natural cover above the target surface is cleared");
             h.assertTrue(result.summary.contains("prepared a 4x4 dirt foundation"), result.summary);
         });
     }

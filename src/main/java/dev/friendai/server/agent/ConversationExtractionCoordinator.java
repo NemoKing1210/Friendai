@@ -15,7 +15,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
@@ -40,18 +43,35 @@ final class ConversationExtractionCoordinator {
         boolean inFlight;
     }
 
-    private final MinecraftServer server;
+    private final Executor executor;
     private final MemoryStore memory;
-    private final AgentGatewayFactory gateways;
+    private final Function<CompanionSession, LlmGateway> gatewayFor;
+    private final UnaryOperator<String> redactor;
     private final Supplier<ServerConfig> config;
+    private final Function<UUID, String> ownerName;
     private final Map<UUID, OwnerState> states = new HashMap<>();
 
     ConversationExtractionCoordinator(
             MinecraftServer server, MemoryStore memory, AgentGatewayFactory gateways, Supplier<ServerConfig> config) {
-        this.server = server;
+        this(server::execute, memory, gateways::main, gateways.redactor(), config, owner -> {
+            ServerPlayer player = server.getPlayerList().getPlayer(owner);
+            return player == null ? null : player.getName().getString();
+        });
+    }
+
+    ConversationExtractionCoordinator(
+            Executor executor,
+            MemoryStore memory,
+            Function<CompanionSession, LlmGateway> gatewayFor,
+            UnaryOperator<String> redactor,
+            Supplier<ServerConfig> config,
+            Function<UUID, String> ownerName) {
+        this.executor = executor;
         this.memory = memory;
-        this.gateways = gateways;
+        this.gatewayFor = gatewayFor;
+        this.redactor = redactor;
         this.config = config;
+        this.ownerName = ownerName;
     }
 
     void onOwnerJoined(UUID owner) {
@@ -92,9 +112,7 @@ final class ConversationExtractionCoordinator {
             String text) {
         if (!enabled() || text == null || text.isBlank()) return;
         OwnerState state = states.computeIfAbsent(owner, ignored -> new OwnerState());
-        state.journal.record(
-                speaker,
-                ConversationExtraction.maskSensitive(gateways.redactor().apply(text)));
+        state.journal.record(speaker, ConversationExtraction.maskSensitive(redactor.apply(text)));
         condense(session, owner, state);
     }
 
@@ -119,10 +137,10 @@ final class ConversationExtractionCoordinator {
         }
         int generation = ++state.generation;
         state.inFlight = true;
-        LlmGateway gateway = gateways.main(session);
+        LlmGateway gateway = gatewayFor.apply(session);
         gateway.completeJson(SYSTEM, List.of(Message.user(transcript.toString())), 1)
                 .whenComplete((response, error) ->
-                        server.execute(() -> complete(owner, state, generation, batch, response, error)));
+                        executor.execute(() -> complete(owner, state, generation, batch, response, error)));
     }
 
     private void complete(
@@ -156,8 +174,8 @@ final class ConversationExtractionCoordinator {
             return;
         }
         MemoryBook book = memory.book(owner);
-        ServerPlayer player = server.getPlayerList().getPlayer(owner);
-        String ownerName = player == null ? "owner" : player.getName().getString();
+        String name = ownerName.apply(owner);
+        String ownerName = name == null ? "owner" : name;
         Caller caller = new Caller(owner, ownerName, AccessLevel.OWNER);
         MemoryActions actions = new MemoryActions(
                 book,
@@ -165,8 +183,8 @@ final class ConversationExtractionCoordinator {
                 caller,
                 cfg.memory.limits(),
                 System.currentTimeMillis(),
-                name -> Optional.empty(),
-                gateways.redactor(),
+                name1 -> Optional.empty(),
+                redactor,
                 cfg.memory.compactAtPercent,
                 cfg.memory.compactionEnabled);
         int stored = 0;

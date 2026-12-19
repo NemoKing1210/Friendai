@@ -108,7 +108,8 @@ public final class RideVehicleTask implements Task {
             if (boardedOnce) return fail("the " + label(vehicle) + " disappeared before I arrived");
             return TaskStatus.RUNNING;
         }
-        if (horizontalDistance() <= arriveDistance()) {
+        if (horizontalDistance() <= arriveDistance()
+                && (kind != Kind.MINECART || Math.abs(vehicle.getY() - destination.y) <= 1.5)) {
             dock(companion);
             if (!failed) {
                 summary = "arrived by " + label(vehicle) + " at " + Math.round(destination.x) + " "
@@ -273,6 +274,9 @@ public final class RideVehicleTask implements Task {
     }
 
     private void steerCart(AbstractMinecart cart) {
+        // A player cannot steer a minecart once seated: give a push only while it has slowed to a stop and let
+        // vanilla rail physics carry it, instead of overriding the cart's velocity every tick.
+        if (cart.getDeltaMovement().horizontalDistanceSqr() > 0.0025) return;
         double dx = destination.x - cart.getX();
         double dz = destination.z - cart.getZ();
         double length = Math.hypot(dx, dz);
