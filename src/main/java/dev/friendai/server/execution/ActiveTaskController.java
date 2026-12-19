@@ -19,6 +19,8 @@ import dev.friendai.task.TaskPhase;
 import dev.friendai.task.TaskProgress;
 import dev.friendai.task.TaskProgressThrottle;
 import dev.friendai.task.TaskStatus;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -107,7 +109,7 @@ public final class ActiveTaskController {
      * One activation that gave up the body: the task keeps its partial state, and this record keeps the active work
      * it had already spent, so a later resume continues its own budget rather than a fresh one.
      */
-    public record Parked(ActiveTask task, int elapsedTicks) {}
+    public record Parked(ActiveTask task, int elapsedTicks, int parkActiveTick) {}
 
     private final IntSupplier timeoutSec;
     private UnaryOperator<String> redactor;
@@ -352,22 +354,37 @@ public final class ActiveTaskController {
         return Optional.of(active);
     }
 
+    /** Stops an activation evicted by a parking overflow; the caller settles or requeues its job. */
+    public void stopEvicted(Parked entry, StopRequest request, TaskContext taskContext) {
+        if (entry == null) return;
+        ActiveTask active = entry.task();
+        Optional<TaskWorkResult> workResult = captureWorkResult(active.task());
+        diagnostics.accept(TaskLogEvents.cancelEvent(
+                active.logContext(),
+                active.toolName(),
+                request.reason(),
+                active.timing().elapsedMs(),
+                terminalFacts(active, active.timing().snapshot(), request.reason(), workResult)));
+        safeStop(active.task(), context(taskContext, active), request.reason());
+    }
+
     /**
      * Parks the current activation: it gives up the body, keeps its task state and the active work it has already
      * spent, and waits for its own job to be resumed. Parking never replaces an activation that is already parked, so
      * two held jobs interrupted by unrelated work each come back with their own checkpoint and budget.
      */
-    public void parkCurrent() {
-        if (current == null) return;
+    public List<Parked> parkCurrent() {
+        if (current == null) return List.of();
         diagnostics.accept(TaskLogEvents.holdEvent(current.logContext(), current.toolName()));
         parked.removeIf(entry -> entry.task().jobId() == current.jobId() && current.jobId() > 0);
-        parked.add(new Parked(current, Math.max(0, activeTicks - current.startActiveTick())));
+        parked.add(new Parked(current, Math.max(0, activeTicks - current.startActiveTick()), activeTicks));
+        List<Parked> evicted = new ArrayList<>();
         while (parked.size() > MAX_PARKED) {
-            // The oldest gives up its place; its job is still RUNNING, so the next resume finds it bare and re-queues
-            // it with {@code ExecutionCoordinator.settleUnclaimedRunningRows()} before any poll can dispatch it.
-            parked.removeFirst();
+            // The coordinator settles and requeues each evicted activation's still-RUNNING job.
+            evicted.add(parked.removeFirst());
         }
         current = null;
+        return List.copyOf(evicted);
     }
 
     /** Removes and returns the most recently parked activation; a resume prefers it because it lost the body last. */
@@ -393,8 +410,10 @@ public final class ActiveTaskController {
         if (entry == null) return;
         ActiveTask active = entry.task();
         int spent = Math.max(0, entry.elapsedTicks());
-        // The interrupt ran on this runner while the task was parked; that time is not the task's stall time.
-        active.progress().rebase(spent);
+        // ProgressWatch lives in this controller's activeTicks frame: skip every tick that ran while parked,
+        // including other activations' work, so the resumed stall window starts exactly where the task paused.
+        int pausedTicks = Math.max(0, activeTicks - entry.parkActiveTick());
+        active.progress().rebase(pausedTicks);
         current = new ActiveTask(
                 active.id(),
                 active.jobId(),

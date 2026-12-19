@@ -1,12 +1,13 @@
+package dev.friendai.server.execution;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.server.configuration.ServerSettings;
-import dev.friendai.server.execution.ActiveTaskController;
-import dev.friendai.server.execution.TaskStartContext;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ActiveTaskBudgetTest {
@@ -109,6 +110,85 @@ class ActiveTaskBudgetTest {
         controller.tick(context());
         assertEquals(2, controller.elapsedActiveTicks());
         assertEquals(1, controller.allParked().size(), "the other activation is untouched by that resume");
+    }
+
+    @Test
+    void resumingAfterAnotherTasksTicksDoesNotInflateTheStallWindow() {
+        ActiveTaskController controller = new ActiveTaskController(() -> 60);
+        TimedTask timed = new TimedTask();
+        controller.start(timed, start("mine_blocks", 11));
+        controller.tick(context());
+        controller.parkCurrent();
+
+        controller.start(new SpinningTask(), start("place_block", 22));
+        for (int i = 0; i < 700; i++) controller.tick(context());
+        controller.stop(new StopRequest("test"), context());
+
+        controller.resumeFrozen(controller.takeFrozen(11));
+        assertTrue(
+                controller.tick(context()).isEmpty(),
+                "a resumed task is not stalled by the other task's ticks while it was parked");
+        assertEquals(2, controller.elapsedActiveTicks());
+    }
+
+    @Test
+    void parkingPastTheLimitReturnsTheOldestActivations() {
+        ActiveTaskController controller = new ActiveTaskController(() -> 60);
+        for (int i = 1; i <= ActiveTaskController.MAX_PARKED; i++) {
+            controller.start(new SpinningTask(), start("mine_blocks", i));
+            controller.tick(context());
+            assertTrue(controller.parkCurrent().isEmpty(), "within the limit nothing is evicted");
+        }
+        controller.start(new SpinningTask(), start("mine_blocks", ActiveTaskController.MAX_PARKED + 1));
+        controller.tick(context());
+
+        List<ActiveTaskController.Parked> evicted = controller.parkCurrent();
+
+        assertEquals(1, evicted.size(), "the oldest activation is returned rather than silently dropped");
+        assertEquals(1L, evicted.getFirst().task().jobId());
+        assertEquals(ActiveTaskController.MAX_PARKED, controller.allParked().size());
+        assertEquals(
+                ActiveTaskController.MAX_PARKED,
+                controller.parkedFor(ActiveTaskController.MAX_PARKED).task().jobId());
+    }
+
+    /** A task with a progress stamp and no timeout, so the stall watch is observable. */
+    private static final class TimedTask implements Task {
+        @Override
+        public String type() {
+            return "timed_task";
+        }
+
+        @Override
+        public void start(TaskContext context) {}
+
+        @Override
+        public TaskStatus tick(TaskContext context) {
+            return TaskStatus.RUNNING;
+        }
+
+        @Override
+        public void stop(TaskContext context) {}
+
+        @Override
+        public String describe() {
+            return "timed";
+        }
+
+        @Override
+        public String resultSummary() {
+            return "";
+        }
+
+        @Override
+        public boolean hasTimeout() {
+            return false;
+        }
+
+        @Override
+        public long progressStamp() {
+            return 1L;
+        }
     }
 
     private static TaskContext context() {

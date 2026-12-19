@@ -1308,7 +1308,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         requireCreativeAuthorization(actionContext == null ? null : actionContext.principal(), creativeSensitive);
         ActiveTask current = activeTask();
         if (current != null && current.jobId() > 0 && !current.interrupt()) {
-            activeTasks.parkCurrent();
+            parkActiveTask();
             // A frozen task keeps its own route and move-control command; the new task owns the body from its first
             // tick, so the old one must stop driving it here rather than when it is resumed.
             companion.withdrawMovement();
@@ -1352,7 +1352,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         if (current != null && current.interrupt()) {
             cancelCurrent("replaced by urgent task");
         } else if (current != null && current.jobId() > 0) {
-            activeTasks.parkCurrent();
+            parkActiveTask();
             companion.withdrawMovement();
         } else if (current != null && current.defaultActivity()) clearDefaultActivity("replaced by an urgent task");
         else if (current != null) cancelCurrent("interrupted by urgent task");
@@ -1719,7 +1719,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         // A pause or deferral of the work that is already running stops it at its next tick boundary, so no further
         // placement, withdrawal or block change happens under a hold the owner has already asked for.
         if (heldByOwner(active)) {
-            activeTasks.parkCurrent();
+            parkActiveTask();
             activeTasks.recordHoldTick();
             companion.withdrawMovement();
             resumeFrozen();
@@ -2812,6 +2812,21 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
      * still bare is work whose checkpoint the save did not carry, and it is re-queued rather than left RUNNING forever
      * (a RUNNING row without a task would never start again, and its job would read as active work that is not).
      */
+    /**
+     * Parks the current activation and settles any activation evicted past {@link ActiveTaskController#MAX_PARKED}:
+     * its task is stopped and its still-RUNNING job is requeued so no job is left RUNNING without an activation.
+     */
+    private void parkActiveTask() {
+        for (ActiveTaskController.Parked evicted : activeTasks.parkCurrent()) {
+            ActiveTask task = evicted.task();
+            Job job = task.jobId() > 0 ? queueDriver.queue().job(task.jobId()).orElse(null) : null;
+            activeTasks.stopEvicted(evicted, new StopRequest("parked activation limit reached"), context(task));
+            if (job != null && job.state() == JobState.RUNNING && !ownsActivation(job.id())) {
+                queueDriver.requeue(job.id());
+            }
+        }
+    }
+
     public void settleUnclaimedRunningRows() {
         inTransition(() -> {
             for (Job job : List.copyOf(queueDriver.queue().jobs()))

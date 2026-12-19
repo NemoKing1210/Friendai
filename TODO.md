@@ -621,7 +621,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** The new test fails without the fix and passes with it; existing BlockSurvey/guard tests stay green.
 
-- [ ] **523. Fix parked-activation stall accounting and overflow handling.**
+- [x] **523. Fix parked-activation stall accounting and overflow handling.**
 
   **Problem and observable result.** `ActiveTaskController.resumeFrozen` (`src/main/java/dev/friendai/server/execution/ActiveTaskController.java:395`) rebases `ProgressWatch` by the task's own `spent` ticks, but `lastChange` is in the controller-wide `activeTicks` frame: if another task ticked M times while this one was parked, the baseline is off by M − spent, so the resumed task is immediately stalled or gets an extended window. `parkCurrent` (`:365`) silently `removeFirst()`s past `MAX_PARKED` (8) relying on `ExecutionCoordinator.settleUnclaimedRunningRows()`, which only runs on restore; in live play the evicted activation is never stopped/released and its job stays `RUNNING` forever. Audit F15, F16.
 
