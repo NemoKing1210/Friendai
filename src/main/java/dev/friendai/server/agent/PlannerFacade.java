@@ -158,6 +158,59 @@ final class PlannerFacade {
         return propose(owner, input, autonomous, cancelled, null, companion);
     }
 
+    /** The same named-companion consultation under an explicit principal. */
+    CompletableFuture<PlanProposal> propose(
+            UUID owner,
+            CompanionEntity companion,
+            PlannerInput input,
+            boolean autonomous,
+            BooleanSupplier cancelled,
+            Caller consultAs) {
+        return propose(owner, input, autonomous, cancelled, consultAs, companion);
+    }
+
+    /**
+     * Admits a proposal prepared in the background at its plan boundary through the same game planner port the
+     * brain uses. Returns empty when the goal revision, live plan link or the principal's access changed since the
+     * request; otherwise the port's admission result, which re-checks the goal's unmet criteria and the queue.
+     */
+    java.util.Optional<ToolResult> admitPrepared(
+            UUID owner,
+            CompanionEntity companion,
+            Caller actor,
+            dev.friendai.agent.plan.PlanSubject.ActiveGoal subject,
+            dev.friendai.agent.goal.Goal preparedFor,
+            PlanProposal proposal) {
+        if (actor == null || preparedFor == null || proposal == null || companion == null) {
+            return java.util.Optional.empty();
+        }
+        var board = goals.board(owner);
+        var live = board.find(subject.goalId()).orElse(null);
+        if (live == null
+                || live.status() != dev.friendai.agent.goal.GoalStatus.ACTIVE
+                || live.planId() != 0
+                || !dev.friendai.agent.goal.GoalRevision.same(live, preparedFor)) {
+            return java.util.Optional.empty();
+        }
+        Caller liveActor = callerFor.apply(companion, actor.uuid());
+        if (liveActor == null
+                || liveActor.access() == null
+                || liveActor.access().ordinal() < actor.access().ordinal()) {
+            return java.util.Optional.empty();
+        }
+        PlanProposal fresh = new PlanProposal(
+                proposal.plan(),
+                proposal.stepsJson(),
+                proposal.rationale(),
+                proposal.expectedOutcome(),
+                proposal.targetPlanId(),
+                proposal.targetFingerprint(),
+                live,
+                proposal.stage());
+        CompanionSession session = sessionOf(owner, companion);
+        return java.util.Optional.of(new GamePlannerPort(owner, companion, session).apply(liveActor, subject, fresh));
+    }
+
     private CompletableFuture<PlanProposal> propose(
             UUID owner,
             PlannerInput input,

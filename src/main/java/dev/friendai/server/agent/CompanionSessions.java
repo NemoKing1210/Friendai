@@ -188,6 +188,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     private final DebugService debug;
     private final PlannerAdapter planners;
     private final FreeTimeDriver freeTime;
+    private final LookaheadDriver lookahead;
     private final RoutineDriver routines;
     private final AgentIdleTick idleTick;
     private ServerConfig config;
@@ -410,12 +411,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 this);
         this.freeTime = new FreeTimeDriver(
                 server, this, () -> this.config, settings, freeTimeService, places, placeService, taskTools, planTools);
+        this.lookahead = new LookaheadDriver(
+                server, this, () -> this.config, goals, freeTimeService, freeTime, planTools, taskTools);
+        this.freeTime.setLookahead(this.lookahead);
         this.routines = new RoutineDriver(server, this, () -> this.config, routineRepository, planTools);
         this.idleTick = new AgentIdleTick(
                 server,
                 () -> this.config,
                 routines,
                 freeTime,
+                lookahead,
                 goals,
                 this::entryFor,
                 body -> sessionFor(body).orElse(null),
@@ -558,6 +563,28 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             boolean autonomous,
             BooleanSupplier cancelled) {
         return plannersFacade.propose(owner, companion, input, autonomous, cancelled);
+    }
+
+    /** Asks the planner for one companion under an explicit principal, keeping provider settings owner-scoped. */
+    CompletableFuture<dev.friendai.agent.plan.PlanProposal> propose(
+            UUID owner,
+            CompanionEntity companion,
+            dev.friendai.agent.plan.PlannerInput input,
+            boolean autonomous,
+            BooleanSupplier cancelled,
+            Caller consultAs) {
+        return plannersFacade.propose(owner, companion, input, autonomous, cancelled, consultAs);
+    }
+
+    /** Admits a lookahead proposal through the same planner port path as an ordinary turn. */
+    java.util.Optional<ToolResult> admitPrepared(
+            UUID owner,
+            CompanionEntity companion,
+            Caller actor,
+            dev.friendai.agent.plan.PlanSubject.ActiveGoal subject,
+            dev.friendai.agent.goal.Goal preparedFor,
+            dev.friendai.agent.plan.PlanProposal proposal) {
+        return plannersFacade.admitPrepared(owner, companion, actor, subject, preparedFor, proposal);
     }
     /** Creates the owner's brain if it does not exist yet, so its task listener is installed. */
     void ensureBrain(CompanionEntity companion) {
@@ -782,6 +809,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         if (event instanceof BrainEvent.PlayerSaid said) {
             session(owner).resetNudgeStreak();
             if (owner.equals(said.playerUuid())) {
+                lookahead.invalidate(owner);
                 CompanionId addressed =
                         target != null ? target : primaryId(owner).orElse(null);
                 freeTime.ownerActivity(owner, addressed, FreeTimeDriver.now());
@@ -847,7 +875,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         }
     }
 
-    private Optional<CompanionSession> sessionFor(CompanionEntity companion) {
+    Optional<CompanionSession> sessionFor(CompanionEntity companion) {
         if (companion == null || companion.ownerUuid() == null) return Optional.empty();
         return companion.companionId().flatMap(sessions::get);
     }
@@ -954,6 +982,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             // Release the shift before stopping its task so it is not reported as a failed shift.
             freeTime.stop(owner, reason);
         }
+        if (owner != null) lookahead.invalidate(owner);
         if (owner != null
                 && id != null
                 && CompanionManager.get(server)
@@ -977,6 +1006,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     /** Cancels every in-flight turn of the owner's companions; owner-wide, so revocation and logout reach all. */
     public void cancel(UUID owner) {
+        lookahead.invalidate(owner);
         for (CompanionSession session : sessions.of(owner)) {
             if (session.brain() != null) session.brain().cancel();
         }
@@ -989,6 +1019,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
      * a sibling that is still working must not lose its shift because another body unloaded.
      */
     public void onCompanionRemoved(UUID owner) {
+        lookahead.invalidate(owner);
         for (CompanionSession session : sessions.of(owner)) {
             forgetCorrelation(owner, session);
             session.invalidateBrain();
@@ -998,6 +1029,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     /** One explicitly named companion went away; its siblings keep their sessions and work. */
     public void onCompanionRemoved(UUID owner, CompanionId id) {
+        lookahead.invalidate(owner, id);
         sessions.get(id).ifPresent(session -> {
             if (session.owner().equals(owner)) {
                 forgetCorrelation(owner, session);
@@ -1028,6 +1060,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     public void onOwnerLeft(UUID owner) {
         freeTime.onOwnerLeft(owner);
         cancel(owner);
+        lookahead.invalidate(owner);
         // A turn already parked behind the gate belongs to nobody now; the owner rejoins with a fresh place in line.
         requestGate.forget(owner);
         // The checkability view describes one turn's reading of the goal board; a later join captures it again.
@@ -1399,6 +1432,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     public void stopAcceptingWork() {
         if (!acceptingWork) return;
         acceptingWork = false;
+        if (lookahead != null) lookahead.close();
         freeTime.close();
         for (CompanionSession session : sessions.snapshot()) session.invalidateBrain();
         invalidateTradingAuthorities("server stopping");
@@ -2150,6 +2184,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 String extra = agent.extra(disposition, 0, planId, goal, summary, workResult);
                 releaseEndedPlan(owner, planId, companion.companionId().orElse(null));
                 retainReferencedGoals(companion);
+                if (lookahead.onPlanBoundary(owner, companion, planId)) {
+                    // The prepared next stage was admitted on this boundary tick; no model turn or speech is needed.
+                    return;
+                }
                 postFromSession(
                         session,
                         companion,

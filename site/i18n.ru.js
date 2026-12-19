@@ -825,6 +825,8 @@ const RU = {
   "Up to three more.": "Ещё до трёх.",
   "Lessons": "Уроки",
   "Up to five short notes.": "До пяти коротких заметок.",
+  "Continuous actions": "Непрерывные действия",
+  "While a goal plan runs its last steps, a free-time shift nears its end or an idle spell is about to expire, the next plan or deterministic reflex is prepared in the background and admitted on the boundary tick; a changed order, goal, authority, pause, stop or queue change drops it silently, and a reload forgets it.": "Пока план цели выполняет последние шаги, смена свободного времени подходит к концу или скоро истекает время простоя, следующий план или детерминированный рефлекс готовится в фоне и подключается на границе в том же тике; изменённый приказ, цель, права, пауза, остановка или содержимое очереди молча отбрасывают его, а перезагрузка его забывает.",
   "Reflex shifts": "Рефлекторные смены",
   "Hunger, sleep, shelter, unload, farm.": "Голод, сон, укрытие, разгрузка, ферма.",
   "Director shifts": "Смены директора",

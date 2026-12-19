@@ -27,6 +27,10 @@ public final class LoopMetrics {
     private int totalInterruptTicks;
     private int repeatedRemedies;
     private int clarifications;
+    private int preparedPlanHits;
+    private int preparedPlanMissed;
+    private int preparedPlanStale;
+    private int preparedPlanRefused;
     private int tasksSucceeded;
     private int tasksFailed;
     private int tasksTimedOut;
@@ -124,6 +128,26 @@ public final class LoopMetrics {
         waitIntervals++;
     }
 
+    /** A prepared lookahead proposal was admitted at its plan boundary. */
+    public void preparedPlanHit() {
+        preparedPlanHits++;
+    }
+
+    /** A plan boundary passed without a ready proposal and fell back to the existing path. */
+    public void preparedPlanMissed() {
+        preparedPlanMissed++;
+    }
+
+    /** A prepared proposal or in-flight lookahead answer was discarded because its inputs changed. */
+    public void preparedPlanStale() {
+        preparedPlanStale++;
+    }
+
+    /** A prepared proposal was refused by the queue or admission policy at its boundary. */
+    public void preparedPlanRefused() {
+        preparedPlanRefused++;
+    }
+
     /** Durable structured facts for this companion node's window, with unknowns explicitly separated. */
     public Map<String, String> facts(long nowMillis) {
         Map<String, String> facts = new LinkedHashMap<>();
@@ -148,6 +172,10 @@ public final class LoopMetrics {
         facts.put("interrupt.avgTicks", Integer.toString(averageInterruptTicks()));
         facts.put("remedies.repeated", Integer.toString(repeatedRemedies));
         facts.put("clarifications", Integer.toString(clarifications));
+        facts.put("preparedPlan.hit", Integer.toString(preparedPlanHits));
+        facts.put("preparedPlan.missed", Integer.toString(preparedPlanMissed));
+        facts.put("preparedPlan.stale", Integer.toString(preparedPlanStale));
+        facts.put("preparedPlan.refused", Integer.toString(preparedPlanRefused));
         long elapsed = Math.max(0L, nowMillis - windowStartedMillis);
         facts.put("unexplainedIdleMs", Long.toString(Math.max(0L, elapsed - taskWallMs - waitMs)));
         facts.put("evidence", "measured");
@@ -179,6 +207,10 @@ public final class LoopMetrics {
         totalInterruptTicks = 0;
         repeatedRemedies = 0;
         clarifications = 0;
+        preparedPlanHits = 0;
+        preparedPlanMissed = 0;
+        preparedPlanStale = 0;
+        preparedPlanRefused = 0;
         tasksSucceeded = 0;
         tasksFailed = 0;
         tasksTimedOut = 0;

@@ -28,6 +28,7 @@ final class AgentIdleTick {
     private final Supplier<ServerConfig> config;
     private final RoutineDriver routines;
     private final FreeTimeDriver freeTime;
+    private final LookaheadDriver lookahead;
     private final GoalService goals;
     /** Creates the owner's brain when free time needs its task listener, or empty without a companion. */
     private final Function<CompanionEntity, Optional<CompanionSession>> entryFor;
@@ -46,6 +47,7 @@ final class AgentIdleTick {
             Supplier<ServerConfig> config,
             RoutineDriver routines,
             FreeTimeDriver freeTime,
+            LookaheadDriver lookahead,
             GoalService goals,
             Function<CompanionEntity, Optional<CompanionSession>> entryFor,
             Function<CompanionEntity, CompanionSession> lookup,
@@ -56,6 +58,7 @@ final class AgentIdleTick {
         this.config = config;
         this.routines = routines;
         this.freeTime = freeTime;
+        this.lookahead = lookahead;
         this.goals = goals;
         this.entryFor = entryFor;
         this.lookup = lookup;
@@ -74,10 +77,11 @@ final class AgentIdleTick {
         // running owner-scheduled plan must reach its safe boundary.
         routines.tick();
         AgentSettings.Autonomy autonomy = AgentSettings.Autonomy.parse(config.get().agent.autonomy);
+        long wall = FreeTimeDriver.now();
+        if (lookahead != null) lookahead.tick(wall);
         if (autonomy == AgentSettings.Autonomy.PASSIVE) {
             return;
         }
-        long wall = FreeTimeDriver.now();
         for (CompanionEntity companion : CompanionManager.get(server).all()) {
             UUID owner = companion.ownerUuid();
             if (owner == null || !freeTime.drives(owner, companion, wall)) {

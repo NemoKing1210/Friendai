@@ -576,6 +576,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Ask for something the companion answers with a long list (`queue_show` on a big plan, `get_inventory` after mining): the next step of the reply must still use the answer, and the stored message ends with `characters omitted from this tool result` when the list was very long.
 - [ ] `agent.autonomy` = `passive`: an idle companion with a goal stays silent; `assistive`: it reports or continues after `agent.goalTickSec`; `autonomous`: with no goal it may ask what to do next but never starts work unasked.
 - [ ] Set `agent.planner` to a second profile and confirm the planner call uses it (the main profile sees no planner request).
+- [ ] With a real provider and a slow planner (or `agent.plannerMode=always`), give a multi-stage goal whose first plan finishes after several seconds: check the log for `preparedPlan.prepared` while the first plan runs, then `preparedPlan.hit` and the second plan starting at the boundary without an extra chat turn; stop or change the goal while the planner is still busy and confirm `preparedPlan.stale` with no queued plan and no chat notice.
 
 ## Trading and barter
 

@@ -1603,6 +1603,25 @@ public final class ServerCoordination {
         return null;
     }
 
+    /** Whether a live team run still has targets waiting for a free worker and no wave is being dispatched. */
+    public boolean hasOutstandingTeamWave(UUID owner) {
+        if (owner == null) return false;
+        TeamRun run = teamRuns.get(owner);
+        return run != null && !run.unassignedTargets.isEmpty() && run.pending.isEmpty();
+    }
+
+    /**
+     * Issues an outstanding wave immediately instead of waiting for the team tick's one-second wave interval. The
+     * existing bounded dispatch queue still enforces the shared per-tick allowance and activation checks.
+     */
+    public boolean pumpTeamWave(UUID owner) {
+        if (owner == null) return false;
+        TeamRun run = teamRuns.get(owner);
+        if (run == null || run.unassignedTargets.isEmpty() || !run.pending.isEmpty()) return false;
+        issueNextWave(run, clock());
+        return true;
+    }
+
     /** One shared per-tick admission call per pending owner; each granted assignment starts on its worker's queue. */
     public void tickTeams() {
         if (teamRuns.isEmpty()) {

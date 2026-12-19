@@ -7,6 +7,7 @@ import dev.friendai.agent.autonomy.AutonomousWork;
 import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.AwaySummary;
+import dev.friendai.agent.autonomy.Executor;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeLogEvents;
 import dev.friendai.agent.autonomy.FreeTimeService;
@@ -111,6 +112,16 @@ public final class FreeTimeDriver {
     private final ShiftReporter reporter;
     private final ReflexQueue reflexQueue;
     private final ShiftPlanRequester planRequester;
+    /** The lookahead adapter sharing this driver's facts, queue admission and boundary hooks. */
+    private LookaheadDriver lookahead;
+
+    void setLookahead(LookaheadDriver lookahead) {
+        this.lookahead = lookahead;
+    }
+
+    LookaheadDriver lookahead() {
+        return lookahead;
+    }
 
     private record BodyKey(UUID owner, CompanionId companion) {}
 
@@ -335,6 +346,7 @@ public final class FreeTimeDriver {
      * @param addressed the companion the line reached, or null for an owner-wide event
      */
     public void ownerActivity(UUID owner, CompanionId addressed, long nowMillis) {
+        if (lookahead != null) lookahead.invalidate(owner);
         FreeTime state = service().state(owner);
         if (addressed == null) {
             ownerWideActivity.put(owner, nowMillis);
@@ -405,6 +417,7 @@ public final class FreeTimeDriver {
      */
     public FreeTime start(CompanionEntity companion, FreeTime.Origin origin, String wish) {
         UUID owner = companion.ownerUuid();
+        if (lookahead != null) lookahead.invalidate(owner);
         long now = now();
         String hint = wish == null ? "" : wish.strip();
         if (origin == FreeTime.Origin.COMMAND) {
@@ -451,6 +464,7 @@ public final class FreeTimeDriver {
      * stale even when the shift itself survives, and a stale answer must not enqueue work or end the shift.
      */
     public void invalidatePlanning(UUID owner) {
+        if (lookahead != null) lookahead.invalidate(owner);
         List<BodyKey> keys = planRequests.keySet().stream()
                 .filter(key -> key.owner().equals(owner))
                 .toList();
@@ -471,10 +485,12 @@ public final class FreeTimeDriver {
 
     /** The owner's body left the world (death, dismissal, unload): no answer may touch it any more. */
     void onCompanionInvalidated(UUID owner) {
+        if (lookahead != null) lookahead.invalidate(owner);
         invalidatePlanning(owner);
     }
 
     void onCompanionInvalidated(UUID owner, CompanionId companion) {
+        if (lookahead != null) lookahead.invalidate(owner, companion);
         invalidatePlanning(owner, companion);
         if (companion != null && service().state(owner).awaitingChoiceFor(companion)) {
             clearPendingChoice(owner, companion);
@@ -483,6 +499,7 @@ public final class FreeTimeDriver {
 
     /** The runtime stopped accepting work: every pending proposal is abandoned exactly once. */
     public void close() {
+        if (lookahead != null) lookahead.close();
         for (BodyKey key : List.copyOf(planRequests.keySet())) {
             invalidatePlanning(key.owner(), key.companion());
         }
@@ -495,6 +512,7 @@ public final class FreeTimeDriver {
 
     /** As above, recording which stop condition the owner's action was. */
     public void stop(UUID owner, String reason, ShiftStopWhen stopWhen) {
+        if (lookahead != null) lookahead.invalidate(owner);
         invalidatePlanning(owner);
         // The owner's own stop is not news to them: the command, the menu or the dismissal is the answer, so no
         // end report is said here. A shift that ends on its own is reported in endShift and onPlanEnded.
@@ -688,6 +706,9 @@ public final class FreeTimeDriver {
         } else if (!shift.reflex() && outcome.cooldownUntil().isPresent()) {
             budget(owner, body).failed();
         }
+        if (lookahead != null) {
+            lookahead.onFreeTimePlanEnded(owner, companion, planId);
+        }
         return true;
     }
 
@@ -861,6 +882,9 @@ public final class FreeTimeDriver {
                             "free time started while the owner was away");
                 }
                 releaseWait(owner, bodyId, companion, state, "free time started", nowMillis);
+                if (lookahead != null) {
+                    lookahead.onIdleStart(owner, companion, nowMillis, ownerGoalActive);
+                }
             } else {
                 String reason = !online
                         ? "owner unavailable"
@@ -1430,6 +1454,87 @@ public final class FreeTimeDriver {
     /** A conversational notice for the brain when the owner is present, else a structured fact for their return. */
     void notice(UUID owner, CompanionEntity companion, BrainEvent event, String awayFact) {
         reporter.notice(owner, companion, event, awayFact);
+    }
+
+    /** Facts for one body from the driver's shared cache, for the lookahead adapter. */
+    AutonomyFacts factsFor(CompanionEntity companion, UUID owner, long nowMillis) {
+        return facts.build(companion, owner, nowMillis, placeService);
+    }
+
+    /** One body's view of the owner's free-time state. */
+    FreeTime stateFor(UUID owner, CompanionEntity companion) {
+        return service().state(owner).forCompanion(companion.companionId().orElse(null));
+    }
+
+    /** Whether the owner's quiet spell before a new shift has passed for this body. */
+    boolean quietAllows(UUID owner, CompanionEntity companion, long nowMillis) {
+        BodyKey key = new BodyKey(owner, companion.companionId().orElse(null));
+        return nowMillis - lastOwnerActivity(owner, key, nowMillis)
+                >= config.get().autonomy.toSettings().resumeAfterSec() * 1000L;
+    }
+
+    /**
+     * Milliseconds until this body's idle spell expires, or -1 when free time is already on or the idle conditions do
+     * not hold now. A spell already due reports zero, so the same tick's idle start can consume a prepared template.
+     */
+    long idleSpellRemainingMillis(
+            UUID owner,
+            CompanionEntity companion,
+            boolean ownerGoalActive,
+            boolean combat,
+            boolean online,
+            long nowMillis) {
+        FreeTime state = service().state(owner);
+        AutonomySettings s = config.get().autonomy.toSettings();
+        var runner = companion.executionCoordinator();
+        if (state.on()
+                || !s.enabled()
+                || !s.idleStart()
+                || Autonomy.parse(config.get().agent.autonomy) == Autonomy.PASSIVE) {
+            return -1;
+        }
+        if (ownerGoalActive
+                || runner.hasWork()
+                || combat
+                || (!online && !s.whileOffline())
+                || runner.stoppedByOrder()
+                || !wasOnlineThisRun(owner, online)) {
+            return -1;
+        }
+        BodyKey key = new BodyKey(owner, companion.companionId().orElse(null));
+        long quietSince =
+                Math.max(lastOwnerActivity(owner, key, nowMillis), service().lastEndMillis(owner));
+        long dueAt = quietSince + s.idleMinutes() * 60_000L;
+        return Math.max(0L, dueAt - nowMillis);
+    }
+
+    /**
+     * Admits one deterministic template at an idle-start or shift boundary through the existing template queue path,
+     * rechecking the live settings, the agenda and the fresh template first. Never speaks.
+     */
+    boolean admitTemplate(
+            CompanionEntity companion, NeedKind kind, Executor executor, long nowMillis, boolean ownerGoalActive) {
+        UUID owner = companion.ownerUuid();
+        if (owner == null) return false;
+        FreeTime current = service().state(owner);
+        CompanionId body = companion.companionId().orElse(null);
+        if (!current.on() || current.shiftFor(body) != null) return false;
+        AutonomySettings s = config.get().autonomy.toSettings();
+        Autonomy ceiling = Autonomy.parse(config.get().agent.autonomy);
+        if (PlanAdmission.admit(current, s, ceiling, companion.owner().isPresent()) instanceof PlanAdmission.Refused) {
+            return false;
+        }
+        AutonomyFacts f = facts.build(companion, owner, nowMillis, placeService);
+        List<Need> agenda = NeedsAssessor.assess(f, current.forCompanion(body), s);
+        Need need = agenda.stream()
+                .filter(candidate -> candidate.kind() == kind && candidate.executor() == executor)
+                .findFirst()
+                .orElse(null);
+        if (need == null) return false;
+        Optional<List<ReflexStep>> steps =
+                executor == Executor.REFLEX ? ReflexPlans.plan(need, f, s) : ReflexPlans.fallback(need, f);
+        if (steps.isEmpty()) return false;
+        return reflexQueue.template(owner, companion, need, steps, s, nowMillis, ownerGoalActive);
     }
 
     /** Wall-clock time: cooldowns and the idle spell are saved and must mean the same after a restart. */

@@ -19,10 +19,12 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
+import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.protocol.control.ControlRequest;
 import dev.friendai.server.agent.CompanionSessions;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -113,6 +115,34 @@ public class PlannerTests {
                         49152)
                 .plan();
         return new PlanProposal(plan, steps, "build the house", "the house stands", 0, "", null);
+    }
+
+    /** One wait step that keeps the queued plan alive long enough to observe its boundary. */
+    private static PlanProposal waitProposal(double seconds) {
+        JsonArray steps = new JsonArray();
+        JsonObject step = new JsonObject();
+        step.addProperty("tool", "wait");
+        JsonObject args = new JsonObject();
+        args.addProperty("seconds", seconds);
+        step.add("args", args);
+        steps.add(step);
+        var action = new dev.friendai.execution.queue.QueuedStep(
+                "wait", args, null, List.of(), dev.friendai.execution.queue.GuardAction.WAIT, null, 1, List.of());
+        return new PlanProposal(
+                new dev.friendai.execution.queue.PlanDefinition(
+                        List.of(new dev.friendai.execution.queue.PlanNode.Action(action))),
+                steps,
+                "wait for the next stage",
+                "the stage settled");
+    }
+
+    private static long planId(String content) {
+        var match = java.util.regex.Pattern.compile("plan #(\\d{1,9})").matcher(content == null ? "" : content);
+        return match.find() ? Long.parseLong(match.group(1)) : 0L;
+    }
+
+    private static ToolCall tool(String name, String json) {
+        return new ToolCall("1", name, JsonParser.parseString(json).getAsJsonObject(), json, null);
     }
 
     /** One jump step, the proposal every planner in this class answers with. */
@@ -598,6 +628,135 @@ public class PlannerTests {
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void active_goal_planner_links_the_exact_goal(GameTestHelper h) {
         activeGoalPlan(h, false);
+    }
+
+    /** A goal plan in its tail has its next stage prepared in the background and admitted on the boundary tick. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600, environment = "friendai-gametest:lookahead_goal")
+    public void lookahead_admits_the_prepared_goal_plan_at_the_boundary(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.agent.autonomy = "assistive";
+        cfg.agent.plannerMode = "auto";
+        cfg.agent.goalTickSec = 600;
+        cfg.brain.cooldownMs = 0;
+        cfg.autonomy.enabled = false;
+        state.applyConfig(cfg);
+        UUID owner = player.getUUID();
+        CompanionSessions brains = state.sessions();
+        AtomicInteger plannerCalls = new AtomicInteger();
+        AtomicInteger modelCalls = new AtomicInteger();
+        brains.setPlannerOverride(owner, input -> {
+            plannerCalls.incrementAndGet();
+            CompletableFuture<PlanProposal> pending = new CompletableFuture<>();
+            h.runAfterDelay(10, () -> pending.complete(waitProposal(5)));
+            return pending;
+        });
+        brains.setGatewayOverride(owner, (system, messages, tools) -> {
+            modelCalls.incrementAndGet();
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        CompanionEntity c = CompanionManager.get(server).summon(player);
+        Caller ownerCaller = new Caller(owner, "Steve", AccessLevel.OWNER);
+        String setGoal = "{\"text\":\"Bring bread\",\"criteria\":[{\"text\":\"owner has bread\","
+                + "\"type\":\"has_item\",\"item\":\"minecraft:bread\",\"count\":1}]}";
+        ToolResult goalResult = brains.runTool(owner, tool("set_goal", setGoal), ownerCaller);
+        h.assertFalse(goalResult.error(), "set_goal failed: " + goalResult.content());
+        long goalId = state.goals().board(owner).primary().orElseThrow().id();
+        String queueJson = "{\"goal\":\"Bring bread\",\"goal_id\":" + goalId
+                + ",\"steps\":[{\"tool\":\"wait\",\"args\":{\"seconds\":6}}]}";
+        ToolResult queued = brains.runTool(owner, tool("queue_add", queueJson), ownerCaller);
+        h.assertFalse(queued.error(), "queue_add failed: " + queued.content());
+        long firstPlan = planId(queued.content());
+        h.assertTrue(firstPlan > 0, "first plan is queued: " + queued.content());
+        h.succeedWhen(() -> {
+            var goal = state.goals().board(owner).primary().orElse(null);
+            if (goal == null || goal.planId() <= 0 || goal.planId() == firstPlan) return;
+            long secondPlan = goal.planId();
+            h.assertTrue(plannerCalls.get() == 1, "one lookahead planner request, asked=" + plannerCalls.get());
+            h.assertTrue(modelCalls.get() == 0, "prepared work adds no conversation turn, calls=" + modelCalls.get());
+            h.assertTrue(
+                    c.executionCoordinator().queue().plan(secondPlan).isPresent(),
+                    "the second plan is queued on the boundary tick");
+            h.assertTrue(
+                    c.executionCoordinator().queue().archives().stream().anyMatch(archive -> archive.id() == firstPlan),
+                    "the first plan was archived before the next plan started");
+            var facts = c.executionCoordinator().loopMetrics().facts(System.currentTimeMillis());
+            h.assertValueEqual("1", facts.get("preparedPlan.hit"), "prepared hit counter");
+        });
+    }
+
+    /** A goal changed while its next plan is prepared drops the proposal silently and keeps the goal unlinked. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600, environment = "friendai-gametest:lookahead_goal")
+    public void lookahead_drops_a_prepared_goal_plan_when_the_goal_changes(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.agent.autonomy = "assistive";
+        cfg.agent.plannerMode = "auto";
+        cfg.agent.goalTickSec = 600;
+        cfg.brain.cooldownMs = 0;
+        cfg.autonomy.enabled = false;
+        state.applyConfig(cfg);
+        UUID owner = player.getUUID();
+        CompanionSessions brains = state.sessions();
+        AtomicInteger plannerCalls = new AtomicInteger();
+        brains.setPlannerOverride(owner, input -> {
+            plannerCalls.incrementAndGet();
+            CompletableFuture<PlanProposal> pending = new CompletableFuture<>();
+            h.runAfterDelay(10, () -> pending.complete(waitProposal(5)));
+            return pending;
+        });
+        brains.setGatewayOverride(
+                owner,
+                (system, messages, tools) -> CompletableFuture.completedFuture(
+                        new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        CompanionEntity c = CompanionManager.get(server).summon(player);
+        Caller ownerCaller = new Caller(owner, "Steve", AccessLevel.OWNER);
+        String setGoal = "{\"text\":\"Bring bread\",\"criteria\":[{\"text\":\"owner has bread\","
+                + "\"type\":\"has_item\",\"item\":\"minecraft:bread\",\"count\":1}]}";
+        h.assertFalse(
+                brains.runTool(owner, tool("set_goal", setGoal), ownerCaller).error(), "set_goal failed");
+        var board = state.goals().board(owner);
+        long goalId = board.primary().orElseThrow().id();
+        String queueJson = "{\"goal\":\"Bring bread\",\"goal_id\":" + goalId
+                + ",\"steps\":[{\"tool\":\"wait\",\"args\":{\"seconds\":6}}]}";
+        ToolResult queued = brains.runTool(owner, tool("queue_add", queueJson), ownerCaller);
+        h.assertFalse(queued.error(), "queue_add failed: " + queued.content());
+        long firstPlan = planId(queued.content());
+        h.runAfterDelay(45, () -> {
+            h.assertTrue(plannerCalls.get() == 1, "the lookahead planner was asked: " + plannerCalls.get());
+            h.assertTrue(
+                    board.update(
+                                    goalId,
+                                    java.util.Optional.of("Bring bread now"),
+                                    java.util.Optional.empty(),
+                                    java.util.Optional.empty(),
+                                    java.util.Optional.empty())
+                            .ok(),
+                    "goal update accepted");
+        });
+        h.succeedWhen(() -> {
+            if (c.executionCoordinator().queue().archives().stream().noneMatch(archive -> archive.id() == firstPlan)
+                    || c.executionCoordinator().queue().plan(firstPlan).isPresent()) {
+                return;
+            }
+            var goal = board.primary().orElse(null);
+            h.assertTrue(goal != null && goal.planId() == 0, "the changed goal stays unlinked: " + goal);
+            h.assertTrue(
+                    c.executionCoordinator().queue().plans().isEmpty(),
+                    "no stale plan was queued: "
+                            + c.executionCoordinator().queue().plans());
+            h.assertTrue(board.primary().isPresent(), "the changed goal still exists");
+            var facts = c.executionCoordinator().loopMetrics().facts(System.currentTimeMillis());
+            h.assertTrue(Integer.parseInt(facts.get("preparedPlan.stale")) >= 1, "the stale drop is counted: " + facts);
+            h.assertTrue(Integer.parseInt(facts.get("preparedPlan.hit")) == 0, "nothing stale was admitted: " + facts);
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)

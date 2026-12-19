@@ -120,4 +120,27 @@ class LoopMetricsTest {
         assertEquals("0", next.get("tasks.success"));
         assertEquals("0", next.get("waitMs"));
     }
+
+    @Test
+    void preparedPlanCountersAppearInTheWindowAndReset() {
+        LoopMetrics metrics = new LoopMetrics(1_000L);
+        metrics.preparedPlanHit();
+        metrics.preparedPlanMissed();
+        metrics.preparedPlanMissed();
+        metrics.preparedPlanStale();
+        metrics.preparedPlanRefused();
+
+        var facts = metrics.facts(2_000L);
+        assertEquals("1", facts.get("preparedPlan.hit"));
+        assertEquals("2", facts.get("preparedPlan.missed"));
+        assertEquals("1", facts.get("preparedPlan.stale"));
+        assertEquals("1", facts.get("preparedPlan.refused"));
+
+        metrics.reset();
+        var next = metrics.facts(3_000L);
+        assertEquals("0", next.get("preparedPlan.hit"));
+        assertEquals("0", next.get("preparedPlan.missed"));
+        assertEquals("0", next.get("preparedPlan.stale"));
+        assertEquals("0", next.get("preparedPlan.refused"));
+    }
 }

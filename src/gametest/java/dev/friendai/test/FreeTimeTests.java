@@ -364,6 +364,87 @@ public class FreeTimeTests {
         });
     }
 
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void lookaheadStartsAPreparedIdleReflexWithoutADecisionWait(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        storagePlace(h, c, "unload chest", 6, 2, 6, 2);
+        for (int i = 0; i < 25; i++) {
+            c.inventory().setItem(i, new ItemStack(Items.ANDESITE, 64));
+        }
+        var driver = driver(h);
+        long now = System.currentTimeMillis();
+        driver.ownerActivity(owner, now - 290_000L);
+        FreeTimeTickTestAccess.lookahead(driver, now);
+        FreeTimeTickTestAccess.tick(driver, c, now + 11_000L);
+        var state = driver.state(owner);
+        h.assertTrue(state.on(), "idle start turned free time on: " + state);
+        h.assertTrue(state.shift() != null, "the prepared reflex shift started at the idle boundary: " + state);
+        h.assertTrue(state.shift().planId() != 0, "the shift plan is linked: " + state.shift());
+        h.assertTrue(!state.awaitingChoice(), "no director choice was waited for: " + state);
+        var facts = c.executionCoordinator().loopMetrics().facts(System.currentTimeMillis());
+        h.assertValueEqual("1", facts.get("preparedPlan.hit"), "the prepared template was hit");
+        driver.stop(owner, "test over");
+        h.succeed();
+    }
+
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void lookaheadMissedPrepStartsADeterministicReflexAtIdleBoundary(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        storagePlace(h, c, "unload chest", 6, 2, 6, 2);
+        for (int i = 0; i < 25; i++) {
+            c.inventory().setItem(i, new ItemStack(Items.ANDESITE, 64));
+        }
+        var driver = driver(h);
+        long now = System.currentTimeMillis();
+        driver.ownerActivity(owner, now - 290_000L);
+        // No lookahead tick ran: the idle start itself must still queue the deterministic reflex at once.
+        FreeTimeTickTestAccess.tick(driver, c, now + 11_000L);
+        var state = driver.state(owner);
+        h.assertTrue(state.on() && state.shift() != null, "the reflex shift started at idle start: " + state);
+        h.assertTrue(state.shift().planId() != 0, "the reflex plan is linked: " + state.shift());
+        var facts = c.executionCoordinator().loopMetrics().facts(System.currentTimeMillis());
+        h.assertValueEqual("1", facts.get("preparedPlan.missed"), "the missed preparation is counted");
+        h.assertValueEqual("0", facts.get("preparedPlan.hit"), "no prepared template was claimed");
+        driver.stop(owner, "test over");
+        h.succeed();
+    }
+
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void lookaheadStartsTheNextDeterministicShiftAtItsBoundary(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        storagePlace(h, c, "unload chest", 6, 2, 6, 2);
+        for (int i = 0; i < 25; i++) {
+            c.inventory().setItem(i, new ItemStack(Items.ANDESITE, 64));
+        }
+        var driver = driver(h);
+        long now = System.currentTimeMillis();
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        driver.ownerActivity(owner, now - 120_000L);
+        long firstPlan =
+                shiftPlan(h, c, "[{\"tool\":\"wait\",\"args\":{\"seconds\":5}}]", NeedKind.EXPLORE, now + 300_000L);
+        FreeTimeTickTestAccess.lookahead(driver, now);
+        var runner = c.executionCoordinator();
+        for (int i = 0; i < 110; i++) runner.tick();
+        var state = driver.state(owner);
+        h.assertTrue(state.shift() != null, "the next shift started on the plan boundary: " + state.history());
+        h.assertTrue(
+                state.shift().planId() != 0 && state.shift().planId() != firstPlan,
+                "the new shift has its own plan: " + state.shift());
+        var facts = runner.loopMetrics().facts(System.currentTimeMillis());
+        h.assertValueEqual("1", facts.get("preparedPlan.hit"), "the prepared template was hit");
+        driver.stop(owner, "test over");
+        h.succeed();
+    }
+
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 100)
     public void aSiblingWithAnEmptyQueueCannotCloseAnotherCompanionsShift(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

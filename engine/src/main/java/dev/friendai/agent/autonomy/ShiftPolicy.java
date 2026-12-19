@@ -29,7 +29,7 @@ public final class ShiftPolicy {
             NeedKind.FARM);
 
     /** Base of the doubling wait after a director turn chose nothing. */
-    static final int BACKOFF_BASE_SEC = 60;
+    public static final int BACKOFF_BASE_SEC = 60;
 
     private static final double NEAR_OWNER_BLOCKS = 8;
 
@@ -142,7 +142,7 @@ public final class ShiftPolicy {
             return new None(WaitReason.OWNER_QUIET_PERIOD);
         }
         int perHour = f.ownerOnline() ? s.maxShiftsPerHour() : s.offlineShiftsPerHour();
-        if (budget.allows(f.nowMillis(), perHour) && budget.backoffAllows(f.nowMillis(), BACKOFF_BASE_SEC)) {
+        if (directorAllowed(budget, f.nowMillis(), perHour)) {
             return new Director();
         }
         for (NeedKind kind : FALLBACK_ORDER) {
@@ -153,6 +153,11 @@ public final class ShiftPolicy {
             }
         }
         return new WaitBudget();
+    }
+
+    /** Whether the director may be asked now; when false free time uses a deterministic fallback template. */
+    public static boolean directorAllowed(ShiftBudget budget, long nowMillis, int perHour) {
+        return budget.allows(nowMillis, perHour) && budget.backoffAllows(nowMillis, BACKOFF_BASE_SEC);
     }
 
     /** Safety needs interrupt whatever free time is doing; nothing else does. */

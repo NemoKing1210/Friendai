@@ -19,6 +19,11 @@ public final class FreeTimeTickTestAccess {
         driver.tick(companion.ownerUuid(), companion, false, false, now);
     }
 
+    /** Runs the lookahead check with the same deterministic wall clock the free-time tick uses. */
+    public static void lookahead(FreeTimeDriver driver, long now) {
+        if (driver.lookahead() != null) driver.lookahead().tick(now);
+    }
+
     public static ToolResult choose(FreeTimeDriver driver, CompanionEntity companion, long now) {
         return driver.chooseAt(companion, "test late choice", List.of(), "", 5, "EXPLORE", now);
     }
