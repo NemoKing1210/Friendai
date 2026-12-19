@@ -43,7 +43,8 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
                         ProtocolSupport.uri(endpoint, "/messages"),
                         headers(endpoint),
                         toWire(request),
-                        request.telemetry()),
+                        request.telemetry(),
+                        request.deadlineNanos()),
                 this::fromWire);
     }
 

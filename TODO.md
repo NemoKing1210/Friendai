@@ -589,7 +589,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests for null malformed arguments on both tools return error results; streamed non-string args produce error results and blank ids follow the non-streaming refusal; a blocked Gemini response reaches the error path with a localized line; existing protocol tests pass.
 
-- [ ] **519. Share the request budget through fallback and honor Retry-After.**
+- [x] **519. Share the request budget through fallback and honor Retry-After.**
 
   **Problem and observable result.** `LlmClient.completeStreaming` checks only whether the whole request budget has already elapsed before falling back (`src/main/java/dev/friendai/llm/LlmClient.java:272`), then `complete()` → `HttpTransport.postJson` starts a fresh full-window deadline with its own retries (`HttpTransport.java:70`), so a late failed stream can hold a gate for ~2× `requestTimeoutSec` despite the shared-budget comments. `HttpTransport` retry backoff (`:151`) ignores `Retry-After`/`x-ratelimit-reset`, retrying 429/503 in 0.5 s/1 s and failing. `AgentSettings.DEFAULTS.plannerTimeoutSec = 20` (`AgentSettings.java:20`) differs from validated `ServerConfig.AgentSection.plannerTimeoutSec = 400`, and `architecture/settings-inventory.md:144`'s mirror test does not exist. Audit F12, F46, F47.
 

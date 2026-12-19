@@ -61,13 +61,25 @@ public final class HttpTransport implements JsonHttpTransport {
     @Override
     public CompletableFuture<JsonObject> postJson(
             URI uri, Map<String, String> headers, JsonObject body, RequestTelemetry telemetry) {
+        return postJson(uri, headers, body, telemetry, 0L);
+    }
+
+    @Override
+    public CompletableFuture<JsonObject> postJson(
+            URI uri, Map<String, String> headers, JsonObject body, RequestTelemetry telemetry, long deadlineNanos) {
+        long now = System.nanoTime();
+        long deadline = deadlineNanos > 0L ? deadlineNanos : now + windowNanos();
+        if (deadline - now <= 0L) {
+            return CompletableFuture.failedFuture(
+                    new LlmException(LlmErrorKind.TIMEOUT, "the request deadline was already spent"));
+        }
         HttpRequest.Builder b = HttpRequest.newBuilder(uri)
                 .timeout(timeout)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8));
         headers.forEach(b::header);
         long payloadBytes = body.toString().getBytes(StandardCharsets.UTF_8).length;
-        return execute(b, secretsOf(headers), 0, telemetry, payloadBytes, System.nanoTime() + windowNanos());
+        return execute(b, secretsOf(headers), 0, telemetry, payloadBytes, deadline);
     }
 
     public CompletableFuture<JsonObject> getJson(URI uri, Map<String, String> headers) {
@@ -148,7 +160,11 @@ public final class HttpTransport implements JsonHttpTransport {
                 }
                 return;
             }
-            long delayMs = backoffBase.toMillis() << attempt;
+            long delayMs = backoffBase.toMillis() << Math.min(attempt, 20);
+            if (response != null && (status == 429 || status == 503)) {
+                Long requested = retryAfterMillis(response.headers(), System.currentTimeMillis());
+                if (requested != null) delayMs = Math.max(delayMs, requested);
+            }
             boolean budgetLeft = attempt < maxRetries && hasRoom(deadline, delayMs);
             if (failure.kind().retryable() && budgetLeft) {
                 observation.accept(new RequestAttempt(
@@ -195,7 +211,63 @@ public final class HttpTransport implements JsonHttpTransport {
 
     /** Whether one more backoff window and its request still fit in the budget of the whole exchange. */
     private boolean hasRoom(long deadline, long delayMs) {
-        return deadline - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(delayMs);
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0L) return false;
+        long needed = TimeUnit.MILLISECONDS.toNanos(Math.max(0L, delayMs));
+        return needed > 0L ? needed < remaining : true;
+    }
+
+    /**
+     * The provider's requested wait before a retry: {@code Retry-After} seconds or HTTP date, and
+     * {@code x-ratelimit-reset} duration or epoch seconds. Null when neither header is present or parseable.
+     */
+    static Long retryAfterMillis(java.net.http.HttpHeaders headers, long nowMillis) {
+        if (headers == null) return null;
+        Long retryAfter = parseRetryAfter(headers.firstValue("Retry-After").orElse(null), nowMillis);
+        Long reset = parseRateLimitReset(headers.firstValue("x-ratelimit-reset").orElse(null), nowMillis);
+        if (retryAfter == null) return reset;
+        if (reset == null) return retryAfter;
+        return Math.max(retryAfter, reset);
+    }
+
+    private static Long parseRetryAfter(String value, long nowMillis) {
+        if (value == null || value.isBlank()) return null;
+        String text = value.strip();
+        try {
+            long seconds = Long.parseLong(text);
+            return Math.max(0L, Math.min(Long.MAX_VALUE / 1_000L, seconds) * 1_000L);
+        } catch (NumberFormatException notSeconds) {
+            // An HTTP-date is the other legal form.
+        }
+        try {
+            long at = java.time.ZonedDateTime.parse(text, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                    .toInstant()
+                    .toEpochMilli();
+            return Math.max(0L, at - nowMillis);
+        } catch (RuntimeException unparsable) {
+            return null;
+        }
+    }
+
+    private static Long parseRateLimitReset(String value, long nowMillis) {
+        if (value == null || value.isBlank()) return null;
+        String text = value.strip().toLowerCase(Locale.ROOT);
+        try {
+            if (text.endsWith("ms")) {
+                return Math.max(0L, (long) Double.parseDouble(text.substring(0, text.length() - 2)));
+            }
+            if (text.endsWith("s")) {
+                double seconds = Double.parseDouble(text.substring(0, text.length() - 1));
+                return Math.max(0L, Math.round(seconds * 1_000.0));
+            }
+            long number = Long.parseLong(text);
+            if (number > 1_000_000_000L) {
+                return Math.max(0L, number * 1_000L - nowMillis);
+            }
+            return Math.max(0L, number * 1_000L);
+        } catch (NumberFormatException unparsable) {
+            return null;
+        }
     }
 
     private static Throwable unwrapFailure(Throwable error) {

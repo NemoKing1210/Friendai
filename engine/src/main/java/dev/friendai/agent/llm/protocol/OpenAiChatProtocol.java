@@ -39,7 +39,8 @@ public final class OpenAiChatProtocol implements LlmProtocol, StreamingProtocol 
                         ProtocolSupport.uri(endpoint, "/chat/completions"),
                         ProtocolSupport.headers(endpoint),
                         toWire(request),
-                        request.telemetry()),
+                        request.telemetry(),
+                        request.deadlineNanos()),
                 this::fromWire);
     }
 

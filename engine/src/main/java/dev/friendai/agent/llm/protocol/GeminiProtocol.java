@@ -40,7 +40,8 @@ public final class GeminiProtocol implements LlmProtocol {
                         ProtocolSupport.uri(endpoint, path),
                         ProtocolSupport.headers(endpoint),
                         toWire(request),
-                        request.telemetry()),
+                        request.telemetry(),
+                        request.deadlineNanos()),
                 this::fromWire);
     }
 

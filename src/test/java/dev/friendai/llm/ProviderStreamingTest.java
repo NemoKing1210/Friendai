@@ -72,6 +72,7 @@ class ProviderStreamingTest {
     private static final class FakeJson implements JsonHttpTransport {
         final List<JsonObject> posted = new CopyOnWriteArrayList<>();
         final AtomicReference<CompletableFuture<JsonObject>> pending = new AtomicReference<>();
+        volatile long deadlineNanos;
 
         @Override
         public CompletableFuture<JsonObject> postJson(URI uri, Map<String, String> headers, JsonObject body) {
@@ -79,6 +80,13 @@ class ProviderStreamingTest {
             CompletableFuture<JsonObject> answer = new CompletableFuture<>();
             pending.set(answer);
             return answer;
+        }
+
+        @Override
+        public CompletableFuture<JsonObject> postJson(
+                URI uri, Map<String, String> headers, JsonObject body, RequestTelemetry telemetry, long deadlineNanos) {
+            this.deadlineNanos = deadlineNanos;
+            return postJson(uri, headers, body);
         }
 
         @Override
@@ -270,6 +278,28 @@ class ProviderStreamingTest {
             assertEquals(2, server.requests().size(), "the stream, then one ordinary request");
             assertFalse(server.requests().get(1).body().contains("\"stream\":true"));
         }
+    }
+
+    @Test
+    void theFallbackRequestSharesTheExchangeDeadline() {
+        FakeStream stream = new FakeStream();
+        FakeJson json = new FakeJson();
+        Duration budget = Duration.ofSeconds(10);
+        LlmProfile profile = new LlmProfile("openai_compat", "test-model", "key", "http://127.0.0.1:1", null, 0.2, 256);
+        LlmClient client = new LlmClient(ProviderRegistry.withBuiltins(json), profile, stream, budget);
+
+        long before = System.nanoTime();
+        CompletableFuture<LlmResponse> reply =
+                client.completeStreaming("system", List.of(Message.user("hi")), List.of(), delta -> {});
+        stream.body.completeExceptionally(new IOException("refused before content"));
+
+        assertEquals(1, json.posted.size(), "the stream fell back to one ordinary request");
+        long remaining = json.deadlineNanos - before;
+        assertTrue(json.deadlineNanos > 0L, "the fallback received an explicit deadline");
+        assertTrue(
+                remaining > 0L && remaining <= budget.toNanos() + TimeUnit.MILLISECONDS.toNanos(100),
+                "the fallback deadline stays inside the original budget: " + remaining + " ns");
+        reply.cancel(true);
     }
 
     @Test

@@ -36,7 +36,8 @@ public final class OllamaProtocol implements LlmProtocol {
                         ProtocolSupport.uri(endpoint, "/api/chat"),
                         ProtocolSupport.headers(endpoint),
                         toWire(request),
-                        request.telemetry()),
+                        request.telemetry(),
+                        request.deadlineNanos()),
                 this::fromWire);
     }
 

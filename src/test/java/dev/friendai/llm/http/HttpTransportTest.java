@@ -231,6 +231,54 @@ class HttpTransportTest {
         assertTrue(elapsedMs < 3000, "the whole exchange keeps one budget, spent in " + elapsedMs + " ms");
     }
 
+    @Test
+    void anExplicitDeadlineCapsTheFallbackRequest() {
+        server.enqueueDelayed(200, "{\"ok\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8), 2_000);
+        long started = System.nanoTime();
+        CompletableFuture<JsonObject> request = transport.postJson(
+                uri(),
+                Map.of(),
+                body("{}"),
+                RequestTelemetry.NONE,
+                System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(250));
+
+        LlmException e = failure(request);
+
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        assertEquals(LlmErrorKind.TIMEOUT, e.kind());
+        assertTrue(elapsedMs < 1_500, "the explicit deadline capped the request in " + elapsedMs + " ms");
+    }
+
+    @Test
+    void retryAfterBeyondTheBudgetSkipsTheRetry() {
+        server.enqueue(429, "{}", Map.of("Retry-After", "30"));
+        server.enqueue(200, "{\"ok\":true}");
+        long started = System.nanoTime();
+
+        LlmException e = failure(transport.postJson(uri(), Map.of(), body("{}")));
+
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        assertEquals(LlmErrorKind.RATE_LIMIT, e.kind());
+        assertEquals(1, server.requests().size(), "Retry-After larger than the budget sends no retry");
+        assertTrue(elapsedMs < 1_000, "the refusal was immediate in " + elapsedMs + " ms");
+    }
+
+    @Test
+    void retryAfterAndRateLimitHeadersParseToDelays() {
+        java.net.http.HttpHeaders seconds =
+                java.net.http.HttpHeaders.of(Map.of("Retry-After", List.of("30")), (a, b) -> true);
+        assertEquals(30_000L, HttpTransport.retryAfterMillis(seconds, 0L));
+        java.net.http.HttpHeaders delta =
+                java.net.http.HttpHeaders.of(Map.of("x-ratelimit-reset", List.of("2.5s")), (a, b) -> true);
+        assertEquals(2_500L, HttpTransport.retryAfterMillis(delta, 0L));
+        java.net.http.HttpHeaders epoch =
+                java.net.http.HttpHeaders.of(Map.of("x-ratelimit-reset", List.of("1700000030")), (a, b) -> true);
+        assertEquals(
+                30_000L,
+                HttpTransport.retryAfterMillis(epoch, 1_700_000_000_000L),
+                "epoch seconds become a wait from the current time");
+    }
+
     private static void sleep(long millis) {
         try {
             Thread.sleep(millis);

@@ -17,6 +17,15 @@ public interface JsonHttpTransport {
         return postJson(uri, headers, body);
     }
 
+    /**
+     * The same request with an absolute deadline in {@link System#nanoTime()} units (0 = transport default). A
+     * fallback request passes the deadline already spent by the stream it replaces.
+     */
+    default CompletableFuture<JsonObject> postJson(
+            URI uri, Map<String, String> headers, JsonObject body, RequestTelemetry telemetry, long deadlineNanos) {
+        return postJson(uri, headers, body, telemetry);
+    }
+
     default CompletableFuture<JsonObject> getJson(URI uri, Map<String, String> headers, RequestTelemetry telemetry) {
         return getJson(uri, headers);
     }

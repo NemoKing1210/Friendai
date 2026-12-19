@@ -241,7 +241,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                                     LlmErrorKind.TIMEOUT, "the request budget was spent before the fallback"));
                             return;
                         }
-                        fallback(system, messages, tools, telemetry, result, fallback);
+                        long fallbackDeadline = requestBudget == null ? 0L : exchangeStarted + requestBudget.toNanos();
+                        fallback(system, messages, tools, telemetry, result, fallback, fallbackDeadline);
                         return;
                     }
                     // Something streamed but the provider never closed the reply: a partial answer is not an answer.
@@ -277,10 +278,16 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             List<ToolSpec> tools,
             RequestTelemetry telemetry,
             CompletableFuture<LlmResponse> result,
-            java.util.concurrent.atomic.AtomicReference<CompletableFuture<LlmResponse>> active) {
+            java.util.concurrent.atomic.AtomicReference<CompletableFuture<LlmResponse>> active,
+            long deadlineNanos) {
         if (result.isCancelled()) return;
+        if (deadlineNanos > 0L && deadlineNanos - System.nanoTime() <= 0L) {
+            result.completeExceptionally(
+                    new LlmException(LlmErrorKind.TIMEOUT, "the request budget was spent before the fallback"));
+            return;
+        }
         CompletableFuture<LlmResponse> request =
-                complete(system, messages, tools, false, profile.maxTokens(), telemetry);
+                complete(system, messages, tools, false, profile.maxTokens(), telemetry, deadlineNanos);
         active.set(request);
         if (result.isCancelled()) {
             // Cancelled between the check above and the hand-over: the fallback must not outlive its caller.
@@ -316,6 +323,17 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             boolean jsonObject,
             int maxTokens,
             RequestTelemetry telemetry) {
+        return complete(system, messages, tools, jsonObject, maxTokens, telemetry, 0L);
+    }
+
+    private CompletableFuture<LlmResponse> complete(
+            dev.friendai.agent.llm.model.SystemPrompt system,
+            List<Message> messages,
+            List<ToolSpec> tools,
+            boolean jsonObject,
+            int maxTokens,
+            RequestTelemetry telemetry,
+            long deadlineNanos) {
         try {
             Route route = registry.resolve(profile);
             LlmRequest request = new LlmRequest(
@@ -326,7 +344,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     profile.temperature(),
                     maxTokens,
                     jsonObject,
-                    telemetry == null ? RequestTelemetry.NONE : telemetry);
+                    telemetry == null ? RequestTelemetry.NONE : telemetry,
+                    deadlineNanos);
             return route.protocol().complete(route.endpoint(), request);
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);

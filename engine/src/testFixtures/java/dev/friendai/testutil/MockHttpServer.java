@@ -29,7 +29,12 @@ public final class MockHttpServer implements AutoCloseable {
     }
 
     private record Canned(
-            int status, byte[] body, long delayMillis, List<byte[]> chunks, CompletableFuture<Void> streamed) {}
+            int status,
+            byte[] body,
+            long delayMillis,
+            List<byte[]> chunks,
+            CompletableFuture<Void> streamed,
+            Map<String, String> headers) {}
 
     private final HttpServer server;
     private final ExecutorService handlers;
@@ -62,7 +67,12 @@ public final class MockHttpServer implements AutoCloseable {
             }
             if (canned == null) {
                 canned = new Canned(
-                        500, "{\"error\":\"mock queue empty\"}".getBytes(StandardCharsets.UTF_8), 0, null, null);
+                        500,
+                        "{\"error\":\"mock queue empty\"}".getBytes(StandardCharsets.UTF_8),
+                        0,
+                        null,
+                        null,
+                        Map.of());
             }
             if (canned.chunks() != null) {
                 try {
@@ -99,6 +109,8 @@ public final class MockHttpServer implements AutoCloseable {
                 }
             }
             exchange.getResponseHeaders().add("Content-Type", "application/json");
+            canned.headers()
+                    .forEach((name, value) -> exchange.getResponseHeaders().add(name, value));
             exchange.sendResponseHeaders(canned.status(), out.length == 0 ? -1 : out.length);
             if (out.length > 0) {
                 try (OutputStream os = exchange.getResponseBody()) {
@@ -122,6 +134,19 @@ public final class MockHttpServer implements AutoCloseable {
         enqueue(status, body.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** The same response with extra HTTP headers, for Retry-After and rate-limit tests. */
+    public void enqueue(int status, String body, Map<String, String> responseHeaders) {
+        synchronized (queue) {
+            queue.add(new Canned(
+                    status,
+                    body.getBytes(StandardCharsets.UTF_8),
+                    0,
+                    null,
+                    null,
+                    Map.copyOf(responseHeaders == null ? Map.of() : responseHeaders)));
+        }
+    }
+
     public void enqueue(int status, byte[] body) {
         enqueueDelayed(status, body, 0);
     }
@@ -130,7 +155,7 @@ public final class MockHttpServer implements AutoCloseable {
     public void enqueueDelayed(int status, byte[] body, long delayMillis) {
         if (delayMillis < 0) throw new IllegalArgumentException("negative delay");
         synchronized (queue) {
-            queue.add(new Canned(status, body.clone(), delayMillis, null, null));
+            queue.add(new Canned(status, body.clone(), delayMillis, null, null, Map.of()));
         }
     }
 
@@ -147,7 +172,7 @@ public final class MockHttpServer implements AutoCloseable {
                 .toList();
         CompletableFuture<Void> streamed = new CompletableFuture<>();
         synchronized (queue) {
-            queue.add(new Canned(status, null, delayMillis, bytes, streamed));
+            queue.add(new Canned(status, null, delayMillis, bytes, streamed, Map.of()));
         }
         return streamed;
     }
