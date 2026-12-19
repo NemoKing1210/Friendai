@@ -61,6 +61,21 @@ class LlmClientTest {
     }
 
     @Test
+    void aProfileContextOverrideWinsOverTheModelTable() {
+        HttpClient http = HttpClient.newHttpClient();
+        ProviderRegistry registry = ProviderRegistry.withBuiltins(
+                new HttpTransport(http, Duration.ofSeconds(5), 0, Duration.ofMillis(100)));
+        LlmClient table = new LlmClient(
+                registry,
+                new LlmProfile("openrouter", "anthropic/claude-sonnet-4", "k", server.baseUrl(), null, 0.7, 512));
+        assertEquals(200_000, table.contextTokens(), "the model family table sizes a namespaced model");
+        LlmClient overridden = new LlmClient(
+                registry,
+                new LlmProfile("openai_compat", "custom-model", "k", server.baseUrl(), null, 0.7, 512, 4_096));
+        assertEquals(4_096, overridden.contextTokens());
+    }
+
+    @Test
     void completeBuildsRequestFromProfile() throws Exception {
         server.enqueue(200, "{\"choices\":[{\"message\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}");
         assertEquals(

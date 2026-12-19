@@ -493,7 +493,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A server-side redaction test over config reload passes, old keys are never written by either `LogPipeline` or `LogWriterService`, and the client `ClientLogSecretsTest` remains green.
 
-- [ ] **507. Make request token budgeting provider-accurate and configurable per profile.**
+- [x] **507. Make request token budgeting provider-accurate and configurable per profile.**
 
   **Problem and observable result.** `ContextWindows.forModel` (`engine/src/main/java/dev/friendai/agent/llm/provider/ContextWindows.java:48`) matches only a leading model prefix and profiles have no context-size override, so vendor-namespaced ids from `openrouter`/`github_models` (`anthropic/claude-sonnet-4`, `openai/gpt-4o`, `google/gemini-2.5-pro`) always get the 32,768 fallback and drop history/tool schemas early; large local/custom contexts cannot be declared. `RequestBudget.estimateTokens` (`engine/src/main/java/dev/friendai/agent/turn/RequestBudget.java:131`) counts only text/tool-call arguments, ignoring JSON envelope/framing, escaping and tool-call ids and treating punctuation-heavy JSON as ASCII prose, so near-budget small-context requests can under-estimate. `request_too_large` passes total tokens to a message worded as "tokens over the limit" (`CompanionBrain.java:1868`; `en_us.json:53`). Audit F06, F36, F37.
 

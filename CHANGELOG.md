@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Requests now size their token budget from the provider's real model family even for vendor-namespaced model ids, accept a per-profile context-window override in the server settings, count message framing and JSON punctuation conservatively, and the too-large refusal states the real token total against the limit.
 - Rotating or changing a model API key in a live server config now keeps the replaced key masked for a short grace period, so records queued before the save never write the old key into the server logs.
 - Clearing the transcript now forgets the live conversation and any pending clarification question of every companion belonging to the owner, not only the first one, so a companion no longer quotes deleted messages or treats a short reply as an answer to a cleared question.
 - Clearing the transcript while a reply or tool call is still running no longer wipes the turn in progress: the live conversation resets once that turn settles, so the next request keeps a valid history.

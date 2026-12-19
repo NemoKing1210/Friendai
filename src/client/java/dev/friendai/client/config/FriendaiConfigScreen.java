@@ -774,6 +774,12 @@ public final class FriendaiConfigScreen {
                 .binding(8192, () -> p.maxTokens, v -> p.maxTokens = v)
                 .controller(o -> IntegerFieldControllerBuilder.create(o).range(16, 65536))
                 .build();
+        Option<Integer> contextTokensOpt = Option.<Integer>createBuilder()
+                .name(tr("friendai.config.context_tokens"))
+                .description(OptionDescription.of(tr("friendai.config.context_tokens.tooltip")))
+                .binding(0, () -> p.contextTokens, v -> p.contextTokens = v)
+                .controller(o -> IntegerFieldControllerBuilder.create(o).range(0, 10_000_000))
+                .build();
 
         java.util.function.Supplier<String> pendingKeyValue = () -> {
             String pendingKey = apiKeyOpt.pendingValue();
@@ -789,7 +795,8 @@ public final class FriendaiConfigScreen {
                     base.isBlank() ? null : base.strip(),
                     p.routing,
                     temperatureOpt.pendingValue(),
-                    maxTokensOpt.pendingValue());
+                    maxTokensOpt.pendingValue(),
+                    contextTokensOpt.pendingValue());
             return new LlmClient(registry, profile);
         };
 
@@ -876,6 +883,7 @@ public final class FriendaiConfigScreen {
         provider.option(loadModels)
                 .option(temperatureOpt)
                 .option(maxTokensOpt)
+                .option(contextTokensOpt)
                 .option(testConnection)
                 .group(advanced);
         return provider.build();

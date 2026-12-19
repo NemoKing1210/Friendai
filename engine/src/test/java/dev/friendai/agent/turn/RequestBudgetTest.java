@@ -37,6 +37,43 @@ class RequestBudgetTest {
         assertEquals(2, RequestBudget.estimateTokens("abcdefgh"));
         assertEquals(3, RequestBudget.estimateTokens("привет"), "six Cyrillic characters are three tokens");
         assertEquals(4, RequestBudget.estimateTokens("你好世界"), "wide code points are one token each");
+        assertTrue(
+                RequestBudget.estimateTokens("{{{{") > RequestBudget.estimateTokens("aaaa"),
+                "JSON punctuation is denser than prose");
+        assertTrue(
+                RequestBudget.estimateTokens("\"\\\n") > RequestBudget.estimateTokens("abc"),
+                "escaped JSON characters cost extra");
+    }
+
+    @Test
+    void messageAndToolFramingOverheadIsCharged() {
+        ToolCall call = new ToolCall("call_1234", "mine_blocks", new JsonObject(), "{\"count\":3}", null);
+        Message result = Message.toolResult("call_1234", "mine_blocks", "ok");
+        assertTrue(RequestBudget.estimateTokens(Message.user("")) >= RequestBudget.MESSAGE_OVERHEAD_TOKENS);
+        assertTrue(
+                RequestBudget.estimateTokens(Message.assistant("", List.of(call)))
+                        > RequestBudget.estimateTokens(call.rawArguments()) + RequestBudget.TOOL_CALL_OVERHEAD_TOKENS,
+                "the call id and name are in the estimate too");
+        assertTrue(
+                RequestBudget.estimateTokens(result)
+                        > RequestBudget.estimateTokens("ok") + RequestBudget.MESSAGE_OVERHEAD_TOKENS,
+                "tool result ids and names are charged");
+    }
+
+    @Test
+    void aNearBudgetJsonHeavyRequestIsRefusedBeforeSending() {
+        String entry =
+                "{\"items\":[\"minecraft:oak_log\",\"minecraft:oak_planks\"],\"nested\":{\"a\":\"b\",\"c\":\"d\"}}";
+        String args = entry.repeat(34);
+        ToolCall call = new ToolCall("call_1", "queue_add", new JsonObject(), args, null);
+        List<Message> history = List.of(
+                Message.user("gather wood"),
+                Message.assistant("", List.of(call)),
+                Message.toolResult("call_1", "queue_add", args));
+
+        RequestBudget.Fit fit = fit("system prompt", history, List.of(), 2_000, 500);
+
+        assertInstanceOf(RequestBudget.Refusal.class, fit, "the JSON-heavy request is refused locally: " + fit);
     }
 
     @Test

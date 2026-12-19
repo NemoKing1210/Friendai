@@ -116,6 +116,29 @@ class ConfigStoresTest {
     }
 
     @Test
+    void schema24GainsAnAutomaticProfileContextWindow() throws IOException {
+        Path path = dir.resolve("server-24-profile.json");
+        Files.writeString(
+                path, "{\"version\":24,\"profiles\":{\"main\":{\"provider\":\"openai\",\"model\":\"gpt-4o\"}}}");
+        ServerConfig config = ConfigStores.server(path).load();
+        assertEquals(ServerConfig.VERSION, config.version);
+        assertEquals(0, config.profiles.get("main").contextTokens, "0 means the shipped model table");
+        assertEquals("gpt-4o", config.profiles.get("main").model);
+    }
+
+    @Test
+    void profileContextOverrideIsValidated() {
+        ServerConfig config = ServerConfig.defaults();
+        config.profiles.get("main").contextTokens = 512;
+        List<String> problems = config.validate();
+        assertEquals(1_024, config.profiles.get("main").contextTokens);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("contextTokens")), problems.toString());
+        config.profiles.get("main").contextTokens = -5;
+        config.validate();
+        assertEquals(0, config.profiles.get("main").contextTokens);
+    }
+
+    @Test
     void schema22GainsThePlannerModeAndKeepsAnOwnersTimeoutAndUnknownFields() throws IOException {
         Path path = dir.resolve("server-22-planner.json");
         Files.writeString(path, """

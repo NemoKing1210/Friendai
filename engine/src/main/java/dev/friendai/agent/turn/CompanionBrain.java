@@ -2081,7 +2081,7 @@ public final class CompanionBrain {
                     name -> catalog.meta(name).map(meta -> meta.core()).orElse(true));
             if (fitted instanceof RequestBudget.Refusal refusal) {
                 LOGGER.warn(
-                        "Request did not fit: {} tokens over a {} token budget", refusal.tokens(), refusal.budget());
+                        "Request did not fit: {} tokens with a {} token budget", refusal.tokens(), refusal.budget());
                 observe(o -> o.onReplySuppressed("request_too_large"));
                 reportTurnEnd("error");
                 endTurn();

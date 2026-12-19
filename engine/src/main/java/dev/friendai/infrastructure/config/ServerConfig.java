@@ -23,7 +23,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 24;
+    public static final int VERSION = 25;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -99,6 +99,8 @@ public class ServerConfig {
         public List<RoutingRule> routing = null;
         public Double temperature = 0.7;
         public int maxTokens = 8192;
+        /** Context window override in tokens; 0 uses the shipped model-family table. */
+        public int contextTokens = 0;
     }
 
     public static class CompanionSection {
@@ -395,6 +397,25 @@ public class ServerConfig {
             profiles = new LinkedHashMap<>();
             problems.add("profiles was missing");
         }
+        for (Map.Entry<String, ProfileConfig> entry : profiles.entrySet()) {
+            ProfileConfig profile = entry.getValue();
+            if (profile == null) {
+                problems.add("profiles." + entry.getKey() + " was missing");
+                continue;
+            }
+            if (profile.contextTokens < 0) {
+                problems.add("profiles." + entry.getKey() + ".contextTokens " + profile.contextTokens
+                        + " is negative, using 0 (automatic)");
+                profile.contextTokens = 0;
+            } else if (profile.contextTokens > 0) {
+                profile.contextTokens = clamp(
+                        problems,
+                        "profiles." + entry.getKey() + ".contextTokens",
+                        profile.contextTokens,
+                        1_024,
+                        10_000_000);
+            }
+        }
         if (companion == null) {
             companion = new CompanionSection();
             problems.add("companion was missing");
@@ -684,6 +705,7 @@ public class ServerConfig {
                 p.baseUrl,
                 p.routing,
                 p.temperature,
-                p.maxTokens);
+                p.maxTokens,
+                p.contextTokens);
     }
 }

@@ -59,7 +59,9 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
 
     @Override
     public int contextTokens() {
-        return ContextWindows.forModel(profile.provider(), profile.model());
+        return profile.contextTokens() > 0
+                ? profile.contextTokens()
+                : ContextWindows.forModel(profile.provider(), profile.model());
     }
 
     @Override

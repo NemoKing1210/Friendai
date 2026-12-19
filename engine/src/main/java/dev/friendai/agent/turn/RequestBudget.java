@@ -24,8 +24,20 @@ import java.util.function.Predicate;
  */
 public final class RequestBudget {
 
-    /** Characters per token in ASCII text, the usual English/code ratio. */
+    /** Characters per token in ASCII prose, the usual English/code ratio. */
     public static final int ASCII_CHARS_PER_TOKEN = 4;
+
+    /** Characters per token for ASCII punctuation and symbols, which JSON bodies pack densely. */
+    public static final int PUNCTUATION_CHARS_PER_TOKEN = 2;
+
+    /** Fixed framing tokens charged for every message envelope (role, separators). */
+    public static final int MESSAGE_OVERHEAD_TOKENS = 4;
+
+    /** Fixed framing tokens charged for every tool call and every tool schema. */
+    public static final int TOOL_CALL_OVERHEAD_TOKENS = 4;
+
+    /** Fixed framing tokens charged for every offered tool schema. */
+    public static final int TOOL_SPEC_OVERHEAD_TOKENS = 8;
 
     /** Characters per token in Latin-1, Cyrillic, Greek, Arabic and other non-wide scripts. */
     public static final int OTHER_CHARS_PER_TOKEN = 2;
@@ -127,17 +139,28 @@ public final class RequestBudget {
         return firstKept == 0 ? history : new ArrayList<>(history.subList(starts.get(firstKept), history.size()));
     }
 
-    /** Conservative token estimate of one message, its text and its tool calls included. */
+    /** Conservative token estimate of one message: its envelope, text, tool calls and tool-result fields. */
     public static int estimateTokens(Message message) {
         if (message == null) {
             return 0;
         }
-        int tokens = estimateTokens(message.text());
+        int tokens = MESSAGE_OVERHEAD_TOKENS;
+        tokens += estimateTokens(message.text());
+        if (message.toolCallId() != null) tokens += estimateTokens(message.toolCallId());
+        if (message.toolName() != null) tokens += estimateTokens(message.toolName());
         for (ToolCall call : message.toolCalls()) {
+            tokens += TOOL_CALL_OVERHEAD_TOKENS;
+            tokens += estimateTokens(call.id());
             tokens += estimateTokens(call.name());
-            tokens += estimateTokens(call.rawArguments() == null ? "" : call.rawArguments());
+            tokens += estimateTokens(argumentsText(call));
+            tokens += estimateTokens(call.signature());
         }
         return tokens;
+    }
+
+    private static String argumentsText(ToolCall call) {
+        if (call.rawArguments() != null) return call.rawArguments();
+        return call.arguments() == null ? "" : call.arguments().toString();
     }
 
     /** Conservative token estimate of a tool schema: its name, description and parameter JSON. */
@@ -146,31 +169,46 @@ public final class RequestBudget {
             return 0;
         }
         JsonObject schema = spec.parametersSchema();
-        return estimateTokens(spec.name())
+        return TOOL_SPEC_OVERHEAD_TOKENS
+                + estimateTokens(spec.name())
                 + estimateTokens(spec.description())
                 + estimateTokens(schema == null ? "" : schema.toString());
     }
 
-    /** Conservative token estimate of a text: ASCII four characters per token, wide scripts one per code point. */
+    /**
+     * Conservative token estimate of a text: ASCII prose four characters per token, JSON punctuation and escaped
+     * symbols two characters per token, other scripts two and wide scripts one per code point.
+     */
     public static int estimateTokens(String text) {
         if (text == null || text.isEmpty()) {
             return 0;
         }
-        long ascii = 0;
+        long prose = 0;
+        long dense = 0;
         long other = 0;
         long wide = 0;
         for (int i = 0; i < text.length(); ) {
             int codePoint = text.codePointAt(i);
             i += Character.charCount(codePoint);
-            if (codePoint < 0x80) {
-                ascii++;
+            if (codePoint == '"' || codePoint == '\\' || codePoint < 0x20) {
+                // JSON string escaping: a quote, backslash or control character becomes a two-character escape.
+                dense += 2;
+            } else if (codePoint < 0x80) {
+                if (Character.isLetterOrDigit(codePoint) || codePoint == ' ') {
+                    prose++;
+                } else {
+                    dense++;
+                }
             } else if (codePoint < 0x2E80) {
                 other++;
             } else {
                 wide++;
             }
         }
-        return (int) Math.ceil(ascii / (double) ASCII_CHARS_PER_TOKEN + other / (double) OTHER_CHARS_PER_TOKEN + wide);
+        return (int) Math.ceil(prose / (double) ASCII_CHARS_PER_TOKEN
+                + dense / (double) PUNCTUATION_CHARS_PER_TOKEN
+                + other / (double) OTHER_CHARS_PER_TOKEN
+                + wide);
     }
 
     private static int estimateHistory(List<Message> history) {

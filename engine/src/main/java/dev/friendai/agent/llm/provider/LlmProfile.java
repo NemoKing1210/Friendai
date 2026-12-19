@@ -8,6 +8,7 @@ import java.util.List;
  * @param apiKey already resolved (no "env:" prefix)
  * @param baseUrl nullable, overrides the preset
  * @param routingOverride nullable, replaces the preset routing
+ * @param contextTokens model context size override, or 0 to use the shipped model table
  */
 public record LlmProfile(
         String provider,
@@ -16,7 +17,19 @@ public record LlmProfile(
         String baseUrl,
         List<RoutingRule> routingOverride,
         Double temperature,
-        int maxTokens) {
+        int maxTokens,
+        int contextTokens) {
+    public LlmProfile(
+            String provider,
+            String model,
+            String apiKey,
+            String baseUrl,
+            List<RoutingRule> routingOverride,
+            Double temperature,
+            int maxTokens) {
+        this(provider, model, apiKey, baseUrl, routingOverride, temperature, maxTokens, 0);
+    }
+
     @Override
     public String toString() {
         return "LlmProfile[provider=" + provider + ", model=" + model + ", apiKey=***]";

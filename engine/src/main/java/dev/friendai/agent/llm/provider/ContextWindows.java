@@ -37,6 +37,10 @@ public final class ContextWindows {
             new Entry("llama", 8_192),
             new Entry("mistral", 8_192),
             new Entry("mixtral", 32_768),
+            new Entry("grok", 128_000),
+            new Entry("minimax", 128_000),
+            new Entry("muse", 128_000),
+            new Entry("qwen3", 32_768),
             new Entry("qwen", 8_192),
             new Entry("gemma", 8_192),
             new Entry("phi", 8_192),
@@ -47,6 +51,8 @@ public final class ContextWindows {
     /** The context size assumed for a provider's model; {@code provider} is accepted for future routing rules. */
     public static int forModel(String provider, String model) {
         String name = model == null ? "" : model.strip().toLowerCase(Locale.ROOT);
+        int namespace = name.lastIndexOf('/');
+        if (namespace >= 0) name = name.substring(namespace + 1);
         for (Entry entry : TABLE) {
             if (name.startsWith(entry.prefix())) {
                 return entry.tokens();

@@ -18,6 +18,15 @@ class ContextWindowsTest {
     }
 
     @Test
+    void vendorNamespacedModelsMatchTheirFamilyAfterTheLastSlash() {
+        assertEquals(200_000, ContextWindows.forModel("openrouter", "anthropic/claude-sonnet-4"));
+        assertEquals(128_000, ContextWindows.forModel("openrouter", "openai/gpt-4o"));
+        assertEquals(128_000, ContextWindows.forModel("github_models", "google/gemini-2.5-pro"));
+        assertEquals(128_000, ContextWindows.forModel("opencode_go", "x-ai/grok-4"));
+        assertEquals(32_768, ContextWindows.forModel("opencode_go", "qwen/qwen3-coder"));
+    }
+
+    @Test
     void anUnknownOrMissingModelFallsBackRatherThanGuessingLarge() {
         assertEquals(ContextWindows.FALLBACK_TOKENS, ContextWindows.forModel("custom", "my-model-v9"));
         assertEquals(ContextWindows.FALLBACK_TOKENS, ContextWindows.forModel(null, null));
