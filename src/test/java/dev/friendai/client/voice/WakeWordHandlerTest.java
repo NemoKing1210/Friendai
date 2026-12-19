@@ -191,6 +191,32 @@ class WakeWordHandlerTest {
     }
 
     @Test
+    void aDetectorThatFailsAfterOpeningBacksOffBeforeRetrying() {
+        handler.tick();
+        assertEquals(1, capture.starts);
+        detector.problem = UserMessage.of("friendai.voice.error.no_model");
+
+        handler.tick();
+
+        VoiceState.Snapshot shown = VoiceState.current();
+        assertEquals(VoiceState.Kind.ERROR, shown.kind());
+        assertEquals("friendai.voice.error.no_model", shown.message().key());
+        assertFalse(capture.open, "a failed detector closes the microphone");
+        assertTrue(detector.closed);
+        int attempts = capture.attempts;
+
+        for (int i = 0; i < 5; i++) handler.tick();
+        assertEquals(attempts, capture.attempts, "the detector is not retried every tick");
+        assertSame(shown, VoiceState.current(), "the same error stays published until the retry");
+
+        detector.problem = null;
+        host.now += WakeWordHandler.MIC_RETRY_MILLIS + 1;
+        handler.tick();
+        assertEquals(attempts + 1, capture.attempts, "the retry opens the microphone after the cooldown");
+        assertTrue(capture.open);
+    }
+
+    @Test
     void aDetectorThatCannotRunReportsItsOwnProblem() {
         detector.problem = UserMessage.of("friendai.voice.error.no_model");
         handler.tick();
@@ -455,6 +481,12 @@ class WakeWordHandlerTest {
         private boolean canListen = true;
         private boolean sessionCurrent = true;
         private int generation;
+        private long now = 1_000L;
+
+        @Override
+        public long nowMillis() {
+            return now;
+        }
 
         @Override
         public boolean canListen() {

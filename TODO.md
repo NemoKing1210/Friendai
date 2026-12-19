@@ -645,7 +645,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** The tick-cost test shows no job/plan list copies on an idle queue; mutating a constructor argument does not change a stored `Job`/`QueuedStep`; restored diagnostic facts use consistent tick values; all execution tests pass.
 
-- [ ] **526. Fix voice capture state machine: PTT cursor, wake-word retry, outbox refusal and wake pre-roll.**
+- [x] **526. Fix voice capture state machine: PTT cursor, wake-word retry, outbox refusal and wake pre-roll.**
 
   **Problem and observable result.** `PushToTalkHandler.onDisconnect` clears `pendingReleases` without advancing `nextReleaseToProcess` (`src/client/java/dev/friendai/client/voice/PushToTalkHandler.java:412`); if a release is pending at disconnect, `drainReleases()` waits forever for the cleared sequence and PTT is dead until restart. `WakeWordHandler` handles `running.problem()` with `reportOnce` + `disarm()` but no cooldown (`WakeWordHandler.java:229`); the next tick recreates the detector/executor, reopens the mic and retries `bundles.install().join()` every tick. On a full outbox, `VoiceSubmission.reserve` reports `QUEUE_FULL` through a `set()` that ignores `RECORDING`/`TRANSCRIBING` (`VoiceSubmission.java:75`), so PTT leaves the HUD stuck red and wake mode overwrites the error with `restoreIndicator()`. `WakeCaptureSession.feed` writes the trigger chunk to `preRoll` before detection and then appends both `preRoll` and the chunk to the utterance (`engine/src/main/java/dev/friendai/features/speech/wake/WakeCaptureSession.java:52`), duplicating the first 20–32 ms of every wake utterance. Audit F17, F18, F19, F54.
 

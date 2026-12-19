@@ -42,24 +42,28 @@ public final class WakeCaptureSession {
     /** Feeds one captured chunk; returns a finished utterance on the call that ended capture. */
     public Optional<byte[]> feed(byte[] pcm, int length, boolean loud) {
         if (pcm == null || length <= 0) return Optional.empty();
+        int valid = Math.min(length, pcm.length);
         if (capturing) {
-            utterance.write(pcm, 0, Math.min(length, pcm.length));
+            utterance.write(pcm, 0, valid);
             if (loud) policy.levelAboveThreshold();
             else policy.levelBelowThreshold();
             if (!policy.capturing()) return finish();
             return Optional.empty();
         }
-        preRoll.write(pcm, length);
-        if (policy.state() == WakeWordPolicy.State.ARMED && detector.hit(pcm, Math.min(length, pcm.length))) {
+        if (policy.state() == WakeWordPolicy.State.ARMED && detector.hit(pcm, valid)) {
             policy.detectorHit();
             if (policy.capturing()) {
                 capturing = true;
                 utterance.reset();
+                // Snapshot the pre-roll BEFORE the trigger chunk is written, so the trigger audio is included
+                // exactly once (after the pre-roll) instead of twice.
                 byte[] pre = preRoll.snapshot();
                 utterance.write(pre, 0, pre.length);
-                utterance.write(pcm, 0, Math.min(length, pcm.length));
+                utterance.write(pcm, 0, valid);
+                return Optional.empty();
             }
         }
+        preRoll.write(pcm, valid);
         return Optional.empty();
     }
 

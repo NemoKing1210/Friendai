@@ -42,8 +42,8 @@ public final class WakeWordHandler {
     /** Loudness above which the utterance is alive; below it the silence counter runs. */
     static final float SPEECH_LEVEL = 0.02f;
 
-    /** How long a microphone that refused to open is left alone before the next attempt. */
-    private static final long MIC_RETRY_MILLIS = 10_000;
+    /** How long a microphone that refused to open or a detector that cannot run is left alone before retry. */
+    static final long MIC_RETRY_MILLIS = 10_000;
 
     /** A local detector. It must never upload audio; production uses the native keyword spotter. */
     public interface Detector extends AutoCloseable {
@@ -104,6 +104,11 @@ public final class WakeWordHandler {
 
         /** Runs a completion on the client thread. */
         void execute(Runnable task);
+
+        /** Wall-clock milliseconds for retry cooldowns; tests may advance it. */
+        default long nowMillis() {
+            return System.currentTimeMillis();
+        }
     }
 
     private final Capture capture;
@@ -227,8 +232,9 @@ public final class WakeWordHandler {
             running = detector;
         }
         if (running != null && running.problem() != null) {
-            // The native detector failed after the line opened: report once and close the microphone.
+            // The native detector failed after the line opened: report once, close the microphone and back off.
             reportOnce(running.problem());
+            micRetryAt = host.nowMillis() + MIC_RETRY_MILLIS;
             disarm();
             return;
         }
@@ -298,9 +304,13 @@ public final class WakeWordHandler {
      * chunks are dropped until it is ready, so the indicator can appear immediately after the owner asks for it.
      */
     private boolean ensureListening(ClientConfig.VoiceSection voice) {
-        long now = System.currentTimeMillis();
+        long now = host.nowMillis();
         if (now < micRetryAt) {
             return false;
+        }
+        // A cooldown elapsed: allow a single fresh error to be published if the retry still fails.
+        synchronized (this) {
+            reportedProblem = false;
         }
         ClientSessionId sessionId = session.get();
         if (sessionId == null) {
@@ -330,6 +340,7 @@ public final class WakeWordHandler {
         active.prepare();
         UserMessage problem = active.problem();
         if (problem != null) {
+            micRetryAt = now + MIC_RETRY_MILLIS;
             reportOnce(problem);
             return false;
         }
@@ -352,7 +363,7 @@ public final class WakeWordHandler {
         // The device opens off this tick; a refusal stands listening down once, without blocking the game.
         starting.whenComplete((opened, error) -> {
             if (error != null) {
-                host.execute(() -> microphoneUnavailable(System.currentTimeMillis()));
+                host.execute(() -> microphoneUnavailable(host.nowMillis()));
             }
         });
         return true;
@@ -429,7 +440,7 @@ public final class WakeWordHandler {
         // recognizing cannot overtake it; the queue sends them in the order the owner spoke.
         VoiceSubmission.Reservation reservation = onTranscript.reserve(sessionId, VoiceSubmission.Origin.WAKE_WORD);
         if (reservation == null) {
-            restoreIndicator();
+            // The refusal already owns the HUD; restoring listening here would hide the queue-full/error notice.
             return;
         }
         VoiceState.set(VoiceState.Kind.TRANSCRIBING, null);

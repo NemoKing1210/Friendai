@@ -410,6 +410,9 @@ public final class PushToTalkHandler {
             if (release.stream != null) release.stream.cancel();
         }
         pendingReleases.clear();
+        // The queued release completions are gone; reset the cursor so later releases start from the first slot.
+        nextReleaseSequence = 0;
+        nextReleaseToProcess = 0;
         if (sessionId.equals(recordingSession) || recordingSession == null) {
             held = false;
             pressIgnored = true;

@@ -264,7 +264,11 @@ public final class VoiceSubmission {
             }
             case TOO_LONG -> showError("friendai.voice.error.too_long");
             case NOT_CONNECTED -> showError("friendai.voice.error.not_sent");
-            case QUEUE_FULL -> showError("friendai.voice.error.queue_full");
+            case QUEUE_FULL -> {
+                // A full queue is a visible refusal even while the previous recording still owns the indicator.
+                VoiceState.set(VoiceState.Kind.IDLE, null);
+                showError("friendai.voice.error.queue_full");
+            }
         }
     }
 

@@ -42,6 +42,30 @@ class WakeCaptureSessionTest {
     }
 
     @Test
+    void theTriggerChunkAppearsOnceAfterThePreRoll() {
+        byte[] pre = pcm(1, 4);
+        byte[] trigger = pcm(2, 4);
+        byte[] after = pcm(3, 3);
+        AtomicBoolean hit = new AtomicBoolean(false);
+        WakeCaptureSession session = new WakeCaptureSession(policy(), (bytes, len) -> hit.get(), 16);
+        session.arm();
+        session.feed(pre, pre.length, false);
+        hit.set(true);
+        session.feed(trigger, trigger.length, true);
+        assertTrue(session.capturing());
+        hit.set(false);
+        session.feed(after, after.length, false);
+        java.util.Optional<byte[]> finished = java.util.Optional.empty();
+        for (int i = 0; i < 4 && finished.isEmpty(); i++) finished = session.tick();
+
+        byte[] utterance = finished.orElseThrow();
+        assertArrayEquals(
+                new byte[] {1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3},
+                utterance,
+                "pre-roll, one trigger chunk, then the captured tail");
+    }
+
+    @Test
     void theMaximumUtteranceEndsCapture() {
         WakeCaptureSession session = new WakeCaptureSession(policy(), (bytes, len) -> false, 4);
         session.arm();
