@@ -127,6 +127,28 @@ class LogSearchTest {
     }
 
     @Test
+    void newestSearchOverTheLimitReturnsNewestRecordsAndBeforeWalksBack(@TempDir Path dir) throws IOException {
+        Path root = dir.resolve("owners").resolve(OWNER.toString());
+        List<LogRecord> records = new java.util.ArrayList<>();
+        for (int i = 1; i <= 10; i++) {
+            records.add(record(i, LogLevel.INFO, 1, "record " + i));
+        }
+        day(root, NOW, records);
+
+        String newest = search(root, LogFilter.all(), 0L, 2, true, 100_000);
+        assertTrue(newest.contains("record 10"), newest);
+        assertTrue(newest.contains("record 9"), newest);
+        assertFalse(newest.contains("record 8"), newest);
+        assertTrue(newest.contains("before=9"), newest);
+
+        String older = search(root, LogFilter.all(), 9L, 2, true, 100_000);
+        assertTrue(older.contains("record 8"), older);
+        assertTrue(older.contains("record 7"), older);
+        assertFalse(older.contains("record 9"), older);
+        assertFalse(older.contains("record 6"), older);
+    }
+
+    @Test
     void redactsSecretsInTheReturnedLines(@TempDir Path dir) throws IOException {
         Path root = dir.resolve("owners").resolve(OWNER.toString());
         day(root, NOW, List.of(record(1, LogLevel.INFO, 1, "key SECRET here")));

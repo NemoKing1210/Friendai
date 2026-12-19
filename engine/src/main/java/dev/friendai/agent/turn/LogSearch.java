@@ -30,6 +30,8 @@ public final class LogSearch {
     private static final DateTimeFormatter STAMP =
             DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
     private static final long DAY_MILLIS = 86_400_000L;
+    /** Bounded newest matches read from one file before the merged search pages globally. */
+    private static final int FILE_MATCH_BUDGET = 5_000;
 
     private LogSearch() {}
 
@@ -84,8 +86,14 @@ public final class LogSearch {
         boolean truncated = false;
         int order = 0;
         for (Path file : files) {
+            // Keep a bounded newest window per file; paging happens only after every file is merged, so the
+            // oldest-first per-file cap can never hide the newest records or break the before cursor.
             LogScanResult result = LogScan.scan(
-                    file, ScanLimits.DEFAULT, filter == null ? LogFilter.all() : filter, capped + 1, false);
+                    file,
+                    new ScanLimits(ScanLimits.DEFAULT.maxBytes(), FILE_MATCH_BUDGET),
+                    filter == null ? LogFilter.all() : filter,
+                    FILE_MATCH_BUDGET,
+                    true);
             for (LogRecord record : result.records()) {
                 String boot = record.boot().isBlank() ? result.boot() : record.boot();
                 String source = record.source().isBlank() ? result.source() : record.source();

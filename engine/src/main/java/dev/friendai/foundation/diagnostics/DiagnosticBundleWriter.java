@@ -23,6 +23,9 @@ public final class DiagnosticBundleWriter {
     public static final int MAX_FILE_BYTES = 64 * 1024;
     public static final int MAX_TOTAL_BYTES = 512 * 1024;
     public static final int MAX_BUNDLES = 4;
+    /** Stale temporary build directories older than this are pruned by the next write. */
+    public static final long STALE_TEMP_MILLIS = 60L * 60_000L;
+
     private static final DateTimeFormatter STAMP =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS").withZone(ZoneOffset.UTC);
 
@@ -38,35 +41,48 @@ public final class DiagnosticBundleWriter {
         Files.createDirectories(root);
         Path target = uniqueTarget(root, "diagnose-" + stamp);
         Path temporary = Files.createTempDirectory(root, "diagnose-tmp-");
-        List<String> notes = new ArrayList<>();
-        int total = 0;
-        for (Map.Entry<String, String> file : new TreeMap<>(files).entrySet()) {
-            String name = safeName(file.getKey());
-            if (name.isEmpty()) {
-                notes.add("skipped unsafe file name: " + file.getKey());
-                continue;
+        boolean moved = false;
+        try {
+            List<String> notes = new ArrayList<>();
+            int total = 0;
+            for (Map.Entry<String, String> file : new TreeMap<>(files).entrySet()) {
+                String name = safeName(file.getKey());
+                if (name.isEmpty()) {
+                    notes.add("skipped unsafe file name: " + file.getKey());
+                    continue;
+                }
+                String text = redactor == null ? file.getValue() : redactor.apply(file.getValue());
+                if (text == null) {
+                    text = "";
+                }
+                int original = utf8Length(text);
+                text = truncate(text, MAX_FILE_BYTES);
+                if (utf8Length(text) < original) {
+                    text = text + "\n[truncated: " + original + " bytes, showing " + utf8Length(text) + "]";
+                }
+                int bytes = utf8Length(text);
+                if (total + bytes > MAX_TOTAL_BYTES) {
+                    notes.add("skipped " + name + ": bundle size cap reached");
+                    continue;
+                }
+                Files.writeString(temporary.resolve(name), text, StandardCharsets.UTF_8);
+                total += bytes;
             }
-            String text = redactor == null ? file.getValue() : redactor.apply(file.getValue());
-            if (text == null) {
-                text = "";
+            if (!notes.isEmpty()) {
+                Files.writeString(
+                        temporary.resolve("truncation.txt"), String.join("\n", notes), StandardCharsets.UTF_8);
             }
-            int original = utf8Length(text);
-            text = truncate(text, MAX_FILE_BYTES);
-            if (utf8Length(text) < original) {
-                text = text + "\n[truncated: " + original + " bytes, showing " + utf8Length(text) + "]";
+            move(temporary, target);
+            moved = true;
+        } finally {
+            if (!moved) {
+                try {
+                    delete(temporary);
+                } catch (IOException | RuntimeException ignored) {
+                    // A failed bundle must not hide its original error; prune retries stale temp dirs.
+                }
             }
-            int bytes = utf8Length(text);
-            if (total + bytes > MAX_TOTAL_BYTES) {
-                notes.add("skipped " + name + ": bundle size cap reached");
-                continue;
-            }
-            Files.writeString(temporary.resolve(name), text, StandardCharsets.UTF_8);
-            total += bytes;
         }
-        if (!notes.isEmpty()) {
-            Files.writeString(temporary.resolve("truncation.txt"), String.join("\n", notes), StandardCharsets.UTF_8);
-        }
-        move(temporary, target);
         prune(root);
         return target;
     }
@@ -118,12 +134,23 @@ public final class DiagnosticBundleWriter {
     }
 
     private static void prune(Path root) throws IOException {
+        long staleBefore = System.currentTimeMillis() - STALE_TEMP_MILLIS;
         List<Path> bundles = new ArrayList<>();
         try (var entries = Files.list(root)) {
             entries.filter(Files::isDirectory)
                     .filter(path -> path.getFileName().toString().startsWith("diagnose-"))
-                    .filter(path -> !path.getFileName().toString().startsWith("diagnose-tmp-"))
-                    .forEach(bundles::add);
+                    .forEach(path -> {
+                        String name = path.getFileName().toString();
+                        if (name.startsWith("diagnose-tmp-")) {
+                            try {
+                                if (Files.getLastModifiedTime(path).toMillis() < staleBefore) delete(path);
+                            } catch (IOException | RuntimeException ignored) {
+                                // Temporary cleanup is best effort; the next write retries.
+                            }
+                            return;
+                        }
+                        bundles.add(path);
+                    });
         }
         bundles.sort(Comparator.comparing(path -> path.getFileName().toString()));
         while (bundles.size() > MAX_BUNDLES) {

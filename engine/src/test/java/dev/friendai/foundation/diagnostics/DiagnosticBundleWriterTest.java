@@ -46,6 +46,36 @@ class DiagnosticBundleWriterTest {
     }
 
     @Test
+    void aFailedWriteLeavesNoTemporaryDirectory() {
+        String tooLong = "x".repeat(300) + ".txt";
+        org.junit.jupiter.api.Assertions.assertThrows(
+                java.io.IOException.class,
+                () -> DiagnosticBundleWriter.write(root, Map.of(tooLong, "data"), text -> text, "20260101-000009-000"));
+        try (var entries = Files.list(root)) {
+            assertTrue(
+                    entries.noneMatch(path -> path.getFileName().toString().startsWith("diagnose-tmp-")),
+                    "a failed bundle cleans up its temporary directory");
+        } catch (java.io.IOException ignored) {
+            org.junit.jupiter.api.Assertions.fail("could not list the root");
+        }
+    }
+
+    @Test
+    void staleTemporaryDirectoriesArePrunedButFreshOnesRemain() throws Exception {
+        Path stale = Files.createDirectory(root.resolve("diagnose-tmp-old"));
+        Path fresh = Files.createDirectory(root.resolve("diagnose-tmp-new"));
+        Files.setLastModifiedTime(
+                stale,
+                java.nio.file.attribute.FileTime.fromMillis(
+                        System.currentTimeMillis() - DiagnosticBundleWriter.STALE_TEMP_MILLIS - 10_000L));
+
+        DiagnosticBundleWriter.write(root, Map.of("summary.txt", "ok"), text -> text, "20260101-000010-000");
+
+        assertFalse(Files.exists(stale), "a stale temporary build directory is pruned");
+        assertTrue(Files.exists(fresh), "a fresh temporary build directory is left alone");
+    }
+
+    @Test
     void keepsTheNewestBundles() throws Exception {
         for (int i = 0; i < DiagnosticBundleWriter.MAX_BUNDLES + 2; i++) {
             DiagnosticBundleWriter.write(

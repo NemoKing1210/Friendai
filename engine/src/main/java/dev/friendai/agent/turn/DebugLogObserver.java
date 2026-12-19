@@ -503,24 +503,29 @@ public final class DebugLogObserver implements BrainObserver {
             String system,
             java.util.List<dev.friendai.agent.llm.model.Message> messages,
             java.util.List<dev.friendai.agent.llm.model.ToolSpec> tools) {
-        StringBuilder text = new StringBuilder("request: system=")
-                .append(system == null ? 0 : system.length())
-                .append(" chars; messages=");
-        for (dev.friendai.agent.llm.model.Message message : messages) {
-            text.append(message.role())
-                    .append(' ')
-                    .append(preview(message.text()))
-                    .append("; ");
-        }
-        text.append("tools=")
-                .append(tools.stream()
-                        .map(dev.friendai.agent.llm.model.ToolSpec::name)
-                        .toList());
         int systemChars = system == null ? 0 : system.length();
         int historyChars = 0;
         for (dev.friendai.agent.llm.model.Message message : messages) {
             historyChars += message.text() == null ? 0 : message.text().length();
         }
+        StringBuilder text =
+                new StringBuilder("request: system=").append(systemChars).append(" chars; messages=");
+        if (includesBodies()) {
+            for (dev.friendai.agent.llm.model.Message message : messages) {
+                text.append(message.role())
+                        .append(' ')
+                        .append(preview(message.text()))
+                        .append("; ");
+            }
+        } else {
+            text.append(messages.size()).append(';');
+            if (historyChars > 0) text.append(" history=").append(historyChars).append(" chars;");
+            text.append(' ');
+        }
+        text.append("tools=")
+                .append(tools.stream()
+                        .map(dev.friendai.agent.llm.model.ToolSpec::name)
+                        .toList());
         int schemaChars = 0;
         for (dev.friendai.agent.llm.model.ToolSpec tool : tools) {
             schemaChars += tool.parametersSchema() == null

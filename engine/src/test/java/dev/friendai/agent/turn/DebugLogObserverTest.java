@@ -103,8 +103,9 @@ class DebugLogObserverTest {
                 List.of(LogKind.REQUEST, LogKind.RESPONSE),
                 entries.stream().map(LogEntry::kind).toList());
         assertEquals(
-                "request: system=6 chars; messages=USER hello; tools=[go_to]",
-                entries.get(0).text());
+                "request: system=6 chars; messages=1; history=5 chars; tools=[go_to]",
+                entries.get(0).text(),
+                "the legacy ring records metadata and tool names, never the message body");
         assertEquals(
                 "reply: text=done; tools=[]; stop=END; usage=Usage[inputTokens=10, outputTokens=2, cacheReadTokens=0, cacheWriteTokens=0]",
                 entries.get(1).text());

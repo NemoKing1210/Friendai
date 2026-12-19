@@ -70,6 +70,11 @@ public final class LogWriterService implements LogSink, AutoCloseable {
     static final int DETAIL_RESERVE = 128;
     static final long SHUTDOWN_MILLIS = 5000L;
     private static final int MAX_DIGEST_CHARS = 256 * 1024;
+    /** Bounded first-line header read and bounded tail scan for digests; a digest never buffers a whole log. */
+    private static final int MAX_HEADER_BYTES = 64 * 1024;
+
+    private static final int MAX_DIGEST_SCAN_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_DIGEST_SCAN_RECORDS = 5_000;
     private static final String THREAD_NAME = "friendai-log-writer";
     private static final String README = """
             # Friendai logs
@@ -950,19 +955,15 @@ public final class LogWriterService implements LogSink, AutoCloseable {
     private void writeDigest(Path path) {
         if (!settings.digest() || !Files.isRegularFile(path)) return;
         try {
-            long size = Files.size(path);
-            LogScanResult scan = LogScan.scan(
-                    path,
-                    new ScanLimits((int) Math.min(Integer.MAX_VALUE - 8L, Math.max(1L, size)), 1_000_000),
-                    LogFilter.all(),
-                    1_000_000,
-                    false);
-            String first = Files.readAllLines(path, StandardCharsets.UTF_8).stream()
-                    .findFirst()
-                    .orElse("");
-            LogFileHeader header = LogJson.decodeHeader(first)
+            LogFileHeader header = readHeader(path)
                     .orElse(new LogFileHeader(
                             1, boot, world, modVersion, minecraftVersion, null, "", "off", List.of(), startedMillis));
+            LogScanResult scan = LogScan.scan(
+                    path,
+                    new ScanLimits(MAX_DIGEST_SCAN_BYTES, MAX_DIGEST_SCAN_RECORDS),
+                    LogFilter.all(),
+                    MAX_DIGEST_SCAN_RECORDS,
+                    false);
             String text = LogDigest.render(header, scan.records(), 0L, scan.skippedLine(), MAX_DIGEST_CHARS);
             Files.writeString(
                     path.resolveSibling(LogNames.digestName(path.getFileName().toString())),
@@ -970,6 +971,22 @@ public final class LogWriterService implements LogSink, AutoCloseable {
                     StandardCharsets.UTF_8);
         } catch (IOException ignored) {
             errors.incrementAndGet();
+        }
+    }
+
+    /** Bounded first-line header read: never buffers or scans the whole log file. */
+    private static java.util.Optional<LogFileHeader> readHeader(Path path) throws IOException {
+        try (java.io.InputStream in = new java.io.BufferedInputStream(Files.newInputStream(path))) {
+            byte[] bytes = new byte[MAX_HEADER_BYTES];
+            int length = 0;
+            int next;
+            while (length < bytes.length && (next = in.read()) != -1) {
+                if (next == '\n') break;
+                bytes[length++] = (byte) next;
+            }
+            String line = new String(bytes, 0, length, StandardCharsets.UTF_8);
+            if (line.endsWith("\r")) line = line.substring(0, line.length() - 1);
+            return LogJson.decodeHeader(line);
         }
     }
 

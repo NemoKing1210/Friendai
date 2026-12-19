@@ -162,6 +162,31 @@ class StructuredLogObserverTest {
 
     @Test
     void aRequestRecordsItsSizeButNotItsBodiesAtNormal() {
+        Recall ring = new Recall();
+        LogSettings info = new LogSettings(LogLevel.INFO, Set.of(), 1_000_000L, 10_000_000L, 7, 20, true);
+        LogPipeline pipeline = new LogPipeline(ring, () -> info, text -> text);
+        DebugLogObserver observer = new DebugLogObserver(OWNER, COMPANION, "s1", pipeline, "trace-1");
+        observer.onTurnStart(3);
+        observer.onRequest(
+                "system prompt",
+                List.of(dev.friendai.agent.llm.model.Message.user("a long player message")),
+                List.of(new dev.friendai.agent.llm.model.ToolSpec("mine_block_at", "dig", null)));
+
+        LogRecord request = ring.records.stream()
+                .filter(record -> record.event().equals(LogEvents.LLM_REQUEST))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("13", request.data().get("systemChars"));
+        assertEquals("21", request.data().get("historyChars"));
+        assertEquals("1", request.data().get("tools"));
+        assertEquals("0", request.data().get("schemaChars"));
+        assertTrue(request.message().length() <= 400);
+        assertFalse(request.message().contains("a long player message"), request.message());
+        assertFalse(request.message().contains("system prompt"), request.message());
+    }
+
+    @Test
+    void aDetailedRequestKeepsItsBoundedPreviews() {
         Recall sink = new Recall();
         DebugLogObserver observer =
                 new DebugLogObserver(OWNER, COMPANION, "s1", pipeline(sink, LogLevel.DEBUG), "trace-1");
@@ -172,11 +197,7 @@ class StructuredLogObserverTest {
                 List.of(new dev.friendai.agent.llm.model.ToolSpec("mine_block_at", "dig", null)));
 
         LogRecord request = sink.records.get(1);
-        assertEquals(LogEvents.LLM_REQUEST, request.event());
-        assertEquals("13", request.data().get("systemChars"));
-        assertEquals("21", request.data().get("historyChars"));
-        assertEquals("1", request.data().get("tools"));
-        assertEquals("0", request.data().get("schemaChars"));
+        assertTrue(request.message().contains("a long player message"), request.message());
         assertTrue(request.message().length() <= 400);
     }
 
