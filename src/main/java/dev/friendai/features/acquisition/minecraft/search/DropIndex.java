@@ -416,6 +416,10 @@ public final class DropIndex implements SourceBook {
             return true;
         }
         Block block = state.getBlock();
+        String id = BuiltInRegistries.BLOCK.getKey(block).toString();
+        if (dev.friendai.features.knowledge.search.ResourceFamily.isSurfaceVegetation(id)) {
+            return true;
+        }
         return block == Blocks.GRAVEL
                 || block == Blocks.CLAY
                 || block == Blocks.STONE

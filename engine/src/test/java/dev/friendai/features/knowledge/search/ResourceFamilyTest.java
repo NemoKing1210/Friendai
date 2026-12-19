@@ -46,4 +46,17 @@ class ResourceFamilyTest {
         assertTrue(ResourceFamily.ofBlocks(Set.of("minecraft:oak_log", "minecraft:stone"))
                 .isEmpty());
     }
+
+    @Test
+    void severalSurfacePlantsShareASurfaceFamily() {
+        assertEquals(
+                Optional.of(ResourceFamily.SURFACE_PLANTS),
+                ResourceFamily.ofBlocks(Set.of("minecraft:short_grass", "minecraft:wheat", "minecraft:fern")));
+        assertTrue(ResourceFamily.isPlant(ResourceFamily.SURFACE_PLANTS));
+        assertTrue(ResourceFamily.isSurfaceVegetation(ResourceFamily.SURFACE_PLANTS));
+        assertTrue(
+                ResourceFamily.ofBlocks(Set.of("minecraft:short_grass", "minecraft:stone"))
+                        .isEmpty(),
+                "a plant mixed with stone has no shared surface family");
+    }
 }

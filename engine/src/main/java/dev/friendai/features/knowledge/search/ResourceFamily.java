@@ -8,6 +8,8 @@ public final class ResourceFamily {
     public static final String ANY_WOOD = "#minecraft:logs";
     public static final String LEAVES = "#minecraft:leaves";
     public static final String CROPS = "#minecraft:crops";
+    /** Several surface vegetation blocks whose drops share one surface search, such as grass and fern seeds. */
+    public static final String SURFACE_PLANTS = "#minecraft:surface_plants";
 
     private ResourceFamily() {}
 
@@ -33,6 +35,9 @@ public final class ResourceFamily {
         }
         if (blockIds.size() == 1) {
             return Optional.of(blockIds.iterator().next());
+        }
+        if (blockIds.stream().allMatch(id -> isSurfaceVegetation(id) || isCropBlock(id))) {
+            return Optional.of(SURFACE_PLANTS);
         }
         return Optional.empty();
     }
@@ -108,7 +113,7 @@ public final class ResourceFamily {
      */
     public static boolean isSurfaceVegetation(String family) {
         if (family == null) return false;
-        if (SURFACE_VEGETATION_TAGS.contains(family)) return true;
+        if (SURFACE_PLANTS.equals(family) || SURFACE_VEGETATION_TAGS.contains(family)) return true;
         if (family.startsWith("#")) return false;
         String path = path(family);
         return SURFACE_VEGETATION_PATHS.contains(path) || path.endsWith("_tulip") || path.endsWith("_mushroom");

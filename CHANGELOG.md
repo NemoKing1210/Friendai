@@ -6,6 +6,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A remembered resource site that a visit confirms is present is no longer visited over and over until the 40-step limit; the companion either turns it into a real gathering step or stops with a concrete blocker.
+- Searching for wheat seeds now resolves its grass, fern and crop sources as a surface plant search, and surface plants are recognised as surface sources when obtaining materials.
+- A build that is still gathering missing materials is no longer stopped as stalled, and if gathering changes the ground under the site the companion refuses the changed site once and says to choose another place instead of trying to place blocks in the gap.
 - Companions now step aside or back out of a passage for a sibling that needs to pass, route around a standing sibling when a detour is cheaper, and wait briefly for a companion standing in the next cell instead of stalling and re-planning in a loop.
 - In survival, companions now plug water or lava above or beside a block they are about to mine with a carried building block, then take the block safely; when they carry nothing that can seal it, they refuse and name the fluid instead of flooding or burning the opening. `excavate` keeps its strict fluid refusal unless liquids are allowed.
 - The new `survey_underground` tool gives the companion a compact read of its surroundings: depth, facing, light, health, hunger and the nearest visible ores, lava and water by relative direction, never a hidden block.

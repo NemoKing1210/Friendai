@@ -107,6 +107,9 @@ public final class ObtainTask implements Task {
     private ObtainStep settledStep;
 
     private boolean settledVisitPresent;
+    /** Sites a visit already proved present in this acquisition; a repeated visit step is a planner loop. */
+    private final java.util.Set<Long> verifiedPresentSites = new java.util.HashSet<>();
+
     private StepVerification.Evidence settledEvidence = StepVerification.Evidence.NONE;
     /** The last attempt that yielded nothing, so the same unchanged attempt cannot repeat until a limit. */
     private String noYieldKey;
@@ -573,6 +576,9 @@ public final class ObtainTask implements Task {
                     progressed ? "child_effect_verified" : "child_effect_unchanged",
                     verdictFacts);
             if (progressed) {
+                if (step instanceof ObtainStep.VisitResource visit && settledVisitPresent) {
+                    verifiedPresentSites.add(visit.siteId());
+                }
                 stepsRun++;
                 verifiedProgress++;
                 history.add(pastText(step));
@@ -657,6 +663,15 @@ public final class ObtainTask implements Task {
             }
         }
         currentStep = plan.steps().get(0);
+        if (currentStep instanceof ObtainStep.VisitResource visit && verifiedPresentSites.contains(visit.siteId())) {
+            // Visiting the same site again cannot change the world: the planner did not turn the verified presence
+            // into a gathering step. Stop with a real blocker instead of visiting it until maxSteps.
+            excludedSiteIds.add(visit.siteId());
+            recordFailedSource(currentStep, "the site was already verified present");
+            failedSteps++;
+            return fail("stuck at " + ObtainText.stepText(currentStep)
+                    + ": the site was already verified present and the plan still asked to visit it");
+        }
         // The step's own evidence at its start: only its products and its own block's sources can credit it later.
         stepStart = evidenceOf(level, currentStep, bag, facts);
         c.decision(

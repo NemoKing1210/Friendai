@@ -443,6 +443,25 @@ public final class ResourceCandidates {
                 .toList();
     }
 
+    /**
+     * True when the exact block was recently seen by direct sight and still holds the same block. Planning and
+     * tools use this instead of the strict current-tick view, so a site a visit just verified reads as visible on
+     * the next tick instead of making the planner ask for another visit.
+     */
+    public boolean recentlyVisible(CompanionEntity companion, BlockPos pos) {
+        if (!(companion.level() instanceof ServerLevel level)) return false;
+        ObservationWindow window = recent.get(companion.getUUID());
+        if (window == null) return false;
+        String dimension = level.dimension().identifier().toString();
+        long now = logicalTick(level);
+        Pos wanted = new Pos(pos.getX(), pos.getY(), pos.getZ());
+        return window.recent(now).stream()
+                .anyMatch(observation -> isDirectSight(observation)
+                        && observation.location().dimension().equals(dimension)
+                        && observation.location().pos().equals(wanted)
+                        && stillPresent(level, observation));
+    }
+
     public boolean currentlyVisible(CompanionEntity companion, BlockPos pos) {
         if (!(companion.level() instanceof ServerLevel level)) return false;
         ObservationWindow window = recent.get(companion.getUUID());
@@ -515,7 +534,7 @@ public final class ResourceCandidates {
                 boolean fresh = site.availability() == ResourceSite.Availability.OBSERVED;
                 double cost = 4.6 * Math.hypot(dx, dz) + 10 * dy + (fresh ? 0 : 200);
                 boolean visible = site.members().stream()
-                        .anyMatch(pos -> currentlyVisible(companion, new BlockPos(pos.x(), pos.y(), pos.z())));
+                        .anyMatch(pos -> recentlyVisible(companion, new BlockPos(pos.x(), pos.y(), pos.z())));
                 ApproachEvidence approachEvidence = approachEvidence(companion, book, dimension, approach, visible);
                 ResourceCandidate candidate = new ResourceCandidate(
                         site.id(),

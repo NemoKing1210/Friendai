@@ -10,6 +10,7 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.acquisition.ObtainStep;
 import dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory;
 import dev.friendai.features.acquisition.minecraft.search.SearchFrontierFacts;
+import dev.friendai.features.acquisition.minecraft.search.SearchTargets;
 import dev.friendai.features.acquisition.minecraft.task.ExploreTaskFactory;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.ResourceSearchDriver;
@@ -39,6 +40,60 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
 public final class ResourceSearchTests {
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void wheatSeedsResolveToASurfacePlantSearch(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        var resolved = SearchTargets.resolve(context, "resource", "minecraft:wheat_seeds");
+        h.assertTrue(resolved.ok(), "wheat seeds must resolve: " + resolved.error());
+        h.assertTrue(
+                resolved.kind() instanceof TargetKind.BlockFamily,
+                "wheat seeds must resolve to a block family: " + resolved.kind());
+        TargetKind.BlockFamily family = (TargetKind.BlockFamily) resolved.kind();
+        h.assertTrue(
+                family.profile().strategies().contains(ResourceSearchProfile.Strategy.SURFACE),
+                "wheat seeds must resolve to a surface strategy: " + resolved.note());
+        h.assertTrue(
+                family.family().equals(dev.friendai.features.knowledge.search.ResourceFamily.SURFACE_PLANTS)
+                        && family.blockIds().contains("minecraft:short_grass")
+                        && family.blockIds().contains("minecraft:fern"),
+                "its block sources must form a surface-family plant search: " + family);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void aRecentlyVerifiedSiteReadsAsVisibleToThePlanner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var book = runtime.knowledge().book(owner.getUUID());
+        BlockPos member = h.absolutePos(new BlockPos(6, 2, 6));
+        BlockPos viewpoint = h.absolutePos(new BlockPos(5, 2, 6));
+        h.getLevel().setBlock(member, Blocks.STONE.defaultBlockState(), 3);
+        String dimension = h.getLevel().dimension().identifier().toString();
+        long now = h.getLevel().getServer().overworld().getGameTime();
+        ResourceObservation observation = new ResourceObservation(
+                "minecraft:stone",
+                new ResourceObservation.Location(dimension, new Pos(member.getX(), member.getY(), member.getZ())),
+                new Pos(viewpoint.getX(), viewpoint.getY(), viewpoint.getZ()),
+                now - 1);
+        long site = book.observe(observation, observation.blockId());
+        runtime.resourceCandidates().observe(companion, observation);
+        var candidate = runtime.resourceCandidates().plannerCandidates(companion, 20).stream()
+                .filter(row -> row.siteId() == site && row.blockId().equals("minecraft:stone"))
+                .findFirst()
+                .orElse(null);
+        h.assertTrue(candidate != null, "the remembered stone site must be planned from");
+        h.assertTrue(
+                candidate.visibleNow(), "a site verified on the previous tick must not be offered as another visit");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
     public void miningFailureRecognizesSameTickAdjacentEvidence(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

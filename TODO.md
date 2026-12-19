@@ -28,7 +28,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A GameTest that removes support under a floor after preflight either finishes the structure or fails once with a typed actionable refusal, never emits a `place_block` repair that fails `nothing to place against`, and leaves the plan not blocked. Preview text at seq 8435 is truncated at 400 log chars before `site:`, so verify separately what preview reports for such a site.
 
-- [ ] **454. Stop acquisition from repeating a successful `visit_resource` step until the 40-step cap.**
+- [x] **454. Stop acquisition from repeating a successful `visit_resource` step until the 40-step cap.**
 
   **Evidence and entry points.** Owner session `b06e26`: `establish_farm` job 17 (seq 7368) selected `visitresource` at seq 7428 with `steps=1` and then ran 39 consecutive `site=256`/`site=39 ... result=present` visits (seq 7433-7605), each logged as `outcome.check ... child_effect_verified ... visitPresent=true` (seq 7434, 7438 ...), ending seq 7606 `gave up after 40 steps; have 0 of 4 minecraft:wheat_seeds`. `obtain_item` job 18 (seq 7670) did 40 `site=39 ... present` visits from step 1 (seq 7671-7849) and failed at seq 7850 `gave up after 40 steps; have 0 of 8 minecraft:wheat_seeds`. Code: `src/main/java/dev/friendai/features/acquisition/minecraft/task/ObtainTask.java:494-500,549-590` (only a non-present visit excludes its site; a verified visit is counted as progress), `engine/src/main/java/dev/friendai/features/acquisition/StepVerification.java:84-99` (`VisitResource` progressed when `verified`), `:106-108` (`yieldMayMiss` covers only `Hunt`); `EstablishFarmTask.java:144-146` obtains seeds through this path.
 
@@ -76,7 +76,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A unit test on receipts/outcome formatting produces four records distinguishable by item for a four-tool job, and a single failure is not aggregated as four identical blockers.
 
-- [ ] **460. Resolve multi-block surface-plant drops in `search_resource`.**
+- [x] **460. Resolve multi-block surface-plant drops in `search_resource`.**
 
   **Evidence and entry points.** Owner session `b06e26`, seq 7654 `search_resource {"resource":"minecraft:wheat_seeds","scope":"local"}` -> seq 7655 `ERROR no search strategy for minecraft:wheat_seeds in minecraft:overworld` (the companion's recovery after grass was exhausted; see items 454 and 455). `src/main/java/dev/friendai/features/acquisition/minecraft/search/ResourceResolver.java:86-97` resolves an item to its block source ids; `engine/src/main/java/dev/friendai/features/knowledge/search/ResourceFamily.java:18-42` returns empty for a set of several surface-plant ids; `src/main/java/dev/friendai/features/acquisition/minecraft/search/SearchTargets.java:87-94` then builds a profile from the item id, which has no strategy. `search_resource minecraft:beef` -> `no block source is indexed for this item` (seq 4912-4913) is expected because beef is a mob drop.
 
@@ -91,3 +91,91 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Write the configured level name in headers (or document the token as schema), carry/derive a stable companion identity so respawned bodies group under one companion and are not listed inactive, and group/cap repeated `outcome.check` rows by plan and verdict in `IncidentTimeline`.
 
   **Done when.** Header/digest tests show `level: detailed`/`normal`, a digest test with two body UUIDs of one companion reports one companion, and an `IncidentTimelineTest` with repeated outcomes produces one grouped line per plan/verdict.
+
+- [ ] **462. Show the companion's own facing direction in perception.**
+
+  **Evidence and entry points.** `PerceptionBuilder.build` (`src/main/java/dev/friendai/server/agent/perception/PerceptionBuilder.java:96-139`) fills position, biome, time and self status but never reads the companion's yaw; `SelfStatus` and `PerceptionSnapshot.toPromptText()` (`engine/src/main/java/dev/friendai/agent/perception/SelfStatus.java:9-22`, `PerceptionSnapshot.java:179-255`) have no facing field. Only the owner's facing and relative direction are rendered (`OwnerFocusBuilder.java:71-76,201-208`); `RelativeDirection` (`engine/src/main/java/dev/friendai/foundation/spatial/RelativeDirection.java`) already maps bearing offsets to compass words.
+
+  **Mini-plan.** Add a pure facing value and prompt line derived from `CompanionEntity.getYRot()` with the existing compass helper (8 sectors), rendered as `Facing: <compass>` in the `Current state` block; keep it cheap and add a backward-compatible constructor overload if the snapshot record changes. Update prompt goldens if the fixture output changes.
+
+  **Done when.** A pure test in `engine/src/test/java/dev/friendai/agent/perception/` pins all eight compass directions and the rendered line; `look_around` and a normal turn both report the companion's own facing.
+
+- [ ] **463. Report the time-of-day phase and the time until the next night or day.**
+
+  **Evidence and entry points.** `PerceptionBuilder.java:122` uses `level.isBrightOutside() ? "day" : "night"`, discarding the clock; the world clock is `level.getDefaultClockTime()`, already used by `RoutineDriver.java:675-676` and `CompanionGuardFacts.java:395` (mod 24 000). `PerceptionSnapshot` stores only the `timeOfDay` string (`PerceptionSnapshot.java:20,202-208`).
+
+  **Mini-plan.** Add a pure helper that maps the 24 000-tick day time to a phase (e.g. morning, noon, afternoon, dusk, night, midnight) and computes minutes until the next sunrise/sunset; pass the clock value from the adapter and handle a dimension without a day cycle explicitly instead of showing a fake night. Keep formatting bounded and update goldens.
+
+  **Done when.** Pure tests cover dawn, noon, dusk and midnight boundaries and the no-day-cycle case; the prompt shows the phase and time until the transition with no extra world scan.
+
+- [ ] **464. Normalize the biome id in perception and expose simple biome traits.**
+
+  **Evidence and entry points.** `PerceptionBuilder.java:100-103` emits only the path (`plains`), while guards, search and tools compare full ids (`CompanionGuardFacts.java:363-371`, `SearchTargets.java:118-125`, `TargetKind.java:224-259`) and terrain cells store full ids (`MinecraftTerrainSource.java:36-39`). No temperature, precipitation or tag fact reaches the model; only `ResourcePlacePolicy.java:41-59` matches biome path substrings for search scoring.
+
+  **Mini-plan.** Emit one canonical `minecraft:<path>` id from a shared helper for snapshot, guards and searches (a short display name may follow), and add a small pure trait summary derived from biome data/tags (cold/temperate/hot, snowy/rainy/dry, forest/desert/ocean family) rather than a hardcoded biome-id table. Verify the 26.3 biome API names in decompiled sources first, and keep snapshot compatibility with a constructor overload.
+
+  **Done when.** Unit tests pin id and trait formatting; the state line shows the canonical id every other path accepts, and traits change between a plains, desert and snowy biome fixture.
+
+- [ ] **465. Show food saturation and whether the companion can regenerate in perception.**
+
+  **Evidence and entry points.** Only `c.hunger().food()` reaches the snapshot (`PerceptionBuilder.java:119-121`) and `PerceptionSnapshot.toPromptText()` prints `Hunger: food/20` (`PerceptionSnapshot.java:196-200`). `HungerModel` already exposes `saturation()` and `exhaustion()` (`engine/src/main/java/dev/friendai/foundation/body/HungerModel.java:36-46`) and owns the regeneration thresholds (`:95-115`); `SelfStatus` carries health fraction and effects but no satiety state.
+
+  **Mini-plan.** Add saturation and a derived regeneration state (regenerating, saturated, needs food) to the snapshot text; read the natural-regeneration rule once in the adapter and pass a boolean into the pure snapshot rather than querying per tick. Round displayed numbers and add a backwards-compatible constructor overload.
+
+  **Done when.** Pure tests cover the thresholds and formatting; food 20 with saturation 0 and food 18 with saturation 5 produce distinct lines, and a snapshot after eating shows the updated saturation and regeneration state.
+
+- [ ] **466. Include tool and armor durability and enchantments in the equipment line.**
+
+  **Evidence and entry points.** `CompanionEntity.equipmentText()` (`src/main/java/dev/friendai/entity/CompanionEntity.java:1077-1108`) prints only item ids and combat settings, and `itemName` (`:1110-1113`) drops stack data. Durability is already computed in `ExpeditionKit.java:160-175`, `WorldScan.java:61` and `AutonomyFactsBuilder.java:255-260`, and tool behaviour lives in data components (`DataComponents.TOOL`, `ATTRIBUTE_MODIFIERS`). The model cannot distinguish a nearly broken pickaxe or enchanted sword from a fresh one.
+
+  **Mini-plan.** Extend equipment rendering (or add a bounded pure gear status) with remaining durability percent/points for damaged held/worn items and a compact enchantment list; omit it for undamaged, unenchanted stacks and cap the line length so the prompt stays small. Keep it adapter-side with no per-tick work.
+
+  **Done when.** A root test pins damaged and enchanted stacks with their percentages and enchantments while plain stacks stay terse; `look_around` reflects the lower durability after using a tool.
+
+- [ ] **467. Name nearby dropped items in perception instead of collapsing them into `item×N`.**
+
+  **Evidence and entry points.** `PerceptionBuilder.countEntities` (`PerceptionBuilder.java:260-273`) merges every entity by type short name, so item entities appear only as `item`; `pickup_items` (`InventoryTools.java:73`, `PickupItemsTask.java:46`) takes known item ids but no perception line says which items lie nearby, how far or whether pickup delay is still active. The existing `countEntities` pass already does the one bounded entity query and line-of-sight clip per snapshot.
+
+  **Mini-plan.** Reuse that entity pass to collect `ItemEntity` drops inside the same radius, dedupe by item id with total count, nearest distance, relative direction and pickup-delay state, and render a bounded `Drops:` line while keeping the type-count line. Respect visibility as the entity list does (no through-wall reveal).
+
+  **Done when.** A pure formatting/dedupe test passes; a GameTest with two dropped stacks shows item ids and counts in `look_around`/state, an item on pickup delay is reported as designed, and the list stays within its cap.
+
+- [ ] **468. List nearby players with names and relationship in perception.**
+
+  **Evidence and entry points.** Only the speaking player is described, through `OwnerFocus` (`OwnerFocusBuilder.java:50-75`); `PerceptionBuilder.countEntities` (`:260-273`) reports every other player as `player×N`; `TeammateSource` (`src/main/java/dev/friendai/server/agent/perception/TeammateSource.java`) lists only the owner's loaded companions. Access levels live in the session/access layer and never enter the snapshot.
+
+  **Mini-plan.** In the existing nearby-entity pass gather `ServerPlayer`s within `ENTITY_RADIUS` (same visibility rule as other entities), resolve name and relation (owner/trusted/guest/stranger) through the existing access service, and render a bounded pure list such as `Players nearby: Alice (trusted, 4.2 blocks away)`. Avoid duplicating the speaking principal and keep names out of logs.
+
+  **Done when.** A root/GameTest with two nearby players shows their names and access levels in the snapshot, the current speaker is not listed twice, and distant or other-dimension players are absent.
+
+- [ ] **469. Add a bounded change-since-last-look delta to perception.**
+
+  **Evidence and entry points.** `PerceptionBuilder.build` is stateless apart from the one-tick `DETAILED` cache (`PerceptionBuilder.java:54-94`); every snapshot reports only current totals, so the model cannot tell that it took damage, lost an item, gained a threat or broke a block since its last observation.
+
+  **Mini-plan.** Keep the previous snapshot per companion in the existing perception cache (weak map keyed by entity, no new store), compute a pure bounded delta (health/food change, threats added/removed, inventory changes, position move, key nearby block/entity changes) and render a short `Since last look:` line. Clear the baseline on death, dimension change, teleport and owner change, and bound retained state.
+
+  **Done when.** Pure delta tests cover added/removed values and each reset condition; two consecutive builds for one companion show the delta once, the next unchanged build shows none, and prompt goldens are updated if fixtures are affected.
+
+- [ ] **470. Give the planner and place queries vertical offset and compass side for known places.**
+
+  **Evidence and entry points.** `PlaceService.promptBlock` (`src/main/java/dev/friendai/features/places/minecraft/PlaceService.java:134-161`) already gives trusted prompts `<n> blocks <compass>` from horizontal distance, and `find_place` shows coordinates plus horizontal distance (`PlaceText.java:113-140`). The planner section renders only absolute coordinates and dimension (`PlaceText.planner`, `PlaceText.java:53-70,106-111`), the prompt omits vertical difference, and `PlaceQuery.Result` (`PlaceQuery.java:54-57`; built at `:95-99`) has no y delta or compass side.
+
+  **Mini-plan.** Add vertical delta (above/below) and compass side to the place-query result and render them in the planner and prompt lines without duplicating the place block; keep `PlaceText` pure and bounded and preserve the existing horizontal wording.
+
+  **Done when.** `PlaceTextTest`/`PlaceQueryTest` pin same-level, higher and lower places; the planner line for a place includes compass/distance and vertical offset, and `promptBlock` gains the vertical offset consistently.
+
+- [ ] **471. Tell the companion whether it is underground or on the surface.**
+
+  **Evidence and entry points.** `SelfStatus` (`SelfStatus.java:9-22`) has `seesSky`, `lightLevel`, `underfoot` and `headroom`, and the snapshot carries absolute `position`/`dimension`, but nothing compares feet Y to the column surface. `MinecraftTerrainSource.sample` (`src/main/java/dev/friendai/features/cartography/minecraft/MinecraftTerrainSource.java:30-41`) already reads the surface height with `Heightmap.Types.MOTION_BLOCKING_NO_LEAVES`.
+
+  **Mini-plan.** Add a pure surface/cave context to the snapshot: read the heightmap for the current column only when its chunk is already loaded, compute depth below surface and classify surface, shallow cave or deep cave using depth plus `seesSky`/light, without loading or generating chunks. Render one short line in the state block.
+
+  **Done when.** Pure tests cover surface, shallow and deep classification and the unloaded-column case; a GameTest under a covered shelter or in a cave reports underground instead of surface and no chunk load is triggered.
+
+- [ ] **472. Report when the companion stands inside a village or another known structure.**
+
+  **Evidence and entry points.** Perception has no structure awareness: `LandmarkScanner` scans only lava, water, bed, crafting_table, furnace, anvil and chest (`src/main/java/dev/friendai/features/knowledge/minecraft/LandmarkScanner.java:21-27`), and `find_target kind=structure` discovers structures only by seeing marker blocks during a search (`SearchTargets.resolveStructure`, `TargetKind.Structure`). A companion standing in a village or fortress knows only the individual blocks around it.
+
+  **Mini-plan.** Extend existing structure/marker knowledge instead of adding a parallel system: after checking the 26.3 structure API in decompiled sources, decide whether a bounded query over already-loaded chunks is cheap enough for snapshot build; otherwise derive a conservative hint from observed landmarks and remembered structure sites in the knowledge/search ledger. Render one `Structure:` line only when confident, and never scan or load chunks.
+
+  **Done when.** A test with a structure fixture/start reports the structure name and a test outside structures reports none; per-snapshot cost stays bounded and no chunk load is triggered.
