@@ -749,6 +749,11 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/knowledge/TerrainReading` classifies and formats a bounded first-hit local reading (biome, surface,
+  water ford, cave opening, underground/slope hint) from already-sampled values without scanning or loading chunks,
+  and keeps capped remembered sightings with a vantage point, invalidation when the target is gone, nearest valid
+  selection and found/disproved/unreachable escort outcomes.
+
 - `features/inventory/HeldItemOrder` samples the live owner main-hand item id and showed stack count (bounded by the
   shown stack and 64), refuses an empty/stale hand or offline/out-of-range owner, plans carried/container/ground stock
   in priority order and marks any shortfall as needing confirmation before crafting or obtaining.

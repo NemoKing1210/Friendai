@@ -96,7 +96,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/fire` | Fire extinguish planning | `FirePlanner`, `FireFacts`, `FireTarget`, `ExtinguishPlan` |
 | `features/instructions` | Instruction skill models, validation, selector and prompt session | `SkillBook`, `SkillFile`, `SkillSelector`, `SkillPromptSession`, `BuiltinSkills` |
 | `features/inventory` | Delivered hand-over ledger and owner-gift retry policy | `DeliveredLedger`, `DeliveredLedgerSave`, `OwnerGiftRetries`, `HeldItemOrder` |
-| `features/knowledge` | Resource knowledge, observations, containers, withdrawals, landmarks | `ResourceKnowledge`, `ResourceObservation`, `ContainerWithdrawals`, `Landmark`, `KnowledgeFile` |
+| `features/knowledge` | Resource knowledge, observations, containers, withdrawals, landmarks | `ResourceKnowledge`, `ResourceObservation`, `ContainerWithdrawals`, `Landmark`, `KnowledgeFile`, `TerrainReading` |
 | `features/knowledge/search` | Resumable search session, ledger, target kinds and expedition policies | `SearchSession`, `SearchLedger`, `SearchPlanner`, `TargetKind`, `EscortPolicy`, `ExpeditionKitPolicy` |
 | `features/knowledge/travel` | Trail graph and bounded cave descent/stair policy | `TrailGraph`, `CaveTrail` |
 | `features/memory` | Memory book, facts, profiles, compaction, views and prompt rendering | `MemoryBook`, `Fact`, `MemoryCompactor`, `MemoryAudit`, `CompanionProfileRepository`, `MemoryPromptRenderer`, `MemoryView` |

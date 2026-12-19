@@ -893,7 +893,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit/root tests pin sampling from the live owner hand, stale/empty hand refusal, stock search priority, confirmation-before-craft and count/stack bounds; a GameTest owner holds a stack, asks for more, the companion gathers/crafts and delivers by real drop/pickup while confirming receipt; a hand change or offline owner before execution fails with a typed result; docs/changelog/translations updated if a new user-facing phrase/label is added.
 
-- [ ] **553. Add local terrain answers and guided routes to remembered cave/ore sightings.**
+- [x] **553. Add local terrain answers and guided routes to remembered cave/ore sightings.**
 
   **Problem and observable result.** Perception now exposes biome, time, underground state, nearby blocks/mobs/drops and `survey_underground`, and the knowledge atlas remembers resource observations, but there is no compact local terrain reading for questions like "look around", "where can I descend?", "where is a ford?", "where is a cave entrance?" or "which biome is this?", and no dedicated "show me where you saw the cave/iron" escort task that walks the owner to the remembered vantage point and waits for them. After the change the companion can answer these from bounded first-sight facts without a model call where safe, and can lead the owner to a remembered sighting, refreshing visibility on arrival and refusing disproved/unreachable entries. Inspired by AI-Companion's `TerrainQuestions`/`TerrainReading`/`TerrainSight` and `LandmarkMemory`/`LandmarkGuide`.
 
