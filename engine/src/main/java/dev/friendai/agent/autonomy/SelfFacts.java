@@ -12,6 +12,7 @@ package dev.friendai.agent.autonomy;
  * @param unlitInterior a dark interior has a nearby floor cell where a carried torch can be placed
  * @param oakPlanks carried oak planks, counted separately from the other kinds of planks
  * @param cobblestone carried cobblestone, counted separately from cobbled deepslate
+ * @param dirt carried dirt, the other block a scaffold climb can spend
  */
 public record SelfFacts(
         int hunger,
@@ -25,15 +26,52 @@ public record SelfFacts(
         boolean unlitAndExposed,
         boolean unlitInterior,
         int oakPlanks,
-        int cobblestone) {
+        int cobblestone,
+        int dirt) {
 
-    public static final SelfFacts NONE = new SelfFacts(20, 0, 1.0, false, false, false, false, 0, true, false, 0, 0);
+    public static final SelfFacts NONE = new SelfFacts(20, 0, 1.0, false, false, false, false, 0, true, false, 0, 0, 0);
 
     public SelfFacts {
         hunger = Math.clamp(hunger, 0, 20);
         xpLevel = Math.max(0, xpLevel);
         gearWear = Double.isFinite(gearWear) ? Math.clamp(gearWear, 0.0, 1.0) : 1.0;
         obsidian = Math.max(0, obsidian);
+        dirt = Math.max(0, dirt);
+    }
+
+    /** A record from before dirt was counted separately for scaffolds. */
+    public SelfFacts(
+            int hunger,
+            int xpLevel,
+            double gearWear,
+            boolean bedAtHome,
+            boolean enchantingTableAtHome,
+            boolean anvilAtHome,
+            boolean flintAndSteel,
+            int obsidian,
+            boolean unlitAndExposed,
+            boolean unlitInterior,
+            int oakPlanks,
+            int cobblestone) {
+        this(
+                hunger,
+                xpLevel,
+                gearWear,
+                bedAtHome,
+                enchantingTableAtHome,
+                anvilAtHome,
+                flintAndSteel,
+                obsidian,
+                unlitAndExposed,
+                unlitInterior,
+                oakPlanks,
+                cobblestone,
+                0);
+    }
+
+    /** Dirt and cobblestone carried for a scaffold climb. */
+    public int scaffoldBlocks() {
+        return dirt + cobblestone;
     }
 
     /** A tool or armor piece is close to breaking. */

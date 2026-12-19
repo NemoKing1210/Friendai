@@ -10,6 +10,14 @@ public interface ToolExecutor {
 
     ToolResult execute(ToolCall call, Caller caller);
 
+    /**
+     * Runs a call from a turn and says whether that turn answers the owner's own words. A tool that treats a call as
+     * an owner order consults this flag so the companion's self-initiated event turns are never mistaken for one.
+     */
+    default ToolResult execute(ToolCall call, Caller caller, boolean ownerOrdered) {
+        return execute(call, caller);
+    }
+
     /** All tools, regardless of access. */
     default List<ToolSpec> specs() {
         return specs(AccessLevel.OWNER);

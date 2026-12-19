@@ -51,4 +51,11 @@ public final class DiagnosticToolExecutor implements ToolExecutor {
         LogContext context = contextFor.apply(call.id());
         return scope.apply(context, () -> inner.execute(call, caller));
     }
+
+    @Override
+    public ToolResult execute(ToolCall call, Caller caller, boolean ownerOrdered) {
+        if (call == null) return inner.execute(null, caller, ownerOrdered);
+        LogContext context = contextFor.apply(call.id());
+        return scope.apply(context, () -> inner.execute(call, caller, ownerOrdered));
+    }
 }

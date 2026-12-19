@@ -177,16 +177,69 @@ class ReflexPlansTest {
     }
 
     @Test
-    void woodStockFallbackStillFellsATree() {
-        var steps =
+    void woodStockFallbackGathersScaffoldThenFellsATree() {
+        var empty =
                 ReflexPlans.fallback(need(NeedKind.STOCK), Facts.base().build()).orElseThrow();
-        assertEquals(List.of("fell_tree"), tools(steps));
+        assertEquals(List.of("obtain_item", "fell_tree"), tools(empty));
+        assertEquals("minecraft:dirt", empty.get(0).args().get("item").getAsString());
+        assertEquals(8, empty.get(0).args().get("count").getAsInt());
+
+        var carried = ReflexPlans.fallback(
+                        need(NeedKind.STOCK), Facts.base().cobblestone(8).build())
+                .orElseThrow();
+        assertEquals(List.of("fell_tree"), tools(carried), "carried cobblestone needs no dirt");
+
+        var partial = ReflexPlans.fallback(
+                        need(NeedKind.STOCK), Facts.base().dirt(3).build())
+                .orElseThrow();
+        assertEquals(List.of("obtain_item", "fell_tree"), tools(partial));
+        assertEquals(5, partial.get(0).args().get("count").getAsInt());
+    }
+
+    @Test
+    void buildFallbackObtainsMissingMaterialBeforeBuilding() {
+        var byHand =
+                ReflexPlans.fallback(need(NeedKind.BUILD), Facts.base().build()).orElseThrow();
+        assertEquals(List.of("obtain_item", "build_structure"), tools(byHand));
+        assertEquals("minecraft:oak_planks", byHand.get(0).args().get("item").getAsString());
+        assertEquals(80, byHand.get(0).args().get("count").getAsInt());
+
+        var withPickaxe = ReflexPlans.fallback(
+                        need(NeedKind.BUILD),
+                        Facts.base()
+                                .pickaxe(dev.friendai.foundation.item.Tier.WOOD)
+                                .cobblestone(10)
+                                .build())
+                .orElseThrow();
+        assertEquals(
+                "minecraft:cobblestone", withPickaxe.get(0).args().get("item").getAsString());
+        assertEquals(70, withPickaxe.get(0).args().get("count").getAsInt());
+
+        var ready = ReflexPlans.fallback(
+                        need(NeedKind.BUILD), Facts.base().cobblestone(80).build())
+                .orElseThrow();
+        assertEquals(List.of("build_structure"), tools(ready));
+    }
+
+    @Test
+    void storageFallbackObtainsChestAndPlacesItNearbyWithoutHome() {
+        var steps = ReflexPlans.fallback(need(NeedKind.STORAGE), Facts.base().build())
+                .orElseThrow();
+        assertEquals(List.of("obtain_item", "place_block"), tools(steps));
+        assertEquals("minecraft:chest", steps.get(0).args().get("item").getAsString());
+        assertEquals("minecraft:chest", steps.get(1).args().get("block").getAsString());
+        assertEquals(
+                List.of("go_to_place", "obtain_item", "place_block"),
+                tools(ReflexPlans.fallback(
+                                need(NeedKind.STORAGE),
+                                Facts.base().home("home", 9).build())
+                        .orElseThrow()));
     }
 
     @Test
     void fallbackTemplates() {
         assertEquals(
-                List.of("fell_tree"),
+                List.of("obtain_item", "fell_tree"),
                 tools(ReflexPlans.fallback(need(NeedKind.STOCK), Facts.base().build())
                         .orElseThrow()));
         var farm = ReflexPlans.fallback(

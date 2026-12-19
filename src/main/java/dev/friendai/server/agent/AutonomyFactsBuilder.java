@@ -95,6 +95,7 @@ final class AutonomyFactsBuilder {
         int obsidian = 0;
         int oakPlanks = 0;
         int cobblestone = 0;
+        int dirt = 0;
         double wear = 1.0;
         List<ItemStack> stacks = new ArrayList<>();
         stacks.add(companion.getMainHandItem());
@@ -128,6 +129,7 @@ final class AutonomyFactsBuilder {
             }
             if (stack.is(Items.OAK_PLANKS)) oakPlanks += stack.getCount();
             if (stack.is(Items.COBBLESTONE)) cobblestone += stack.getCount();
+            if (stack.is(Items.DIRT)) dirt += stack.getCount();
             wear = Math.min(wear, wear(stack));
         }
         table |= !Stations.nearbyAll(companion, Station.CRAFTING_TABLE, 1).isEmpty();
@@ -207,7 +209,8 @@ final class AutonomyFactsBuilder {
                 unlit && level.canSeeSky(feet),
                 unlitInterior,
                 oakPlanks,
-                cobblestone);
+                cobblestone,
+                dirt);
         Optional<Place> unloadAt = storages.stream()
                 .filter(PlaceQuery.Result::sameDimension)
                 .findFirst()

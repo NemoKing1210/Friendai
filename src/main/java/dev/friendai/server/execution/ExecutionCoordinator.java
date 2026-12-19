@@ -436,6 +436,14 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     /**
+     * A companion's own stop call during free time cancels its task but is not the owner's stop order: later automatic
+     * work is not held by it. Only a stop the owner asked for keeps the hold.
+     */
+    public void releaseSelfStop() {
+        stoppedByOrder = false;
+    }
+
+    /**
      * An owner's named stop is a stop order only when it reached the named work; a name that matches nothing leaves
      * the goal's own nudges running.
      */

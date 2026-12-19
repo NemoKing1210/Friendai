@@ -2296,7 +2296,7 @@ public final class CompanionBrain {
                                     ? requestTools(call)
                                     : REQUEST_PLAN.equals(call.name())
                                             ? requestPlan(call)
-                                            : tools.execute(call, turnCaller);
+                                            : tools.execute(call, turnCaller, turnKind == TurnKind.PLAYER);
                         }
                     } catch (RuntimeException e) {
                         LOGGER.warn("Tool {} threw", call.name(), e);

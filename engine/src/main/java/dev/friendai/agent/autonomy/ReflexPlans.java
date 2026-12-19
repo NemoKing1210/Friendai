@@ -1,6 +1,7 @@
 package dev.friendai.agent.autonomy;
 
 import com.google.gson.JsonObject;
+import dev.friendai.foundation.item.Tier;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -10,6 +11,8 @@ import java.util.Optional;
 public final class ReflexPlans {
     // A 5x5 floor and roof, plus two layers of perimeter walls with a two-block doorway.
     static final int SHELTER_BLOCKS = 80;
+    /** Scaffold dirt to gather before a felling, enough for an ordinary tall trunk in a pinch. */
+    static final int FELL_SCAFFOLD_BLOCKS = 8;
 
     private ReflexPlans() {}
 
@@ -48,13 +51,8 @@ public final class ReflexPlans {
             case PROCESS -> Optional.of(List.of(step("smelt_items")));
             case FOOD -> Optional.of(List.of(step("get_food")));
             case LIGHT -> Optional.of(List.of(step("obtain_item", "item", "minecraft:torch", "count", 16)));
-            case BUILD -> shelterMaterial(f).map(material -> List.of(buildShelterStep(material)));
-            case STORAGE ->
-                f.homeHere()
-                        .map(home -> List.of(
-                                step("go_to_place", "name", home.name()),
-                                step("obtain_item", "item", "minecraft:chest", "count", 1),
-                                step("place_block", "block", "minecraft:chest")));
+            case BUILD -> buildSteps(f);
+            case STORAGE -> storageSteps(f);
             case FARM ->
                 f.farms().stream()
                         .filter(FarmRef::sameDimension)
@@ -121,11 +119,44 @@ public final class ReflexPlans {
         return new ReflexStep("build_structure", args);
     }
 
+    /**
+     * A shelter when the bag can already pay for it; otherwise gather the missing material first, choosing cobblestone
+     * with a pickaxe and oak planks by hand. The build follows the material step so a spent budget still makes progress.
+     */
+    private static Optional<List<ReflexStep>> buildSteps(AutonomyFacts f) {
+        Optional<String> material = shelterMaterial(f);
+        if (material.isPresent()) {
+            return Optional.of(List.of(buildShelterStep(material.get())));
+        }
+        boolean cobble = f.pickaxe().ordinal() >= Tier.WOOD.ordinal();
+        String chosen = cobble ? "minecraft:cobblestone" : "minecraft:oak_planks";
+        int carried = cobble ? f.self().cobblestone() : f.self().oakPlanks();
+        JsonObject args = new JsonObject();
+        args.addProperty("item", chosen);
+        args.addProperty("count", Math.max(1, SHELTER_BLOCKS - carried));
+        return Optional.of(List.of(new ReflexStep("obtain_item", args), buildShelterStep(chosen)));
+    }
+
+    /** A chest brought to the home place, or placed beside the companion when no home is known yet. */
+    private static Optional<List<ReflexStep>> storageSteps(AutonomyFacts f) {
+        ReflexStep obtain = step("obtain_item", "item", "minecraft:chest", "count", 1);
+        ReflexStep place = step("place_block", "block", "minecraft:chest");
+        return Optional.of(f.homeHere()
+                .map(home -> List.of(step("go_to_place", "name", home.name()), obtain, place))
+                .orElseGet(() -> List.of(obtain, place)));
+    }
+
     /** Gets the item the stage is short of, one step per kind, so a spent budget still moves the ladder. */
     private static Optional<List<ReflexStep>> stockSteps(AutonomyFacts f) {
         List<ReflexStep> steps = new ArrayList<>();
         ProgressionLadder.missingStock(f).forEach((kind, missing) -> {
             if (kind == StockKind.LOGS) {
+                // A tall trunk needs dirt or cobblestone to climb; gathering it first keeps the felling from
+                // refusing itself on an empty bag.
+                int missingScaffold = FELL_SCAFFOLD_BLOCKS - f.self().scaffoldBlocks();
+                if (missingScaffold > 0) {
+                    steps.add(step("obtain_item", "item", "minecraft:dirt", "count", missingScaffold));
+                }
                 steps.add(step("fell_tree"));
                 return;
             }

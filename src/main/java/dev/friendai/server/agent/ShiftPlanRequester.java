@@ -33,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -153,7 +152,7 @@ final class ShiftPlanRequester {
     private final java.util.function.BiFunction<UUID, CompanionId, Integer> planEpoch;
     private final PendingRequests pending;
     private final Liveness liveness;
-    private final Function<UUID, ShiftBudget> budgets;
+    private final java.util.function.BiFunction<UUID, CompanionId, ShiftBudget> budgets;
     private final Map<String, TaskToolDefinition> taskTools;
     private final Map<String, TaskToolDefinition> planTools;
     private final Refusal refusal;
@@ -174,7 +173,7 @@ final class ShiftPlanRequester {
             java.util.function.BiFunction<UUID, CompanionId, Integer> planEpoch,
             PendingRequests pending,
             Liveness liveness,
-            Function<UUID, ShiftBudget> budgets,
+            java.util.function.BiFunction<UUID, CompanionId, ShiftBudget> budgets,
             Map<String, TaskToolDefinition> taskTools,
             Map<String, TaskToolDefinition> planTools,
             Refusal refusal,
@@ -314,7 +313,7 @@ final class ShiftPlanRequester {
                                     ShiftStopWhen.WORK_CONFLICTS,
                                     now,
                                     true);
-                            budgets.apply(owner).failed();
+                            budgets.apply(owner, body).failed();
                             if (cooldown != null) {
                                 cooldown.apply(owner, companion, need, now);
                             }
@@ -356,8 +355,9 @@ final class ShiftPlanRequester {
                         // The director may keep its hour moving with a deterministic template. The owner's own wish
                         // is answered only by a plan for that wish; when none exists the failure is reported and the
                         // shift ends without guessing at a different plan.
-                        Optional<List<ReflexStep>> template =
-                                ownerWish ? fallbacks.forWish(state.shiftFor(body), f) : fallbacks.forNeed(state.shiftFor(body), f);
+                        Optional<List<ReflexStep>> template = ownerWish
+                                ? fallbacks.forWish(state.shiftFor(body), f)
+                                : fallbacks.forNeed(state.shiftFor(body), f);
                         if (template.isPresent()
                                 && refusal.check(companion, false, template.get())
                                         .isEmpty()) {
@@ -371,7 +371,7 @@ final class ShiftPlanRequester {
                                     () -> recordShiftStart(owner, companion));
                             if (fallback.isPresent()) {
                                 facts.invalidate(owner);
-                                budgets.apply(owner).failed();
+                                budgets.apply(owner, body).failed();
                                 brains.plannerDebug(owner, "planner disposition=queued fallback");
                                 logPlanner(
                                         owner, companion, subject, "fallback", "template", durationMs, fallback.get());
@@ -394,7 +394,7 @@ final class ShiftPlanRequester {
                         if (ownerWish) {
                             reporter.tell(owner, companion, PlanFailure.ownerMessage(ownerError));
                         }
-                        budgets.apply(owner).failed();
+                        budgets.apply(owner, body).failed();
                         logPlanner(owner, companion, subject, "fallback", "none", durationMs, 0L);
                         return;
                     }
@@ -454,7 +454,7 @@ final class ShiftPlanRequester {
                     () -> recordShiftStart(owner, companion));
             if (fallback.isPresent()) {
                 facts.invalidate(owner);
-                budgets.apply(owner).failed();
+                budgets.apply(owner, body).failed();
                 brains.plannerDebug(owner, "planner disposition=queued fallback");
                 logPlanner(owner, companion, subject, "fallback", "template", 0L, fallback.get());
                 return;
@@ -474,7 +474,7 @@ final class ShiftPlanRequester {
         if (ownerWish) {
             reporter.tell(owner, companion, fallbacks.wishRefusal(state.shiftFor(body)));
         }
-        budgets.apply(owner).failed();
+        budgets.apply(owner, body).failed();
         logPlanner(owner, companion, subject, "fallback", reason, 0L, 0L);
     }
 

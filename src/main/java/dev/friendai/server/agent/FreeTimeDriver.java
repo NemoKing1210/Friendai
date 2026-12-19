@@ -121,11 +121,16 @@ public final class FreeTimeDriver {
     private final Map<BodyKey, Integer> planEpoch = new HashMap<>();
 
     private final AutonomyFactsBuilder facts = new AutonomyFactsBuilder();
-    private final Map<UUID, ShiftBudget> budgets = new HashMap<>();
+    /** Each body keeps its own director allowance and backoff: one sibling's spent hour never silences another. */
+    private final Map<BodyKey, ShiftBudget> budgets = new HashMap<>();
     /** A hunger cooldown observed without food, per body; another sibling's food never clears it. */
     private final Map<BodyKey, Long> hungerBlockedWithoutFood = new HashMap<>();
 
-    private final Map<UUID, Long> lastOwnerActivity = new HashMap<>();
+    /** An owner-wide event (return, free-time command): the quiet spell reaches every body. */
+    private final Map<UUID, Long> ownerWideActivity = new HashMap<>();
+
+    /** A line addressed to one body: its quiet spell is its own, and a sibling is not delayed by it. */
+    private final Map<BodyKey, Long> bodyActivity = new HashMap<>();
     /** Whether each body ran a movement order on the previous tick, to notice when one ends. */
     private final Map<BodyKey, Boolean> wasMovementOrder = new HashMap<>();
 
@@ -313,8 +318,8 @@ public final class FreeTimeDriver {
         return freeTimeService;
     }
 
-    public ShiftBudget budget(UUID owner) {
-        return budgets.computeIfAbsent(owner, id -> new ShiftBudget());
+    public ShiftBudget budget(UUID owner, CompanionId companion) {
+        return budgets.computeIfAbsent(new BodyKey(owner, companion), key -> new ShiftBudget());
     }
 
     /** The owner spoke or gave an order: new shifts wait for a quiet spell, and a spent backoff may try again. */
@@ -323,25 +328,38 @@ public final class FreeTimeDriver {
     }
 
     /**
-     * The owner spoke to one companion: the quiet spell and spent backoff stay owner-wide, but only that companion's
-     * pending activity choice is withdrawn. A line to a sibling leaves the addressed companion's choice intact.
+     * The owner spoke to one companion: only that companion's quiet spell, spent backoff and pending activity choice
+     * are touched. A line to a sibling leaves the addressed companion's choice intact and does not delay the other
+     * bodies. An owner-wide event still reaches every body.
      *
      * @param addressed the companion the line reached, or null for an owner-wide event
      */
     public void ownerActivity(UUID owner, CompanionId addressed, long nowMillis) {
-        lastOwnerActivity.put(owner, nowMillis);
-        budget(owner).ownerSpoke();
         FreeTime state = service().state(owner);
         if (addressed == null) {
+            ownerWideActivity.put(owner, nowMillis);
+            budgets.forEach((key, budget) -> {
+                if (key.owner().equals(owner)) {
+                    budget.ownerSpoke();
+                }
+            });
             awaitingSince.keySet().removeIf(key -> key.owner().equals(owner));
             if (state.awaitingChoice()) {
                 service().clearChoice(owner);
             }
             return;
         }
+        bodyActivity.put(new BodyKey(owner, addressed), nowMillis);
+        budget(owner, addressed).ownerSpoke();
         if (state.awaitingChoiceFor(addressed)) {
             clearPendingChoice(owner, addressed); // the owner takes over the conversation; their orders are not limited
         }
+    }
+
+    /** The quiet spell an owner's activity leaves for one body, from an owner-wide event and a line to that body. */
+    private long lastOwnerActivity(UUID owner, BodyKey body, long nowMillis) {
+        long ownerWide = ownerWideActivity.computeIfAbsent(owner, id -> nowMillis);
+        return Math.max(ownerWide, bodyActivity.getOrDefault(body, Long.MIN_VALUE));
     }
 
     private void clearPendingChoice(UUID owner, CompanionId companion) {
@@ -368,13 +386,16 @@ public final class FreeTimeDriver {
         boolean online = wasOnline.getOrDefault(owner, true);
         int perHour = online ? cfg.autonomy.maxShiftsPerHour : cfg.autonomy.offlineShiftsPerHour;
         long now = now();
+        // The status line shows the busiest body's hour; each body still has its own full allowance.
+        int used = 0;
+        int failStreak = 0;
+        for (var entry : budgets.entrySet()) {
+            if (!entry.getKey().owner().equals(owner)) continue;
+            used = Math.max(used, entry.getValue().used(now));
+            failStreak = Math.max(failStreak, entry.getValue().failStreak());
+        }
         return FreeTimeStatus.of(
-                state,
-                lastDecision.getOrDefault(owner, "waiting"),
-                budget(owner).used(now),
-                perHour,
-                budget(owner).failStreak(),
-                brains.plannerModel());
+                state, lastDecision.getOrDefault(owner, "waiting"), used, perHour, failStreak, brains.plannerModel());
     }
 
     /**
@@ -387,7 +408,7 @@ public final class FreeTimeDriver {
         long now = now();
         String hint = wish == null ? "" : wish.strip();
         if (origin == FreeTime.Origin.COMMAND) {
-            lastOwnerActivity.put(owner, now - config.get().autonomy.resumeAfterSec * 1000L);
+            ownerWideActivity.put(owner, now - config.get().autonomy.resumeAfterSec * 1000L);
             // The owner asking for free time is new work: it ends the stop their last order began.
             companion.executionCoordinator().releaseStopForOwnerWork();
         }
@@ -657,14 +678,15 @@ public final class FreeTimeDriver {
         outcome.cooldownUntil()
                 .ifPresent(until ->
                         coolDownNeed(owner, companion.companionId().orElse(null), shift.need(), settledFacts, until));
+        CompanionId body = companion.companionId().orElse(null);
         if (success) {
             // Any finished shift, template included, shows the companion is working: retry the director later.
-            budget(owner).succeeded();
+            budget(owner, body).succeeded();
         } else if (summary != null && summary.contains(ShiftOutcome.TIME_UP)) {
             // The plan ran; hitting its limit is not an unanswered director either.
-            budget(owner).succeeded();
+            budget(owner, body).succeeded();
         } else if (!shift.reflex() && outcome.cooldownUntil().isPresent()) {
-            budget(owner).failed();
+            budget(owner, body).failed();
         }
         return true;
     }
@@ -793,12 +815,14 @@ public final class FreeTimeDriver {
         if (Boolean.TRUE.equals(wasMovementOrder.put(movementKey, movementOrder)) && !movementOrder) {
             // The order the owner gave already served the quiet spell: work resumes at once, not a minute later.
             // A sibling still walking keeps the owner-wide spell active; an idle sibling's pass is not an edge.
+            long past = nowMillis - s.resumeAfterSec() * 1000L;
+            bodyActivity.put(movementKey, past);
             boolean siblingMoving = CompanionManager.get(server).loadedForOwner(owner).stream()
                     .anyMatch(other ->
                             other != companion && other.executionCoordinator().movementOrderActive());
-            if (!siblingMoving) lastOwnerActivity.put(owner, nowMillis - s.resumeAfterSec() * 1000L);
+            if (!siblingMoving) ownerWideActivity.put(owner, past);
         }
-        long lastOwner = lastOwnerActivity.computeIfAbsent(owner, id -> nowMillis);
+        long lastOwner = lastOwnerActivity(owner, movementKey, nowMillis);
         boolean combat = runner.paused()
                 || runner.suspended() && online
                 || companion.isSleeping()
@@ -807,7 +831,7 @@ public final class FreeTimeDriver {
         if (Boolean.FALSE.equals(before) && online) {
             onOwnerReturned(owner);
             state = service.state(owner).forCompanion(bodyId); // the owner's return ends the shift it found running
-            lastOwner = lastOwnerActivity.getOrDefault(owner, nowMillis);
+            lastOwner = lastOwnerActivity(owner, movementKey, nowMillis);
         }
         if (!state.on()) {
             // An idle start means the owner left the companion without work: they must have been here this run.
@@ -881,7 +905,7 @@ public final class FreeTimeDriver {
         if (choice == IdleWatchdog.Choice.UNANSWERED) {
             clearPendingChoice(owner, bodyId);
             state = service.state(owner).forCompanion(bodyId);
-            budget(owner).failed();
+            budget(owner, bodyId).failed();
         }
         boolean planExists = shiftPlan != 0;
         ShiftInputs in = new ShiftInputs(
@@ -896,7 +920,7 @@ public final class FreeTimeDriver {
                 brainThinking,
                 lastOwner,
                 movementOrder);
-        ShiftPolicy.Decision decision = ShiftPolicy.decide(in, budget(owner));
+        ShiftPolicy.Decision decision = ShiftPolicy.decide(in, budget(owner, bodyId));
         lastDecision.put(
                 owner,
                 choice == IdleWatchdog.Choice.STALE_IN_FLIGHT
@@ -923,7 +947,7 @@ public final class FreeTimeDriver {
                             nowMillis,
                             true);
                     coolDownNeed(owner, bodyId, shift.need(), f, ShiftOutcome.retryAt(nowMillis, s));
-                    budget(owner).succeeded(); // the plan ran; a timeout is not an unanswered director
+                    budget(owner, bodyId).succeeded(); // the plan ran; a timeout is not an unanswered director
                 }
             }
             case ShiftPolicy.Reflex reflex -> {
@@ -1123,7 +1147,7 @@ public final class FreeTimeDriver {
                 .toList();
         service().awaitChoice(owner, companionId);
         awaitingSince.put(new BodyKey(owner, companionId), nowMillis);
-        budget(owner).record(nowMillis);
+        budget(owner, companionId).record(nowMillis);
         brains.post(
                 owner,
                 companion.companionId().orElseThrow(),
@@ -1370,7 +1394,7 @@ public final class FreeTimeDriver {
      */
     private void onOwnerReturned(UUID owner) {
         long now = now();
-        lastOwnerActivity.put(owner, now);
+        ownerWideActivity.put(owner, now);
         seenOnline.add(owner);
         List<CompanionEntity> bodies = CompanionManager.get(server).loadedForOwner(owner);
         for (CompanionEntity body : bodies) {

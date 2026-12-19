@@ -1741,16 +1741,17 @@ public class FreeTimeTests {
         var driver = driver(h);
         long start = System.currentTimeMillis() + 60_000;
         FreeTimeTickTestAccess.tick(driver, c, start);
+        var budget = driver.budget(owner, c.companionId().orElseThrow());
         h.assertTrue(driver.state(owner).awaitingChoice(), "the first decision asks the director");
-        h.assertValueEqual(driver.budget(owner).used(start), 1, "one director request");
+        h.assertValueEqual(budget.used(start), 1, "one director request");
         h.assertTrue(
                 FreeTimeTickTestAccess.choose(driver, c, start + 1_000).error(),
                 "an answer received at the choice deadline cannot start a shift");
         FreeTimeTickTestAccess.tick(driver, c, start + 4_000);
         FreeTimeTickTestAccess.tick(driver, c, start + 6_000);
 
-        h.assertValueEqual(driver.budget(owner).used(start + 6_000), 1, "watchdog cannot bypass budget");
-        h.assertValueEqual(driver.budget(owner).failStreak(), 1, "charge the unanswered choice once");
+        h.assertValueEqual(budget.used(start + 6_000), 1, "watchdog cannot bypass budget");
+        h.assertValueEqual(budget.failStreak(), 1, "charge the unanswered choice once");
         h.assertTrue(!driver.state(owner).awaitingChoice(), "the obsolete choice was cleared");
         driver.stop(owner, "test over");
         h.succeed();
@@ -1803,16 +1804,16 @@ public class FreeTimeTests {
         CompanionEntity c = onlineCompanion(h);
         UUID owner = c.ownerUuid();
         driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        var budget = driver(h).budget(owner, c.companionId().orElseThrow());
         for (int i = 0; i < dev.friendai.agent.tick.NudgeBackoff.MAX_STREAK; i++) {
-            driver(h).budget(owner).failed();
+            budget.failed();
         }
-        h.assertTrue(
-                !driver(h).budget(owner).backoffAllows(System.currentTimeMillis(), 60), "the director is backed off");
+        h.assertTrue(!budget.backoffAllows(System.currentTimeMillis(), 60), "the director is backed off");
         shiftPlan(h, c, "[{\"tool\":\"jump\",\"args\":\"{}\"}]");
         h.succeedWhen(() -> {
             var state = driver(h).state(owner);
             h.assertTrue(state.shift() == null, "the plan ends: " + state);
-            h.assertValueEqual(driver(h).budget(owner).failStreak(), 0, "a good shift clears the backoff");
+            h.assertValueEqual(budget.failStreak(), 0, "a good shift clears the backoff");
             driver(h).stop(owner, "test over");
         });
     }
@@ -2863,6 +2864,179 @@ public class FreeTimeTests {
                     messages.stream().anyMatch(line -> containsTranslation(line, "friendai.freetime.no_plan.wish")),
                     "the wish ends with the refusal line: " + messages);
             driver(h).stop(owner.player().getUUID(), "test over");
+        });
+    }
+
+    /** Two online companions of one owner, with the model disabled so only the free-time stack runs. */
+    private record OnlineCrew(UUID owner, CompanionEntity first, CompanionEntity second) {}
+
+    private static OnlineCrew onlineCrew(GameTestHelper h, String name) {
+        GameTestSupport.platform(h, 16);
+        var player = GameTestSupport.onlinePlayer(h, name, 3, 2, 3, true).player();
+        UUID owner = player.getUUID();
+        var runtime = GameTestSupport.runtime(h);
+        runtime.sessions()
+                .setGatewayOverride(
+                        owner,
+                        (system, messages, tools) ->
+                                CompletableFuture.failedFuture(new IllegalStateException("no model in tests")));
+        var manager = runtime.companions();
+        CompanionEntity first = manager.summon(player);
+        CompanionEntity second = manager.create(player, null).body().orElseThrow();
+        return new OnlineCrew(owner, first, second);
+    }
+
+    /**
+     * A companion's own event-turn stop cancels its current task but is not the owner's order: free time stays on for
+     * the whole crew and the task action is not held as an owner's stop.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void companionsOwnStopDuringFreeTimeDoesNotEndIt(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long plan = shiftPlan(h, c, "[{\"tool\":\"stay\"}]");
+        c.executionCoordinator().tick();
+        h.assertTrue(c.executionCoordinator().autonomousActive(), "the free-time shift runs");
+        ToolScript script = new ToolScript("stop", "{}");
+        brains.setGatewayOverride(owner, script);
+        brains.post(owner, new BrainEvent.WorldNotice("ready"));
+        h.succeedWhen(() -> {
+            if (script.requests.size() < 2) return;
+            var state = driver(h).state(owner);
+            h.assertTrue(state.on(), "a companion's own stop leaves free time on: " + state);
+            h.assertTrue(state.shift() == null, "the stop still cancels its current shift: " + state);
+            h.assertFalse(c.executionCoordinator().stoppedByOrder(), "the self-stop is not an owner stop order");
+            h.assertTrue(
+                    c.executionCoordinator().queue().plan(plan).isEmpty()
+                            || c.executionCoordinator().queue().planStatus(plan)
+                                    != dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                    "the shift plan is released");
+            driver(h).stop(owner, "test over");
+        });
+    }
+
+    /** Each body keeps its own director allowance and backoff; a line to one sibling clears only its own backoff. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void eachCompanionKeepsItsOwnDirectorBudgetAndBackoff(GameTestHelper h) {
+        OnlineCrew crew = onlineCrew(h, "free-time-budget");
+        var driver = driver(h);
+        long now = System.currentTimeMillis();
+        var firstBudget = driver.budget(crew.owner(), crew.first().companionId().orElseThrow());
+        var secondBudget =
+                driver.budget(crew.owner(), crew.second().companionId().orElseThrow());
+        h.assertTrue(firstBudget != secondBudget, "each body owns its director budget");
+        for (int i = 0; i < 6; i++) firstBudget.record(now);
+        firstBudget.failed();
+        h.assertValueEqual(firstBudget.used(now), 6, "the first body spent its hour");
+        h.assertValueEqual(secondBudget.used(now), 0, "a sibling still has its own hour");
+        h.assertTrue(secondBudget.allows(now, 6), "a sibling's director turn is still allowed");
+        secondBudget.failed();
+        driver.ownerActivity(crew.owner(), crew.second().companionId().orElseThrow(), now);
+        h.assertValueEqual(firstBudget.failStreak(), 1, "a line to one body leaves the sibling's backoff");
+        h.assertValueEqual(secondBudget.failStreak(), 0, "the addressed body's backoff clears");
+
+        driver.start(crew.first(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long tickAt = now + 120_000L;
+        FreeTimeTickTestAccess.tick(driver, crew.second(), tickAt);
+        h.assertTrue(
+                driver.state(crew.owner())
+                        .awaitingChoiceFor(crew.second().companionId().orElseThrow()),
+                "the director still asks the sibling whose own hour is free");
+        FreeTimeTickTestAccess.tick(driver, crew.first(), tickAt);
+        h.assertFalse(
+                driver.state(crew.owner())
+                        .awaitingChoiceFor(crew.first().companionId().orElseThrow()),
+                "the body whose own hour is spent does not ask the director again");
+        driver.stop(crew.owner(), "test over");
+        h.succeed();
+    }
+
+    /** A line to one companion quietens that body only; its sibling is not delayed by the owner's quiet spell. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void ownerLineQuietsOnlyTheAddressedCompanion(GameTestHelper h) {
+        OnlineCrew crew = onlineCrew(h, "free-time-quiet");
+        var driver = driver(h);
+        driver.start(crew.first(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long now = System.currentTimeMillis() + 60_000L;
+        driver.ownerActivity(crew.owner(), crew.first().companionId().orElseThrow(), now);
+        FreeTimeTickTestAccess.tick(driver, crew.second(), now);
+        h.assertTrue(
+                driver.state(crew.owner())
+                        .awaitingChoiceFor(crew.second().companionId().orElseThrow()),
+                "the sibling is not held by the quiet spell of a line to the other body");
+        FreeTimeTickTestAccess.tick(driver, crew.first(), now);
+        h.assertFalse(
+                driver.state(crew.owner())
+                        .awaitingChoiceFor(crew.first().companionId().orElseThrow()),
+                "the addressed body waits out the owner's quiet spell");
+        driver.stop(crew.owner(), "test over");
+        h.succeed();
+    }
+
+    /** An active owner goal whose link has no live plan does not hold any companion out of free time. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aStaleOwnerGoalDoesNotBlockFreeTime(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h);
+        var board = runtime.goals().board(owner);
+        h.assertTrue(
+                board.set("build a wall", List.of(), false, h.getLevel().getGameTime())
+                        .ok(),
+                "the owner goal is recorded active");
+        runtime.goals().save(owner);
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    driver(h).state(owner).awaitingChoiceFor(c.companionId().orElseThrow()),
+                    "an active goal with no live plan leaves free time to choose: "
+                            + driver(h).status(owner));
+            driver(h).stop(owner, "test over");
+        });
+    }
+
+    /** The active owner goal plan holds only the companion carrying it; a sibling still runs free time. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anOwnerGoalPlanHoldsOnlyTheCompanionRunningIt(GameTestHelper h) {
+        OnlineCrew crew = onlineCrew(h, "free-time-goal");
+        var runtime = GameTestSupport.runtime(h);
+        var builtins = dev.friendai.server.agent.tools.FriendaiTools.build(
+                () -> 16, dev.friendai.features.memory.minecraft.tool.MemoryAccess.DISABLED);
+        var caller =
+                new dev.friendai.execution.tool.Caller(crew.owner(), "", dev.friendai.execution.tool.AccessLevel.OWNER);
+        var result = GameTestToolRegistry.addPlan(
+                crew.first(),
+                caller,
+                com.google.gson.JsonParser.parseString(
+                                "{\"goal\":\"owner goal\",\"on_failure\":\"stop_plan\",\"steps\":[{\"tool\":\"stay\"}]}")
+                        .getAsJsonObject(),
+                builtins.taskTools(),
+                false,
+                Set.of());
+        h.assertTrue(!result.error(), result.content());
+        long plan = queuePlanId(result.content())
+                .orElseGet(() -> crew.first().executionCoordinator().queue().plans().stream()
+                        .mapToLong(dev.friendai.execution.queue.PlanRecord::id)
+                        .max()
+                        .orElseThrow());
+        var board = runtime.goals().board(crew.owner());
+        var goal = board.set("owner goal", List.of(), false, h.getLevel().getGameTime())
+                .value();
+        board.linkPlan(goal.id(), plan, List.of(), crew.first().companionId().orElseThrow());
+        runtime.goals().save(crew.owner());
+        driver(h).start(crew.first(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    driver(h)
+                            .state(crew.owner())
+                            .awaitingChoiceFor(crew.second().companionId().orElseThrow()),
+                    "the sibling is not held by the first body's owner goal plan");
+            driver(h).stop(crew.owner(), "test over");
+            crew.first().executionCoordinator().cancelPlan(plan, "test over");
         });
     }
 }

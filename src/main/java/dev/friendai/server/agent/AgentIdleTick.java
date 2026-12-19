@@ -1,11 +1,15 @@
 package dev.friendai.server.agent;
 
 import dev.friendai.FriendaiMod;
+import dev.friendai.agent.goal.Goal;
 import dev.friendai.agent.goal.GoalService;
+import dev.friendai.agent.goal.GoalStatus;
 import dev.friendai.agent.turn.AgentSettings;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.execution.queue.PlanStatus;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.infrastructure.config.ServerConfig;
 import java.util.List;
 import java.util.Optional;
@@ -76,16 +80,14 @@ final class AgentIdleTick {
                 continue;
             }
             var primary = goals.board(owner).primary();
+            // Only the body actually carrying the active goal's live plan is held by owner work; a stale link or a
+            // sibling's goal never silences another companion's free time.
+            boolean ownerGoalActive = primary.isPresent() && ownerGoalRunsOn(primary.get(), companion);
             // Free time needs the task listener a brain installs, even before the owner has said anything.
             CompanionSession brain =
                     freeTime.state(owner).on() ? entryFor.apply(companion).orElse(null) : lookup.apply(companion);
             try {
-                freeTime.tick(
-                        owner,
-                        companion,
-                        brain != null && brain.hasPendingWork(),
-                        primary.isPresent() && primary.get().status() == dev.friendai.agent.goal.GoalStatus.ACTIVE,
-                        wall);
+                freeTime.tick(owner, companion, brain != null && brain.hasPendingWork(), ownerGoalActive, wall);
             } catch (RuntimeException e) {
                 FriendaiMod.LOGGER.warn("Free time failed for {}", owner, e);
             }
@@ -167,6 +169,43 @@ final class AgentIdleTick {
                                         .toList()));
             }
         }
+    }
+
+    /**
+     * Whether this companion's queue holds the active primary goal's live plan. A goal whose link names another body,
+     * whose plan already ended, or whose link was never backed by a plan does not block free time.
+     */
+    private static boolean ownerGoalRunsOn(Goal goal, CompanionEntity companion) {
+        if (goal == null || goal.status() != GoalStatus.ACTIVE || goal.planId() <= 0) {
+            return false;
+        }
+        CompanionId body = companion.companionId().orElse(null);
+        if (goal.planOwner() != null && !goal.planOwner().equals(body)) {
+            return false;
+        }
+        var queue = companion.executionCoordinator().queue();
+        if (queue.plan(goal.planId()).isEmpty()) {
+            return false;
+        }
+        PlanStatus status = queue.planStatus(goal.planId());
+        if (status != PlanStatus.ACTIVE && status != PlanStatus.NEEDS_DECISION) {
+            return false;
+        }
+        if (goal.planOwner() != null) {
+            return true;
+        }
+        // A legacy link names no body: only the unique loaded holder of that plan number owns the goal's work.
+        UUID owner = companion.ownerUuid();
+        if (owner == null || companion.level() == null || companion.level().getServer() == null) {
+            return true;
+        }
+        return CompanionManager.get(companion.level().getServer()).loadedForOwner(owner).stream()
+                        .filter(other -> other.executionCoordinator()
+                                .queue()
+                                .plan(goal.planId())
+                                .isPresent())
+                        .count()
+                == 1;
     }
 
     /** Nothing runs and no plan moves by itself; a plan waiting for a decision counts as blocked. */

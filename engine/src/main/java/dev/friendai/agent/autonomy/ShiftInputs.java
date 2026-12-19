@@ -6,7 +6,7 @@ import dev.friendai.agent.turn.AgentSettings.Autonomy;
  * Everything one shift decision looks at, read by the server adapter.
  *
  * @param ceiling the server's {@code agent.autonomy}; {@code PASSIVE} turns free time off
- * @param ownerGoalActive the owner has an active primary goal, which comes first
+ * @param ownerGoalActive this companion is carrying the owner's active primary goal plan, which comes first
  * @param shiftPlanExists the current shift's queue plan is still in the queue
  * @param planningInFlight a planner request for the current shift has not answered yet
  * @param ownerWorkQueued the queue holds a job or plan that is not free time's

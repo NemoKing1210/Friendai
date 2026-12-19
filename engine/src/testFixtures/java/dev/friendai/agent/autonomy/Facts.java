@@ -47,6 +47,7 @@ final class Facts {
     private boolean unlitInterior;
     private int oakPlanks;
     private int cobblestone;
+    private int dirt;
     private final List<TradeRef> trades = new ArrayList<>();
     private boolean portalKnown;
     private long now = NOW;
@@ -274,6 +275,11 @@ final class Facts {
         return stock(StockKind.COBBLE, count);
     }
 
+    Facts dirt(int count) {
+        dirt = count;
+        return this;
+    }
+
     Facts underCover(boolean unlit) {
         unlitAndExposed = false;
         unlitInterior = unlit;
@@ -318,7 +324,8 @@ final class Facts {
                         unlitAndExposed,
                         unlitInterior,
                         oakPlanks,
-                        cobblestone),
+                        cobblestone,
+                        dirt),
                 trades,
                 portalKnown,
                 now);

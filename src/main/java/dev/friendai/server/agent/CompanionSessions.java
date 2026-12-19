@@ -1383,7 +1383,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         }
     }
 
-    /** An owner's stop or follow order also ends free time: both mean "leave your own work". */
+    /**
+     * An owner's stop or follow order also ends free time: both mean "leave your own work". A companion's own event
+     * turn may call the same tool to drop its current task, which must not end free time for the whole owner or hold
+     * later automatic work as an owner's stop.
+     */
     private dev.friendai.execution.tool.ToolExecutor endsFreeTime(
             UUID owner, CompanionEntity companion, dev.friendai.execution.tool.ToolExecutor inner) {
         return new dev.friendai.execution.tool.ToolExecutor() {
@@ -1394,6 +1398,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
             @Override
             public ToolResult execute(ToolCall call, Caller caller) {
+                return execute(call, caller, false);
+            }
+
+            @Override
+            public ToolResult execute(ToolCall call, Caller caller, boolean ownerOrdered) {
                 Optional<String> refused = freeTime.refusalDuringShift(owner, companion, call.name());
                 if (refused.isEmpty()) {
                     refused = freeTime.refusalDuringChoice(owner, companion, call.name());
@@ -1401,13 +1410,19 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 if (refused.isPresent()) {
                     return ToolResult.error(refused.get());
                 }
-                if (caller != null
-                        && caller.access() == AccessLevel.OWNER
-                        && ("stop".equals(call.name()) || "follow_player".equals(call.name()))) {
+                boolean ownerCall = caller != null && caller.access() == AccessLevel.OWNER;
+                boolean ownerOrder = ownerCall && ownerOrdered;
+                boolean stop = "stop".equals(call.name());
+                if (ownerOrder && (stop || "follow_player".equals(call.name()))) {
                     // End free time first, so its plan is released, not recorded as a failed shift.
                     freeTime.stop(owner, "owner asked to " + call.name().replace('_', ' '));
                 }
-                return inner.execute(call, caller);
+                ToolResult result = inner.execute(call, caller);
+                if (stop && ownerCall && !ownerOrder && freeTime.state(owner).on()) {
+                    // The companion's own stop cancels the current task; free time carries on with the next activity.
+                    companion.executionCoordinator().releaseSelfStop();
+                }
+                return result;
             }
         };
     }
