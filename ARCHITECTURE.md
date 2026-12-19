@@ -711,6 +711,9 @@ skill session; the server service beside it owns persistence and prompt assembly
 pyramid or gable roof after the layers), `BuildOrder`, `PlacementRefusal` (the sealed pure placement taxonomy),
 `StanceOrder`, `Generators`, `RoofStairs` (roof block → stairs mapping), `BlueprintJson`, `StructureParts`/`PartKind`,
 `ClearPlan`/`ClearCell`/`ClearKind`.
+- `engine/.../features/construction/catalogue/` — `CatalogueEntry`/`BuildCatalogue` (bounded, ordered catalogue rows) and
+  `GhostPlacement`/`GhostPreview` (pure rotation/nudge/lift transforms, world bounds, bounded expiry and the owner,
+  dimension and range checks a confirm runs before it becomes a preview intent).
 - `engine/.../features/construction/board/` — `BuildSiteBoardState`: the pure pause/resume and two-click cancel-confirm
   state machine (an armed cancel expires after a bounded tick window).
 - `engine/.../features/construction/foundation/` — `FoundationSpec` (bounded rectangle of dirt or cobblestone, 2–35
@@ -1191,6 +1194,11 @@ probes from the live world and `FoundationCheckpoints` restoring its request; it
 fill material so the ordinary queue, material supply, protection and report rules stay shared); `build/` owns
 blueprint persistence, material resolution, scaffold and placement helpers. `ConstructionTools` registers placement,
 site preparation, `prepare_foundation`, blueprint and special-structure skills.
+
+  `BuildCatalogueService` serves the bounded catalogue (generator presets, saved blueprints and structure templates)
+  and keeps server-only ghost placement sessions for an owner and companion with a two-minute expiry; updates,
+  cancel and confirm recheck ownership, dimension, world bounds and range, and a confirmed selection stores the
+  matching `PreviewIntent` and starts the ordinary `BuildTask`.
 
   `BuildSiteBoardService` (with `BuildSiteBoard` and `BuildSiteChest`) deploys an in-world sign board and one bounded
   27-slot site chest beside an unfinished build record, lets only the owner pause/resume or confirm a cancel (a

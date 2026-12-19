@@ -69,6 +69,7 @@ public final class ServerTickPipeline {
 
         mark = stageTimer.begin();
         dev.friendai.server.construction.BuildSiteBoardService.tick(runtime);
+        dev.friendai.server.construction.BuildCatalogueService.tick(runtime);
         stageTimer.end("build_boards", mark);
 
         mark = stageTimer.begin();

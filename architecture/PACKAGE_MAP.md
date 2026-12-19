@@ -86,6 +86,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/construction/clear` | Clear skip reasons and outcome counts | `ClearSkip`, `ClearOutcome` |
 | `features/construction/foundation` | Bounded foundation spec, probes, plan and typed refusals | `FoundationSpec`, `FoundationPlan`, `FoundationRefusal` |
 | `features/construction/board` | Build site board pause/resume/cancel-confirm state machine | `BuildSiteBoardState` |
+| `features/construction/catalogue` | Build catalogue rows and pure ghost placement/confirm policy | `CatalogueEntry`, `BuildCatalogue`, `GhostPlacement`, `GhostPreview` |
 | `features/construction/special` | Special structure registry and planner | `StructureBook`, `StructurePlanner`, `SpecialStructure`, `StructureSnapshot` |
 | `features/conversation` | Address detection, companion picker, reply splitting, audience policy | `AddressDetector`, `CompanionPicker`, `AudiencePolicy`, `AudienceOrigin`, `ConfirmationMatcher` |
 | `features/crafting` | Recipes, stations, crafting plans and station fallback | `RecipeBook`, `CraftPlanner`, `StationPolicy`, `StationLease`, `StationFallback`, `CraftText` |
@@ -253,7 +254,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `server/agent/tools` | Tool bootstrap and server-agent tool contributors | `FriendaiTools`, `GoalTools`, `RoutineTools`, `PerceptionTools`, `RoutingTools`, `FreeTimeTools`, `ToolDependencies` |
 | `server/cartography` | Terrain sampling service | `TerrainSamplerService` |
 | `server/companion/persistence` | Companion body and carry persistence codecs | `CompanionBodyCodec`, `CompanionCarryCodec` |
-| `server/construction` | Build site board and site chest server service | `BuildSiteBoardService` |
+| `server/construction` | Build site board, site chest and build catalogue/ghost server service | `BuildSiteBoardService`, `BuildCatalogueService` |
 | `server/companion` | Companion execution order, names, pickups and persistence codecs | `CompanionExecution`, `CompanionNames`, `CompanionPickup`, `OwnerPickupReceipts`, `CompanionBodyCodec`, `CompanionCarryCodec` |
 | `server/configuration` | Immutable server settings snapshot and resolution | `ServerConfiguration`, `ServerSettings`, `ServerSettingsResolver` |
 | `server/creative` | Creative mode service | `CreativeModeService` |

@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Build catalogue rows now list the generator shapes, saved blueprints and structure templates with their size and material summary, and ghost placement requests are bounded, expire after two minutes and are validated for the owner, dimension, range and world bounds before a confirm remembers the exact preview and starts the build.
 - A running build now has an in-world site board and material chest: the owner can pause or resume at the board, cancel with a second sneak-click inside a short window, and leave needed blocks in a 27-slot site chest that rejects unrelated items; when the build finishes or is cancelled the chest stays as a normal leftover chest.
 - Ask the companion to prepare a flat dirt or cobblestone foundation (2-35 blocks per side); it clears natural cover, grades shallow dips, places the top layer over small holes or water, gathers missing material or says what is missing, and refuses steep drops, water above, foreign blocks and protected places.
 - Trading menu previews, the piglin barter warning and trading failure notices now appear in your language, and a failed trading action no longer exposes technical error text in chat.
