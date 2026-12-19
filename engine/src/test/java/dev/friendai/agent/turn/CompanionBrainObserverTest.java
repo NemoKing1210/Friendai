@@ -207,6 +207,27 @@ class CompanionBrainObserverTest {
     }
 
     @Test
+    void bracketedPseudoToolCallIsSuppressedAndNeverReachesDeliveredOrTheNextRequest() {
+        String leaked = "\n\n[call team_status]";
+        gateway.enqueue(text(leaked));
+        brain.post(said("where are you?"));
+        assertTrue(recorder.calls.contains("suppressed:tool_markup"), recorder.calls.toString());
+        assertTrue(recorder.replies.isEmpty(), "the bracketed pseudo-call is never delivered as an assistant reply");
+
+        gateway.enqueue(text("Right here."));
+        brain.post(said("and now?"));
+        var history = gateway.requests.get(1).messages();
+        assertTrue(
+                history.stream().noneMatch(message -> message.text().contains("[call ")),
+                "the next model request must not echo the leaked pseudo-call: " + history);
+        assertTrue(
+                history.stream()
+                        .anyMatch(message ->
+                                message.role() == Role.ASSISTANT && ReplyGuard.SILENT.equals(message.text())),
+                "the suppressed turn is remembered as the silence sentinel: " + history);
+    }
+
+    @Test
     void reportsAPolicySuppressedReply() {
         gateway.enqueue(text("I learned something."));
         brain.post(new BrainEvent.SkillOutcome(

@@ -66,6 +66,16 @@ public final class ReplyGuard {
     private static final Pattern DSML_MARKUP_OPEN_TO_END =
             Pattern.compile("(?is)<" + DSML_MARKER + DSML_TAG + "\\b[^>]*>.*\\z");
     private static final Pattern DSML_MARKUP_TAG = Pattern.compile("(?is)</?" + DSML_MARKER + DSML_TAG + "\\b[^>]*>");
+    /**
+     * Bracketed pseudo-calls a model writes into its message body, such as {@code [call team_status]} or
+     * {@code [tool team_status {...}]}. The name must be an identifier; a snake_case name may carry arguments,
+     * while a single-word name must close the bracket or be followed by call-like syntax so ordinary bracketed
+     * prose such as {@code [call me later]} stays. Nested brackets inside arguments are allowed one level deep.
+     */
+    private static final Pattern BRACKET_TOOL_CALL = Pattern.compile("(?iu)\\[\\s*(?:call|tool)\\s+(?:"
+            + "[A-Za-z_][A-Za-z0-9_]*_[A-Za-z0-9_]*"
+            + "|[A-Za-z_][A-Za-z0-9_]*(?=\\s*(?:[\\]\"'`(\\[{:=]|[-+]?\\d))"
+            + ")(?:[^\\[\\]\\r\\n]|\\[[^\\[\\]\\r\\n]*\\])*\\]");
     /** Chat-template control tokens such as {@code <|im_end|>} in ASCII or fullwidth pipes that leak the same way. */
     private static final Pattern CONTROL_TOKEN =
             Pattern.compile("<[|" + FULLWIDTH_PIPE + "][^|" + FULLWIDTH_PIPE + "<>]{1,40}[|" + FULLWIDTH_PIPE + "]>");
@@ -233,6 +243,7 @@ public final class ReplyGuard {
         out = DSML_MARKUP_BLOCK.matcher(out).replaceAll(" ");
         out = DSML_MARKUP_OPEN_TO_END.matcher(out).replaceAll(" ");
         out = DSML_MARKUP_TAG.matcher(out).replaceAll(" ");
+        out = BRACKET_TOOL_CALL.matcher(out).replaceAll(" ");
         return CONTROL_TOKEN.matcher(out).replaceAll(" ");
     }
 

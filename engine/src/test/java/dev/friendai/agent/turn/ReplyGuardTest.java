@@ -253,6 +253,36 @@ class ReplyGuardTest {
     }
 
     @Test
+    void bracketedPseudoToolCallsFromTheLogAreSilence() {
+        ReplyGuard.Filtered team = detailed("\n\n[call team_status]", false, null);
+        assertEquals(ReplyGuard.Silence.TOOL_MARKUP, team.silence());
+        assertTrue(team.text().isEmpty());
+        assertNull(filter("[call team_status radius=32]", false, null));
+        assertNull(filter("[call team_status {\"detailed\": true, \"ids\": [1, 2]}]", false, null));
+        assertNull(filter("[tool team_status]", false, null));
+        assertNull(filter("[call stay()]", false, null));
+        assertNull(filter("[Call team_status]", false, null));
+    }
+
+    @Test
+    void textBesideABracketedPseudoToolCallSurvives() {
+        assertEquals("I'll check on the team.", filter("I'll check on the team.\n\n[call team_status]", false, null));
+        assertEquals(
+                "I'll check on the team. Right away.",
+                filter("I'll check on the team. [call team_status] Right away.", false, null));
+        assertEquals("No idea.", filter("No idea.\n[tool team_status {\"detailed\": true}]", false, null));
+    }
+
+    @Test
+    void legitimateBracketedTextIsKept() {
+        assertEquals("[Note] I will check the team.", filter("[Note] I will check the team.", false, null));
+        assertEquals("[1] Gather wood.", filter("[1] Gather wood.", false, null));
+        assertEquals("[see below] I will check.", filter("[see below] I will check.", false, null));
+        assertEquals("[call me later] I am busy.", filter("[call me later] I am busy.", false, null));
+        assertEquals("[call] I will wait.", filter("[call] I will wait.", false, null));
+    }
+
+    @Test
     void internalMachinerySentencesAreDroppedAndPlainOnesKept() {
         assertEquals(
                 "I am gathering charcoal myself.",

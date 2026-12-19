@@ -2136,7 +2136,8 @@ set for the turn, so the model can only answer in words. A batch that also repor
 goal or a shift keeps its tools: the model is never told to repair a plan with nothing to repair it with. `ReplyGuard`
 strips the `[silent]` sentinel, ids, coordinates and repeats, and also drops a tool call the model typed into its
 message body instead of returning it as a call (`<tool_calls>`, `<invoke>`, `<parameter>`, the `antml:` spelling, the
-`<function=name>` form and chat-template tokens such as `<|im_end|>`); a reply that was only markup becomes silence
+`<function=name>` form, bracketed pseudo-calls such as `[call team_status]` or `[tool team_status]` matched only
+with an identifier inside so ordinary bracketed prose stays, and chat-template tokens such as `<|im_end|>`); a reply that was only markup becomes silence
 and
 is remembered as the sentinel. A late reply dies on the generation counter like any other. The
 owner switches it off with `chat.ambientSpeech` (off means the companion answers only) and reads the state with
