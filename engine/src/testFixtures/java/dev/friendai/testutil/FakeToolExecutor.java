@@ -29,6 +29,30 @@ public final class FakeToolExecutor implements ToolExecutor {
     public final Map<String, Deque<ToolResult>> results = new HashMap<>();
 
     public boolean failSpecs;
+    /** Announcement hold hooks observed by the brain: begins, ends and whether a hold is open right now. */
+    public int announcementBegins;
+
+    public int announcementEnds;
+    public int announcementCancels;
+    public boolean announcementOpen;
+
+    @Override
+    public void beginAnnouncement() {
+        announcementBegins++;
+        announcementOpen = true;
+    }
+
+    @Override
+    public void endAnnouncement() {
+        announcementEnds++;
+        announcementOpen = false;
+    }
+
+    @Override
+    public void cancelAnnouncement() {
+        announcementCancels++;
+        announcementOpen = false;
+    }
 
     /**
      * Lists a minimal schema for each named tool, as a real registry lists what a caller may use. A call to a tool

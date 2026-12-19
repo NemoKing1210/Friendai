@@ -16,6 +16,8 @@ public final class RecordingSpeaker implements Speaker {
     public final List<Boolean> thinkingLog = new ArrayList<>();
     public final List<Streamed> streamed = new ArrayList<>();
     public final List<Audience> audiences = new ArrayList<>();
+    /** Optional probe invoked after a reply line was delivered, for ordering tests. */
+    public Runnable afterSay = () -> {};
 
     /** One streamed speech sentence and its ordering fields, as the brain sent it. */
     public record Streamed(
@@ -43,6 +45,7 @@ public final class RecordingSpeaker implements Speaker {
         said.add(text);
         audiences.add(audience);
         addressees.add(addressee);
+        afterSay.run();
     }
 
     @Override
@@ -50,6 +53,7 @@ public final class RecordingSpeaker implements Speaker {
         said.add(text);
         audiences.add(audience);
         addressees.add(addressee);
+        afterSay.run();
     }
 
     @Override

@@ -75,6 +75,17 @@ public final class CompanionBrain {
     private static final long CREW_CONTEXT_MILLIS = 60_000L;
     private static final Set<String> TURN_SCHEDULES_WORK = Set.of(
             "queue_add", "queue_plan", "assign_task", "obtain_item", "obtain_items", "craft_item", "start_free_time");
+    /** Calls that admit visible work whose announcement line must reach the client before activation. */
+    private static final Set<String> ANNOUNCEMENT_HOLD_TOOLS = Set.of(
+            "queue_add",
+            "queue_plan",
+            "assign_task",
+            "give_items",
+            "request_plan",
+            "share_items",
+            "request_team_item",
+            "tell_teammate");
+
     private static final Set<String> DIAGNOSTIC_TOOLS = Set.of("read_log", "logs_search");
     /** Live and durable logs share one small page budget, including pages requested together. */
     private static final int MAX_DIAGNOSTIC_PAGES = 2;
@@ -209,6 +220,8 @@ public final class CompanionBrain {
     private boolean turnEndReported;
     /** The owner was spoken to during the current turn, so its end is reported as {@code delivered}. */
     private boolean turnReplyDelivered;
+    /** The tool executor was told to hold admitted activation until this turn's announcement line goes out. */
+    private boolean announcementHeld;
 
     private long lastTurnEnd;
     private int generation;
@@ -436,6 +449,30 @@ public final class CompanionBrain {
         maybeStartTurn();
     }
 
+    /** Holds admitted activation until this turn's announcement line is delivered or the hold is released. */
+    private void holdAnnouncedActivation() {
+        announcementHeld = true;
+        tools.beginAnnouncement();
+    }
+
+    /** Releases the announcement hold once its line went out (or the turn settled without one). */
+    private void releaseAnnouncedActivation() {
+        if (!announcementHeld) {
+            return;
+        }
+        announcementHeld = false;
+        tools.endAnnouncement();
+    }
+
+    /** Drops a pending announcement whose turn was corrected, preempted, cancelled or stopped before its line. */
+    private void cancelAnnouncedActivation() {
+        if (!announcementHeld) {
+            return;
+        }
+        announcementHeld = false;
+        tools.cancelAnnouncement();
+    }
+
     /** Cancels every planner future in one set and clears it, so their callbacks see they are no longer current. */
     private static void cancelPlanners(java.util.Set<CompletableFuture<PlanProposal>> futures) {
         java.util.List<CompletableFuture<PlanProposal>> snapshot = java.util.List.copyOf(futures);
@@ -528,6 +565,7 @@ public final class CompanionBrain {
         thinking = false;
         turnPhase = TurnPhase.IDLE;
         releaseRequestSlot();
+        cancelAnnouncedActivation();
         activePrincipal = null;
         turnReferent = Optional.empty();
         turnEvents = List.of();
@@ -672,6 +710,7 @@ public final class CompanionBrain {
         diagnosticAnswerOnly = false;
         acknowledgementOnlyTurn = false;
         streamInFlight = false;
+        cancelAnnouncedActivation();
         releaseRequestSlot();
         // A turn cancelled while it waited behind the gate gives its owner's place in the line back with the slot.
         // The gate serves the head of the line and turns everyone behind it away, so a place nobody will ask about
@@ -2508,9 +2547,15 @@ public final class CompanionBrain {
         boolean onlyExhaustedDiagnostics = true;
         boolean crewLineSent = false;
         boolean crewRejected = false;
+        boolean assignmentIssued = false;
         String queueReceipt = "";
         // A show_only plan request is the whole response: nothing else may start while the proposal is pending.
         boolean showOnlyRequest = calls.stream().anyMatch(call -> REQUEST_PLAN.equals(call.name()) && showsOnly(call));
+        // A spoken response or an announcing call holds visible queued activation until its line is delivered below.
+        if (crewTurn == null
+                && (spoken != null || calls.stream().anyMatch(call -> ANNOUNCEMENT_HOLD_TOOLS.contains(call.name())))) {
+            holdAnnouncedActivation();
+        }
         for (ToolCall call : calls) {
             ToolResult result;
             observe(o -> o.onToolCall(call));
@@ -2535,6 +2580,13 @@ public final class CompanionBrain {
                 // Refusing it without running anything keeps the provider's id and order while nothing changes.
                 result = notOffered(call.name());
                 LOGGER.debug("Refused an unoffered {} call", call.name());
+            } else if ("assign_task".equals(call.name()) && assignmentIssued) {
+                // One teammate is told per model step: the first announcement and its worker start settle before
+                // the leader hands the next part out, so the crew never scatters in one silent burst.
+                result = ToolResult.error(
+                        "One teammate is handed a part per step. The first assign_task in this response was already"
+                                + " sent; call assign_task for the next teammate in your next step.");
+                LOGGER.debug("Deferred a second assign_task call to the next step");
             } else {
                 Optional<ToolResult> reused = repeatedCalls.blocked(call);
                 if (reused.isPresent()) {
@@ -2543,6 +2595,7 @@ public final class CompanionBrain {
                 } else {
                     if (DIAGNOSTIC_TOOLS.contains(call.name())) diagnosticPages++;
                     noteAttempt(call.name());
+                    boolean attemptedAssignment = false;
                     try {
                         if ("trade_item".equals(call.name()) && decision.mode() == TurnMode.CHAT) {
                             result = ToolResult.error("trading is not available for this request");
@@ -2552,11 +2605,14 @@ public final class CompanionBrain {
                                     : REQUEST_PLAN.equals(call.name())
                                             ? requestPlan(call)
                                             : tools.execute(call, turnCaller, turnKind == TurnKind.PLAYER);
+                            attemptedAssignment = "assign_task".equals(call.name());
                         }
                     } catch (RuntimeException e) {
+                        attemptedAssignment = "assign_task".equals(call.name());
                         LOGGER.warn("Tool {} threw", call.name(), e);
                         result = ToolResult.error("Tool " + call.name() + " failed: " + e.getMessage());
                     }
+                    assignmentIssued |= attemptedAssignment;
                     repeatedCalls.record(call, result);
                 }
             }
@@ -2729,9 +2785,12 @@ public final class CompanionBrain {
         if (!speaker.canDeliver()) {
             // Nobody heard this line: keep it out of recent speech and the delivered transcript/social record.
             observe(o -> o.onReplySuppressed("owner_away"));
+            releaseAnnouncedActivation();
             return;
         }
         deliverSpeech(spoken, raw);
+        // The chat line and speech view are already sent: admitted work may now activate behind its announcement.
+        releaseAnnouncedActivation();
         rememberSpoken(spoken);
         String heard = spoken;
         observe(o -> o.onReply(turnCaller, heard, turnAudience));
@@ -3063,6 +3122,7 @@ public final class CompanionBrain {
         thinking = false;
         turnPhase = TurnPhase.IDLE;
         releaseRequestSlot();
+        releaseAnnouncedActivation();
         if (clearConversationOnTurnEnd) {
             clearConversationOnTurnEnd = false;
             for (PrincipalHistory history : histories.values()) {

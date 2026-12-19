@@ -1476,6 +1476,21 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             }
 
             @Override
+            public void beginAnnouncement() {
+                companion.executionCoordinator().beginAnnouncement();
+            }
+
+            @Override
+            public void endAnnouncement() {
+                companion.executionCoordinator().releaseAnnouncement();
+            }
+
+            @Override
+            public void cancelAnnouncement() {
+                companion.executionCoordinator().cancelAnnouncement();
+            }
+
+            @Override
             public ToolResult execute(ToolCall call, Caller caller, boolean ownerOrdered) {
                 Optional<String> refused = freeTime.refusalDuringShift(owner, companion, call.name());
                 if (refused.isEmpty()) {

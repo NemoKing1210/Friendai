@@ -32,4 +32,22 @@ public interface ToolExecutor {
     default ToolResult execute(ToolCall call) {
         return execute(call, AccessLevel.OWNER);
     }
+
+    /**
+     * Holds activation of visible queued work until the companion's announcement line has been delivered. The default
+     * has nothing to hold, so executors that do not own a world queue ignore it.
+     */
+    default void beginAnnouncement() {}
+
+    /**
+     * Releases an announcement hold once the announcement line was delivered or the turn settled without one; admitted
+     * work may then activate on the next boundary.
+     */
+    default void endAnnouncement() {}
+
+    /**
+     * Drops a pending announcement before its line was delivered: queued work admitted under the hold is cancelled
+     * instead of activating without the line that was going to announce it.
+     */
+    default void cancelAnnouncement() {}
 }

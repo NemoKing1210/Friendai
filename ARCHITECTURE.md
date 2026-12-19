@@ -1357,6 +1357,11 @@ menus and server adapters. Feature services live with their feature; server-faci
     live sibling (6 messages per 1200 ticks, 200 characters each), the owner's leader may `assign_task` one queueable
     task onto a sibling's ordinary queue with the owner as principal, and `team_status` renders the roster and the
     active or last team plan.
+  - `assign_task` stages one teammate per model step: `ServerCoordination.assignTask` holds the worker's queued job
+    through `ExecutionCoordinator.beginAnnouncement`, emits the leader's chat and speech line via
+    `CompanionSpeaker.teammateLine`, records the pending reply, posts `AssignmentGiven`, emits the existing
+    `team.assignment` `announced` phase, and releases the hold so the job activates on a later coordinator tick;
+    later calls in the same response receive an ordered tool-result error to continue next step.
   - `ServerCoordination.teamBlockers` renders bounded `TeamAssignment.blockerLine` facts from the team outcomes for
     goal reminders.
   - Every teammate line is relayed to all players near the speaker in its dimension (chat, plus positional speech for
@@ -2033,7 +2038,14 @@ enforced at both boundaries a step can pass: `PlannerInputFactory.denied` and th
 building tool out of what a shift may plan or queue (`stay`-style self-care is not construction and stays), while
 `QueueDriver.autonomyAllows` refuses an already-queued or re-emitted building step at emission and
 `ExecutionCoordinator.startNextQueued` refuses it at activation, cancelling the plan with the refusal instead of
-deferring it; owner work is never withheld. The building tool names come from the catalog groups and a registration's
+deferring it; owner work is never withheld. `CompanionBrain` opens a bounded in-memory announcement hold for a
+response carrying guarded prose or announcing tools (`queue_add`, `queue_plan`, `assign_task`, `give_items`,
+`request_plan`, `share_items`, `request_team_item`, `tell_teammate`), releases it after the reply line is delivered,
+and cancels it on correction, preemption or cancel; stop, stopAll, clearQueue, pause and death clear or cancel it.
+While held, `ExecutionCoordinator.startNextQueued` and idle default activity wait, admitted work is tracked within
+the hold so preemption cancels it through the normal queue, and the hold expires after `ANNOUNCEMENT_HOLD_TICKS = 400`
+without persisting anything; active work, combat, self-care and reflexes are never gated. Client speech stays a serial
+FIFO, the server line precedes activation, and staged steps space orders with `queueMs` still logged by `SpeechRuntime`. The building tool names come from the catalog groups and a registration's
 own `QueueTraits.building()` mark (`PlannerScope.buildingTools`), so a new placement tool is covered without a second
 list; `use_block` is excluded because opening a door is not construction, and a farming tool that only sows or stores
 into an existing chest is not marked. The autonomy mark and the shift's own plan link are recorded inside the enqueue,

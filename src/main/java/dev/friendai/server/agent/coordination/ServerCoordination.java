@@ -1196,57 +1196,78 @@ public final class ServerCoordination {
         for (Job job : worker.executionCoordinator().queue().jobs()) {
             before.add(job.id());
         }
-        ToolCall call = new ToolCall("team-" + java.util.UUID.randomUUID(), name, args, args.toString(), null);
-        ToolResult result =
-                runtime.sessions().runTool(worker, call, new Caller(owner, playerName(owner), AccessLevel.OWNER));
-        if (result.error()) {
-            if (created && run.refs.isEmpty()) {
-                teamRuns.remove(owner);
+        // The worker's job is admitted now but must not activate until its order line was spoken and its
+        // AssignmentGiven turn was posted; release clears the hold so the next coordinator tick may start it.
+        worker.executionCoordinator().beginAnnouncement();
+        try {
+            ToolCall call = new ToolCall("team-" + java.util.UUID.randomUUID(), name, args, args.toString(), null);
+            ToolResult result =
+                    runtime.sessions().runTool(worker, call, new Caller(owner, playerName(owner), AccessLevel.OWNER));
+            if (result.error()) {
+                if (created && run.refs.isEmpty()) {
+                    teamRuns.remove(owner);
+                }
+                return result;
             }
-            return result;
-        }
-        Job job = newJob(worker, before, name);
-        if (job == null) {
-            if (created && run.refs.isEmpty()) {
-                teamRuns.remove(owner);
+            Job job = newJob(worker, before, name);
+            if (job == null) {
+                if (created && run.refs.isEmpty()) {
+                    teamRuns.remove(owner);
+                }
+                return ToolResult.error("that tool did not queue a job");
             }
-            return ToolResult.error("that tool did not queue a job");
+            // A task which failed admission was never admitted as team work.
+            if (JobQueue.terminal(job)) {
+                if (created) teamRuns.remove(owner);
+                return ToolResult.error(job.result());
+            }
+            worker.executionCoordinator().queue().tagTeam(job.id(), run.team);
+            JobKey assignedKey = new JobKey(target.id(), job.id());
+            TeamAssignment.AssignmentRef assignedRef =
+                    new TeamAssignment.AssignmentRef(UUID.randomUUID(), target.id(), job.id());
+            run.refs.put(assignedKey, assignedRef);
+            run.delegatedCalls.put(assignedKey, new DelegatedCall(name, args.deepCopy()));
+            emitTeam(TeamLogEvents.assignment(
+                    owner,
+                    worker.getUUID(),
+                    sessionOf(owner),
+                    run.team,
+                    "admitted",
+                    assignedRef.assignmentId(),
+                    target.id(),
+                    job.id(),
+                    "delegated:" + name,
+                    "",
+                    0,
+                    0));
+            run.types.put("", "");
+            String summary = spokenOrder.isEmpty()
+                    ? "a queued task"
+                    : dev.friendai.agent.coordination.TeammateAddress.address(
+                            runtime.sessions().redactor().apply(spokenOrder), target.name());
+            if (!spokenOrder.isEmpty()) {
+                CompanionSpeaker.teammateLine(sender, worker, summary, hearing);
+            }
+            expectAssignmentReply(target.id(), leader, job.id());
+            runtime.sessions()
+                    .post(owner, target.id(), new BrainEvent.AssignmentGiven(leader, nameOf(leader), summary));
+            emitTeam(TeamLogEvents.assignment(
+                    owner,
+                    worker.getUUID(),
+                    sessionOf(owner),
+                    run.team,
+                    "announced",
+                    assignedRef.assignmentId(),
+                    target.id(),
+                    job.id(),
+                    "delegated:" + name,
+                    "",
+                    0,
+                    0));
+            return ToolResult.ok("assigned " + name + " to " + target.name());
+        } finally {
+            worker.executionCoordinator().releaseAnnouncement();
         }
-        // A task which failed during synchronous activation was never admitted as team work.
-        if (JobQueue.terminal(job)) {
-            if (created) teamRuns.remove(owner);
-            return ToolResult.error(job.result());
-        }
-        worker.executionCoordinator().queue().tagTeam(job.id(), run.team);
-        JobKey assignedKey = new JobKey(target.id(), job.id());
-        TeamAssignment.AssignmentRef assignedRef =
-                new TeamAssignment.AssignmentRef(UUID.randomUUID(), target.id(), job.id());
-        run.refs.put(assignedKey, assignedRef);
-        run.delegatedCalls.put(assignedKey, new DelegatedCall(name, args.deepCopy()));
-        emitTeam(TeamLogEvents.assignment(
-                owner,
-                worker.getUUID(),
-                sessionOf(owner),
-                run.team,
-                "admitted",
-                assignedRef.assignmentId(),
-                target.id(),
-                job.id(),
-                "delegated:" + name,
-                "",
-                0,
-                0));
-        run.types.put("", "");
-        String summary = spokenOrder.isEmpty()
-                ? "a queued task"
-                : dev.friendai.agent.coordination.TeammateAddress.address(
-                        runtime.sessions().redactor().apply(spokenOrder), target.name());
-        if (!spokenOrder.isEmpty()) {
-            CompanionSpeaker.teammateLine(sender, worker, summary, hearing);
-        }
-        expectAssignmentReply(target.id(), leader, job.id());
-        runtime.sessions().post(owner, target.id(), new BrainEvent.AssignmentGiven(leader, nameOf(leader), summary));
-        return ToolResult.ok("assigned " + name + " to " + target.name());
     }
 
     /**

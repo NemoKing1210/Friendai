@@ -78,6 +78,7 @@ final class QueueMutationService {
     }
 
     private void stopWithoutCleanupActive(String reason) {
+        coordinator.releaseAnnouncement();
         List<Job> pending = uncancelledJobs(coordinator.queueDriver().queue().jobs(), activeAndFrozenIds());
         if (coordinator.activeTask() != null) coordinator.cancelCurrent(reason);
         for (dev.friendai.server.execution.ActiveTaskController.Parked parked : coordinator.parkedTasks()) {
@@ -102,6 +103,7 @@ final class QueueMutationService {
     }
 
     private void cancelForCapabilityChangeActive() {
+        coordinator.releaseAnnouncement();
         coordinator.discardPendingRestored();
         ActiveTask active = coordinator.activeTask();
         Task cleanup = active == null ? null : active.task().cleanupAfterCancel(coordinator.context());
@@ -129,6 +131,7 @@ final class QueueMutationService {
     }
 
     private void stopAllActive(String reason) {
+        coordinator.releaseAnnouncement();
         coordinator.discardPendingRestored();
         ActiveTask active = coordinator.activeTask();
         Task cleanup = active == null ? null : active.task().cleanupAfterCancel(coordinator.context());
@@ -158,6 +161,7 @@ final class QueueMutationService {
     }
 
     private String clearQueueActive(String reason) {
+        coordinator.releaseAnnouncement();
         coordinator.discardPendingRestored();
         ActiveTask active = coordinator.activeTask();
         int plans = coordinator.queueDriver().queue().plans().size();

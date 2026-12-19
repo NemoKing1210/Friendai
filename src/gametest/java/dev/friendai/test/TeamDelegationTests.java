@@ -8,6 +8,7 @@ import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.BrainEvent;
+import dev.friendai.agent.turn.Speaker;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.TaskDisposition;
@@ -17,6 +18,8 @@ import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.foundation.conversation.Audience;
+import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.runtime.ServerRuntime;
@@ -1286,6 +1289,343 @@ public class TeamDelegationTests {
             h.assertValueEqual(
                     crafter.inventory().countItem(Items.OAK_PLANKS), 0, "the dependent branch consumed its planks");
         });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void theLeaderTellsOneTeammatePerStepInItsOwnTurn(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "team-staged", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Second").body().orElseThrow();
+        CompanionEntity third = manager.create(owner, "Third").body().orElseThrow();
+        BlockPos firstTarget = new BlockPos(6, 2, 6);
+        BlockPos secondTarget = new BlockPos(8, 2, 6);
+        h.setBlock(firstTarget, Blocks.BIRCH_LOG);
+        h.setBlock(secondTarget, Blocks.JUNGLE_LOG);
+
+        JsonObject birch = new JsonObject();
+        birch.addProperty("block", "minecraft:birch_log");
+        birch.addProperty("count", 1);
+        JsonObject jungle = new JsonObject();
+        jungle.addProperty("block", "minecraft:jungle_log");
+        jungle.addProperty("count", 1);
+        JsonObject firstAssign = assignArgs("Second", "mine_blocks", birch);
+        firstAssign.addProperty("message", "Second, take the birch log.");
+        JsonObject secondAssign = assignArgs("Third", "mine_blocks", jungle);
+        secondAssign.addProperty("message", "Third, take the jungle log.");
+        int[] requests = {0};
+        runtime.sessions().setGatewayOverride(leader.companionId().orElseThrow(), (system, messages, tools) -> {
+            requests[0]++;
+            if (requests[0] == 1) {
+                return CompletableFuture.completedFuture(new LlmResponse(
+                        "I'll hand the logs out one at a time.",
+                        List.of(new ToolCall("a1", "assign_task", firstAssign, firstAssign.toString(), null)),
+                        StopReason.TOOL_USE,
+                        new Usage(0, 0)));
+            }
+            if (requests[0] == 2) {
+                return CompletableFuture.completedFuture(new LlmResponse(
+                        "Second has the birch log; now Third.",
+                        List.of(new ToolCall("a2", "assign_task", secondAssign, secondAssign.toString(), null)),
+                        StopReason.TOOL_USE,
+                        new Usage(0, 0)));
+            }
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        runtime.sessions()
+                .setGatewayOverride(
+                        second.companionId().orElseThrow(),
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("Doing it.", List.of(), StopReason.END, new Usage(0, 0))));
+        runtime.sessions()
+                .setGatewayOverride(
+                        third.companionId().orElseThrow(),
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("Doing it.", List.of(), StopReason.END, new Usage(0, 0))));
+        runtime.sessions()
+                .post(
+                        owner.getUUID(),
+                        leader.companionId().orElseThrow(),
+                        new BrainEvent.PlayerSaid(
+                                owner.getUUID(),
+                                owner.getName().getString(),
+                                "split the logs between Second and Third",
+                                BrainEvent.Source.CHAT));
+        List<String> ownerLines = new ArrayList<>();
+        String leaderName = leader.getName().getString();
+        h.succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            second.executionCoordinator().tick();
+            third.executionCoordinator().tick();
+            ownerOnline.channel().flushOutbound();
+            for (var message : ownerOnline.drainSystemMessages()) {
+                String text = message.getString();
+                if (text.startsWith("<" + leaderName + ">")
+                        && (text.contains("take the birch log") || text.contains("take the jungle log"))) {
+                    ownerLines.add(text);
+                }
+            }
+            var report = runtime.coordination().teamReport(owner.getUUID()).orElse(null);
+            if (report == null || !report.complete()) return;
+            h.assertTrue(h.getBlockState(firstTarget).isAir(), "the first worker mined its block");
+            h.assertTrue(h.getBlockState(secondTarget).isAir(), "the second worker mined its block");
+            h.assertValueEqual(requests[0], 3, "one model step per teammate plus the closing silent step");
+            h.assertValueEqual(ownerLines.size(), 2, "both order lines reached the owner: " + ownerLines);
+            h.assertTrue(
+                    ownerLines.getFirst().contains("take the birch log")
+                            && ownerLines.get(1).contains("take the jungle log"),
+                    "the leader told one teammate, then the next: " + ownerLines);
+            h.assertTrue(
+                    runtime.sessions().debug().logOf(owner.getUUID()).after(0, 100).stream()
+                            .noneMatch(entry -> entry.text().contains("One teammate is handed a part per step")),
+                    "a well-behaved step made no deferred assign_task refusal");
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void assignmentLineReachesTheOwnerBeforeTheWorkerJobActivates(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "team-order-line", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "Second").body().orElseThrow();
+        h.setBlock(new BlockPos(6, 2, 6), Blocks.BIRCH_LOG);
+        JsonObject inner = new JsonObject();
+        inner.addProperty("block", "minecraft:birch_log");
+        inner.addProperty("count", 1);
+        JsonObject assign = assignArgs("Second", "mine_blocks", inner);
+        assign.addProperty("message", "Second, mine the birch log.");
+
+        ToolResult assigned = run(runtime, leader, "assign_task", assign, owner);
+        h.assertFalse(assigned.error(), assigned.content());
+        ownerOnline.channel().flushOutbound();
+        List<net.minecraft.network.chat.Component> beforeTick = ownerOnline.drainSystemMessages();
+        String leaderName = leader.getName().getString();
+        h.assertTrue(
+                beforeTick.stream()
+                        .anyMatch(message -> message.getString().startsWith("<" + leaderName + ">")
+                                && message.getString().contains("mine the birch log")),
+                "the leader's order line reaches the owner before the worker starts: " + beforeTick);
+        Job job = worker.executionCoordinator().queue().jobs().stream()
+                .filter(candidate -> "mine_blocks".equals(candidate.tool()))
+                .findFirst()
+                .orElseThrow();
+        h.assertValueEqual(
+                job.state(),
+                dev.friendai.execution.queue.JobState.PENDING,
+                "the worker's job is held pending until its announcement and assignment event were posted");
+        h.assertTrue(
+                worker.executionCoordinator().queue().active().isEmpty(),
+                "no worker activation exists before the order line");
+        worker.executionCoordinator().tick();
+        h.assertTrue(
+                worker.executionCoordinator().queue().active().isPresent()
+                        || worker.executionCoordinator()
+                                .queue()
+                                .job(job.id())
+                                .map(candidate -> candidate.state() == dev.friendai.execution.queue.JobState.RUNNING)
+                                .orElse(false),
+                "the worker's job activates on the next coordinator tick");
+        h.succeed();
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aHeldQueueAddWaitsForReleaseAndPauseKeepsItWaiting(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "queue-announce-hold", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity companion = manager.summon(owner);
+        h.setBlock(new BlockPos(6, 2, 6), Blocks.BIRCH_LOG);
+        JsonObject args = queueAddArgs();
+
+        companion.executionCoordinator().beginAnnouncement();
+        ToolResult queued = run(runtime, companion, "queue_add", args, owner);
+        h.assertFalse(queued.error(), "the plan is admitted while the announcement is pending: " + queued.content());
+        h.assertFalse(companion.executionCoordinator().queue().plans().isEmpty(), "the plan entered the queue");
+        h.assertTrue(
+                companion.executionCoordinator().queue().active().isEmpty(),
+                "the companion has no active activation while the hold is open");
+        h.assertTrue(
+                companion.executionCoordinator().queue().jobs().stream()
+                        .noneMatch(job -> job.state() == dev.friendai.execution.queue.JobState.RUNNING),
+                "no plan job starts before the announcement hold is released: "
+                        + companion.executionCoordinator().queue().jobs());
+
+        companion.executionCoordinator().setManualPause(true);
+        companion.executionCoordinator().tick();
+        h.assertTrue(
+                companion.executionCoordinator().queue().active().isEmpty(),
+                "a pause after admission keeps the held work waiting instead of starting it");
+        companion.executionCoordinator().setManualPause(false);
+        companion.executionCoordinator().tick();
+        h.assertTrue(
+                companion.executionCoordinator().queue().active().isPresent()
+                        || companion.executionCoordinator().queue().jobs().stream()
+                                .anyMatch(job -> job.state() == dev.friendai.execution.queue.JobState.RUNNING),
+                "resuming after pause lets the admitted plan start");
+        h.succeed();
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aPreemptedAnnouncementCancelsTheHeldQueuedPlan(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "queue-announce-cancel", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity companion = manager.summon(owner);
+        h.setBlock(new BlockPos(6, 2, 6), Blocks.BIRCH_LOG);
+        JsonObject args = queueAddArgs();
+
+        companion.executionCoordinator().beginAnnouncement();
+        ToolResult queued = run(runtime, companion, "queue_add", args, owner);
+        h.assertFalse(queued.error(), "the plan is admitted while the announcement is pending: " + queued.content());
+        h.assertFalse(companion.executionCoordinator().queue().plans().isEmpty(), "the plan entered the queue");
+
+        companion.executionCoordinator().cancelAnnouncement();
+        companion.executionCoordinator().tick();
+        h.assertTrue(
+                companion.executionCoordinator().queue().active().isEmpty(),
+                "a preempted announcement leaves no active activation");
+        h.assertTrue(
+                companion.executionCoordinator().queue().jobs().stream()
+                        .allMatch(dev.friendai.execution.queue.JobQueue::terminal),
+                "a preempted announcement leaves no non-terminal job: "
+                        + companion.executionCoordinator().queue().jobs());
+        h.assertTrue(
+                companion.executionCoordinator().queue().plans().stream()
+                        .noneMatch(
+                                plan -> companion.executionCoordinator().queue().planStatus(plan.id())
+                                        == dev.friendai.execution.queue.PlanStatus.ACTIVE),
+                "the held plan is no longer active");
+        h.assertTrue(h.getBlockState(new BlockPos(6, 2, 6)).is(Blocks.BIRCH_LOG), "nothing started mining");
+        h.succeed();
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aScriptedQueueAddLineReachesTheOwnerBeforeThePlanStarts(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "queue-scripted-line", 2, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity companion = manager.summon(owner);
+        BlockPos target = new BlockPos(6, 2, 6);
+        h.setBlock(target, Blocks.BIRCH_LOG);
+        boolean[] lineDelivered = {false};
+        boolean[] lineBeforeActivation = {false};
+        runtime.sessions().setSpeakerWrapper(owner.getUUID(), real -> new Speaker() {
+            private void probe() {
+                if (!lineDelivered[0]) {
+                    lineDelivered[0] = true;
+                    lineBeforeActivation[0] = companion
+                                    .executionCoordinator()
+                                    .queue()
+                                    .active()
+                                    .isEmpty()
+                            && !companion.executionCoordinator().queue().plans().isEmpty();
+                }
+            }
+
+            @Override
+            public boolean canDeliver() {
+                return real.canDeliver();
+            }
+
+            @Override
+            public void say(String text) {
+                probe();
+                real.say(text);
+            }
+
+            @Override
+            public void say(String text, Audience audience, java.util.UUID addressee) {
+                probe();
+                real.say(text, audience, addressee);
+            }
+
+            @Override
+            public void sayChat(String text, Audience audience, java.util.UUID addressee) {
+                probe();
+                real.sayChat(text, audience, addressee);
+            }
+
+            @Override
+            public void say(UserMessage message) {
+                real.say(message);
+            }
+
+            @Override
+            public void say(UserMessage message, Audience audience, java.util.UUID addressee) {
+                real.say(message, audience, addressee);
+            }
+
+            @Override
+            public void thinking(boolean on) {
+                real.thinking(on);
+            }
+
+            @Override
+            public void error(UserMessage message) {
+                real.error(message);
+            }
+        });
+        JsonObject args = queueAddArgs();
+        runtime.sessions()
+                .setGatewayOverride(
+                        owner.getUUID(),
+                        (system, messages, tools) -> CompletableFuture.completedFuture(new LlmResponse(
+                                "Mining the birch log now.",
+                                List.of(new ToolCall("q1", "queue_add", args, args.toString(), null)),
+                                StopReason.TOOL_USE,
+                                new Usage(0, 0))));
+        runtime.sessions()
+                .post(
+                        owner.getUUID(),
+                        new BrainEvent.PlayerSaid(
+                                owner.getUUID(),
+                                owner.getName().getString(),
+                                "mine the birch log",
+                                BrainEvent.Source.CHAT));
+        List<String> chat = new ArrayList<>();
+        h.succeedWhen(() -> {
+            ownerOnline.channel().flushOutbound();
+            for (var message : ownerOnline.drainSystemMessages()) {
+                chat.add(message.getString());
+            }
+            if (!lineDelivered[0]) return;
+            companion.executionCoordinator().tick();
+            if (!h.getBlockState(target).isAir()) return;
+            h.assertTrue(
+                    lineBeforeActivation[0],
+                    "the reply line was delivered while the admitted plan was still pending, not active");
+            h.assertTrue(
+                    chat.stream().anyMatch(text -> text.contains("Mining the birch log now.")),
+                    "the owner's chat received the reply line: " + chat);
+        });
+    }
+
+    private static JsonObject queueAddArgs() {
+        JsonObject step = new JsonObject();
+        step.addProperty("tool", "mine_blocks");
+        JsonObject inner = new JsonObject();
+        inner.addProperty("block", "minecraft:birch_log");
+        inner.addProperty("count", 1);
+        step.addProperty("args", inner.toString());
+        JsonArray steps = new JsonArray();
+        steps.add(step);
+        JsonObject args = new JsonObject();
+        args.addProperty("goal", "mine a birch log");
+        args.add("steps", steps);
+        return args;
     }
 
     private static JsonObject assignArgs(String name, String tool, JsonObject inner) {

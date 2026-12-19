@@ -63,8 +63,9 @@ public final class CrewText {
                             ? "Crew: you are your owner's only companion and its leader."
                             : "Crew: you are the leader of your owner's companions (" + String.join(", ", names) + ").")
                     + " When the owner's order has independent parts and an idle teammate is nearby, split the work:"
-                    + " hand each part to a different teammate with assign_task and keep your own share, instead of doing"
-                    + " everything yourself; use tell_teammate and team_status.";
+                    + " hand one part at a time to a teammate with assign_task, one teammate per step so they start after"
+                    + " hearing your order, and keep your own share, instead of doing everything yourself; use"
+                    + " tell_teammate and team_status.";
             List<String> idle = bounded(idleNearby);
             if (!idle.isEmpty()) {
                 line += " Idle nearby: " + String.join(", ", idle) + ".";

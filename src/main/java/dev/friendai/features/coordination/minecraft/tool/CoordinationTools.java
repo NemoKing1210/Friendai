@@ -134,10 +134,11 @@ public final class CoordinationTools implements FeatureToolContributor {
                 tool(
                         "assign_task",
                         "As the owner's leader, hand one plannable task to a named teammate. It runs on that companion's "
-                                + "normal queue; a refused call changes nothing. Use it proactively when the owner gives "
-                                + "multi-part work and idle teammates are nearby: split the independent parts, assign "
-                                + "each to a different teammate, and keep your own share. Address the spoken message to "
-                                + "that teammate by name.",
+                                + "normal queue; a refused call changes nothing. When the owner gives multi-part work and "
+                                + "idle teammates are nearby, split the independent parts and keep your own share, but "
+                                + "hand out one teammate per step: make one assign_task call, wait for its result, then "
+                                + "tell the next teammate in the following step so each leaves only after hearing its "
+                                + "order. Address the spoken message to that teammate by name.",
                         SchemaBuilder.object()
                                 .string("name", "Teammate name")
                                 .string("tool", "A queueable task tool name, such as mine_blocks or obtain_item")
@@ -454,7 +455,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TEAM,
                         false,
-                        "- Use assign_task as the owner's leader to hand one queueable task to a named teammate, addressing the spoken message to that teammate by name. Prefer it when an order has independent parts and idle teammates are nearby: give each teammate a part in parallel and keep your own share. It queues on that companion's normal queue and a refused call changes nothing.",
+                        "- Use assign_task as the owner's leader to hand one queueable task to a named teammate, addressing the spoken message to that teammate by name. Prefer it when an order has independent parts and idle teammates are nearby: give one teammate a part per step, waiting for the result before telling the next, and keep your own share. It queues on that companion's normal queue and a refused call changes nothing.",
                         java.util.List.of(),
                         Cost.LOW);
             case "request_team_item" ->

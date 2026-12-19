@@ -2030,6 +2030,11 @@ public class CompanionEntity extends PathfinderMob {
 
     @Override
     public void die(DamageSource source) {
+        // A death cancels admitted work that was still waiting for its announcement line, before the carry records
+        // the queue, so the replacement body never resumes unannounced work.
+        if (!level().isClientSide()) {
+            executionCoordinator.cancelAnnouncement();
+        }
         if (!level().isClientSide()
                 && level() instanceof ServerLevel serverLevel
                 && ownerUuid != null

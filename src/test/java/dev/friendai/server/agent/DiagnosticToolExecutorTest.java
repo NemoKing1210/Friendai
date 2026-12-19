@@ -25,6 +25,9 @@ class DiagnosticToolExecutorTest {
     private static class RecordingExecutor implements ToolExecutor {
         final List<ToolCall> calls = new ArrayList<>();
         final List<AccessLevel> specAccess = new ArrayList<>();
+        int announcementBegins;
+        int announcementEnds;
+        int announcementCancels;
         ToolResult next = ToolResult.ok("done");
 
         @Override
@@ -37,6 +40,21 @@ class DiagnosticToolExecutorTest {
         public ToolResult execute(ToolCall call, Caller caller) {
             calls.add(call);
             return next;
+        }
+
+        @Override
+        public void beginAnnouncement() {
+            announcementBegins++;
+        }
+
+        @Override
+        public void endAnnouncement() {
+            announcementEnds++;
+        }
+
+        @Override
+        public void cancelAnnouncement() {
+            announcementCancels++;
         }
     }
 
@@ -70,6 +88,22 @@ class DiagnosticToolExecutorTest {
         assertEquals(List.of(OBSERVED), scopes);
         assertEquals(List.of(OBSERVED), activeDuringCall);
         assertEquals(LogContext.NONE, current[0], "the scope must be restored after the call");
+    }
+
+    @Test
+    void announcementHooksReachTheWrappedExecutorInOrder() {
+        RecordingExecutor inner = new RecordingExecutor();
+        DiagnosticToolExecutor executor =
+                new DiagnosticToolExecutor(inner, id -> OBSERVED, (context, body) -> body.get());
+
+        executor.beginAnnouncement();
+        executor.endAnnouncement();
+        executor.beginAnnouncement();
+        executor.cancelAnnouncement();
+
+        assertEquals(2, inner.announcementBegins);
+        assertEquals(1, inner.announcementEnds);
+        assertEquals(1, inner.announcementCancels);
     }
 
     @Test

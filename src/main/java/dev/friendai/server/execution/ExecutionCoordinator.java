@@ -178,6 +178,21 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     /** The owner asked for a hold; a later join must not undo it. */
     private boolean manualPause;
 
+    /** Upper bound on how long admitted queued work waits for its announcement line, in game ticks. */
+    public static final long ANNOUNCEMENT_HOLD_TICKS = 400L;
+
+    /**
+     * Game tick until which newly admitted queued work waits for the line that announces it, or negative when no
+     * announcement is pending. In-memory and transient: a reload starts with no hold.
+     */
+    private long announcementHoldUntilTick = -1L;
+
+    /** Bounded work admitted during the current announcement, cancelled if the line is preempted before delivery. */
+    private final java.util.List<Long> announcedHeldPlans = new java.util.ArrayList<>();
+
+    private final java.util.List<Long> announcedHeldJobs = new java.util.ArrayList<>();
+    private static final int MAX_ANNOUNCED_TRACKED = 32;
+
     /** The owner ended the work on purpose; only new owner work releases it, and a save carries it. */
     private boolean stoppedByOrder;
 
@@ -415,6 +430,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     public void setPaused(boolean paused) {
         this.paused = paused;
+        if (paused) releaseAnnouncement();
     }
 
     public boolean paused() {
@@ -486,6 +502,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     public void setManualPause(boolean paused) {
         manualPause = paused;
         if (paused) {
+            releaseAnnouncement();
             suspend();
             inTransition(events::flush);
         } else {
@@ -1104,6 +1121,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         releaseOwnerStop(releaseStop);
         requireCreativeAuthorization(step.principal(), step.creativeSensitive());
         Job job = queueDriver.enqueue(step);
+        rememberAnnouncedWork(0L, job.id());
         if (invocationContext != LogContext.NONE) {
             job = queueDriver.queue().stampProvenance(job.id(), invocationContext);
         }
@@ -1156,6 +1174,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             throw new IllegalArgumentException("steps and queueDriver.factories differ");
         for (QueuedStep step : steps) requireCreativeAuthorization(step.principal(), step.creativeSensitive());
         JobQueue.Added added = queueDriver.enqueuePlan(goal, steps, options);
+        rememberAnnouncedWork(added.planId(), 0L);
         if (invocationContext != LogContext.NONE) {
             for (long jobId : added.jobIds()) queueDriver.queue().stampProvenance(jobId, invocationContext);
         }
@@ -1220,6 +1239,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         long startTick = queueDriver.queue().clock();
         long startDistance = queueDriver.totalTravelledDistance();
         long planId = queueDriver.enqueueStructuredPlan(goal, definition, options, startTick, startDistance);
+        rememberAnnouncedWork(planId, 0L);
         queueDriver.addStructuredFactories(planId, stepFactories);
         emit(sink -> sink.onDiagnostic(TaskLogEvents.planStart(
                 invocationContext, planId, "", definition.nodes().size(), "structured")));
@@ -1566,6 +1586,93 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     public void releaseAllHolds() {
         holds.closeAll();
+        releaseAnnouncement();
+    }
+
+    /**
+     * Defers activation of queued work admitted by the upcoming tool batch until its spoken announcement line is
+     * delivered, or the tick bound expires. Existing active work, combat, self-care and reflexes are never held.
+     */
+    public void beginAnnouncement() {
+        long now = gameTime();
+        boolean live = announcementHoldUntilTick >= 0L && now < announcementHoldUntilTick;
+        if (!live) {
+            announcedHeldPlans.clear();
+            announcedHeldJobs.clear();
+        }
+        announcementHoldUntilTick = now + ANNOUNCEMENT_HOLD_TICKS;
+    }
+
+    /** Releases an announcement hold without cancelling admitted work; queued activation may proceed next tick. */
+    public void releaseAnnouncement() {
+        announcementHoldUntilTick = -1L;
+        announcedHeldPlans.clear();
+        announcedHeldJobs.clear();
+    }
+
+    /**
+     * Drops an announcement that was never delivered: queued work admitted under the hold is cancelled through the
+     * ordinary queue/cancel path, so no unannounced job starts. Already active work is never touched.
+     */
+    public void cancelAnnouncement() {
+        long now = gameTime();
+        boolean live = announcementHoldUntilTick >= 0L && now < announcementHoldUntilTick;
+        announcementHoldUntilTick = -1L;
+        java.util.List<Long> plans = java.util.List.copyOf(announcedHeldPlans);
+        java.util.List<Long> jobs = java.util.List.copyOf(announcedHeldJobs);
+        announcedHeldPlans.clear();
+        announcedHeldJobs.clear();
+        if (!live) {
+            return;
+        }
+        for (long planId : plans) {
+            if (queueDriver.queue().plan(planId).isEmpty()
+                    || queueDriver.queue().planStatus(planId) != PlanStatus.ACTIVE) {
+                continue;
+            }
+            boolean running =
+                    queueDriver.queue().jobsOfPlan(planId).stream().anyMatch(job -> job.state() == JobState.RUNNING);
+            if (!running) {
+                cancelPlan(planId, "stopped before announcement");
+            }
+        }
+        for (long jobId : jobs) {
+            var job = queueDriver.queue().job(jobId);
+            if (job.isPresent() && job.get().state() == JobState.PENDING) {
+                cancelJob(jobId, "stopped before announcement");
+            }
+        }
+    }
+
+    /** Remembers one admitted job or plan so a preempted announcement can cancel it before activation. */
+    private void rememberAnnouncedWork(long planId, long jobId) {
+        if (!announcementHeld()) {
+            return;
+        }
+        if (planId > 0 && announcedHeldPlans.size() < MAX_ANNOUNCED_TRACKED && !announcedHeldPlans.contains(planId)) {
+            announcedHeldPlans.add(planId);
+        }
+        if (jobId > 0 && announcedHeldJobs.size() < MAX_ANNOUNCED_TRACKED && !announcedHeldJobs.contains(jobId)) {
+            announcedHeldJobs.add(jobId);
+        }
+    }
+
+    /** True while queued activation waits for an announcement line and the bounded wait has not expired. */
+    private boolean announcementHeld() {
+        if (announcementHoldUntilTick < 0L) {
+            return false;
+        }
+        if (gameTime() >= announcementHoldUntilTick) {
+            announcementHoldUntilTick = -1L;
+            announcedHeldPlans.clear();
+            announcedHeldJobs.clear();
+            return false;
+        }
+        return true;
+    }
+
+    private long gameTime() {
+        return companion.level() == null ? 0L : companion.level().getGameTime();
     }
 
     private void tickActive() {
@@ -1598,7 +1705,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             if (frozenTask() != null) {
                 if (!anyParkedMayRun()) pollQueue();
                 else resumeFrozen();
-            } else if (!pollQueue()) startDefault();
+            } else if (!pollQueue() && !announcementHeld()) startDefault();
             return;
         }
         if ((activeTask().defaultActivity() || movementOrder(activeTask())) && pollQueue()) return;
@@ -1902,7 +2009,8 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                         && queueDriver.queue().plans().stream().noneMatch(plan -> plan.cursor() != null))
                 || paused
                 || suspended
-                || held()) return false;
+                || held()
+                || announcementHeld()) return false;
         expireDeadlines();
         Optional<Job> candidate = queueDriver.nextReady();
         if (candidate.isEmpty()) {
