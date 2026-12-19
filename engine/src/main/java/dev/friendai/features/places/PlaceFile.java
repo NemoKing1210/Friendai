@@ -91,7 +91,10 @@ public final class PlaceFile {
     /** Validates every record and materializes it as a {@link Place}. */
     List<Place> validated(PlaceLimits limits) {
         Objects.requireNonNull(limits, "limits");
-        if (version != CURRENT_VERSION) {
+        if (version <= 0 || version < CURRENT_VERSION) {
+            throw new IllegalArgumentException("A place file needs a supported version.");
+        }
+        if (version > CURRENT_VERSION) {
             throw new UnsupportedStoreVersionException();
         }
         if (places == null) {

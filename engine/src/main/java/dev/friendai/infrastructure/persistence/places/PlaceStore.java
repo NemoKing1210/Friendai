@@ -4,6 +4,7 @@ import dev.friendai.features.places.*;
 import dev.friendai.foundation.persistence.StoreCodec;
 import dev.friendai.foundation.persistence.StoreWriteStatus;
 import dev.friendai.foundation.places.PlaceLimits;
+import dev.friendai.infrastructure.persistence.OwnerFilePolicy;
 import dev.friendai.infrastructure.persistence.OwnerFileStore;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.nio.file.Path;
@@ -22,7 +23,7 @@ public final class PlaceStore implements AutoCloseable {
     private final OwnerFileStore<PlaceRegistry> store;
 
     public PlaceStore(Path dir, PlaceLimits limits) {
-        this.store = OwnerFileStore.withWriterThread(dir, new PlaceCodec(limits));
+        this.store = OwnerFileStore.withWriterThread(dir, new PlaceCodec(limits), new Policy());
     }
 
     /** Production stores borrow the runtime writer; closing this store never closes it. */
@@ -31,7 +32,7 @@ public final class PlaceStore implements AutoCloseable {
     }
 
     public PlaceStore(Path dir, PlaceLimits limits, OwnerFileStore.Factory stores) {
-        this.store = stores.create(dir, new PlaceCodec(limits));
+        this.store = stores.create(dir, new PlaceCodec(limits), new Policy());
     }
 
     /** One status per loaded owner, for the runtime health view. */
@@ -44,7 +45,7 @@ public final class PlaceStore implements AutoCloseable {
     }
 
     PlaceStore(Path dir, PlaceLimits limits, Executor writer, LongSupplier clock) {
-        this.store = new OwnerFileStore<>(dir, new PlaceCodec(limits), writer, clock, false);
+        this.store = new OwnerFileStore<>(dir, new PlaceCodec(limits), writer, clock, false, new Policy());
     }
 
     /** Loads lazily; a missing file creates an empty in-memory book without touching disk. */
@@ -74,6 +75,14 @@ public final class PlaceStore implements AutoCloseable {
     @Override
     public void close() {
         store.close();
+    }
+
+    /** A newer file stays untouched and read-only; the viewer and planner see an empty registry instead. */
+    private static final class Policy implements OwnerFilePolicy<PlaceRegistry> {
+        @Override
+        public boolean emptyOnUnsupportedVersion() {
+            return true;
+        }
     }
 
     /** Bounded {@link PlaceFile} format for one owner's places; a null file yields an empty book. */

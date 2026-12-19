@@ -2,11 +2,10 @@ package dev.friendai.infrastructure.persistence.places;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.places.*;
-import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
+import dev.friendai.foundation.persistence.StoreReadOnlyReason;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceLimits;
@@ -43,17 +42,35 @@ class PlaceStoreTest {
     }
 
     @Test
-    void unsupportedOldFileVersionIsBackedUpAndStartsEmpty() throws IOException {
-        Path dir = temp.resolve("old-version");
+    void futureFileVersionStaysUntouchedAndReadOnly() throws IOException {
+        Path dir = temp.resolve("future-version");
         Files.createDirectories(dir);
         UUID owner = UUID.randomUUID();
         Path file = dir.resolve(owner + ".json");
-        Files.writeString(file, "{\"version\":1,\"nextId\":2,\"places\":[]}");
+        Files.writeString(file, "{\"version\":99,\"nextId\":2,\"places\":[]}");
         String old = Files.readString(file);
         try (PlaceStore store = new PlaceStore(dir, PlaceLimits.DEFAULTS)) {
-            assertThrows(UnsupportedStoreVersionException.class, () -> store.book(owner));
+            assertTrue(store.book(owner).all().isEmpty());
+            assertEquals(StoreReadOnlyReason.UNSUPPORTED, store.status(owner).readOnlyReason());
+            store.book(owner).remember(values("home", PlaceKind.HOUSE, new Pos(1, 64, 2), Set.of()), 7);
+            store.flushAll();
         }
         assertEquals(old, Files.readString(file));
+        assertFalse(Files.exists(dir.resolve(owner + ".json.bak")));
+    }
+
+    @Test
+    void missingVersionIsCorruptAndBackedUp() throws IOException {
+        Path dir = temp.resolve("missing-version");
+        Files.createDirectories(dir);
+        UUID owner = UUID.randomUUID();
+        Path file = dir.resolve(owner + ".json");
+        Files.writeString(file, "{}");
+        try (PlaceStore store = new PlaceStore(dir, PlaceLimits.DEFAULTS)) {
+            assertTrue(store.book(owner).all().isEmpty());
+            assertEquals(StoreReadOnlyReason.CORRUPT, store.status(owner).readOnlyReason());
+        }
+        assertTrue(Files.exists(dir.resolve(owner + ".json.bak")));
     }
 
     @Test

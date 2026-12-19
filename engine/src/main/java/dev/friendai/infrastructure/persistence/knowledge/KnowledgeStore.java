@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import dev.friendai.features.knowledge.*;
 import dev.friendai.foundation.persistence.StoreCodec;
 import dev.friendai.foundation.persistence.StoreWriteStatus;
+import dev.friendai.infrastructure.persistence.OwnerFilePolicy;
 import dev.friendai.infrastructure.persistence.OwnerFileStore;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.nio.file.Path;
@@ -22,7 +23,7 @@ public final class KnowledgeStore implements AutoCloseable {
     private final OwnerFileStore<ResourceKnowledge> store;
 
     public KnowledgeStore(Path dir, KnowledgeLimits limits) {
-        this.store = OwnerFileStore.withWriterThread(dir, new KnowledgeCodec(limits));
+        this.store = OwnerFileStore.withWriterThread(dir, new KnowledgeCodec(limits), new Policy());
     }
 
     /** Production stores borrow the runtime writer; closing this store never closes it. */
@@ -31,7 +32,7 @@ public final class KnowledgeStore implements AutoCloseable {
     }
 
     public KnowledgeStore(Path dir, KnowledgeLimits limits, OwnerFileStore.Factory stores) {
-        this.store = stores.create(dir, new KnowledgeCodec(limits));
+        this.store = stores.create(dir, new KnowledgeCodec(limits), new Policy());
     }
 
     /** One status per loaded owner, for the runtime health view. */
@@ -44,7 +45,7 @@ public final class KnowledgeStore implements AutoCloseable {
     }
 
     KnowledgeStore(Path dir, KnowledgeLimits limits, Executor writer, LongSupplier clock) {
-        this.store = new OwnerFileStore<>(dir, new KnowledgeCodec(limits), writer, clock, false);
+        this.store = new OwnerFileStore<>(dir, new KnowledgeCodec(limits), writer, clock, false, new Policy());
     }
 
     /** Loads lazily; a missing file creates an empty in-memory book without touching disk. */
@@ -73,6 +74,14 @@ public final class KnowledgeStore implements AutoCloseable {
     @Override
     public void close() {
         store.close();
+    }
+
+    /** A newer file stays untouched and read-only; the live tick uses an empty book instead of failing. */
+    private static final class Policy implements OwnerFilePolicy<ResourceKnowledge> {
+        @Override
+        public boolean emptyOnUnsupportedVersion() {
+            return true;
+        }
     }
 
     /** Bounded GSON format for one owner's atlas; a null file yields an empty book. */

@@ -37,9 +37,9 @@ class PlaceFileTest {
     }
 
     @Test
-    void versionOneFileIsRejected() {
+    void olderVersionFileIsTreatedAsCorrupt() {
         String json = "{\"version\":1,\"nextId\":2,\"places\":[" + placeJson(1, "home", OVERWORLD) + "]}";
-        assertThrows(UnsupportedStoreVersionException.class, () -> PlaceFile.decode(json, PlaceLimits.DEFAULTS));
+        assertThrows(IllegalArgumentException.class, () -> PlaceFile.decode(json, PlaceLimits.DEFAULTS));
     }
 
     @Test
@@ -125,8 +125,8 @@ class PlaceFileTest {
     }
 
     @Test
-    void anEmptyObjectIsRejected() {
-        assertThrows(UnsupportedStoreVersionException.class, () -> PlaceFile.decode("{}", PlaceLimits.DEFAULTS));
+    void anEmptyObjectIsTreatedAsCorrupt() {
+        assertThrows(IllegalArgumentException.class, () -> PlaceFile.decode("{}", PlaceLimits.DEFAULTS));
     }
 
     @Test

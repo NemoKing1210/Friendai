@@ -3,12 +3,11 @@ package dev.friendai.infrastructure.persistence.knowledge;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.knowledge.*;
 import dev.friendai.foundation.persistence.StoreCodec;
-import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
+import dev.friendai.foundation.persistence.StoreReadOnlyReason;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.infrastructure.persistence.OwnerFileStore;
 import java.io.IOException;
@@ -112,7 +111,25 @@ class KnowledgeStoreTest {
     }
 
     @Test
-    void unsupportedOldFileVersionIsBackedUpAndStartsEmpty() throws IOException {
+    void futureFileVersionStaysUntouchedAndReadOnly() throws IOException {
+        Path dir = temp.resolve("future-version");
+        Files.createDirectories(dir);
+        UUID owner = UUID.randomUUID();
+        Path file = dir.resolve(owner + ".json");
+        Files.writeString(file, "{\"version\":99,\"logicalTick\":0,\"nextSiteId\":1}");
+        String old = Files.readString(file);
+        try (KnowledgeStore store = new KnowledgeStore(dir, KnowledgeLimits.DEFAULTS)) {
+            assertTrue(store.book(owner).site(1, 0).isEmpty());
+            assertEquals(StoreReadOnlyReason.UNSUPPORTED, store.status(owner).readOnlyReason());
+            store.book(owner).observe(observation("minecraft:coal_ore", new Pos(1, 10, 1), 2), "coal");
+            store.flushAll();
+        }
+        assertEquals(old, Files.readString(file));
+        assertFalse(Files.exists(dir.resolve(owner + ".json.bak")));
+    }
+
+    @Test
+    void olderFileVersionAlsoStartsEmptyAndReadOnly() throws IOException {
         Path dir = temp.resolve("old-version");
         Files.createDirectories(dir);
         UUID owner = UUID.randomUUID();
@@ -120,7 +137,8 @@ class KnowledgeStoreTest {
         Files.writeString(file, "{\"version\":1,\"logicalTick\":0,\"nextSiteId\":1}");
         String old = Files.readString(file);
         try (KnowledgeStore store = new KnowledgeStore(dir, KnowledgeLimits.DEFAULTS)) {
-            assertThrows(UnsupportedStoreVersionException.class, () -> store.book(owner));
+            assertTrue(store.book(owner).site(1, 0).isEmpty());
+            assertEquals(StoreReadOnlyReason.UNSUPPORTED, store.status(owner).readOnlyReason());
         }
         assertEquals(old, Files.readString(file));
     }

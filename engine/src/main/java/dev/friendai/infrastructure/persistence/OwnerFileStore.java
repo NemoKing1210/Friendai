@@ -54,12 +54,22 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     public interface Factory {
         <V> OwnerFileStore<V> create(Path dir, StoreCodec<V> codec);
 
+        /** Creates a store with a domain policy; test factories may keep the default policy. */
+        default <V> OwnerFileStore<V> create(Path dir, StoreCodec<V> codec, OwnerFilePolicy<V> policy) {
+            return create(dir, codec);
+        }
+
         static Factory borrowing(OwnerStoreWriter writer) {
             java.util.Objects.requireNonNull(writer);
             return new Factory() {
                 @Override
                 public <V> OwnerFileStore<V> create(Path dir, StoreCodec<V> codec) {
                     return new OwnerFileStore<>(dir, codec, writer, WriterOwnership.BORROWED);
+                }
+
+                @Override
+                public <V> OwnerFileStore<V> create(Path dir, StoreCodec<V> codec, OwnerFilePolicy<V> policy) {
+                    return new OwnerFileStore<>(dir, codec, writer, WriterOwnership.BORROWED, policy);
                 }
             };
         }
@@ -95,6 +105,17 @@ public final class OwnerFileStore<T> implements AutoCloseable {
 
     /** Allows deterministic tests to step the writer manually; the store owns its writer. */
     public OwnerFileStore(Path dir, StoreCodec<T> codec, Executor executor, LongSupplier clock, boolean waitForWrites) {
+        this(dir, codec, executor, clock, waitForWrites, new OwnerFilePolicy<>() {});
+    }
+
+    /** Same as above with a domain policy for unsupported file versions. */
+    public OwnerFileStore(
+            Path dir,
+            StoreCodec<T> codec,
+            Executor executor,
+            LongSupplier clock,
+            boolean waitForWrites,
+            OwnerFilePolicy<T> policy) {
         this(
                 dir,
                 codec,
@@ -104,7 +125,7 @@ public final class OwnerFileStore<T> implements AutoCloseable {
                 new OwnerFileOperations(),
                 Duration.ofSeconds(30),
                 waitForWrites,
-                new OwnerFilePolicy<>() {});
+                policy);
     }
 
     public OwnerFileStore(Path dir, StoreCodec<T> codec, OwnerStoreWriter writer, WriterOwnership ownership) {
@@ -221,6 +242,10 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     /** Standalone store that owns its writer. Runtime stores must use an explicitly borrowed writer. */
     public static <T> OwnerFileStore<T> withWriterThread(Path dir, StoreCodec<T> codec) {
         return new OwnerFileStore<>(dir, codec, new OwnerStoreWriter(), WriterOwnership.OWNED);
+    }
+
+    public static <T> OwnerFileStore<T> withWriterThread(Path dir, StoreCodec<T> codec, OwnerFilePolicy<T> policy) {
+        return new OwnerFileStore<>(dir, codec, new OwnerStoreWriter(), WriterOwnership.OWNED, policy);
     }
 
     public static <T> OwnerFileStore<T> withWriterThread(

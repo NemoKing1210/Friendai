@@ -9,6 +9,7 @@ import dev.friendai.foundation.persistence.StoreCodec;
 import dev.friendai.foundation.persistence.StoreReadOnlyReason;
 import dev.friendai.foundation.persistence.StoreWriteStatus;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
+import dev.friendai.infrastructure.persistence.OwnerFilePolicy;
 import dev.friendai.infrastructure.persistence.OwnerFileStore;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.nio.file.Path;
@@ -31,13 +32,13 @@ public final class MemoryStore implements MemoryRepository, AutoCloseable {
     /** Standalone store for tests; it owns its writer. */
     public MemoryStore(Path dir, LongSupplier clock) {
         this.clock = clock;
-        this.store = OwnerFileStore.withWriterThread(dir, new Codec());
+        this.store = OwnerFileStore.withWriterThread(dir, new Codec(), new Policy());
     }
 
     /** Production store borrows the single server-runtime writer. */
     public MemoryStore(Path dir, OwnerStoreWriter writer) {
         this.clock = System::currentTimeMillis;
-        this.store = OwnerFileStore.Factory.borrowing(writer).create(dir, new Codec());
+        this.store = OwnerFileStore.Factory.borrowing(writer).create(dir, new Codec(), new Policy());
     }
 
     @Override
@@ -77,6 +78,14 @@ public final class MemoryStore implements MemoryRepository, AutoCloseable {
     @Override
     public void close() {
         store.close();
+    }
+
+    /** A newer file stays untouched and read-only; owner join sees an empty book instead of throwing. */
+    private static final class Policy implements OwnerFilePolicy<MemoryBook> {
+        @Override
+        public boolean emptyOnUnsupportedVersion() {
+            return true;
+        }
     }
 
     private static final class Codec implements StoreCodec<MemoryBook> {

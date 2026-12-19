@@ -4,13 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.memory.*;
 import dev.friendai.features.memory.retrieval.LexicalEmbedder;
 import dev.friendai.features.memory.retrieval.RetrievalIndex;
-import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
+import dev.friendai.foundation.persistence.StoreReadOnlyReason;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -145,7 +144,8 @@ class MemoryStoreTest {
 
         String old = Files.readString(file);
         MemoryStore store = new MemoryStore(dir, () -> 0L);
-        assertThrows(UnsupportedStoreVersionException.class, () -> store.book(A));
+        assertTrue(store.book(A).allFacts().isEmpty());
+        assertEquals(StoreReadOnlyReason.UNSUPPORTED, store.status(A).readOnlyReason());
         store.flushAll();
         assertEquals(old, Files.readString(file));
         store.close();
