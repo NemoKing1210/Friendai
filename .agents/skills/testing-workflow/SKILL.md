@@ -7,6 +7,12 @@ description: Use when writing or running tests in Friendai: batching edits and G
 
 `AGENTS.md` "Testing" holds the test-scope rules that always apply and the GameTest rules; this skill is the mechanics for batching the edit/run loop, keeping tests honest and triaging CI. The [`writing-gametests`](../writing-gametests/SKILL.md) skill covers GameTest arenas, chunks, `TaskTrace` and shards.
 
+## Reading Gradle output
+
+- Unit results: `build/test-results/test/*.xml` and `engine/build/test-results/test/*.xml` (one XML per class; sum `tests`/`failures`).
+- GameTest results: console output — `========= N GAME TESTS COMPLETE` and `N required tests failed` (or `All N required tests passed`). Gradle may run `runGameTest` before `test`; if a GameTest fails, run `./gradlew test` separately for the unit count.
+- Only one Gradle run per checkout at a time: parallel builds fight over the lock and the shared `run/` directory. The first build downloads Minecraft (minutes); later builds are fast.
+
 ## Batch the loop: write everything, run once
 
 1. Write the whole slice first: logic, tests that pin it, language keys, call sites, the doc line.

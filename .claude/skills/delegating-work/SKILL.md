@@ -28,7 +28,7 @@ A child does not see the conversation. Make each brief self-contained:
 - **Goal** and why it matters, in one or two sentences.
 - **Paths** to read and, for writers, the exact files it may change.
 - **Constraints**: the relevant `AGENTS.md` rules (layer boundaries, threading, English only except `ru_ru.json`, no commits unless asked, no `Co-Authored-By` attribution) and what is out of scope. State the standing rules explicitly: never run destructive git commands (`checkout --`, `restore`, `reset --hard`, `stash`, `clean`), never touch another session's dirty/untracked files, never commit `docs/` (git-ignored specs, plans and reports), never change `AGENTS.md` rules or add dependencies/schema redesigns without the maintainer's decision — report a blocker or a false premise instead of guessing.
-- **Build discipline** for a writer: one Gradle invocation per batch of edits, one filtered test invocation, one filtered GameTest boot, formatting with `spotlessApply -PspotlessFiles=<your files>` (never bare), and the final `assemble verifyModArtifact` — never a per-edit loop (`AGENTS.md`, "Batch the loop").
+- **Build discipline** for a writer: one Gradle invocation per batch of edits, one filtered test invocation, one filtered GameTest boot, formatting with `spotlessApply -PspotlessFiles=<your files>` (never bare), and the final `assemble verifyModArtifact` — never a per-edit loop (see [`testing-workflow`](../testing-workflow/SKILL.md)).
 - **Result format**: for example, "reply with a summary under 200 words plus a `path:line` list"; for a writer include files changed, exact test commands with real results, blockers and foreign changes noticed.
 - **Done when**: a checkable criterion (a test passes, a symbol is found, a list is complete).
 
@@ -38,6 +38,15 @@ A worker that takes one `TODO.md` item uses [`worker-brief.md`](../executing-tod
 
 - Writers own disjoint files. Prefer a separate branch or worktree when the tool offers it.
 - Only one agent runs `./gradlew` in a checkout at a time: parallel builds fight over the Gradle lock and the shared `run/` directory. Give builders their own worktree, or run the build yourself after integrating.
+- Worktree recipe for a parallel writer:
+
+  ```bash
+  git worktree add ../Friendai-<task> -b <type>/<slug> main
+  cd ../Friendai-<task>
+  JAVA_HOME="<jdk-25>" ./gradlew test --tests 'dev.friendai.<package>.*'
+  ```
+
+  Commit and push from the worktree, then `git worktree remove ../Friendai-<task>` after it merges. `git worktree list` shows which worktree owns which branch; never remove or rewrite another session's worktree.
 - Never hand a child an expensive model. A child does bounded mechanical work; if a piece seems to need an expensive model, split it smaller or do it yourself.
 
 ## Integrate

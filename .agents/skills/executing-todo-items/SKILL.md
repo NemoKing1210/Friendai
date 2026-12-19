@@ -83,7 +83,7 @@ The plan is a list of slices, and every slice carries: the files it touches, its
 ## Execute
 
 - TDD per slice, batched: write the slice and its tests, format, then run **once**. Read every failure before editing again.
-- Build ladder (`AGENTS.md`, "Batch the loop"): one `compileJava` per batch of edits, one filtered test invocation with every affected package as an extra `--tests` flag, one filtered GameTest after the fixture is complete, one `assemble verifyModArtifact` at the end. Never the full `test` or `check` more than once.
+- Build ladder ([`testing-workflow`](../testing-workflow/SKILL.md), "Batch the loop"): one `compileJava` per batch of edits, one filtered test invocation with every affected package as an extra `--tests` flag, one filtered GameTest after the fixture is complete, one `assemble verifyModArtifact` at the end. Never the full `test` or `check` more than once.
 - Timebox the reading: roughly ten minutes of anchors, callers and existing tests, then the first edit. A design still unclear after that becomes the simplest correct version, with tests deciding the rest.
 - Test scope while working: the covering unit group and at most one filtered GameTest class (`AGENTS.md`, "Test scope"). Never `build`, `check` or a bare `runGameTest` "to be safe".
 - A check that passed on its first run proves nothing until you have seen it fail for the right reason. Break the guarded line once inside the batch.
