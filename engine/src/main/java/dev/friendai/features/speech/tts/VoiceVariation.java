@@ -1,7 +1,9 @@
 package dev.friendai.features.speech.tts;
 
 import dev.friendai.foundation.companion.CompanionId;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * The stable, automatic voice variation of one companion. A companion's slot comes from its permanent identity and
@@ -59,6 +61,91 @@ public final class VoiceVariation {
         int index = baseVoice == null ? -1 : compatible.indexOf(baseVoice);
         int origin = index < 0 ? 0 : index;
         return compatible.get(Math.floorMod(origin + Math.floorMod(slot, SLOT_COUNT), compatible.size()));
+    }
+
+    /**
+     * The voices rotation may use for one resolved language. A provider whose listed voice names carry a language
+     * tag (Google's "de-DE-Neural2-F") only offers voices for the same language; when none match, the configured
+     * base voice is kept instead of rotating into another language. Unlabelled voice lists (OpenAI, ElevenLabs,
+     * Yandex) are all compatible and keep rotating.
+     */
+    public static List<String> compatibleVoices(String baseVoice, List<String> voices, String language) {
+        if (voices == null || voices.isEmpty()) {
+            return List.of();
+        }
+        boolean tagged = false;
+        for (String voice : voices) {
+            if (voiceLanguage(voice) != null) {
+                tagged = true;
+                break;
+            }
+        }
+        if (!tagged || language == null || language.isBlank()) {
+            return voices;
+        }
+        String wanted = language.strip().replace('_', '-').toLowerCase(Locale.ROOT);
+        List<String> matching = new ArrayList<>();
+        for (String voice : voices) {
+            String tag = voiceLanguage(voice);
+            if (tag != null && matchesLanguage(tag, wanted)) {
+                matching.add(voice);
+            }
+        }
+        if (matching.isEmpty()) {
+            return baseVoice == null || baseVoice.isBlank() ? List.of() : List.of(baseVoice);
+        }
+        return List.copyOf(matching);
+    }
+
+    /** @return the lowercase "ll-cc" prefix of a language-tagged voice name, or null for an unlabelled name */
+    private static String voiceLanguage(String voice) {
+        if (voice == null) {
+            return null;
+        }
+        int first = voice.indexOf('-');
+        if (first < 2 || first > 3) {
+            return null;
+        }
+        String language = voice.substring(0, first);
+        if (!letters(language)) {
+            return null;
+        }
+        int regionStart = first + 1;
+        int regionEnd = voice.indexOf('-', regionStart);
+        if (regionEnd < 0) {
+            regionEnd = voice.length();
+        }
+        String region = voice.substring(regionStart, regionEnd);
+        boolean regionValid = (region.length() == 2 && letters(region)) || (region.length() == 3 && digits(region));
+        if (!regionValid) {
+            return null;
+        }
+        return (language + "-" + region).toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean matchesLanguage(String voiceTag, String wanted) {
+        if (wanted.contains("-")) {
+            return voiceTag.equals(wanted) || voiceTag.startsWith(wanted + "-");
+        }
+        return voiceTag.startsWith(wanted + "-");
+    }
+
+    private static boolean letters(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (!Character.isLetter(value.charAt(i))) {
+                return false;
+            }
+        }
+        return !value.isEmpty();
+    }
+
+    private static boolean digits(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (!Character.isDigit(value.charAt(i))) {
+                return false;
+            }
+        }
+        return !value.isEmpty();
     }
 
     /**

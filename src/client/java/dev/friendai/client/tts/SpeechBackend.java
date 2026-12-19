@@ -28,4 +28,7 @@ public interface SpeechBackend {
      * @return false when this backend could not take the clip after all and nothing of it was heard
      */
     boolean play(TtsClip clip, Request request, PlaybackGate.Permit permit);
+
+    /** Called when no consecutive clip is queued any more; releases any line kept open between clips. */
+    default void finish() {}
 }

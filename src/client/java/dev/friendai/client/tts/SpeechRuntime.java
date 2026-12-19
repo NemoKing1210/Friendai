@@ -17,6 +17,7 @@ import dev.friendai.features.speech.VoiceReadiness;
 import dev.friendai.features.speech.tts.PlaybackGate;
 import dev.friendai.features.speech.tts.SpeechEngine;
 import dev.friendai.features.speech.tts.SpeechGate;
+import dev.friendai.features.speech.tts.SpeechLookahead;
 import dev.friendai.features.speech.tts.SpeechQueue;
 import dev.friendai.features.speech.tts.SpeechText;
 import dev.friendai.features.speech.tts.TtsClip;
@@ -41,8 +42,10 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -50,6 +53,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -96,8 +100,11 @@ public final class SpeechRuntime {
     private static long lastToastAt;
     private static String lastToastKey;
     private static volatile Plan playingPlan;
-    /** The synthesis a stop would otherwise have to wait for; cancelling it releases the speech worker at once. */
-    private static volatile CompletableFuture<TtsClip> pendingClip;
+    /**
+     * Syntheses in flight (the current one and at most the prefetched next chunk); a stop cancels every one so the
+     * speech worker is released at once. Guarded by LOCK.
+     */
+    private static final Set<CompletableFuture<TtsClip>> pendingClips = new HashSet<>();
 
     private static volatile SpatialAudio.Mix mix = SpatialAudio.CENTER;
     private static ClientSessionId sessionId;
@@ -179,7 +186,10 @@ public final class SpeechRuntime {
         }
         WORKER.execute(() -> {
             try {
-                playOne(new Chunk(sample, plan, expectedSession, System.nanoTime()), gen, permit);
+                SpeechJob job =
+                        new SpeechJob(new Chunk(sample, plan, expectedSession, System.nanoTime()), gen, permit, null);
+                TtsClip clip = job.await(job.synthesize());
+                job.play(clip);
                 if (isCurrent(gen, expectedSession)) {
                     Minecraft.getInstance().execute(() -> {
                         if (isCurrent(gen, expectedSession)) {
@@ -203,6 +213,8 @@ public final class SpeechRuntime {
                         }
                     });
                 }
+            } finally {
+                OUTPUT.finish();
             }
         });
     }
@@ -216,7 +228,7 @@ public final class SpeechRuntime {
             return true;
         }
         synchronized (LOCK) {
-            return QUEUE.size() > 0;
+            return QUEUE.size() > 0 || !pendingClips.isEmpty();
         }
     }
 
@@ -243,13 +255,20 @@ public final class SpeechRuntime {
     }
 
     /**
-     * Releases the speech worker from a provider that has not answered yet. The worker's {@code join} then throws, the
-     * stale chunk is dropped by the generation check, and the queue is drained for the next reply.
+     * Releases the speech worker from providers that have not answered yet. The worker's {@code join} then throws,
+     * the stale chunk is dropped by the generation check, and the queue is drained for the next reply.
      */
     private static void cancelPendingSynthesis() {
-        CompletableFuture<TtsClip> pending = pendingClip;
-        if (pending != null) {
-            pending.cancel(true);
+        List<CompletableFuture<TtsClip>> pending;
+        synchronized (LOCK) {
+            if (pendingClips.isEmpty()) {
+                return;
+            }
+            pending = new ArrayList<>(pendingClips);
+            pendingClips.clear();
+        }
+        for (CompletableFuture<TtsClip> clip : pending) {
+            clip.cancel(true);
         }
     }
 
@@ -576,38 +595,39 @@ public final class SpeechRuntime {
     private static void drain() {
         try {
             while (true) {
-                Chunk chunk;
-                int gen;
-                PlaybackGate.Permit permit;
-                synchronized (LOCK) {
-                    chunk = QUEUE.poll();
-                    if (chunk == null) {
+                DrainContext context = new DrainContext();
+                try {
+                    SpeechLookahead.play(() -> nextJob(context));
+                    return;
+                } catch (UserFacingException e) {
+                    playingPlan = null;
+                    SpeechJob job = context.current;
+                    if (job == null) {
                         return;
                     }
-                    if (closed || !chunk.sessionId().equals(sessionId)) continue;
-                    gen = generation;
-                    // The permit is taken before synthesis; a stop invalidates it before the device opens.
-                    permit = OUTPUT.permit();
-                }
-                try {
-                    playOne(chunk, gen, permit);
-                } catch (UserFacingException e) {
-                    if (!isCurrent(gen, chunk.sessionId())) continue;
+                    if (!isCurrent(job.gen, job.chunk.sessionId())) {
+                        continue;
+                    }
                     synchronized (LOCK) {
                         QUEUE.clear();
                     }
-                    logSpeechError(e.userMessage().key(), chunk);
-                    toastOnce(e.userMessage(), gen, chunk.sessionId());
+                    logSpeechError(e.userMessage().key(), job.chunk);
+                    toastOnce(e.userMessage(), job.gen, job.chunk.sessionId());
                 } catch (RuntimeException e) {
-                    if (!isCurrent(gen, chunk.sessionId())) continue;
+                    playingPlan = null;
+                    SpeechJob job = context.current;
+                    if (job == null) {
+                        return;
+                    }
+                    if (!isCurrent(job.gen, job.chunk.sessionId())) {
+                        continue;
+                    }
                     LOGGER.warn("Speech failed: {}", e.toString());
                     synchronized (LOCK) {
                         QUEUE.clear();
                     }
-                    logSpeechError(e.getClass().getSimpleName(), chunk);
-                    toastOnce(UserMessage.of("friendai.voice.tts.error.failed"), gen, chunk.sessionId());
-                } finally {
-                    playingPlan = null;
+                    logSpeechError(e.getClass().getSimpleName(), job.chunk);
+                    toastOnce(UserMessage.of("friendai.voice.tts.error.failed"), job.gen, job.chunk.sessionId());
                 }
             }
         } finally {
@@ -621,134 +641,212 @@ public final class SpeechRuntime {
             if (resubmit) {
                 WORKER.execute(SpeechRuntime::drain);
             } else {
+                OUTPUT.finish();
                 SpeakingIndicator.endAll();
             }
         }
     }
 
-    private static void playOne(Chunk chunk, int gen, PlaybackGate.Permit permit) {
-        String text = chunk.text();
-        Plan plan = chunk.plan();
-        ClientSessionId expectedSession = chunk.sessionId();
-        if (plan == null) {
-            throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
-        }
-        long startedNanos = System.nanoTime();
-        long queueWaitNanos = Math.max(0L, startedNanos - chunk.queuedNanos());
-        playingPlan = plan;
-        ResolvedTts settings = plan.settings();
-        boolean installed = true;
-        if (settings.local()) {
-            VoiceModel model = VoiceModels.byId(settings.voice())
-                    .orElseThrow(() -> new UserFacingException(UserMessage.of("friendai.voice.tts.error.no_voice")));
-            installed = MODELS.isInstalled(model);
-        }
-        UserMessage readiness = VoiceReadiness.tts(settings, installed);
-        if (readiness != null) {
-            throw new UserFacingException(readiness);
-        }
-        long engineStart = System.nanoTime();
-        SpeechEngine engine = engine(settings);
-        long engineNanos = System.nanoTime() - engineStart;
-        long synthesisStart = System.nanoTime();
-        CompletableFuture<TtsClip> synthesis = engine.synthesize(text);
-        TtsClip clip;
-        // A stop cancels this future; the join below then returns at once instead of waiting out the provider.
-        pendingClip = synthesis;
-        synchronized (LOCK) {
-            // A stop between the request and the assignment above would otherwise be missed, leaving the worker to
-            // wait for an answer nobody will hear.
-            if (!isCurrentLocked(gen, expectedSession)) {
-                synthesis.cancel(true);
+    private static SpeechLookahead.Job<TtsClip> nextJob(DrainContext context) {
+        while (true) {
+            Chunk chunk;
+            int gen;
+            PlaybackGate.Permit permit;
+            synchronized (LOCK) {
+                chunk = QUEUE.poll();
+                if (chunk == null) {
+                    return null;
+                }
+                if (closed || !chunk.sessionId().equals(sessionId)) {
+                    continue;
+                }
+                gen = generation;
+                // The permit is taken before synthesis; a stop invalidates it before the device opens.
+                permit = OUTPUT.permit();
             }
+            return new SpeechJob(chunk, gen, permit, context);
         }
-        try {
-            clip = synthesis.join();
-        } catch (CancellationException stopped) {
-            // The reply was stopped before the provider answered; there is nothing to play, but the measured wait is
-            // still recorded as a cancelled synthesis outcome.
-            logTimedSpeech(
-                    LogLevel.INFO,
-                    LogEvents.SPEECH_DROP,
-                    "synthesis cancelled",
-                    plan,
-                    queueWaitNanos,
-                    engineNanos,
-                    Math.max(0L, System.nanoTime() - synthesisStart),
-                    0L,
-                    "cancelled",
-                    "synthesis");
-            throw stopped;
-        } catch (CompletionException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof UserFacingException uf) {
-                throw uf;
-            }
-            LOGGER.warn("Speech synthesis failed: {}", cause == null ? e.toString() : cause.toString());
-            throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
-        } finally {
-            if (pendingClip == synthesis) {
-                pendingClip = null;
-            }
+    }
+
+    private static final class DrainContext {
+        SpeechJob current;
+    }
+
+    /** One queued utterance: synthesizes, waits for its clip and plays it under its own generation and permit. */
+    private static final class SpeechJob implements SpeechLookahead.Job<TtsClip> {
+        final Chunk chunk;
+        final int gen;
+        final PlaybackGate.Permit permit;
+        final DrainContext context;
+        final long queueWaitNanos;
+        final AtomicLong completedAt = new AtomicLong(-1L);
+        Plan plan;
+        long engineNanos;
+        long synthesisStart;
+        long synthesisNanos;
+
+        SpeechJob(Chunk chunk, int gen, PlaybackGate.Permit permit, DrainContext context) {
+            this.chunk = chunk;
+            this.gen = gen;
+            this.permit = permit;
+            this.context = context;
+            this.queueWaitNanos = Math.max(0L, System.nanoTime() - chunk.queuedNanos());
         }
-        long synthesisNanos = Math.max(0L, System.nanoTime() - synthesisStart);
-        synchronized (LOCK) {
-            if (!isCurrentLocked(gen, expectedSession)) {
+
+        @Override
+        public CompletableFuture<TtsClip> synthesize() {
+            activate();
+            String text = chunk.text();
+            Plan plan = chunk.plan();
+            this.plan = plan;
+            if (plan == null) {
+                throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
+            }
+            ResolvedTts settings = plan.settings();
+            boolean installed = true;
+            if (settings.local()) {
+                VoiceModel model = VoiceModels.byId(settings.voice())
+                        .orElseThrow(
+                                () -> new UserFacingException(UserMessage.of("friendai.voice.tts.error.no_voice")));
+                installed = MODELS.isInstalled(model);
+            }
+            UserMessage readiness = VoiceReadiness.tts(settings, installed);
+            if (readiness != null) {
+                throw new UserFacingException(readiness);
+            }
+            long engineStart = System.nanoTime();
+            SpeechEngine engine = engine(settings);
+            engineNanos = System.nanoTime() - engineStart;
+            synthesisStart = System.nanoTime();
+            CompletableFuture<TtsClip> synthesis = engine.synthesize(text);
+            synchronized (LOCK) {
+                pendingClips.add(synthesis);
+                // A stop between the request and the registration above would otherwise be missed, leaving the worker
+                // to wait for an answer nobody will hear.
+                if (!isCurrentLocked(gen, chunk.sessionId())) {
+                    synthesis.cancel(true);
+                }
+            }
+            synthesis.whenComplete((clip, error) -> {
+                completedAt.compareAndSet(-1L, System.nanoTime());
+                synchronized (LOCK) {
+                    pendingClips.remove(synthesis);
+                }
+            });
+            return synthesis;
+        }
+
+        @Override
+        public TtsClip await(CompletableFuture<TtsClip> synthesis) {
+            activate();
+            playingPlan = plan;
+            TtsClip clip;
+            try {
+                clip = synthesis.join();
+            } catch (CancellationException stopped) {
+                // The reply was stopped before the provider answered; there is nothing to play, but the measured
+                // wait is still recorded as a cancelled synthesis outcome.
+                playingPlan = null;
+                long done = completedAt.get();
                 logTimedSpeech(
                         LogLevel.INFO,
                         LogEvents.SPEECH_DROP,
-                        "playback cancelled before output",
+                        "synthesis cancelled",
                         plan,
                         queueWaitNanos,
                         engineNanos,
-                        synthesisNanos,
+                        Math.max(0L, (done >= 0 ? done : System.nanoTime()) - synthesisStart),
                         0L,
                         "cancelled",
-                        "output");
-                return;
+                        "synthesis");
+                throw stopped;
+            } catch (CompletionException e) {
+                playingPlan = null;
+                Throwable cause = e.getCause();
+                if (cause instanceof UserFacingException uf) {
+                    throw uf;
+                }
+                LOGGER.warn("Speech synthesis failed: {}", cause == null ? e.toString() : cause.toString());
+                throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
+            }
+            long done = completedAt.get();
+            synthesisNanos = Math.max(0L, (done >= 0 ? done : System.nanoTime()) - synthesisStart);
+            return clip;
+        }
+
+        @Override
+        public void play(TtsClip clip) {
+            activate();
+            if (plan == null) {
+                throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
+            }
+            synchronized (LOCK) {
+                if (!isCurrentLocked(gen, chunk.sessionId())) {
+                    playingPlan = null;
+                    logTimedSpeech(
+                            LogLevel.INFO,
+                            LogEvents.SPEECH_DROP,
+                            "playback cancelled before output",
+                            plan,
+                            queueWaitNanos,
+                            engineNanos,
+                            synthesisNanos,
+                            0L,
+                            "cancelled",
+                            "output");
+                    return;
+                }
+            }
+            markSpeaking(plan.companionId());
+            playingPlan = plan;
+            try {
+                TtsClip varied = VoiceVariation.apply(clip, VoiceVariation.forSlot(plan.voiceSlot()));
+                long playbackStart = System.nanoTime();
+                try {
+                    OUTPUT.play(
+                            varied,
+                            plan.backend(),
+                            new SpeechBackend.Request(
+                                    plan.volume(),
+                                    plan.device(),
+                                    plan.spatial() ? SpeechRuntime::currentMix : null,
+                                    plan.companionId(),
+                                    plan.range()),
+                            permit);
+                    logTimedSpeech(
+                            LogLevel.INFO,
+                            LogEvents.SPEECH_PLAY,
+                            "playback completed",
+                            plan,
+                            queueWaitNanos,
+                            engineNanos,
+                            synthesisNanos,
+                            Math.max(0L, System.nanoTime() - playbackStart),
+                            "completed",
+                            "playback");
+                } catch (RuntimeException failure) {
+                    logTimedSpeech(
+                            LogLevel.WARN,
+                            LogEvents.SPEECH_ERROR,
+                            "playback failed",
+                            plan,
+                            queueWaitNanos,
+                            engineNanos,
+                            synthesisNanos,
+                            Math.max(0L, System.nanoTime() - playbackStart),
+                            "failed",
+                            "playback");
+                    throw failure;
+                }
+            } finally {
+                playingPlan = null;
             }
         }
-        markSpeaking(plan.companionId());
-        playingPlan = plan;
-        TtsClip varied = VoiceVariation.apply(clip, VoiceVariation.forSlot(plan.voiceSlot()));
-        long playbackStart = System.nanoTime();
-        try {
-            OUTPUT.play(
-                    varied,
-                    plan.backend(),
-                    new SpeechBackend.Request(
-                            plan.volume(),
-                            plan.device(),
-                            plan.spatial() ? SpeechRuntime::currentMix : null,
-                            plan.companionId(),
-                            plan.range()),
-                    permit);
-            logTimedSpeech(
-                    LogLevel.INFO,
-                    LogEvents.SPEECH_PLAY,
-                    "playback completed",
-                    plan,
-                    queueWaitNanos,
-                    engineNanos,
-                    synthesisNanos,
-                    Math.max(0L, System.nanoTime() - playbackStart),
-                    "completed",
-                    "playback");
-        } catch (RuntimeException failure) {
-            logTimedSpeech(
-                    LogLevel.WARN,
-                    LogEvents.SPEECH_ERROR,
-                    "playback failed",
-                    plan,
-                    queueWaitNanos,
-                    engineNanos,
-                    synthesisNanos,
-                    Math.max(0L, System.nanoTime() - playbackStart),
-                    "failed",
-                    "playback");
-            throw failure;
-        } finally {
-            playingPlan = null;
+
+        private void activate() {
+            if (context != null) {
+                context.current = this;
+            }
         }
     }
 
@@ -946,16 +1044,7 @@ public final class SpeechRuntime {
         String voice = base.voice();
         if (!base.local()) {
             VoicePreset preset = TtsPresets.require(base.providerId());
-            String language = base.language() == null ? "" : base.language().toLowerCase(java.util.Locale.ROOT);
-            List<String> matching = preset.voices().stream()
-                    .filter(candidate -> language.isBlank()
-                            || candidate.toLowerCase(java.util.Locale.ROOT).contains(language)
-                            || (language.length() > 2
-                                    && candidate
-                                            .toLowerCase(java.util.Locale.ROOT)
-                                            .contains(language.substring(0, 2) + "-")))
-                    .toList();
-            List<String> compatible = matching.isEmpty() ? preset.voices() : matching;
+            List<String> compatible = VoiceVariation.compatibleVoices(base.voice(), preset.voices(), base.language());
             voice = VoiceVariation.selectVoice(base.voice(), compatible, variation.slot());
         }
         ResolvedTts settings = new ResolvedTts(

@@ -135,6 +135,37 @@ class VoiceConfigTest {
     }
 
     @Test
+    void googleTtsLanguageComesFromConfigOrGameLanguage() {
+        ClientConfig c = ClientConfig.defaults();
+        c.validate();
+        c.voice.tts.provider = "google";
+        c.voice.tts.cloud.get("google").apiKey = "google-key";
+        assertEquals(
+                "en-US",
+                VoiceConfig.resolveTts(c.voice.tts, "en_us", name -> null).language());
+        assertEquals(
+                "de-DE",
+                VoiceConfig.resolveTts(c.voice.tts, "de_de", name -> null).language());
+        assertEquals(
+                "ru-RU",
+                VoiceConfig.resolveTts(c.voice.tts, "ru_ru", name -> null).language());
+        c.voice.tts.language = "fr";
+        assertEquals(
+                "fr-FR",
+                VoiceConfig.resolveTts(c.voice.tts, "en_us", name -> null).language());
+        c.voice.tts.cloud.get("google").language = "pt-BR";
+        assertEquals(
+                "pt-BR",
+                VoiceConfig.resolveTts(c.voice.tts, "en_us", name -> null).language());
+        String key = VoiceConfig.ttsCacheKey(VoiceConfig.resolveTts(c.voice.tts, "en_us", name -> null));
+        c.voice.tts.cloud.get("google").language = "es-ES";
+        assertNotEquals(
+                key,
+                VoiceConfig.ttsCacheKey(VoiceConfig.resolveTts(c.voice.tts, "en_us", name -> null)),
+                "a language change builds a fresh engine");
+    }
+
+    @Test
     void ttsCacheKeyNeverContainsTheKeyButChangesWithIt() {
         ClientConfig c = ClientConfig.defaults();
         c.validate();

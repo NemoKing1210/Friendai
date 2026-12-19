@@ -56,6 +56,46 @@ class VoiceVariationTest {
     }
 
     @Test
+    void googleVoicesRotateOnlyWithinTheResolvedLanguage() {
+        List<String> google = List.of(
+                "en-US-Neural2-F",
+                "en-GB-Neural2-A",
+                "de-DE-Neural2-F",
+                "fr-FR-Neural2-A",
+                "es-ES-Neural2-A",
+                "pt-BR-Neural2-A",
+                "zh-CN-Neural2-A");
+        List<String> german = VoiceVariation.compatibleVoices("en-US-Neural2-F", google, "de-DE");
+        assertEquals(List.of("de-DE-Neural2-F"), german);
+        for (int slot = 0; slot < VoiceVariation.SLOT_COUNT; slot++) {
+            assertEquals(
+                    "de-DE-Neural2-F",
+                    VoiceVariation.selectVoice("en-US-Neural2-F", german, slot),
+                    "every sibling stays in the configured language");
+        }
+        assertEquals(List.of("en-US-Neural2-F"), VoiceVariation.compatibleVoices("en-US-Neural2-F", google, "en-US"));
+        assertEquals(
+                List.of("en-US-Neural2-F", "en-GB-Neural2-A"),
+                VoiceVariation.compatibleVoices("en-US-Neural2-F", google, "en"));
+        assertEquals(
+                List.of("en-US-Neural2-F"),
+                VoiceVariation.compatibleVoices("en-US-Neural2-F", google, "ru-RU"),
+                "an unlisted language keeps the configured voice instead of rotating into another language");
+    }
+
+    @Test
+    void unlabelledVoicesStayCompatibleWithAnyLanguage() {
+        List<String> yandex = List.of("alena", "filipp", "ermil", "jane", "omazh", "zahar", "madirus");
+        assertEquals(yandex, VoiceVariation.compatibleVoices("alena", yandex, "ru-RU"));
+        assertEquals(yandex, VoiceVariation.compatibleVoices("alena", yandex, "en-US"));
+        assertEquals("filipp", VoiceVariation.selectVoice("alena", yandex, 1));
+        List<String> openAi = List.of("alloy", "ash", "coral");
+        assertEquals(openAi, VoiceVariation.compatibleVoices("alloy", openAi, ""));
+        assertEquals(openAi, VoiceVariation.compatibleVoices("alloy", openAi, null));
+        assertEquals(List.of(), VoiceVariation.compatibleVoices("alena", List.of(), "ru-RU"));
+    }
+
+    @Test
     void playbackVariationChangesTheClipAndKeepsTheSampleRate() {
         byte[] pcm = new byte[200];
         for (int i = 0; i < 100; i++) {

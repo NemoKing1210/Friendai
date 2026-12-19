@@ -10,6 +10,8 @@ import dev.friendai.features.speech.PreparedRequest;
 import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.WavCodec;
 import dev.friendai.foundation.text.UserFacingException;
+import dev.friendai.infrastructure.config.ClientConfig;
+import dev.friendai.infrastructure.config.VoiceConfig;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
@@ -34,6 +36,21 @@ class GoogleTtsProtocolTest {
                 body.getAsJsonObject("audioConfig").get("audioEncoding").getAsString());
         assertEquals(
                 1.2, body.getAsJsonObject("audioConfig").get("speakingRate").getAsDouble());
+    }
+
+    @Test
+    void configuredLanguageResolvedFromTheClientConfigReachesTheRequest() {
+        ClientConfig config = ClientConfig.defaults();
+        config.validate();
+        config.voice.tts.provider = "google";
+        config.voice.tts.cloud.get("google").apiKey = "secret";
+        config.voice.tts.language = "de";
+        ResolvedTts settings = VoiceConfig.resolveTts(config.voice.tts, "en_us", name -> null);
+
+        PreparedRequest request = new GoogleTtsProtocol().prepare(settings, "Hallo");
+        JsonObject body = JsonParser.parseString(new String(request.body(), StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        assertEquals("de-DE", body.getAsJsonObject("voice").get("languageCode").getAsString());
     }
 
     @Test

@@ -262,7 +262,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A GameTest with a full bag or unreachable drop makes one attempt per cooldown/change instead of every 10 ticks and keeps the mood stable.
 
-- [ ] **483. Honor Google TTS language and make sentence playback continuous.**
+- [x] **483. Honor Google TTS language and make sentence playback continuous.**
 
   **Evidence and entry points.** `VoiceLanguages.ttsLanguage` returns `""` for every non-Yandex provider (`engine/src/main/java/dev/friendai/features/speech/VoiceLanguages.java:55-64`), so `GoogleTtsProtocol` sends `"en-US"` (`GoogleTtsProtocol.java:20-27`) and `SpeechRuntime.resolve` accepts all seven multi-language Google voices (`TtsPresets.java:53-73`, `SpeechRuntime.java:937-969`); `VoiceVariation.selectVoice` rotates slots into `de-DE`/`fr-FR`/`es-ES`/`pt-BR`/`zh-CN`. Separately `SpeechRuntime.drain` plays one chunk at a time, blocking on `synthesis.join()` then `OUTPUT.play` (`SpeechRuntime.java:566-583,662`), and `SpeechPlayback` opens/closes a `SourceDataLine` per clip (`SpeechPlayback.java:105-150`), creating dead air between sentences.
 

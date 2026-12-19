@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Google Cloud Text-to-Speech now speaks in the configured language, or the game language when left on auto, instead of always using English, and companion voices no longer rotate into other languages; reply sentences are prepared ahead and played back-to-back without a pause between them.
 - Large save files are encoded in the background instead of on the server tick, and the tick-cost log names the slowest stage with its max, median and p95 timings.
 - In the companion menu's Log tab and exported logs, each companion's free-time planning attempt now appears under that companion's own session instead of the leader's, so its planner records stay together with its shift.
 - Goal plans that work in bounded stages are now admitted when a goal includes building: an earlier crafting or delivery stage no longer has to include the final building step, while a stage or unstaged plan that claims the building still requires it; refusal messages now name the missing building step instead of a blank item and a delivery hint.

@@ -818,7 +818,8 @@ and `SkinStore` is in `infrastructure/persistence/appearance/`; the client keeps
   sizes, SHA-256 values and attribution).
   - `features/speech/` — shared speech policies and protocol values: `VoicePreset`/`CloudField`/`VoiceAuth` (provider
     data, visible fields and auth style), `ResolvedStt`/`ResolvedTts`, `VoiceReadiness` (why a configuration cannot
-    run), `PreparedRequest` (headers only for credentials), `VoiceLanguages` (game locale → provider language),
+    run), `PreparedRequest` (headers only for credentials), `VoiceLanguages` (configured language or game locale →
+    provider language, defaulting Google to the game language or `en-US`),
     `VoiceErrors`, `PcmAudio`, `PcmConverter` (16-bit LE → float, gain, stereo), `PcmResampler` (band-limited
     windowed-sinc sample-rate conversion with one kernel row per output phase), `SpatialAudio` (listener/source
     geometry → equal-power pan and distance level), `WavCodec`, `MultipartBody`, `AudioLevel`, `VoiceOutbox` (the
@@ -834,7 +835,10 @@ reports. Labels and tooltips arrive as plain strings, so the package imports nei
 (legacy whisper.cpp files and pinned sherpa-onnx bundles with explicit transducer roles, verified revisions, sizes,
 SHA-256 values, licenses and memory guidance): `SttProtocol` with `OpenAiSttProtocol` (OpenAI and Groq) and
 `YandexSttProtocol`, `SttPresets`.
-- `features/speech/tts/` — speech output policies: `SpeechText` cleaning and splitting, `TtsClip`, `SpeechQueue`,
+- `features/speech/tts/` — speech output policies: `SpeechText` cleaning and splitting, `TtsClip`, `SpeechQueue`, `SpeechLookahead` (one-utterance synthesis
+  lookahead and back-to-back playback; a failed prefetch surfaces after the current clip and a playback failure
+  cancels it), `VoiceVariation` (deterministic voice rotation kept inside one language for language-tagged
+  voices; unlabelled voice lists rotate as before and a configured voice stays when no listed voice matches),
   `SpeechGate`/`PlaybackGate`, `TtsProtocol` with `OpenAiTtsProtocol`, `ElevenLabsTtsProtocol` and
   `YandexTtsProtocol`, `TtsPresets`, `VoiceModels` for the five Piper voices, the `SpeechEngine` contract, and the
   voice-chat output policies: `VoiceFrames` (a clip resampled to 48 kHz mono and cut into the 960-sample, 20 ms frames
@@ -1515,13 +1519,16 @@ in the ordered `VoiceOutbox`, sends the oldest, and reports the server's correla
 `LocalSttBundleManager` and `VoiceModelManager` and their downloads remain application-scoped across server
 disconnects.
 - `client/tts/` — `SpeechRuntime` (queues replies and drives session-bound synthesis and playback on an application
-worker; a stopped or superseded reply cancels its pending synthesis so the worker returns to the next one; the
+worker through the one-utterance `SpeechLookahead`; a stopped or superseded reply cancels current and prefetched
+synthesis under the same generation and permit so the worker returns to the next one; the
 companion of the clip that starts playing is marked in `client/render/SpeakingIndicator` for the microphone badge,
 shifting the mark away from any earlier speaker and fading it out when the queue drains, `PlaybackPresence` decides
 each tick that only a spatial reply depends on the companion body), `SpeechBackend` (the playback contract: a blocking `play` under a
-`PlaybackGate` permit), `SpeechOutput` (routes each clip to the backend `PlaybackBackends.choose` names, owns the one
-gate both backends play under, and falls back to the built-in line), `SpeechPlayback` (the built-in backend: writes to
-a `SourceDataLine`, applies the volume and the output device), `SpeechKeybind` (the **Stop speaking** key).
+`PlaybackGate` permit, with a default `finish()` for a drained queue), `SpeechOutput` (routes each clip to the backend
+`PlaybackBackends.choose` names, owns the one gate both backends play under, forwards `finish()`, and falls back to
+the built-in line), `SpeechPlayback` (the built-in backend: writes to a `SourceDataLine` kept open across consecutive
+compatible clips of the same sample rate, spatial mode and device, draining and closing it on `finish()` or queue
+drain while `stop()` still closes it immediately; applies the volume and the output device), `SpeechKeybind` (the **Stop speaking** key).
 - `client/voicechat/` — `VoiceChatPlayback`, the optional backend: it feeds `VoiceFrames` to a Simple Voice Chat
 entity channel at the `FramePacer` schedule; `VoiceChatMicrophone`, the wake word's `Capture` when the mod is
 installed: while the setting allows it and voice chat is connected, unmuted and enabled it listens to the player's
@@ -2363,8 +2370,9 @@ fighting, sleeping or held body keeps its action, and other nearby companions do
 `SpeechRuntime` cleans and splits the text, then either synthesizes locally with sherpa-onnx
 (`client/audio/LocalTtsEngine`, a downloaded Piper voice) or calls a cloud engine
 (`infrastructure/speech/CloudTtsEngine`: OpenAI, ElevenLabs or Yandex) through `TtsClient` and `VoiceHttp` on a worker
-thread. `SpeechPlayback` plays the clip through the chosen device, opened with a small buffer so a change is heard
-without the device’s default delay; when **Voice comes from the companion** is on (`voice.tts.spatial`), it mixes the
+thread. `SpeechLookahead` prepares the next sentence while the current clip plays, and `SpeechPlayback` plays the clip
+through the chosen device, opened with a small buffer and kept open across consecutive compatible clips so a change
+is heard without the device’s default delay; when **Voice comes from the companion** is on (`voice.tts.spatial`), it mixes the
 clip to stereo in 20 ms blocks and ramps each channel from the previous block’s gains to the `SpatialAudio` gains that
 `SpeechRuntime.tick` recomputes every client tick, so the pan and attenuation follow the player without steps or
 clicks, and a spatial reply whose companion is not in the client’s level is dropped (`PlaybackPresence` decides each

@@ -37,6 +37,14 @@ final class SpeechOutput {
         }
     }
 
+    /** Lets the last clip play out and releases any device line kept open between consecutive clips. */
+    void finish() {
+        builtin.finish();
+        if (voiceChat != null) {
+            voiceChat.finish();
+        }
+    }
+
     /** Cuts the current clip off, whichever backend plays it. Safe to call when nothing is playing. */
     void stop() {
         // Cancels the shared gate, which the voice-chat sender asks before every frame.

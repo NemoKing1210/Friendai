@@ -27,4 +27,17 @@ class VoiceLanguagesTest {
         assertEquals("ru", VoiceLanguages.sttLanguage("openai", "ru", "en_us"));
         assertEquals("", VoiceLanguages.ttsLanguage("elevenlabs", "ru", "ru_ru"));
     }
+
+    @Test
+    void googleTtsUsesConfiguredOrGameLanguage() {
+        assertEquals("de-DE", VoiceLanguages.ttsLanguage("google", "de", "en_us"));
+        assertEquals("en-GB", VoiceLanguages.ttsLanguage("google", "en_GB", "ru_ru"));
+        assertEquals("pt-BR", VoiceLanguages.ttsLanguage("google", "pt-br", "en_us"));
+        assertEquals("zh-CN", VoiceLanguages.ttsLanguage("google", "auto", "zh_cn"));
+        assertEquals("ru-RU", VoiceLanguages.ttsLanguage("google", "auto", "ru_ru"));
+        assertEquals("en-US", VoiceLanguages.ttsLanguage("google", "auto", null));
+        assertEquals("fr-FR", VoiceLanguages.ttsLanguage("google", "not a language", "fr_fr"));
+        assertEquals("", VoiceLanguages.ttsLanguage("openai", "auto", "ru_ru"));
+        assertEquals("", VoiceLanguages.ttsLanguage("elevenlabs", "de-DE", "de_de"));
+    }
 }

@@ -19,6 +19,9 @@ import javax.sound.sampled.SourceDataLine;
 /**
  * The built-in speech backend: plays 16-bit PCM at the clip's own sample rate, mono or stereo. The volume and,
  * for a spatial reply, the left/right mix and distance are applied here, so no engine has to know about them.
+ * The line stays open between consecutive compatible clips so sentences of one reply follow each other without a
+ * device open/close cycle; {@link #finish()} drains and closes it once the queue runs out and {@link #stop()} cuts it
+ * off at once.
  */
 public final class SpeechPlayback implements SpeechBackend {
     /** Audio per block: 20 ms, so a pan follows a head turn without audible steps. */
@@ -26,9 +29,26 @@ public final class SpeechPlayback implements SpeechBackend {
     /** Blocks the device buffers: a small buffer is what keeps the pan from being heard late. */
     private static final int BUFFER_BLOCKS = 5;
 
+    /** Opens the device line; tests provide a fake line through this seam. */
+    @FunctionalInterface
+    interface LineOpener {
+        SourceDataLine open(AudioFormat format, String deviceName, int bufferSize) throws LineUnavailableException;
+    }
+
+    /** What an open line can keep playing: a changed rate, mode or device needs a fresh line. */
+    private record LineKey(int sampleRate, boolean spatial, String device) {}
+
     private final Object lock = new Object();
     private final PlaybackGate gate;
+    private final LineOpener opener;
     private SourceDataLine line;
+    private LineKey lineKey;
+    private boolean monoFallback;
+    /** Last spatial gains written to the open line, so the next clip ramps from them without a click. */
+    private double lastLeft;
+
+    private double lastRight;
+    private double lastLevel = 1.0;
 
     public SpeechPlayback() {
         this(new PlaybackGate());
@@ -36,7 +56,12 @@ public final class SpeechPlayback implements SpeechBackend {
 
     /** Plays under a gate shared with other backends, so one {@link #stop()} reaches all of them. */
     public SpeechPlayback(PlaybackGate gate) {
+        this(gate, SpeechPlayback::openDevice);
+    }
+
+    SpeechPlayback(PlaybackGate gate, LineOpener opener) {
         this.gate = gate;
+        this.opener = opener;
     }
 
     /** The built-in line needs nothing but an audio device, which is only known once it is opened. */
@@ -85,8 +110,9 @@ public final class SpeechPlayback implements SpeechBackend {
     }
 
     /**
-     * Plays a clip admitted by {@code permit}. A stop after the permit was taken rejects the clip before the
-     * device opens and again before every block, so a slow device opening cannot publish an obsolete clip.
+     * Plays a clip admitted by {@code permit}. Consecutive clips with the same sample rate, spatial mode and device
+     * reuse the open line; a stop after the permit was taken rejects the clip before the device opens and again
+     * before every block, so a slow device opening cannot publish an obsolete clip.
      */
     public void play(
             TtsClip clip,
@@ -97,35 +123,56 @@ public final class SpeechPlayback implements SpeechBackend {
         if (clip == null || clip.pcm16le().length == 0 || !gate.stillOpen(permit)) {
             return;
         }
-        boolean monoFallback = false;
-        int blockSamples = Math.max(1, clip.sampleRate() / BLOCKS_PER_SECOND);
-        int blockBytes = blockSamples * 2;
-        AudioFormat mono = new AudioFormat(clip.sampleRate(), 16, 1, true, false);
+        boolean spatialized = spatial != null;
+        String device = deviceName == null || deviceName.isBlank() ? null : deviceName;
+        LineKey key = new LineKey(clip.sampleRate(), spatialized, device);
         SourceDataLine opened;
-        try {
-            opened = open(
-                    spatial == null ? mono : new AudioFormat(clip.sampleRate(), 16, 2, true, false),
-                    deviceName,
-                    blockSamples * (spatial == null ? 2 : 4) * BUFFER_BLOCKS);
-        } catch (LineUnavailableException | IllegalArgumentException e) {
-            if (spatial == null) {
-                throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.playback"));
-            }
-            try {
-                opened = open(mono, deviceName, blockSamples * 2 * BUFFER_BLOCKS);
-                monoFallback = true;
-            } catch (LineUnavailableException | IllegalArgumentException monoError) {
-                throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.playback"));
+        boolean reused;
+        boolean fallback = false;
+        synchronized (lock) {
+            if (line != null && key.equals(lineKey) && gate.stillOpen(permit) && line.isOpen()) {
+                opened = line;
+                reused = true;
+                fallback = monoFallback;
+            } else {
+                opened = null;
+                reused = false;
             }
         }
-        synchronized (lock) {
-            // The device can take a moment to open; a stop during that window must not let the clip play.
-            if (!gate.stillOpen(permit)) {
-                closeQuietly(opened);
-                return;
+        int blockSamples = Math.max(1, clip.sampleRate() / BLOCKS_PER_SECOND);
+        int blockBytes = blockSamples * 2;
+        if (!reused) {
+            AudioFormat mono = new AudioFormat(clip.sampleRate(), 16, 1, true, false);
+            try {
+                opened = opener.open(
+                        spatialized ? new AudioFormat(clip.sampleRate(), 16, 2, true, false) : mono,
+                        device,
+                        blockSamples * (spatialized ? 4 : 2) * BUFFER_BLOCKS);
+            } catch (LineUnavailableException | IllegalArgumentException e) {
+                if (!spatialized) {
+                    throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.playback"));
+                }
+                try {
+                    opened = opener.open(mono, device, blockSamples * 2 * BUFFER_BLOCKS);
+                    fallback = true;
+                } catch (LineUnavailableException | IllegalArgumentException monoError) {
+                    throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.playback"));
+                }
             }
-            stopLocked();
-            line = opened;
+            synchronized (lock) {
+                // The device can take a moment to open; a stop during that window must not let the clip play.
+                if (!gate.stillOpen(permit)) {
+                    closeQuietly(opened);
+                    return;
+                }
+                stopLocked();
+                line = opened;
+                lineKey = key;
+                monoFallback = fallback;
+                lastLeft = 0.0;
+                lastRight = 0.0;
+                lastLevel = 1.0;
+            }
         }
         byte[] pcm = spatial == null ? PcmConverter.withGain(clip.pcm16le(), volume) : clip.pcm16le();
         // The gains of the block written last; the next block ramps from them to the current mix.
@@ -137,12 +184,21 @@ public final class SpeechPlayback implements SpeechBackend {
             if (first == null) {
                 first = SpatialAudio.CENTER;
             }
-            left = first.left() * volume;
-            right = first.right() * volume;
-            level = first.level() * volume;
+            if (reused) {
+                left = lastLeft;
+                right = lastRight;
+                level = lastLevel;
+            } else {
+                left = first.left() * volume;
+                right = first.right() * volume;
+                level = first.level() * volume;
+            }
         }
+        boolean keepOpen = false;
         try {
-            opened.start();
+            if (!reused) {
+                opened.start();
+            }
             int offset = 0;
             while (offset < pcm.length) {
                 synchronized (lock) {
@@ -164,40 +220,53 @@ public final class SpeechPlayback implements SpeechBackend {
                         mix = SpatialAudio.CENTER;
                     }
                     byte[] block;
-                    if (monoFallback) {
+                    if (fallback) {
                         double next = mix.level() * volume;
                         block = PcmConverter.withGainRamped(pcm, offset, length, level, next);
                         level = next;
+                        lastLevel = next;
                     } else {
                         double nextLeft = mix.left() * volume;
                         double nextRight = mix.right() * volume;
                         block = PcmConverter.toStereoRamped(pcm, offset, length, left, right, nextLeft, nextRight);
                         left = nextLeft;
                         right = nextRight;
+                        lastLeft = nextLeft;
+                        lastRight = nextRight;
                     }
                     written = writeAll(opened, block, 0, block.length);
                 }
                 offset += length;
                 if (written <= 0) {
-                    break;
+                    return;
                 }
             }
-            opened.drain();
+            keepOpen = true;
         } catch (IllegalStateException e) {
             // Stopped from another thread: the line was closed under us.
         } finally {
-            synchronized (lock) {
-                if (line == opened) {
-                    line = null;
-                }
+            if (!keepOpen) {
+                closeIfCurrent(opened);
             }
-            try {
-                opened.stop();
-            } catch (IllegalStateException ignored) {
-                // already closed by stop()
-            }
-            opened.close();
         }
+    }
+
+    /** Lets the last clip play out and closes the line kept open for consecutive clips. */
+    @Override
+    public void finish() {
+        SourceDataLine current;
+        synchronized (lock) {
+            current = line;
+            if (current == null) {
+                return;
+            }
+        }
+        try {
+            current.drain();
+        } catch (IllegalStateException ignored) {
+            // stop() closed the line while it was draining.
+        }
+        closeIfCurrent(current);
     }
 
     /** Cuts the current clip off. Safe to call when nothing is playing. */
@@ -212,9 +281,30 @@ public final class SpeechPlayback implements SpeechBackend {
         stop();
     }
 
+    private void closeIfCurrent(SourceDataLine opened) {
+        boolean close;
+        synchronized (lock) {
+            close = line == opened;
+            if (close) {
+                line = null;
+                lineKey = null;
+            }
+        }
+        if (!close) {
+            return;
+        }
+        try {
+            opened.stop();
+        } catch (IllegalStateException ignored) {
+            // already closed by stop()
+        }
+        closeQuietly(opened);
+    }
+
     private void stopLocked() {
         SourceDataLine current = line;
         line = null;
+        lineKey = null;
         if (current == null) {
             return;
         }
@@ -224,7 +314,7 @@ public final class SpeechPlayback implements SpeechBackend {
         } catch (IllegalStateException ignored) {
             // the writer already closed it
         }
-        current.close();
+        closeQuietly(current);
     }
 
     /** Writes the whole range, so a partial device write cannot drop a sample in the middle of it. */
@@ -248,7 +338,7 @@ public final class SpeechPlayback implements SpeechBackend {
         }
     }
 
-    private static SourceDataLine open(AudioFormat format, String deviceName, int bufferSize)
+    private static SourceDataLine openDevice(AudioFormat format, String deviceName, int bufferSize)
             throws LineUnavailableException {
         DataLine.Info info = new DataLine.Info(SourceDataLine.class, format);
         SourceDataLine opened = null;

@@ -209,7 +209,9 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] OpenAI with a valid key speaks a reply. A wrong key shows one error toast and no storm; speech stays idle until the settings change.
 - [ ] ElevenLabs with a valid key and voice id speaks a reply.
 - [ ] Yandex with a valid key, folder ID and voice speaks a reply.
+- [ ] Google Cloud Text-to-Speech with a valid key in a non-English language (configured explicitly or left on auto): the reply is spoken in that language, and a second companion in the same language keeps a voice in that language instead of switching to another one.
 - [ ] A local OpenAI-compatible server (custom base URL, no key) speaks a reply.
+- [ ] A multi-sentence reply through the built-in output plays sentences back-to-back with no perceptible pause or device reopen between them, and pressing **Stop speaking** cuts it off at once.
 - [ ] Pressing push-to-talk during a reply stops it; the **Stop speaking** keybind (Controls → Friendai) does the same; nothing is recorded while a reply plays.
 - [ ] A reply that begins just as push-to-talk is pressed is cut off instead of playing into the recording (the audio device takes a moment to open).
 - [ ] The synthesis volume slider set to 0 stays muted after saving and reopening the settings screen.
