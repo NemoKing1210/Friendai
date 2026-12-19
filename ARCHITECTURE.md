@@ -749,6 +749,10 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/animals/HorseBond` keeps one stable companion-owned horse bond (entity UUID, owner, dimension, last-seen
+  position, saddle state), accounts for a real carried saddle, and decides ride/jump/dismount-and-walk from bounded
+  local facts (water, damage, stop, owner distance, obstacle height, rider headroom).
+
 - `features/animals/PetBonds` keeps at most one bounded bond per pet kind (cat, dog, parrot) with stable entity UUID,
   owner, dimension, last-seen position, follow/sit/stay/home state and timestamps, refuses player-owned strays, selects
   and consumes real bait only on an attempt, and answers location/forget/command changes.

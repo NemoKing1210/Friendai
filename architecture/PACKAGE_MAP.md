@@ -180,7 +180,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `features/acquisition/minecraft/search` | World scan, drop index, resource resolver, search targets | `WorldScan`, `DropIndex`, `ResourceResolver`, `SearchTargets` |
 | `features/acquisition/minecraft/task` | Obtain, batch, search and visit tasks with checkpoints | `ObtainTask`, `BatchObtainTask`, `SearchResourceTask`, `VisitResourceTask`, `ResourceSearchDriver`, `ObtainCheckpoints` |
 | `features/acquisition/minecraft/tool` | Obtain and resource tool contributors | `ObtainTools`, `ResourceTools` |
-| `features/animals` | Pure pet bond model, stray detection, bait selection and pet commands | `PetBonds` |
+| `features/animals` | Pure pet/horse bond models, stray detection, bait/saddle accounting and pet/ride commands | `PetBonds`, `HorseBond` |
 | `features/animals/minecraft` | Animal data helpers | `Animals` |
 | `features/animals/minecraft/task` | Animal and fishing tasks | `BreedTask`, `FishTask`, `HoneyTask`, `LeadTask`, `MilkTask`, `ShearTask`, `TameTask`, `FishCheckpoints` |
 | `features/animals/minecraft/tool` | Animal tool contributor | `AnimalTools` |

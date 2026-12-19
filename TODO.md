@@ -843,7 +843,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin bond persistence/versioning/cap, stray detection, bait selection/consumption and command state; GameTests show a companion tames a wild cat/dog/parrot with real bait, the pet follows the companion even when the owner walks away, reload/respawn keeps the same bond without creating a duplicate, sit/home/call/location work, a player-owned pet is left alone, and danger/protection rules hold; shoulder/dance either has its own GameTest or is explicitly deferred with a note; translations/docs/site/changelog updated.
 
-- [ ] **548. Let the companion keep its own horse and follow the owner on horseback.**
+- [x] **548. Let the companion keep its own horse and follow the owner on horseback.**
 
   **Problem and observable result.** `TameTask` can tame a wild horse for the owner and equip a saddle, and `MountTask` can make the companion sit on an entity, but the horse is not tracked as the companion's horse and there is no mounted-follow task: the owner cannot ask the companion to tame a horse, ride after them, dismount, or ask where its horse is. After the change the companion tames and remembers one horse, rides it following the owner using a rider-clearance route and safe jumps, falls back to walking/dismounting when riding is impossible, and reports the horse's last known location and dimension; the bond survives reload/respawn. Inspired by AI-Companion's `CompanionHorse`, `CompanionHorseBonds` and `CompanionHorseRoute`.
 
