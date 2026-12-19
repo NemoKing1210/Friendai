@@ -6,6 +6,7 @@ import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.exploration.minecraft.task.ExploreTask;
 import dev.friendai.features.mining.MiningBounds;
 import dev.friendai.features.mining.minecraft.mining.ExcavationGuard;
+import dev.friendai.features.mining.minecraft.mining.MiningSession;
 import dev.friendai.features.mining.minecraft.task.MineBlockAtTask;
 import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
 import dev.friendai.foundation.spatial.BlockList;
@@ -673,6 +674,36 @@ public class MiningTests {
                     outcome.status == TaskStatus.SUCCESS,
                     "iron was not mined: " + outcome.status + " " + outcome.summary);
             h.assertTrue(passageShown[0], "the overlay never showed the cells of the planned passage");
+        });
+    }
+
+    /**
+     * A target outside the session bounds is refused as unsafe support at every stance; it must not be retried
+     * through the whole tick budget with hundreds of identical decisions.
+     */
+    @GameTest(structure = ARENA, maxTicks = 400)
+    public void anUnsafeSupportTargetStopsInsteadOfLoopingUntilTimeout(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        BlockPos target = h.absolutePos(new BlockPos(4, 2, 2));
+        h.getLevel().setBlock(target, Blocks.DIRT.defaultBlockState(), 3);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(java.util.UUID.randomUUID());
+        BlockPos at = companion.blockPosition();
+        MiningSession session =
+                new MiningSession(companion, new MiningBounds(new Node(at.getX(), at.getY(), at.getZ()), 1), 4, 2000);
+        session.setTargets(List.of(target), state -> state.is(Blocks.DIRT));
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            ticks[0]++;
+            MiningSession.State state = session.tick(context);
+            h.assertTrue(
+                    ticks[0] < 250,
+                    "the refused target looped instead of stopping; phase=" + session.phase() + " ticks=" + ticks[0]);
+            if (state == MiningSession.State.FAILED) {
+                h.assertTrue(session.failure() != null, "a stopped session must keep its typed failure");
+                h.succeed();
+            }
         });
     }
 
