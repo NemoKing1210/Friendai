@@ -41,7 +41,8 @@ class PetBondsTest {
     @Test
     void baitSelectionConsumesOnlyOnAttemptAndCommandsUpdateState() {
         assertEquals(
-                Optional.of("cod"), PetBonds.selectBait(PetBonds.Kind.CAT, List.of("minecraft:cod", "minecraft:bone")));
+                Optional.of("minecraft:cod"),
+                PetBonds.selectBait(PetBonds.Kind.CAT, List.of("minecraft:cod", "minecraft:bone")));
         assertEquals(Optional.of("minecraft:bone"), PetBonds.selectBait(PetBonds.Kind.DOG, List.of("minecraft:bone")));
         assertEquals(Optional.empty(), PetBonds.selectBait(PetBonds.Kind.PARROT, List.of("minecraft:cod")));
         assertEquals(List.of("minecraft:cod"), PetBonds.consumeBait(List.of("minecraft:cod"), "minecraft:cod", false));
