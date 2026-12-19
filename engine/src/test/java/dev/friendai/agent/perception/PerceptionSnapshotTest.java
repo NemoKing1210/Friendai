@@ -618,6 +618,49 @@ class PerceptionSnapshotTest {
     }
 
     @Test
+    void promptShowsStructureHintAfterTimeAndOmitsItWhenEmpty() {
+        PerceptionSnapshot withStructure = new PerceptionSnapshot(
+                "0 0 0",
+                "minecraft:overworld",
+                20f,
+                20f,
+                20,
+                "day",
+                "minecraft:plains",
+                "clear",
+                null,
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "Wearing: nothing; holding: nothing; combat: bodyguard/balanced",
+                "none",
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                0,
+                false,
+                List.of(),
+                0.0F,
+                true,
+                List.of(),
+                List.of(),
+                "",
+                "Structure: village");
+        assertTrue(
+                withStructure
+                        .toPromptText()
+                        .contains("Time: day, weather: clear, biome: minecraft:plains\n"
+                                + "Structure: village\n"
+                                + "Owner: not nearby\n"),
+                withStructure.toPromptText());
+        assertFalse(
+                snapshotForHunger(20, 0.0F, true).toPromptText().contains("Structure:"),
+                snapshotForHunger(20, 0.0F, true).toPromptText());
+    }
+
+    @Test
     void runningTaskIsMarkedUnfinished() {
         assertEquals("mining ore (running; no result yet)", PerceptionSnapshot.runningTask("mining ore"));
         assertEquals("none", PerceptionSnapshot.runningTask(null));

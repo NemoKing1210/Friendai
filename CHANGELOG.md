@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- The companion's perception now reports when the visible blocks around it prove a known structure such as a village or a Nether fortress, reusing the existing marker knowledge.
 - The companion's perception now says whether it stands on the surface or underground, naming a shallow or deep cave and how many blocks below the surface it is, without loading unloaded chunks.
 - The companion now sees for every known place which compass side, distance and height offset it is from where it stands, in the prompt, the planner's place list and place search results.
 - The companion's perception now includes a short change-since-last-look line: health and food changes, new or gone threats, inventory and nearby block or entity differences, and how far it moved, cleared on death, dimension or owner changes and teleports.

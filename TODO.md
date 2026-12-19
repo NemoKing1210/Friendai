@@ -172,7 +172,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests cover surface, shallow and deep classification and the unloaded-column case; a GameTest under a covered shelter or in a cave reports underground instead of surface and no chunk load is triggered.
 
-- [ ] **472. Report when the companion stands inside a village or another known structure.**
+- [x] **472. Report when the companion stands inside a village or another known structure.**
 
   **Evidence and entry points.** Perception has no structure awareness: `LandmarkScanner` scans only lava, water, bed, crafting_table, furnace, anvil and chest (`src/main/java/dev/friendai/features/knowledge/minecraft/LandmarkScanner.java:21-27`), and `find_target kind=structure` discovers structures only by seeing marker blocks during a search (`SearchTargets.resolveStructure`, `TargetKind.Structure`). A companion standing in a village or fortress knows only the individual blocks around it.
 

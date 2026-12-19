@@ -38,7 +38,68 @@ public record PerceptionSnapshot(
         boolean naturalRegeneration,
         List<NearbyDrops.Drop> drops,
         List<NearbyPlayers.Player> nearbyPlayers,
-        String sinceLastLook) {
+        String sinceLastLook,
+        String structure) {
+
+    /** Constructor retained for snapshots created before the structure hint field was added. */
+    public PerceptionSnapshot(
+            String position,
+            String dimension,
+            float health,
+            float maxHealth,
+            int food,
+            String timeOfDay,
+            String biome,
+            String weather,
+            Double ownerDistance,
+            Map<String, Integer> nearbyBlocks,
+            Map<String, Integer> nearbyEntities,
+            Map<String, Integer> inventory,
+            String equipment,
+            String currentTask,
+            OwnerFocus ownerFocus,
+            SelfStatus self,
+            List<Threat> threats,
+            List<Landmark> landmarks,
+            List<TreeSummary> trees,
+            int experienceLevel,
+            boolean creativeMode,
+            List<TeammateView> teammates,
+            float saturation,
+            boolean naturalRegeneration,
+            List<NearbyDrops.Drop> drops,
+            List<NearbyPlayers.Player> nearbyPlayers,
+            String sinceLastLook) {
+        this(
+                position,
+                dimension,
+                health,
+                maxHealth,
+                food,
+                timeOfDay,
+                biome,
+                weather,
+                ownerDistance,
+                nearbyBlocks,
+                nearbyEntities,
+                inventory,
+                equipment,
+                currentTask,
+                ownerFocus,
+                self,
+                threats,
+                landmarks,
+                trees,
+                experienceLevel,
+                creativeMode,
+                teammates,
+                saturation,
+                naturalRegeneration,
+                drops,
+                nearbyPlayers,
+                sinceLastLook,
+                "");
+    }
 
     /** Constructor retained for snapshots created before the change-since-last-look field was added. */
     public PerceptionSnapshot(
@@ -127,7 +188,8 @@ public record PerceptionSnapshot(
                 naturalRegeneration,
                 drops,
                 nearbyPlayers,
-                line == null ? "" : line);
+                line == null ? "" : line,
+                structure);
     }
 
     /** Constructor retained for snapshots created before the nearby players field was added. */
@@ -469,6 +531,9 @@ public record PerceptionSnapshot(
                 .append(", biome: ")
                 .append(biome)
                 .append('\n');
+        if (structure != null && !structure.isBlank()) {
+            sb.append(structure).append('\n');
+        }
         if (ownerFocus != null) {
             sb.append(ownerFocus.toPromptText()).append('\n');
         } else {

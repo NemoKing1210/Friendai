@@ -8,6 +8,7 @@ import dev.friendai.agent.perception.OwnerFocus;
 import dev.friendai.agent.perception.PerceptionDelta;
 import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.agent.perception.SelfStatus;
+import dev.friendai.agent.perception.StructureHint;
 import dev.friendai.agent.perception.SurfaceContext;
 import dev.friendai.agent.perception.TeammateView;
 import dev.friendai.agent.turn.UtteranceReferent;
@@ -131,6 +132,9 @@ public final class PerceptionBuilder {
         }
         var resources = context.resources();
         VisibleEntities visible = scanEntities(c, level, principal, context.players());
+        BlockFindings blocks = scanBlocks(resources, c, blockRadius);
+        String dimension = level.dimension().identifier().toString();
+        String structure = StructureHint.promptLine(blocks.visibleIds(), dimension);
         PerceptionSnapshot base = new PerceptionSnapshot(
                 pos.getX() + " " + pos.getY() + " " + pos.getZ(),
                 level.dimension().identifier().getPath(),
@@ -141,7 +145,7 @@ public final class PerceptionBuilder {
                 biome,
                 weather,
                 ownerDistance,
-                top(countBlocks(resources, c, blockRadius)),
+                top(blocks.counts()),
                 top(visible.counts()),
                 inventory(c),
                 equipmentText(c),
@@ -158,7 +162,8 @@ public final class PerceptionBuilder {
                 level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION),
                 visible.drops(),
                 visible.players(),
-                "");
+                "",
+                structure);
         String sinceLastLook = recordAndDelta(c, base);
         return sinceLastLook.isEmpty() ? base : base.withSinceLastLook(sinceLastLook);
     }
@@ -304,16 +309,20 @@ public final class PerceptionBuilder {
                 surface);
     }
 
-    private static Map<String, Integer> countBlocks(
-            ResourceCandidates resources, CompanionEntity companion, int radius) {
+    private record BlockFindings(Map<String, Integer> counts, Set<String> visibleIds) {}
+
+    /** One visible-block pass for the nearby block counts and the observed marker ids used for structures. */
+    private static BlockFindings scanBlocks(ResourceCandidates resources, CompanionEntity companion, int radius) {
         Map<String, Integer> counts = new LinkedHashMap<>();
+        Set<String> visibleIds = new java.util.HashSet<>();
         for (var observation : resources.confirmedDirectSight(companion, radius)) {
             Identifier id = Identifier.tryParse(observation.blockId());
             if (id == null) continue;
+            visibleIds.add(id.toString());
             String name = shortName(id);
             if (!IGNORED_BLOCKS.contains(name)) counts.merge(name, 1, Integer::sum);
         }
-        return counts;
+        return new BlockFindings(counts, visibleIds);
     }
 
     private record VisibleEntities(

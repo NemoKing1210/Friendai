@@ -463,6 +463,21 @@ public class PerceptionTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void perceptionReportsStructureFromVisibleMarkers(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        String plain = brief(c).toPromptText();
+        h.assertTrue(!plain.contains("Structure:"), "plain arena must report no structure: " + plain);
+        h.setBlock(5, 2, 2, Blocks.BELL);
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, c, h.absolutePos(new BlockPos(5, 2, 2))),
+                "bell marker should be visible");
+        String text = brief(c).toPromptText();
+        h.assertTrue(text.contains("Structure: village"), text);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void selfReportsSurfaceUnderOpenSky(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
