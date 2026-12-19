@@ -749,6 +749,11 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/survival/selfcare/RescuePolicy` picks at most one bounded self-rescue action (nearest safe lava bank,
+  water surface or ceiling air pocket, walled-pit climb, own-column descent, step down) with cooldown/stall limits and
+  typed natural/protected cell probes; it never acts while paused or busy and the server adapter uses normal
+  movement and block interaction.
+
 - `features/knowledge/travel/CaveTrail` samples a shared underground descent under a node cap, collapses detours on
   revisiting a junction, routes back along the surviving trail and plans a dry natural-block staircase bounded by 32
   steps with typed refusals for player-built blocks, fluids, missing headroom, unsafe drops and excessive distance.

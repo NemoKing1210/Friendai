@@ -823,7 +823,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests cover trail sampling, loop/detour collapse, cap, route selection, natural-block stair planning and refusals; a GameTest enters a test cave with the owner, returns along the route to the surface while waiting for a lagging owner, handles a new detour/blocked fork, refuses to cut player-built blocks and cancels safely; existing `TrailGraph`/search tests stay green; docs/settings/changelog/site updated and `MANUAL_CHECKLIST.md` covers a real cave walk.
 
-- [ ] **546. Add automatic self-rescue reflexes for lava, water, breath, pits and columns.**
+- [x] **546. Add automatic self-rescue reflexes for lava, water, breath, pits and columns.**
 
   **Problem and observable result.** `SelfCareReflex` spends a water bucket for a fall, drinks fire-resistance/water-breathing/healing potions and handles some debuffs, and `FireReflex` puts out fire, but there is no movement rescue: a companion that slips into lava only drinks fire resistance and remains in it, one trapped underwater without a potion does not surface or dig for air, and one stuck in a pit or on a pillar/tree without an active task waits instead of climbing/stepping down or cutting stairs to its owner. After the change a narrowly bounded rescue layer before the task runner moves the body to a safe bank/air cell, climbs or descends a column/tree, digs a safe stair/pocket when appropriate, consumes/restores placed blocks and reports diagnostics rather than chat notices. Inspired by AI-Companion's `CompanionLavaExit`, `CompanionWaterExit`, `CompanionBreath`, `CompanionClimbToPlayer` and `CompanionTreeDescent`.
 

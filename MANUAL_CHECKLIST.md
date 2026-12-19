@@ -281,6 +281,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Let the companion drift a manner through normal interaction or a drifted companion from an older save: the tone clause appears in the prompt and the Memory tab shows the trait; reject that manner by voice or the self reset and confirm it drops to neutral at once and does not drift back on later interactions, while the other manners continue. Confirm a reset-all clears the manner and any companion-authored topics without touching ordinary remembered facts.
 
+## Self-rescue reflexes
+
+- [ ] Leave the companion idle beside a lava pool, in a walled pit with the owner above, on a pillar/tree, and underwater with breath running low: it takes at most one bounded rescue action at a time (moves to a safe bank, surfaces or cuts an air pocket in natural ground, climbs out, or steps down), never digs player-built or protected blocks, never acts while combat/fire/paused owns the body, and logs diagnostics instead of chat notices. An already-safe idle companion does nothing.
+
 ## Shared cave descent and finding the exit
 
 - [ ] Walk into a cave with the owner nearby, take a detour and return to the same junction, then ask the companion to find the way out: the recorded descent collapses the detour rather than retracing it, the companion leads back toward the surface and waits when the owner lags. Block the original fork with player-built blocks and confirm it refuses to cut them or a fluid column and reports a clear refusal; in dry natural stone with a suitable tool it may cut a bounded staircase instead.

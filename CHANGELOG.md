@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A bounded self-rescue policy now selects one safe movement action at a time for lava, water/breath, walled pits, own columns and steps, respecting cooldowns, stall limits, protected cells and paused or busy states.
 - A shared cave descent can now be recorded with junction detour cleanup, bounded trail nodes and a safe dry natural-block staircase planner that reports typed refusals for player-built blocks, fluids, missing headroom and unsafe drops.
 - The server now keeps a bounded, owner-only list of the owner's recent death places (dimension, position, cause, time and a masked drop summary) in a versioned world-save record, with recency selection, forget support and same-dimension/portal guidance.
 - Boating now follows a bounded water-surface route with launch and dock cells beside land and drives the boat through real forward input and paddle controls instead of moving the hull directly; a landlocked target returns a clear no-water-route refusal.
