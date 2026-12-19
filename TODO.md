@@ -833,7 +833,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests cover lava bank choice, surface/air-pocket choice, pit stair refusal in protected/foreign blocks, column descent and cooldown/stall; GameTests show a companion escaping a lava pool, surfacing or cutting an air pocket after falling into water, climbing out of a walled pit toward an owner above, and descending its own pillar/tree, while an already-safe idle companion does nothing and `FireTests`/`SelfCareTests` stay green; docs/changelog/site updated.
 
-- [ ] **547. Let the companion keep and manage its own pets (cat, dog, parrot).**
+- [x] **547. Let the companion keep and manage its own pets (cat, dog, parrot).**
 
   **Problem and observable result.** `TameTask` tames a wolf, cat, parrot or horse for the owner and `LeadTask`/`MountTask` move animals around, but the companion has no persistent pet of its own: a tamed cat/dog/parrot belongs to the player, does not follow the companion, and there are no commands to sit/stay, call, leave at home, search for the pet, or ask where it is. After the change the companion can adopt one cat, dog and parrot with real bait from its bag/owner/ground/chests (asking before searching), keeps a stable bond across companion respawn/reload, follows the companion, and supports sit/home/call/status/location orders; a dog defends the companion and a parrot can perch on the companion's shoulder/dance near a jukebox (shoulder/dance may be a bounded second phase if the model/pose work is large). Inspired by AI-Companion's `CompanionPetBonds`, `CompanionPetWork`, `CompanionParrotShoulder` and `CompanionPet`.
 

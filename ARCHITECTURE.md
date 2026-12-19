@@ -749,6 +749,10 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/animals/PetBonds` keeps at most one bounded bond per pet kind (cat, dog, parrot) with stable entity UUID,
+  owner, dimension, last-seen position, follow/sit/stay/home state and timestamps, refuses player-owned strays, selects
+  and consumes real bait only on an attempt, and answers location/forget/command changes.
+
 - `features/survival/selfcare/RescuePolicy` picks at most one bounded self-rescue action (nearest safe lava bank,
   water surface or ceiling air pocket, walled-pit climb, own-column descent, step down) with cooldown/stall limits and
   typed natural/protected cell probes; it never acts while paused or busy and the server adapter uses normal
