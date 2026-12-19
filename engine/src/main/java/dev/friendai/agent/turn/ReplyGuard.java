@@ -93,6 +93,9 @@ public final class ReplyGuard {
             + ")(?!\\p{L})");
 
     private static final Pattern SENTENCE_BREAK = Pattern.compile("(?<=[.!?])\\s+");
+    /** Compiled underscore tool-name patterns, bounded because one turn's vocabulary is small and stable. */
+    private static final java.util.Map<String, Pattern> TOOL_NAME_PATTERNS =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private ReplyGuard() {}
 
@@ -173,7 +176,7 @@ public final class ReplyGuard {
                     if (name == null || !name.contains("_")) {
                         continue;
                     }
-                    Pattern namePattern = Pattern.compile("(?<![\\w:])" + Pattern.quote(name) + "(?![\\w:])");
+                    Pattern namePattern = toolNamePattern(name);
                     text = namePattern.matcher(text).replaceAll(" ");
                 }
             }
@@ -208,6 +211,20 @@ public final class ReplyGuard {
         } catch (RuntimeException e) {
             return Filtered.silent(Silence.EMPTY);
         }
+    }
+
+    private static Pattern toolNamePattern(String name) {
+        Pattern existing = TOOL_NAME_PATTERNS.get(name);
+        if (existing != null) return existing;
+        if (TOOL_NAME_PATTERNS.size() >= 256) TOOL_NAME_PATTERNS.clear();
+        Pattern created = Pattern.compile("(?<![\\w:])" + Pattern.quote(name) + "(?![\\w:])");
+        Pattern raced = TOOL_NAME_PATTERNS.putIfAbsent(name, created);
+        return raced == null ? created : raced;
+    }
+
+    /** Test hook: the cached pattern instance for one underscored tool name. */
+    static Pattern toolNamePatternForTest(String name) {
+        return toolNamePattern(name);
     }
 
     /**

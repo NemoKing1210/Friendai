@@ -3,6 +3,7 @@ package dev.friendai.agent.turn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -19,6 +20,14 @@ class ReplyGuardTest {
     private static ReplyGuard.Filtered detailed(String reply, boolean coordinatesAllowed, String lastSpoken) {
         return ReplyGuard.filterDetailed(
                 reply, coordinatesAllowed, lastSpoken == null ? List.of() : List.of(lastSpoken), TOOLS);
+    }
+
+    @Test
+    void underscoredToolNamesReuseCompiledPatterns() {
+        assertSame(
+                ReplyGuard.toolNamePatternForTest("mine_block_at"),
+                ReplyGuard.toolNamePatternForTest("mine_block_at"),
+                "repeated guard calls reuse the compiled tool-name pattern");
     }
 
     @Test

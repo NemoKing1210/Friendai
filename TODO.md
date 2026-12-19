@@ -605,7 +605,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Either each supported streaming protocol has a `ProviderStreamingTest` through `LlmClient`, or the dead code is gone; default OpenAI/Anthropic/Gemini/Ollama behavior matches the documented early-speech matrix; unchanged provider behavior still decodes correctly.
 
-- [ ] **521. Reduce per-delta streaming guard work.**
+- [x] **521. Reduce per-delta streaming guard work.**
 
   **Problem and observable result.** Every streamed delta schedules a server-thread `releaseEarly` task even for non-CHAT turns (`CompanionBrain.java:1905`); on CHAT turns `guardParity` scans the whole growing text with ~15 regexes and compiles a `Pattern` per underscore tool name per call (`ReplyGuard.java:161`). A few-hundred-delta reply gives O(deltas × length × tools) main-thread work. Audit F45.
 

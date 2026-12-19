@@ -561,6 +561,8 @@ public final class CompanionBrain {
         CompletableFuture<LlmResponse> request = requestFuture;
         requestFuture = null;
         if (request != null) request.cancel(true);
+        earlySpeechAllowed = false;
+        earlyStream = 0L;
         if (streamedTurn && earlySequence > 0) closeStreamQuietly();
         teachingContext = null;
         skillSession = SkillTurnSession.NONE;
@@ -693,6 +695,8 @@ public final class CompanionBrain {
         CompletableFuture<LlmResponse> request = requestFuture;
         requestFuture = null;
         if (request != null) request.cancel(true);
+        earlySpeechAllowed = false;
+        earlyStream = 0L;
         if (streamedTurn && earlySequence > 0) closeStreamQuietly();
         teachingContext = null;
         skillSession = SkillTurnSession.NONE;
@@ -825,6 +829,15 @@ public final class CompanionBrain {
     private boolean streamSpeechFailed;
     /** True only while a streaming request is in flight; queued deltas of a finished one are dropped. */
     private boolean streamInFlight;
+    /** Read by transport-thread delta callbacks: only a CHAT streaming request may schedule early speech work. */
+    private volatile boolean earlySpeechAllowed;
+    /** Identity of the stream allowed to schedule early release; 0 when no early speech is active. */
+    private volatile long earlyStream;
+
+    private final java.util.concurrent.atomic.AtomicBoolean earlyReleasePending =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicInteger earlyScanFrom =
+            new java.util.concurrent.atomic.AtomicInteger();
     /**
      * Identity of the current streamed request. The protocol needs a positive id, and the client deduplicates by it,
      * so every model request gets a fresh one across all brains: two companions answering at the same time must not
@@ -2157,13 +2170,17 @@ public final class CompanionBrain {
                 streamInFlight = true;
                 speechStream = NEXT_SPEECH_STREAM.incrementAndGet();
                 long stream = speechStream;
+                earlySpeechAllowed = decision.mode() == TurnMode.CHAT && canSpeakThisTurn();
+                earlyStream = earlySpeechAllowed ? stream : 0L;
+                earlyReleasePending.set(false);
+                earlyScanFrom.set(0);
                 CompletableFuture<LlmResponse> raw = streaming.completeStreaming(
                         system,
                         fittedHistory,
                         fittedTools,
                         delta -> {
                             accumulator.accept(delta);
-                            scheduler.execute(() -> releaseEarly(gen, stream, accumulator));
+                            scheduleEarlyRelease(gen, stream, accumulator);
                         },
                         telemetry);
                 // The raw request, before this turn's own mapping: cancelling the mapped stage would not reach it.
@@ -2279,6 +2296,44 @@ public final class CompanionBrain {
             }
         }
         return answered >= calls;
+    }
+
+    /**
+     * Coalesces transport-thread deltas into at most one pending server-thread release per stream. Only a newly
+     * arrived sentence terminator schedules work; partial words, spaces and already-pending growth cost only the
+     * accumulator append and its scan from the last scheduled length.
+     */
+    private void scheduleEarlyRelease(int gen, long stream, StreamAccumulator accumulator) {
+        if (!earlySpeechAllowed || stream != earlyStream || stream <= 0L) {
+            return;
+        }
+        String text = accumulator.text();
+        int from = earlyScanFrom.get();
+        if (text.length() <= from) {
+            return;
+        }
+        boolean boundary = false;
+        for (int i = from; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '.' || c == '!' || c == '?' || c == '。' || c == '！' || c == '？') {
+                boundary = true;
+                break;
+            }
+        }
+        if (!boundary) {
+            return;
+        }
+        if (!earlyReleasePending.compareAndSet(false, true)) {
+            return;
+        }
+        earlyScanFrom.set(text.length());
+        scheduler.execute(() -> {
+            if (stream != earlyStream) {
+                return;
+            }
+            earlyReleasePending.set(false);
+            releaseEarly(gen, stream, accumulator);
+        });
     }
 
     /**
@@ -2420,7 +2475,7 @@ public final class CompanionBrain {
                 // The final answer is the guarded text the owner just read, so nothing it withheld can be spoken
                 // here; only a reply streamed while the owner's own line was already answered keeps its early speech.
                 String finalText = earlySequence > 0 ? null : spoken;
-                offerEarly(speechPolicy.finish(earlyText.isBlank() ? raw : "", guardParity(raw), finalText));
+                offerEarly(speechPolicy.finish(raw, guardParity(raw), finalText));
             }
             return;
         }
@@ -2518,6 +2573,8 @@ public final class CompanionBrain {
         turnPhase = TurnPhase.WORKING;
         // The authoritative response has arrived: an early delta still queued behind it must not speak.
         streamInFlight = false;
+        earlySpeechAllowed = false;
+        earlyStream = 0L;
         if (response != null) {
             observe(o -> o.onResponse(response));
         }
@@ -3201,6 +3258,8 @@ public final class CompanionBrain {
     }
 
     private void endTurn() {
+        earlySpeechAllowed = false;
+        earlyStream = 0L;
         if (streamedTurn && earlySequence > 0) {
             closeStreamQuietly();
         }

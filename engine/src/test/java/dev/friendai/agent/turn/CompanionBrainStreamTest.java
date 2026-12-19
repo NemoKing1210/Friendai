@@ -137,9 +137,11 @@ class CompanionBrainStreamTest {
     /** Holds scheduled work until the test drains it, so a delta can be queued behind a finished response. */
     private static final class QueueingScheduler implements BrainScheduler {
         private final ArrayDeque<Runnable> queued = new ArrayDeque<>();
+        int executes;
 
         @Override
         public void execute(Runnable r) {
+            executes++;
             queued.addLast(r);
         }
 
@@ -391,6 +393,43 @@ class CompanionBrainStreamTest {
         assertTrue(
                 speaker.said.stream().anyMatch(line -> line.contains("vault holds your gold")),
                 speaker.said.toString());
+    }
+
+    @Test
+    void streamingDeltasCoalesceIntoSentenceBoundaryWakeUps() {
+        ScriptedStreamingGateway gateway = new ScriptedStreamingGateway();
+        CompletableFuture<LlmResponse> answer = new CompletableFuture<>();
+        gateway.answers.add(answer);
+        RecordingSpeaker speaker = new RecordingSpeaker();
+        QueueingScheduler scheduler = new QueueingScheduler();
+        CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker, scheduler);
+
+        brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "Hello!", BrainEvent.Source.CHAT));
+        int before = scheduler.executes;
+        for (int i = 0; i < 200; i++) {
+            gateway.deltas.getFirst().accept(new StreamDelta.Text("x"));
+        }
+        assertEquals(before, scheduler.executes, "partial words without a sentence end schedule no guard work");
+
+        gateway.deltas.getFirst().accept(new StreamDelta.Text("."));
+        int afterBoundary = scheduler.executes;
+        assertEquals(before + 1, afterBoundary, "one sentence boundary schedules one release");
+        for (int i = 0; i < 50; i++) {
+            gateway.deltas.getFirst().accept(new StreamDelta.Text(" more" + i + "."));
+        }
+        assertEquals(afterBoundary, scheduler.executes, "deltas arriving while a release is pending coalesce");
+        scheduler.drain();
+        assertFalse(speaker.streamed.isEmpty(), "the first sentence still streams early");
+
+        String reply = "x".repeat(200) + "." + " more".repeat(50) + ".";
+        answer.complete(reply(reply));
+        scheduler.drain();
+        assertEquals(
+                1,
+                speaker.streamed.stream()
+                        .filter(RecordingSpeaker.Streamed::last)
+                        .count(),
+                "the stream closes once: " + speaker.streamed);
     }
 
     @Test
