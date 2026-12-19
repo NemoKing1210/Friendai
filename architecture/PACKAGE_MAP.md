@@ -82,7 +82,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/companion` | Bounded rotation helper for roster views | `BoundedRotation` |
 | `features/companion/view` | Roster and team-plan menu views | `RosterPageView`, `TeamPlanView` |
 | `features/construction` | Placement pacing | `PlacementPace` |
-| `features/construction/blueprint` | Blueprint model, parser, build order, generators, clear plan | `Blueprint`, `BlueprintParser`, `BuildOrder`, `Generators`, `ClearPlan`, `PlacementRefusal` |
+| `features/construction/blueprint` | Blueprint model, parser, build order, generators, palette, site search, clear plan | `Blueprint`, `BlueprintParser`, `BuildOrder`, `Generators`, `ConstructionPalette`, `SiteSearch`, `ClearPlan`, `PlacementRefusal` |
 | `features/construction/clear` | Clear skip reasons and outcome counts | `ClearSkip`, `ClearOutcome` |
 | `features/construction/special` | Special structure registry and planner | `StructureBook`, `StructurePlanner`, `SpecialStructure`, `StructureSnapshot` |
 | `features/conversation` | Address detection, companion picker, reply splitting, audience policy | `AddressDetector`, `CompanionPicker`, `AudiencePolicy`, `AudienceOrigin`, `ConfirmationMatcher` |
@@ -186,8 +186,8 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `features/combat/minecraft` | Reflex combat controller and hand swap | `CombatController`, `HandSwap` |
 | `features/combat/minecraft/task` | Combat tasks and checkpoints | `AttackPlayerTask`, `DefendVillageTask`, `FightDragonTask`, `HuntTask`, `HuntCheckpoints` |
 | `features/combat/minecraft/tool` | Combat tool contributor | `CombatTools` |
-| `features/construction/minecraft/build` | Blueprint resolution, placement, preview, reach, materials | `BlueprintResolver`, `PreviewIntent`, `Placement`, `Materials`, `ClearScan` |
-| `features/construction/minecraft/task` | Build, clearing, lighting, placement and special structure tasks | `BuildTask`, `BuildCheckpoints`, `ClearAreaTask`, `LightAreaTask`, `PlaceBlockTask`, `SpecialStructureTask` |
+| `features/construction/minecraft/build` | Blueprint resolution, placement, preview, site search, local palette, reach, materials | `BlueprintResolver`, `PreviewIntent`, `Placement`, `SiteFinder`, `LocalPalette`, `NaturalBlocks`, `Materials`, `ClearScan` |
+| `features/construction/minecraft/task` | Build, clearing, lighting, placement and special structure tasks | `BuildTask`, `BuildCheckpoints`, `AbandonBuildTask`, `ClearAreaTask`, `LightAreaTask`, `PlaceBlockTask`, `SpecialStructureTask` |
 | `features/construction/minecraft/tool` | Construction tool contributors | `ConstructionTools`, `BuildTools`, `StructureTools` |
 | `features/cooking/minecraft` | Furnace jobs, fuel policy and cooking wait helpers | `FurnaceJobs`, `FurnaceJob`, `FuelPolicy`, `CookingWait`, `FurnaceSlots` |
 | `features/cooking/minecraft/task` | Smelting, cooking and station collection tasks | `SmeltTask`, `CookFoodTask`, `CollectSmeltedTask`, `CollectStationTask`, `CookingCheckpoints` |

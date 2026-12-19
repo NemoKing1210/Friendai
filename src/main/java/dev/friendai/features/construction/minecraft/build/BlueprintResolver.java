@@ -3,6 +3,7 @@ package dev.friendai.features.construction.minecraft.build;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.construction.blueprint.BlueprintParser;
 import dev.friendai.features.construction.blueprint.Generators;
 import dev.friendai.features.construction.blueprint.ParseResult;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 
@@ -20,6 +22,15 @@ public final class BlueprintResolver {
     private BlueprintResolver() {}
 
     public static ParseResult resolve(JsonObject args, ServerLevel level, UUID author) {
+        return resolve(args, level, author, null, null);
+    }
+
+    /**
+     * The same resolution with a companion and anchor, so an auto-palette generator picks the wood family from the
+     * biome and blocks around the site instead of a hard-coded default.
+     */
+    public static ParseResult resolve(
+            JsonObject args, ServerLevel level, UUID author, CompanionEntity companion, BlockPos anchor) {
         boolean blueprint = present(args, "blueprint");
         boolean generator = present(args, "generator");
         boolean saved = present(args, "saved");

@@ -6,6 +6,7 @@ import dev.friendai.world.block.BlockBreaker;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
@@ -35,10 +36,15 @@ final class BuildSiteClearing {
     }
 
     Outcome tick(TaskContext c) {
+        return tick(c, pos -> false);
+    }
+
+    /** Like {@link #tick(TaskContext)}, leaving cells another companion currently claims for later. */
+    Outcome tick(TaskContext c, Predicate<BlockPos> claimed) {
         if (breaker == null) {
-            BlockPos next = nextToClear(c.level());
+            BlockPos next = nextToClear(c.level(), claimed);
             if (next == null) {
-                return Outcome.DONE;
+                return queue.isEmpty() ? Outcome.DONE : Outcome.WORKING;
             }
             // Excavating the site: a cell inside a hill has no view from any standing spot, and the build needs it
             // cleared anyway, so this breaker does not require line of sight.
@@ -58,9 +64,14 @@ final class BuildSiteClearing {
         return Outcome.WORKING;
     }
 
-    private BlockPos nextToClear(ServerLevel level) {
-        while (!queue.isEmpty()) {
+    private BlockPos nextToClear(ServerLevel level, Predicate<BlockPos> claimed) {
+        int size = queue.size();
+        for (int i = 0; i < size; i++) {
             BlockPos pos = queue.poll();
+            if (claimed.test(pos)) {
+                queue.addLast(pos);
+                continue;
+            }
             BlockState state = level.getBlockState(pos);
             if (Site.isNatural(state) && !state.isAir()) {
                 return pos;

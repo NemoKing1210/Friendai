@@ -366,6 +366,21 @@ class RecoveryAdvisorTest {
     }
 
     @Test
+    void aSiteHeldByASiblingNamesTheWaitInsteadOfClearingIt() {
+        Diagnosis claimed = advisor.diagnose(
+                "build_structure", "4 65 -7 is still blocked: another companion is building here", Set.of());
+        assertEquals(FailureKind.UNREACHABLE, claimed.kind());
+        assertTrue(
+                claimed.remedies().getFirst().contains("wait for the other companion"),
+                claimed.remedies().toString());
+        Diagnosis active = advisor.diagnose(
+                "build_structure", "the unfinished build at 4 65 -7 is already being built by Builder", Set.of());
+        assertTrue(
+                active.remedies().getFirst().toLowerCase(java.util.Locale.ROOT).contains("builder"),
+                active.remedies().toString());
+    }
+
+    @Test
     void aPlaceTellsABuildToBuildOutsideIt() {
         Diagnosis d = advisor.diagnose("build_structure", "4 65 -7 is inside the house place \"home\" (r=8)", Set.of());
         assertEquals(List.of("build outside home"), d.remedies());

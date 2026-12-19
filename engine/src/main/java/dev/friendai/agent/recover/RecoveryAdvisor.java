@@ -68,7 +68,23 @@ public final class RecoveryAdvisor {
                     FailureKind.RESOURCE_NOT_FOUND,
                     1,
                     "site blocked by ",
-                    List.of("clear {1}", "build somewhere else"),
+                    List.of(
+                            "clear {1}",
+                            "build somewhere else or call build_structure without coordinates for a nearby clear site"),
+                    false),
+            new Rule(
+                    Pattern.compile("another companion is building here"),
+                    FailureKind.UNREACHABLE,
+                    0,
+                    "claimed by another companion",
+                    List.of("wait for the other companion, then resume the build", "choose another build site"),
+                    false),
+            new Rule(
+                    Pattern.compile("is already being built by ([^\n]+)"),
+                    FailureKind.UNREACHABLE,
+                    1,
+                    "already being built by ",
+                    List.of("wait for {1}, then resume the build", "choose another unfinished build to finish"),
                     false),
             new Rule(
                     Pattern.compile("holds my own ([a-z0-9_:./-]+)"),

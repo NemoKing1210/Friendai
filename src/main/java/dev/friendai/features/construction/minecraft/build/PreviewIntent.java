@@ -9,7 +9,8 @@ import net.minecraft.world.level.block.Rotation;
 /**
  * The structure and site {@code preview_structure} showed the owner, kept so {@code build_structure
  * use_preview=true} builds exactly that: the same resolved blueprint, origin, rotation, clearing rule, gathering
- * rule and selected parts. It is conversational state, held in memory beside the outline; nothing is persisted.
+ * rule and selected parts. It is held in memory beside the outline and persisted through {@link BlueprintStore}, so
+ * {@code use_preview=true} still works after a reload or reconnect.
  */
 public record PreviewIntent(
         Blueprint blueprint,

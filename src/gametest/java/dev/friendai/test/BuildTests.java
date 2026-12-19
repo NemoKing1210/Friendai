@@ -19,6 +19,7 @@ import dev.friendai.features.construction.minecraft.build.Materials;
 import dev.friendai.features.construction.minecraft.build.Parts;
 import dev.friendai.features.construction.minecraft.build.Placement;
 import dev.friendai.features.construction.minecraft.build.Site;
+import dev.friendai.features.construction.minecraft.build.SiteFinder;
 import dev.friendai.features.construction.minecraft.build.SupportNeeds;
 import dev.friendai.features.construction.minecraft.task.BuildTask;
 import dev.friendai.server.execution.ExecutionCoordinator;
@@ -3185,6 +3186,105 @@ public class BuildTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void snowAndPlantsOnTheSiteAreCleared(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(5, 2, 5, Blocks.SNOW);
+        h.setBlock(6, 2, 5, Blocks.POWDER_SNOW);
+        h.setBlock(5, 2, 6, Blocks.POPPY);
+        h.setBlock(6, 2, 6, Blocks.OAK_SAPLING);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Blueprint blueprint = parse("""
+                {
+                  "palette": { "C": "minecraft:cobblestone" },
+                  "ops": [ { "op": "box", "from": [0,0,0], "to": [1,0,1], "block": "C" } ]
+                }
+                """);
+        Placement.PlacedBlueprint placed =
+                Placement.of(blueprint, h.absolutePos(new BlockPos(5, 2, 5)), Direction.SOUTH, companion);
+        Site.SiteReport report = Site.check(h.getLevel(), placed, companion, true);
+        check(report.problems().isEmpty(), "snow and plants must be clearable: " + report.problems());
+        equal(
+                Set.of(h.absolutePos(new BlockPos(5, 2, 5)), h.absolutePos(new BlockPos(6, 2, 5))),
+                Set.copyOf(report.toClear()),
+                "snow layers are scheduled for clearing; replaceable plants are placed over, not refused");
+        Site.SiteReport refused = Site.check(h.getLevel(), placed, companion, false);
+        check(!refused.problems().isEmpty(), "clear_site=false must still refuse natural ground");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void footprintInteriorTerrainIsCleared(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        // A 3x3 shell: floor at y=0 and walls at y=1..2; the interior cell is not listed by the blueprint.
+        Blueprint shell = parse("""
+                {
+                  "palette": { "C": "minecraft:cobblestone" },
+                  "ops": [
+                    { "op": "box", "from": [0,0,0], "to": [2,0,2], "block": "C" },
+                    { "op": "walls", "from": [0,1,0], "to": [2,2,2], "block": "C" }
+                  ]
+                }
+                """);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        h.setBlock(6, 3, 6, Blocks.DIRT);
+        Placement.PlacedBlueprint placed =
+                Placement.of(shell, h.absolutePos(new BlockPos(5, 2, 5)), Direction.SOUTH, companion);
+        Site.SiteReport report = Site.check(h.getLevel(), placed, companion, true);
+        check(report.problems().isEmpty(), "unexpected problems: " + report.problems());
+        check(
+                report.toClear().contains(h.absolutePos(new BlockPos(6, 3, 6))),
+                "natural terrain inside the unlisted interior must be cleared: " + report.toClear());
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void siteSearchMovesAwayFromABlockedSite(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        Blueprint platform =
+                generator("{\"type\":\"platform\",\"width\":3,\"depth\":3,\"block\":\"minecraft:cobblestone\"}");
+        Placement.PlacedBlueprint first = Placement.of(platform, null, null, companion);
+        h.getLevel().setBlockAndUpdate(first.origin(), Blocks.CHEST.defaultBlockState());
+        SiteFinder.Result found = SiteFinder.choose(platform, null, null, companion, true);
+        check(
+                !found.placed().origin().equals(first.origin()),
+                "a blocked first site must move to a nearby clear one: "
+                        + found.placed().origin());
+        check(
+                found.report().problems().isEmpty(),
+                "the searched site must be clear: " + found.report().problems());
+        h.succeed();
+    }
+
+    @GameTest
+    public void previewIntentIsPersistedPerCompanion(GameTestHelper h) throws Exception {
+        Path dir = Files.createTempDirectory("friendai-preview");
+        BlueprintStore store = new BlueprintStore(dir);
+        Blueprint blueprint = parse(EXAMPLE);
+        UUID companionId = UUID.randomUUID();
+        BlockPos origin = new BlockPos(10, 64, -20);
+        dev.friendai.features.construction.minecraft.build.PreviewIntent intent =
+                new dev.friendai.features.construction.minecraft.build.PreviewIntent(
+                        blueprint,
+                        origin,
+                        Rotation.CLOCKWISE_90,
+                        true,
+                        true,
+                        Set.of(PartKind.WALLS),
+                        h.getLevel().dimension().identifier().toString());
+        store.savePreviewIntent(companionId, intent);
+        var loaded = store.loadPreviewIntent(companionId).orElse(null);
+        check(loaded != null, "the preview intent must load after a reload");
+        equal(origin, loaded.origin(), "origin");
+        equal(Rotation.CLOCKWISE_90, loaded.rotation(), "rotation");
+        equal(intent.parts(), loaded.parts(), "parts");
+        equal(intent.blueprint().blocks(), loaded.blueprint().blocks(), "blueprint");
+        h.succeed();
+    }
+
     /**
      * The support table is a claim about vanilla, so it is checked against vanilla itself: every row must refuse to
      * stand in mid-air, name the cell that {@code canSurvive} needs, and survive once that cell is stone.
@@ -3260,6 +3360,166 @@ public class BuildTests {
             BlockPos pos = h.absolutePos(new BlockPos(4, 80, 4));
             h.assertTrue(SupportNeeds.supportOf(free, pos) == null, free + " needs no support");
         }
+        h.succeed();
+    }
+
+    @GameTest
+    public void storePruneStaleDropsOnlyUnstartedOldRecords(GameTestHelper h) throws Exception {
+        Path dir = Files.createTempDirectory("friendai-prune");
+        BlueprintStore store = new BlueprintStore(dir);
+        Blueprint blueprint = parse(EXAMPLE);
+        List<BlockPos> all = blueprint.blocks().stream()
+                .map(spec -> new BlockPos(spec.x(), spec.y(), spec.z()))
+                .toList();
+        String stalledId = "a".repeat(32);
+        String progressId = "b".repeat(32);
+        String recentId = "c".repeat(32);
+        long now = System.currentTimeMillis();
+        long old = now - BlueprintStore.STALE_AFTER_MILLIS - 60_000L;
+        store.saveInProgress(new BlueprintStore.InProgress(
+                blueprint,
+                BlockPos.ZERO,
+                Rotation.NONE,
+                true,
+                false,
+                List.of(),
+                stalledId,
+                Set.of(),
+                all,
+                "owner",
+                "minecraft:overworld"));
+        store.saveInProgress(new BlueprintStore.InProgress(
+                blueprint,
+                BlockPos.ZERO,
+                Rotation.NONE,
+                true,
+                false,
+                List.of(),
+                progressId,
+                Set.of(),
+                List.of(all.getFirst()),
+                "owner",
+                "minecraft:overworld"));
+        store.saveInProgress(new BlueprintStore.InProgress(
+                blueprint,
+                BlockPos.ZERO,
+                Rotation.NONE,
+                true,
+                false,
+                List.of(),
+                recentId,
+                Set.of(),
+                all,
+                "owner",
+                "minecraft:overworld"));
+        Files.setLastModifiedTime(store.inProgressFile(stalledId), java.nio.file.attribute.FileTime.fromMillis(old));
+        Files.setLastModifiedTime(store.inProgressFile(progressId), java.nio.file.attribute.FileTime.fromMillis(old));
+        equal(
+                1,
+                store.pruneStale(now, BlueprintStore.STALE_AFTER_MILLIS),
+                "only the never-started old record is pruned");
+        check(store.loadInProgress(stalledId).isEmpty(), "the stalled old record is gone");
+        check(store.loadInProgress(progressId).isPresent(), "a record with progress is kept");
+        check(store.loadInProgress(recentId).isPresent(), "a recent record is kept");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void abandonTaskDropsTheRecordWithoutTouchingBlocks(GameTestHelper h) throws Exception {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(UUID.randomUUID());
+        Blueprint blueprint =
+                generator("{\"type\":\"platform\",\"width\":2,\"depth\":2,\"block\":\"minecraft:cobblestone\"}");
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        h.getLevel().setBlockAndUpdate(origin, Blocks.STONE.defaultBlockState());
+        String id = "d".repeat(32);
+        store(h).saveInProgress(new BlueprintStore.InProgress(
+                blueprint,
+                origin,
+                Rotation.NONE,
+                true,
+                false,
+                List.of(),
+                id,
+                Set.of(),
+                List.of(origin),
+                companion.ownerUuid().toString(),
+                h.getLevel().dimension().identifier().toString()));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        runner.start(
+                new dev.friendai.features.construction.minecraft.task.AbandonBuildTask(blueprint, origin),
+                "build_structure");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null) return;
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + ": " + result.summary);
+            h.assertTrue(store(h).loadInProgress(id).isEmpty(), "the abandoned record is gone");
+            h.assertTrue(h.getLevel().getBlockState(origin).is(Blocks.STONE), "placed blocks stay in the world");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void ledgerBlocksOfAnotherPlanAreNotOwned(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        h.getLevel().setBlockAndUpdate(origin, Blocks.COBBLESTONE.defaultBlockState());
+        var book =
+                new dev.friendai.features.placements.PlacedBook(dev.friendai.features.placements.PlacedLimits.DEFAULTS);
+        String dimension = h.getLevel().dimension().identifier().toString();
+        book.record(new dev.friendai.features.placements.PlacedBlock(
+                dimension,
+                new dev.friendai.foundation.spatial.Pos(origin.getX(), origin.getY(), origin.getZ()),
+                "minecraft:cobblestone",
+                0,
+                "build_structure"));
+        var service = new dev.friendai.features.placements.minecraft.PlacedService(ignored -> book);
+        Blueprint stone = parse("""
+                {
+                  "palette": { "S": "minecraft:stone" },
+                  "ops": [ { "op": "box", "from": [0,0,0], "to": [0,0,0], "block": "S" } ]
+                }
+                """);
+        Blueprint cobble = parse("""
+                {
+                  "palette": { "C": "minecraft:cobblestone" },
+                  "ops": [ { "op": "box", "from": [0,0,0], "to": [0,0,0], "block": "C" } ]
+                }
+                """);
+        Placement.PlacedBlueprint stonePlaced = Placement.at(stone, origin, Rotation.NONE, new Placement.StateCache());
+        Placement.PlacedBlueprint cobblePlaced =
+                Placement.at(cobble, origin, Rotation.NONE, new Placement.StateCache());
+        check(
+                !Site.ownedByCompanion(companion, stonePlaced, service).contains(origin),
+                "another plan's block must not be treated as this build's own");
+        check(
+                Site.ownedByCompanion(companion, cobblePlaced, service).contains(origin),
+                "the matching planned block is repairable as the build's own");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void buildTaskClaimsRemainingCellsForSiblings(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 16));
+        Blueprint platform =
+                generator("{\"type\":\"platform\",\"width\":3,\"depth\":3,\"block\":\"minecraft:cobblestone\"}");
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BuildTask task = new BuildTask(platform, origin, Rotation.NONE, true, false);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        runner.start(task, "build_structure");
+        runner.tick();
+        runner.tick();
+        List<BlockPos> claims = task.workClaims();
+        check(!claims.isEmpty(), "a running build must claim its remaining footprint");
+        check(claims.size() <= 1024, "claims stay bounded: " + claims.size());
+        check(claims.contains(origin), "the unbuilt origin is claimed: " + claims);
         h.succeed();
     }
 

@@ -5,6 +5,7 @@ import dev.friendai.agent.goal.GoalService;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
+import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.ExpeditionChunkHorizon;
 import dev.friendai.execution.settings.ResourceSearchSettings;
 import dev.friendai.execution.settings.TaskRuntimeSettings;
@@ -350,6 +351,28 @@ public record TaskContext(
     /** Block positions loaded siblings currently claim in this dimension; kept off the server type in feature signatures. */
     public java.util.Set<net.minecraft.core.BlockPos> claimedBlockPositions(CompanionEntity self) {
         return dev.friendai.server.agent.coordination.SiblingWorkClaims.claimedBySiblings(self);
+    }
+    /**
+     * The name of a loaded sibling of the same owner whose current task matches, or empty. Kept here so a feature
+     * tool can ask about a sibling's active work without importing the server execution layer.
+     */
+    public Optional<String> activeSiblingName(UUID owner, java.util.function.Predicate<Task> matches) {
+        if (owner == null || level == null || level.getServer() == null) {
+            return Optional.empty();
+        }
+        CompanionManager manager = CompanionManager.get(level.getServer());
+        if (manager == null) {
+            return Optional.empty();
+        }
+        for (CompanionEntity sibling : manager.loadedForOwner(owner)) {
+            if (sibling == companion) {
+                continue;
+            }
+            if (sibling.executionCoordinator().current().filter(matches).isPresent()) {
+                return Optional.of(sibling.getName().getString());
+            }
+        }
+        return Optional.empty();
     }
 
     public SearchHintStore searchHints() {

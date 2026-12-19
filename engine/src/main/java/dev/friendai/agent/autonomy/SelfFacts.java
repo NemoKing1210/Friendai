@@ -13,6 +13,8 @@ package dev.friendai.agent.autonomy;
  * @param oakPlanks carried oak planks, counted separately from the other kinds of planks
  * @param cobblestone carried cobblestone, counted separately from cobbled deepslate
  * @param dirt carried dirt, the other block a scaffold climb can spend
+ * @param planks carried planks of any wood family
+ * @param plankBlock the block id of the most carried planks family, or minecraft:oak_planks by default
  */
 public record SelfFacts(
         int hunger,
@@ -27,7 +29,9 @@ public record SelfFacts(
         boolean unlitInterior,
         int oakPlanks,
         int cobblestone,
-        int dirt) {
+        int dirt,
+        int planks,
+        String plankBlock) {
 
     public static final SelfFacts NONE = new SelfFacts(20, 0, 1.0, false, false, false, false, 0, true, false, 0, 0, 0);
 
@@ -37,6 +41,41 @@ public record SelfFacts(
         gearWear = Double.isFinite(gearWear) ? Math.clamp(gearWear, 0.0, 1.0) : 1.0;
         obsidian = Math.max(0, obsidian);
         dirt = Math.max(0, dirt);
+        planks = Math.max(0, planks);
+        plankBlock = plankBlock == null || plankBlock.isBlank() ? "minecraft:oak_planks" : plankBlock;
+    }
+
+    /** A record from a caller that does not distinguish wood families. */
+    public SelfFacts(
+            int hunger,
+            int xpLevel,
+            double gearWear,
+            boolean bedAtHome,
+            boolean enchantingTableAtHome,
+            boolean anvilAtHome,
+            boolean flintAndSteel,
+            int obsidian,
+            boolean unlitAndExposed,
+            boolean unlitInterior,
+            int oakPlanks,
+            int cobblestone,
+            int dirt) {
+        this(
+                hunger,
+                xpLevel,
+                gearWear,
+                bedAtHome,
+                enchantingTableAtHome,
+                anvilAtHome,
+                flintAndSteel,
+                obsidian,
+                unlitAndExposed,
+                unlitInterior,
+                oakPlanks,
+                cobblestone,
+                dirt,
+                oakPlanks,
+                "minecraft:oak_planks");
     }
 
     /** A record from before dirt was counted separately for scaffolds. */
@@ -66,7 +105,9 @@ public record SelfFacts(
                 unlitInterior,
                 oakPlanks,
                 cobblestone,
-                0);
+                0,
+                oakPlanks,
+                "minecraft:oak_planks");
     }
 
     /** Dirt and cobblestone carried for a scaffold climb. */

@@ -14,14 +14,19 @@ import dev.friendai.features.construction.blueprint.PartKind;
 import dev.friendai.features.construction.blueprint.StructureParts;
 import dev.friendai.features.construction.minecraft.build.BlueprintResolver;
 import dev.friendai.features.construction.minecraft.build.BlueprintStore;
+import dev.friendai.features.construction.minecraft.build.LocalPalette;
 import dev.friendai.features.construction.minecraft.build.Materials;
 import dev.friendai.features.construction.minecraft.build.Placement;
 import dev.friendai.features.construction.minecraft.build.PreviewIntent;
 import dev.friendai.features.construction.minecraft.build.PreviewOutline;
 import dev.friendai.features.construction.minecraft.build.Site;
+import dev.friendai.features.construction.minecraft.build.SiteFinder;
+import dev.friendai.features.construction.minecraft.task.AbandonBuildTask;
 import dev.friendai.features.construction.minecraft.task.BuildTask;
 import dev.friendai.features.placements.minecraft.PlacedService;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
+import dev.friendai.task.Task;
+import dev.friendai.task.TaskContext;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -65,17 +70,21 @@ final class BuildTools {
             - layers: optional; layer i is y = i, each layer is rows (z) of equal-length strings (x); they apply after ops.
             - Limits: at most 32 blocks on each axis and 8192 blocks. Unlisted positions are left unchanged.
             Generators (pass the JSON as the "generator" argument):
-            - house: width 5..15, depth 5..15, floors 1..3, walls (required block id), floor (required block id),
-              frame (optional log id), roof (stairs, slab,
-              planks or a full block with a stairs variant; optional, derived from walls),
-              roof_style gable|pyramid|flat, windows (glass pane id, default glass pane, or "none" for solid walls),
-              door_side north|east|south|west, door (door id, default from the walls, or "none" for an open doorway;
-              without a door or glass carried, pass "none" so the house needs only its wall, floor and roof blocks),
-              torches true|false (default false; set it only when torches are carried or the owner asked for light,
-              because a missing torch makes the build stop or, with gather, go mining for coal first).
-            - tower: size 3..9, height 4..24, walls, ladder true|false; crenellations on top.
+            - wood (optional): a wood family such as oak, spruce, birch, jungle, acacia, dark_oak, mangrove, cherry,
+              pale_oak, or "auto" to use the wood that grows in the current biome and nearby (spruce in snowy and
+              taiga, birch in birch forest, and so on). Prefer "auto" instead of naming oak by habit.
+            - house: width 5..15, depth 5..15, floors 1..3, walls and floor (optional when wood or "auto" is given:
+              the walls become that family's planks and the floor its planks or a local stock block), frame
+              (optional log id), roof (stairs, slab, planks or a full block with a stairs variant; optional, derived
+              from the walls), roof_style gable|pyramid|flat, windows (glass pane id, default glass pane, or "none"
+              for solid walls), door_side north|east|south|west, door (door id, default from the walls/wood, or
+              "none" for an open doorway; without a door or glass carried, pass "none" so the house needs only its
+              wall, floor and roof blocks), torches true|false (default false; set it only when torches are carried
+              or the owner asked for light, because a missing torch makes the build stop or, with gather, go mining
+              for coal first).
+            - tower: size 3..9, height 4..24, walls (optional with wood), ladder true|false; crenellations on top.
             - wall: length 1..32, height 1..8, block, axis x|z.
-            - fence: width 3..32, depth 3..32, block (fence id), gate (gate id), gate_side.
+            - fence: width 3..32, depth 3..32, block (fence id, optional with wood), gate (gate id), gate_side.
             - platform: width 1..32, depth 1..32, block.
             - bridge: length 3..32, width 1..5, block, railing (fence id, optional).
             preview_structure shows the size, materials and site problems, and takes the same clear_site, gather and
@@ -115,20 +124,30 @@ final class BuildTools {
                 buildSchema(),
                 (c, a) -> {
                     ServerLevel level = (ServerLevel) c.level();
+                    if (abandon(a)) {
+                        if (usePreview(a)) {
+                            throw new IllegalArgumentException(
+                                    "give abandon alone or with a source/origin, not use_preview");
+                        }
+                        return abandonTask(c, level, a);
+                    }
                     if (usePreview(a)) {
                         return fromPreview(c, level, a, obtainFactory);
                     }
-                    ParseResult parsed = BlueprintResolver.resolve(a, level, author(c));
+                    ParseResult parsed = BlueprintResolver.resolve(a, level, author(c), c, paletteAnchor(a, c));
                     if (parsed.blueprint().isEmpty()) {
                         throw new IllegalArgumentException(String.join("; ", parsed.errors()));
                     }
                     Blueprint blueprint = parsed.blueprint().get();
                     BlockPos requested = origin(a);
                     String dimension = level.dimension().identifier().toString();
-                    Optional<BlueprintStore.InProgress> resumable = BlueprintStore.forLevel(level)
-                            .findResumable(blueprint, c.ownerUuid(), dimension, requested);
+                    BlueprintStore store = BlueprintStore.forLevel(level);
+                    String companionId = c.companionId().map(Object::toString).orElse("");
+                    Optional<BlueprintStore.InProgress> resumable =
+                            store.findResumable(blueprint, c.ownerUuid(), dimension, requested, companionId);
                     if (resumable.isPresent()) {
                         return resumed(
+                                c,
                                 resumable.get(),
                                 rotationOption(a),
                                 clearSiteOption(a),
@@ -136,7 +155,28 @@ final class BuildTools {
                                 partsOption(a),
                                 obtainFactory);
                     }
-                    Placement.PlacedBlueprint placed = Placement.of(blueprint, requested, facing(a), c);
+                    Placement.PlacedBlueprint placed;
+                    if (requested != null) {
+                        placed = Placement.of(blueprint, requested, facing(a), c);
+                        BlueprintStore.InProgress overlap = overlapping(store, c, level, blueprint, placed);
+                        if (overlap != null) {
+                            throw new IllegalArgumentException("the unfinished "
+                                    + overlap.blueprint().name() + " at " + coords(overlap.origin())
+                                    + " (" + overlap.remaining().size() + " blocks left) overlaps this site at "
+                                    + coords(placed.origin())
+                                    + "; resume it there, pick another origin, or pass abandon=true first");
+                        }
+                    } else {
+                        SiteFinder.Result found = SiteFinder.choose(
+                                blueprint,
+                                null,
+                                facing(a),
+                                c,
+                                clearSite(a),
+                                p -> Site.ownedByCompanion(c, p, placedService)::contains,
+                                siblingClaims(c));
+                        placed = found.placed();
+                    }
                     return new BuildTask(
                             blueprint,
                             placed.origin(),
@@ -178,8 +218,8 @@ final class BuildTools {
                 .string("blueprint", "Blueprint JSON; blueprint_help explains the format")
                 .string(
                         "generator",
-                        "Generator JSON, for example {\"type\":\"house\",\"width\":7,\"depth\":7,"
-                                + "\"walls\":\"minecraft:oak_planks\",\"floor\":\"minecraft:cobblestone\"}")
+                        "Generator JSON; pass \"wood\":\"auto\" to build from the local biome wood, for example"
+                                + " {\"type\":\"house\",\"width\":7,\"depth\":7,\"wood\":\"auto\"}")
                 .string("saved", "Name of a saved blueprint")
                 .string(
                         "structure",
@@ -203,6 +243,10 @@ final class BuildTools {
                         "use_preview",
                         "Build exactly the structure and site preview_structure showed, ignoring x/y/z,"
                                 + " facing and the other options (give use_preview alone)")
+                .bool(
+                        "abandon",
+                        "Drop the unfinished build record of this owner (optionally only the one matching the"
+                                + " given source/origin) without touching blocks in the world")
                 .build();
     }
 
@@ -236,7 +280,8 @@ final class BuildTools {
 
     private static ToolResult preview(PlacedService placedService, CompanionEntity companion, JsonObject args) {
         ServerLevel level = (ServerLevel) companion.level();
-        ParseResult parsed = BlueprintResolver.resolve(args, level, author(companion));
+        ParseResult parsed =
+                BlueprintResolver.resolve(args, level, author(companion), companion, paletteAnchor(args, companion));
         if (parsed.blueprint().isEmpty()) {
             return ToolResult.error(String.join("; ", parsed.errors()));
         }
@@ -268,8 +313,19 @@ final class BuildTools {
                 return ToolResult.error(
                         "the blueprint has no " + StructureParts.names(parts) + "; omit parts to build all of it");
             }
-            placed = Placement.of(blueprint, origin(args), facing(args), companion);
-            scoped = Placement.at(buildPlan, placed.origin(), placed.rotation(), new Placement.StateCache());
+            SiteFinder.Result found = SiteFinder.choose(
+                    buildPlan,
+                    origin(args),
+                    facing(args),
+                    companion,
+                    clearSite,
+                    p -> Site.ownedByCompanion(companion, p, placedService)::contains,
+                    siblingClaims(companion));
+            Placement.PlacedBlueprint chosen = found.placed();
+            placed = parts.isEmpty()
+                    ? chosen
+                    : Placement.at(blueprint, chosen.origin(), chosen.rotation(), new Placement.StateCache());
+            scoped = Placement.at(buildPlan, chosen.origin(), chosen.rotation(), new Placement.StateCache());
             Set<BlockPos> owned = Site.ownedByCompanion(companion, scoped, placedService);
             Site.Staged staged = new Site.Staged(level, scoped, companion, clearSite, owned::contains);
             staged.step(Integer.MAX_VALUE);
@@ -277,19 +333,35 @@ final class BuildTools {
             remaining = staged.remaining();
             needed = Materials.needed(remaining, site.foundation());
             companion.setLastPreview(blueprint);
-            companion.rememberPreview(new PreviewIntent(
+            PreviewIntent intent = new PreviewIntent(
                     blueprint,
                     placed.origin(),
                     placed.rotation(),
                     clearSite,
                     gather,
                     parts,
-                    level.dimension().identifier().toString()));
+                    level.dimension().identifier().toString());
+            companion.rememberPreview(intent);
+            try {
+                BlueprintStore.forLevel(level).savePreviewIntent(companion.getUUID(), intent);
+            } catch (RuntimeException ignored) {
+                // The in-memory intent still serves this session; a failed write must not fail the preview.
+            }
             companion
                     .owner()
                     .ifPresent(owner -> companion.showOutline(new PreviewOutline(owner.getUUID(), scoped, buildPlan)));
         } catch (IllegalArgumentException e) {
             return ToolResult.error(e.getMessage());
+        }
+        List<String> notes = new java.util.ArrayList<>(parsed.notes());
+        List<String> states = new java.util.ArrayList<>();
+        for (BlockSpec spec : blueprint.blocks()) {
+            states.add(spec.state());
+        }
+        for (String advice : LocalPalette.advice(level, companion, paletteAnchor(args, companion), states)) {
+            if (!notes.contains(advice)) {
+                notes.add(advice);
+            }
         }
         return ToolResult.ok(previewText(
                 blueprint,
@@ -298,12 +370,11 @@ final class BuildTools {
                 site,
                 remaining,
                 needed,
-                Materials.have(companion, level),
                 Materials.carried(companion),
                 parts,
                 clearSite,
                 gather,
-                parsed.notes()));
+                notes));
     }
 
     private static String previewText(
@@ -313,7 +384,6 @@ final class BuildTools {
             Site.SiteReport site,
             List<Placement.PlacedSpec> remaining,
             Map<Item, Integer> needed,
-            Map<Item, Integer> have,
             Map<Item, Integer> carried,
             Set<PartKind> parts,
             boolean clearSite,
@@ -329,7 +399,7 @@ final class BuildTools {
                 + (done > 0 ? ", " + done + " already placed" : "")
                 + ", " + site.toClear().size() + " to clear, "
                 + site.foundation().size() + " foundation; materials: "
-                + materialsText(needed, have, carried)
+                + materialsText(needed, carried)
                 + "; site: " + (site.problems().isEmpty() ? "clear" : String.join("; ", site.problems()))
                 + "; parts: " + structure.describe(parts)
                 + (clearSite ? "" : "; clear site off")
@@ -359,19 +429,30 @@ final class BuildTools {
                         + " with the new options first");
             }
         }
-        PreviewIntent intent = companion
-                .previewIntent()
-                .orElseThrow(() -> new IllegalArgumentException("no preview to build: call preview_structure first"));
+        PreviewIntent intent = companion.previewIntent().orElse(null);
+        if (intent == null) {
+            intent = BlueprintStore.forLevel(level)
+                    .loadPreviewIntent(companion.getUUID())
+                    .orElseThrow(
+                            () -> new IllegalArgumentException("no preview to build: call preview_structure first"));
+            companion.rememberPreview(intent);
+        }
         String dimension = level.dimension().identifier().toString();
         if (!intent.dimension().equals(dimension)) {
             throw new IllegalArgumentException(
                     "the preview was in " + intent.dimension() + "; call preview_structure here to see that site");
         }
         Optional<BlueprintStore.InProgress> resumable = BlueprintStore.forLevel(level)
-                .findResumable(intent.blueprint(), companion.ownerUuid(), dimension, intent.origin());
+                .findResumable(
+                        intent.blueprint(),
+                        companion.ownerUuid(),
+                        dimension,
+                        intent.origin(),
+                        companion.companionId().map(Object::toString).orElse(""));
         if (resumable.isPresent()) {
             // The preview authorized this exact intent, so its options replace whatever the record held.
             return resumed(
+                    companion,
                     resumable.get(),
                     intent.rotation(),
                     intent.clearSite(),
@@ -395,12 +476,25 @@ final class BuildTools {
      * whole footprint, so it is only accepted while the record shows no progress.
      */
     private static BuildTask resumed(
+            CompanionEntity companion,
             BlueprintStore.InProgress record,
             Rotation rotation,
             Boolean clearSite,
             Boolean gather,
             Set<PartKind> parts,
             BuildTask.ObtainFactory obtainFactory) {
+        String id = record.id();
+        if (companion != null && companion.level() instanceof ServerLevel level) {
+            String busy = new TaskContext(companion, level)
+                    .activeSiblingName(
+                            companion.ownerUuid(),
+                            task -> task instanceof BuildTask build && id.equals(build.buildId()))
+                    .orElse(null);
+            if (busy != null) {
+                throw new IllegalArgumentException(
+                        "the unfinished build at " + coords(record.origin()) + " is already being built by " + busy);
+            }
+        }
         Rotation effective = rotation == null ? record.rotation() : rotation;
         if (effective != record.rotation() && started(record)) {
             throw new IllegalArgumentException("the build at " + coords(record.origin()) + " already has blocks facing "
@@ -419,6 +513,65 @@ final class BuildTools {
                 obtainFactory);
     }
 
+    private static boolean abandon(JsonObject args) {
+        return present(args, "abandon") && args.get("abandon").getAsBoolean();
+    }
+
+    /** The task that drops unfinished build records, optionally narrowed by source and origin. */
+    private static Task abandonTask(CompanionEntity companion, ServerLevel level, JsonObject args) {
+        Blueprint blueprint = null;
+        if (present(args, "blueprint")
+                || present(args, "generator")
+                || present(args, "saved")
+                || present(args, "structure")) {
+            ParseResult parsed = BlueprintResolver.resolve(
+                    args, level, author(companion), companion, paletteAnchor(args, companion));
+            if (parsed.blueprint().isEmpty()) {
+                throw new IllegalArgumentException(String.join("; ", parsed.errors()));
+            }
+            blueprint = parsed.blueprint().get();
+        }
+        return new AbandonBuildTask(blueprint, origin(args));
+    }
+
+    /** An unfinished record of the owner whose footprint overlaps the site about to be built, or null. */
+    private static BlueprintStore.InProgress overlapping(
+            BlueprintStore store,
+            CompanionEntity companion,
+            ServerLevel level,
+            Blueprint blueprint,
+            Placement.PlacedBlueprint placed) {
+        String dimension = level.dimension().identifier().toString();
+        int[] mine = bounds(blueprint, placed.origin(), placed.rotation());
+        for (BlueprintStore.InProgress record : store.listInProgress(companion.ownerUuid(), dimension)) {
+            if (record.id().equals("")) {
+                continue;
+            }
+            int[] theirs = bounds(record.blueprint(), record.origin(), record.rotation());
+            boolean overlapsX = mine[0] <= theirs[1] && theirs[0] <= mine[1];
+            boolean overlapsY = mine[2] <= theirs[3] && theirs[2] <= mine[3];
+            boolean overlapsZ = mine[4] <= theirs[5] && theirs[4] <= mine[5];
+            if (overlapsX && overlapsY && overlapsZ) {
+                return record;
+            }
+        }
+        return null;
+    }
+
+    /** Min/max bounds [minX, maxX, minY, maxY, minZ, maxZ] of a placed blueprint. */
+    private static int[] bounds(Blueprint blueprint, BlockPos origin, Rotation rotation) {
+        int width = Placement.rotatedWidth(blueprint, rotation);
+        int depth = Placement.rotatedDepth(blueprint, rotation);
+        return new int[] {
+            origin.getX(),
+            origin.getX() + Math.max(0, width - 1),
+            origin.getY(),
+            origin.getY() + Math.max(0, blueprint.height() - 1),
+            origin.getZ(),
+            origin.getZ() + Math.max(0, depth - 1)
+        };
+    }
+
     /**
      * Whether the record's build changed the world: it placed a scaffold, or fewer cells are left to place than the
      * plan needs. A record whose remaining cells are unknown (an older file) counts as started.
@@ -428,8 +581,11 @@ final class BuildTools {
             return true;
         }
         Placement.StateCache cache = new Placement.StateCache();
+        List<BlockSpec> scoped = record.parts().isEmpty()
+                ? record.blueprint().blocks()
+                : StructureParts.analyse(record.blueprint()).cells(record.parts());
         int planned = 0;
-        for (BlockSpec spec : record.blueprint().blocks()) {
+        for (BlockSpec spec : scoped) {
             try {
                 if (!cache.parse(spec.state()).isAir()) {
                     planned++;
@@ -441,8 +597,7 @@ final class BuildTools {
         return record.remaining().size() < planned;
     }
 
-    private static String materialsText(
-            Map<Item, Integer> needed, Map<Item, Integer> have, Map<Item, Integer> carried) {
+    private static String materialsText(Map<Item, Integer> needed, Map<Item, Integer> carried) {
         if (needed.isEmpty()) {
             return "none";
         }
@@ -450,21 +605,18 @@ final class BuildTools {
         for (Map.Entry<Item, Integer> entry : needed.entrySet()) {
             Item item = entry.getKey();
             int atHand = carried.getOrDefault(item, 0);
-            int total = have.getOrDefault(item, 0);
-            int stored = Math.max(0, total - atHand);
-            int missing = Math.max(0, entry.getValue() - total);
+            int missing = Math.max(0, entry.getValue() - atHand);
             if (text.length() > 0) {
                 text.append(", ");
             }
             text.append(entry.getValue())
                     .append(" × ")
                     .append(BuiltInRegistries.ITEM.getKey(item))
-                    .append(" (have ")
-                    .append(atHand);
-            if (stored > 0) {
-                text.append(" + ").append(stored).append(" in chests");
-            }
-            text.append(", missing ").append(missing).append(')');
+                    .append(" (carried ")
+                    .append(atHand)
+                    .append(", missing ")
+                    .append(missing)
+                    .append(')');
         }
         return text.toString();
     }
@@ -553,6 +705,32 @@ final class BuildTools {
 
     private static UUID author(CompanionEntity companion) {
         return companion.owner().map(owner -> owner.getUUID()).orElse(null);
+    }
+
+    /** Cells loaded siblings of the same owner currently claim in this dimension. */
+    private static java.util.function.Predicate<BlockPos> siblingClaims(CompanionEntity companion) {
+        if (companion.ownerUuid() == null || !(companion.level() instanceof ServerLevel level)) {
+            return pos -> false;
+        }
+        java.util.Set<BlockPos> claims = new TaskContext(companion, level).claimedBlockPositions(companion);
+        return claims::contains;
+    }
+
+    /** The site anchor for local material advice: the explicit origin when given, otherwise the owner or companion. */
+    private static BlockPos paletteAnchor(JsonObject args, CompanionEntity companion) {
+        try {
+            BlockPos requested = origin(args);
+            if (requested != null) {
+                return requested;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // The later origin validation reports incomplete coordinates; the anchor still needs a position.
+        }
+        return companion
+                .owner()
+                .filter(owner -> owner.level() == companion.level())
+                .map(entity -> entity.blockPosition())
+                .orElseGet(companion::blockPosition);
     }
 
     static BlockPos origin(JsonObject args) {

@@ -14,7 +14,6 @@ import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -94,7 +93,15 @@ public final class Site {
 
         private final List<PlacementRefusal> supports = new ArrayList<>();
         private final List<Placement.PlacedSpec> remaining = new ArrayList<>();
+        private final Set<BlockPos> listed = new HashSet<>();
+        private final BlockPos min;
+        private final BlockPos max;
+        private final int volumeX;
+        private final int volumeY;
+        private final int volumeZ;
+        private final int volumeTotal;
         private int cursor;
+        private int volumeCursor;
 
         public Staged(
                 ServerLevel level,
@@ -108,26 +115,81 @@ public final class Site {
             this.clearSite = clearSite;
             this.owned = owned;
             this.fill = foundationMaterial(companion);
+            int minX = Integer.MAX_VALUE;
+            int minY = Integer.MAX_VALUE;
+            int minZ = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE;
+            int maxY = Integer.MIN_VALUE;
+            int maxZ = Integer.MIN_VALUE;
+            for (Placement.PlacedSpec spec : placed.specs()) {
+                BlockPos pos = spec.pos();
+                listed.add(pos);
+                minX = Math.min(minX, pos.getX());
+                minY = Math.min(minY, pos.getY());
+                minZ = Math.min(minZ, pos.getZ());
+                maxX = Math.max(maxX, pos.getX());
+                maxY = Math.max(maxY, pos.getY());
+                maxZ = Math.max(maxZ, pos.getZ());
+            }
+            if (placed.specs().isEmpty()) {
+                min = BlockPos.ZERO;
+                max = BlockPos.ZERO;
+                volumeX = 0;
+                volumeY = 0;
+                volumeZ = 0;
+                volumeTotal = 0;
+            } else {
+                min = new BlockPos(minX, minY, minZ);
+                max = new BlockPos(maxX, maxY, maxZ);
+                volumeX = maxX - minX + 1;
+                volumeY = maxY - minY + 1;
+                volumeZ = maxZ - minZ + 1;
+                // Only a clearing build reads the volume between the listed cells: an interior the blueprint does
+                // not list would otherwise keep the hill it was supposed to clear away. A blueprint that lists
+                // every cell of its box has no unlisted cells to visit.
+                int box = volumeX * volumeY * volumeZ;
+                volumeTotal = clearSite && box > placed.specs().size() ? box : 0;
+            }
         }
 
         public boolean done() {
-            return cursor >= placed.specs().size();
+            return cursor >= placed.specs().size() && volumeCursor >= volumeTotal;
         }
 
         /** Cells read so far, for the progress line. */
         public int scanned() {
-            return Math.min(cursor, placed.specs().size());
+            return Math.min(cursor, placed.specs().size()) + Math.min(volumeCursor, volumeTotal);
         }
 
         public int total() {
-            return placed.specs().size();
+            return placed.specs().size() + volumeTotal;
         }
 
         /** Reads the next {@code budget} cells; a budget of zero still makes progress, so a pass can never stall. */
         public void step(int budget) {
-            int end = Math.min(placed.specs().size(), cursor + Math.max(1, budget));
-            for (; cursor < end; cursor++) {
-                scan(placed.specs().get(cursor));
+            int left = Math.max(1, budget);
+            while (left > 0 && !done()) {
+                if (cursor < placed.specs().size()) {
+                    scan(placed.specs().get(cursor++));
+                } else {
+                    scanVolume(volumeCursor++);
+                }
+                left--;
+            }
+        }
+
+        /** Natural ground in an unlisted cell of the blueprint box; foreign blocks there are left alone. */
+        private void scanVolume(int index) {
+            int x = index % volumeX;
+            int z = (index / volumeX) % volumeZ;
+            int y = index / (volumeX * volumeZ);
+            BlockPos pos = min.offset(x, y, z);
+            if (listed.contains(pos) || !loaded(pos)) {
+                return;
+            }
+            BlockState current = level.getBlockState(pos);
+            if (isNatural(current) && !current.isAir()) {
+                toClear.add(pos);
             }
         }
 
@@ -222,10 +284,14 @@ public final class Site {
             int width = 0;
             int height = 0;
             int depth = 0;
+            java.util.Map<BlockPos, String> planned = new java.util.HashMap<>();
             for (Placement.PlacedSpec spec : placed.specs()) {
                 width = Math.max(width, spec.pos().getX() - placed.origin().getX() + 1);
                 height = Math.max(height, spec.pos().getY() - placed.origin().getY() + 1);
                 depth = Math.max(depth, spec.pos().getZ() - placed.origin().getZ() + 1);
+                if (!spec.wanted().isAir()) {
+                    planned.put(spec.pos(), blockId(spec.wanted()));
+                }
             }
             int radius = Math.max(width, Math.max(height, depth)) + 8;
             PlacedQuery.Result result = placedService.findAt(
@@ -240,12 +306,9 @@ public final class Site {
             for (PlacedBlock entry : result.entries()) {
                 BlockPos pos = new BlockPos(
                         entry.pos().x(), entry.pos().y(), entry.pos().z());
-                if (pos.getX() >= placed.origin().getX()
-                        && pos.getX() < placed.origin().getX() + Math.max(1, width)
-                        && pos.getY() >= placed.origin().getY()
-                        && pos.getY() < placed.origin().getY() + Math.max(1, height)
-                        && pos.getZ() >= placed.origin().getZ()
-                        && pos.getZ() < placed.origin().getZ() + Math.max(1, depth)) {
+                // Only a ledger cell that already holds the block this plan asks for is this build's own: an older
+                // build's different block is foreign property and must never be taken back silently.
+                if (entry.blockId().equals(planned.get(pos))) {
                     owned.add(pos);
                 }
             }
@@ -272,27 +335,7 @@ public final class Site {
      * almost always has, so they are included explicitly alongside the rest of the natural soil family.
      */
     public static boolean isNatural(BlockState state) {
-        if (state.isAir()) {
-            return false;
-        }
-        if (isNaturalSoil(state)
-                || state.is(BlockTags.BASE_STONE_OVERWORLD)
-                || state.is(BlockTags.SAND)
-                || state.is(BlockTags.LEAVES)
-                || state.is(BlockTags.LOGS)
-                || state.is(Blocks.GRAVEL)
-                || state.is(Blocks.CLAY)) {
-            return true;
-        }
-        return state.canBeReplaced() && state.getFluidState().isEmpty();
-    }
-
-    private static boolean isNaturalSoil(BlockState state) {
-        return state.is(BlockTags.DIRT)
-                || state.is(Blocks.GRASS_BLOCK)
-                || state.is(Blocks.MYCELIUM)
-                || state.is(Blocks.PODZOL)
-                || state.is(Blocks.MUD);
+        return NaturalBlocks.isNatural(state);
     }
 
     /** A block a foundation can stand on: not air, not liquid, not replaceable. */

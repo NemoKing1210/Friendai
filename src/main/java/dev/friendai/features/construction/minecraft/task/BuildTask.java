@@ -289,6 +289,7 @@ public final class BuildTask implements Task {
     /** The single foundation cell a repair pass rebuilds; null outside one. */
     private Placement.PlacedSpec foundationRepair;
 
+    private Map<BlockPos, BlockSpec> specByPos = Map.of();
     private List<BlockSpec> order = List.of();
     private int total;
     private int done;
@@ -334,6 +335,10 @@ public final class BuildTask implements Task {
     private final Set<BlockPos> ownPlaced = new HashSet<>();
     /** Stances that were free but could not be reached; never tried again for this build. */
     private final Set<BlockPos> rejectedStances = new HashSet<>();
+    /** Sibling companions' live claims this tick, so this build leaves their cells to them. */
+    private Set<BlockPos> siblingClaims = Set.of();
+    /** How long a cell held by a sibling has waited before the build names the stall. */
+    private int claimWaitTicks;
     /** Bounded attempts per cell, shared by stance, entity and support recovery. */
     private final Map<BlockPos, Integer> attempts = new HashMap<>();
     /** The stance chosen for the current column; kept while it still serves the next cell. */
@@ -455,6 +460,11 @@ public final class BuildTask implements Task {
         return "build_structure";
     }
 
+    /** The stable file id of this build, shared by the resume record and the task. */
+    public String buildId() {
+        return id;
+    }
+
     @Override
     public boolean hasTimeout() {
         return false;
@@ -503,6 +513,7 @@ public final class BuildTask implements Task {
     @Override
     public TaskStatus tick(TaskContext c) {
         placementWorkRemaining = PLACEMENT_CELLS_PER_TICK;
+        siblingClaims = c.companion().ownerUuid() == null ? Set.of() : c.claimedBlockPositions(c.companion());
         TaskStatus status;
         if (phase != Phase.CLEANUP && ++ticks > tickLimit) {
             status = fail(c, new PlacementRefusal.AttemptsExhausted(toPos(origin), "timed out", ticks), true);
@@ -555,6 +566,11 @@ public final class BuildTask implements Task {
         }
         parseCache = new Placement.StateCache();
         placed = Placement.at(buildPlan, origin, rotation, parseCache);
+        Map<BlockPos, BlockSpec> byPos = new HashMap<>(buildPlan.blocks().size());
+        for (int i = 0; i < placed.specs().size() && i < buildPlan.blocks().size(); i++) {
+            byPos.put(placed.specs().get(i).pos(), buildPlan.blocks().get(i));
+        }
+        specByPos = byPos;
         ownedCells = ownership(c);
         // Every cell of the blueprint is off-limits to the scaffold, including the parts this run does not build.
         plannedCells = plannedCells(
@@ -742,7 +758,7 @@ public final class BuildTask implements Task {
     }
 
     private TaskStatus clear(TaskContext c) {
-        if (clearing.tick(c) == BuildSiteClearing.Outcome.DONE) {
+        if (clearing.tick(c, siblingClaims::contains) == BuildSiteClearing.Outcome.DONE) {
             phase = foundation.isEmpty() ? Phase.PLACE : Phase.FOUNDATION;
         }
         return TaskStatus.RUNNING;
@@ -754,6 +770,9 @@ public final class BuildTask implements Task {
                 return TaskStatus.RUNNING;
             }
             Placement.PlacedSpec spec = foundation.get(foundationIndex);
+            if (siblingClaims.contains(spec.pos())) {
+                return claimedStall(c, spec.pos());
+            }
             BlockState world = c.level().getBlockState(spec.pos());
             if (world.equals(spec.wanted())) {
                 foundationIndex++;
@@ -964,14 +983,16 @@ public final class BuildTask implements Task {
             if (blocked != null) {
                 return fail(c, blocked, false);
             }
+            if (siblingClaims.contains(currentPos) && !ownsCell(currentPos)) {
+                deferCurrent(c);
+                continue;
+            }
             LivingEntity other = otherEntityAt(c, currentPos);
             if (other != null && !standsIn(c.companion(), currentPos)) {
-                int n = attempt(currentPos);
-                if (n <= MAX_ENTITY_ATTEMPTS) {
-                    deferCurrent(c);
-                    continue;
-                }
-                return fail(c, new PlacementRefusal.OtherEntity(toPos(currentPos), entityId(other), n), false);
+                // Defer without charging the failure budget: a player or mob passing through the site must not end
+                // the build while other cells can still be placed. supportStuck waits a persistent blocker out.
+                deferCurrent(c);
+                continue;
             }
             if (asideTarget != null || standsIn(c.companion(), currentPos)) {
                 return stepAside(c, currentPos);
@@ -1128,6 +1149,9 @@ public final class BuildTask implements Task {
             }
             return fail(c, new PlacementRefusal.OtherEntity(toPos(pos), entityId(entity), n), false);
         }
+        if (siblingClaims.contains(pos) && !ownsCell(pos)) {
+            return claimedStall(c, pos);
+        }
         if (standsIn(c.companion(), pos)) {
             int n = attempt(pos);
             if (n <= MAX_SELF_ATTEMPTS) {
@@ -1185,6 +1209,18 @@ public final class BuildTask implements Task {
                         describeState(spec.wanted()),
                         refused.isEmpty() ? "" : "a temporary support at " + refused + " was refused",
                         attempt(pos)),
+                false);
+    }
+
+    /** Waits a bounded time for the sibling that holds a cell; the build itself keeps ticking. */
+    private TaskStatus claimedStall(TaskContext c, BlockPos pos) {
+        if (++claimWaitTicks <= 2400) {
+            return TaskStatus.RUNNING;
+        }
+        claimWaitTicks = 0;
+        return fail(
+                c,
+                new PlacementRefusal.AttemptsExhausted(toPos(pos), "another companion is building here", attempt(pos)),
                 false);
     }
 
@@ -1766,12 +1802,11 @@ public final class BuildTask implements Task {
 
     /** The blueprint spec of a planned cell, matched by world position to the plan this build placed. */
     private BlockSpec blueprintSpecAt(BlockPos pos) {
-        for (int i = 0; i < placed.specs().size(); i++) {
-            if (placed.specs().get(i).pos().equals(pos)) {
-                return buildPlan.blocks().get(i);
-            }
+        BlockSpec spec = specByPos.get(pos);
+        if (spec == null) {
+            throw new IllegalStateException("no blueprint cell at " + coords(pos));
         }
-        throw new IllegalStateException("no blueprint cell at " + coords(pos));
+        return spec;
     }
 
     /**
@@ -1836,7 +1871,8 @@ public final class BuildTask implements Task {
         if (placed == null || !hasProgress(c.level())) {
             return "";
         }
-        return "; half built at " + coords(origin) + " — resume it with build_structure at the same origin";
+        return "; half built at " + coords(origin)
+                + " — resume it with build_structure at the same origin (or without coordinates)";
     }
 
     private boolean hasProgress(ServerLevel level) {
@@ -1961,11 +1997,7 @@ public final class BuildTask implements Task {
         }
         BlueprintStore store = checkpoints(c);
         try {
-            List<Placement.PlacedSpec> still = remaining(c.level());
-            List<BlockPos> cells = new ArrayList<>(still.size());
-            for (Placement.PlacedSpec spec : still) {
-                cells.add(spec.pos());
-            }
+            List<BlockPos> cells = preflightRemainingCells();
             if (!store.saveInProgressSoon(snapshot(c, cells))) {
                 return;
             }
@@ -2010,7 +2042,18 @@ public final class BuildTask implements Task {
         if (scaffold == null || placed == null) {
             return;
         }
-        writeInProgressFromScan(c, remaining(c.level()));
+        // The resume hint comes from the preflight scan, so stopping before the first checkpoint never reads the
+        // whole footprint on the server tick; a resumed build revalidates every cell anyway.
+        writeInProgress(c, preflightRemainingCells());
+    }
+
+    /** The cells the preflight found still wrong, as positions; the one scan the first checkpoint reuses. */
+    private List<BlockPos> preflightRemainingCells() {
+        List<BlockPos> cells = new ArrayList<>(remainingSpecs.size());
+        for (Placement.PlacedSpec spec : remainingSpecs) {
+            cells.add(spec.pos());
+        }
+        return cells;
     }
 
     /** The same offer, reusing a scan the caller already has. Best effort, like the periodic one. */
@@ -2048,6 +2091,7 @@ public final class BuildTask implements Task {
         String owner = c.companion().ownerUuid() == null
                 ? ""
                 : c.companion().ownerUuid().toString();
+        String companion = c.companion().companionId().map(Object::toString).orElse("");
         return new BlueprintStore.InProgress(
                 blueprint,
                 origin,
@@ -2059,7 +2103,8 @@ public final class BuildTask implements Task {
                 parts,
                 remaining,
                 owner,
-                dimension);
+                dimension,
+                companion);
     }
 
     /** One log line per episode of failed checkpoint writes; the build itself is unaffected. */
@@ -2185,6 +2230,39 @@ public final class BuildTask implements Task {
             }
         }
         return "building " + blueprint.name() + part + ": " + done + "/" + total + " blocks at " + coords(origin);
+    }
+
+    /**
+     * The cells this build still intends to place or verify, bounded for sibling claim checks: current and deferred
+     * cells, the rest of the ordered queue and the scaffold, so another companion avoids the whole active footprint.
+     */
+    @Override
+    public List<BlockPos> workClaims() {
+        if (placed == null) {
+            return List.of();
+        }
+        java.util.LinkedHashSet<BlockPos> claims = new java.util.LinkedHashSet<>();
+        if (currentPos != null) {
+            claims.add(currentPos);
+        }
+        if (scaffold != null) {
+            for (BlockPos cell : scaffold.placed()) {
+                if (claims.size() >= 1024) {
+                    break;
+                }
+                claims.add(cell);
+            }
+        }
+        for (int i = cursor; i < queue.size() && claims.size() < 1024; i++) {
+            claims.add(specOf(queue.get(i)).pos());
+        }
+        for (BlockSpec spec : deferred) {
+            if (claims.size() >= 1024) {
+                break;
+            }
+            claims.add(specOf(spec).pos());
+        }
+        return List.copyOf(claims);
     }
 
     @Override

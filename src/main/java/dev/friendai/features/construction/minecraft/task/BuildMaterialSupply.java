@@ -191,7 +191,16 @@ final class BuildMaterialSupply {
         if (matcher == null) {
             return null;
         }
-        for (BlockPos pos : ContainerAccess.known(context, Materials.STORAGE_RADIUS)) {
+        // Recorded containers that are known to hold the item come first, then visible candidates: an unrelated
+        // chest is not walked to and opened only to learn it is empty.
+        ContainerAccess.WithdrawalTargets targets =
+                ContainerAccess.withdrawals(context, matcher::accepts, Materials.STORAGE_RADIUS);
+        for (BlockPos pos : targets.recorded()) {
+            if (!exhaustedStorage.contains(pos)) {
+                return pos;
+            }
+        }
+        for (BlockPos pos : targets.visible()) {
             if (!exhaustedStorage.contains(pos)) {
                 return pos;
             }

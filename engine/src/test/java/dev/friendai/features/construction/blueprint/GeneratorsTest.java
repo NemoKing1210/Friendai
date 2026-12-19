@@ -25,6 +25,13 @@ class GeneratorsTest {
             "minecraft:stone_brick_stairs",
             "minecraft:oak_fence",
             "minecraft:oak_fence_gate",
+            "minecraft:spruce_planks",
+            "minecraft:spruce_log",
+            "minecraft:spruce_stairs",
+            "minecraft:spruce_slab",
+            "minecraft:spruce_door",
+            "minecraft:spruce_fence",
+            "minecraft:spruce_fence_gate",
             "minecraft:ladder",
             "minecraft:torch",
             "minecraft:wall_torch");
@@ -293,6 +300,30 @@ class GeneratorsTest {
         assertEquals(
                 List.of("unknown type 'castle'"),
                 generate("{ \"type\": \"castle\" }").errors());
+    }
+
+    @Test
+    void houseWithWoodFamilyUsesThatFamilyEverywhere() {
+        ParseResult result = generate("""
+                { "type": "house", "width": 7, "depth": 7, "wood": "spruce" }
+                """);
+        assertTrue(result.errors().isEmpty(), "unexpected errors: " + result.errors());
+        Blueprint house = result.blueprint().orElseThrow();
+        assertEquals("minecraft:spruce_planks", stateAt(house, 0, 0, 0), "floor defaults to the wood planks");
+        assertEquals("minecraft:spruce_planks", stateAt(house, 0, 1, 0), "walls default to the wood planks");
+        assertTrue(stateAt(house, 3, 1, 6).startsWith("minecraft:spruce_door"), "door from the same family");
+        assertTrue(stateAt(house, 3, 4, 0).startsWith("minecraft:spruce_stairs"), "roof stairs from the family");
+        assertFalse(house.blocks().stream().anyMatch(b -> b.state().contains("oak")), "no oak in a spruce house");
+        assertTrue(result.notes().stream().anyMatch(n -> n.contains("walls omitted")), "notes: " + result.notes());
+    }
+
+    @Test
+    void fenceWithWoodFamilyDerivesTheGate() {
+        Blueprint fence = generateOk("""
+                { "type": "fence", "width": 5, "depth": 5, "wood": "spruce" }
+                """);
+        assertEquals("minecraft:spruce_fence", stateAt(fence, 0, 0, 0));
+        assertTrue(stateAt(fence, 2, 0, 4).startsWith("minecraft:spruce_fence_gate"), "gate from the family");
     }
 
     @Test

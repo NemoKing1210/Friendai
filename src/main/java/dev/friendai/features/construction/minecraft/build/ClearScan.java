@@ -16,7 +16,6 @@ import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -111,11 +110,11 @@ public final class ClearScan {
                         }
                         continue;
                     }
-                    if (state.is(BlockTags.SNOW) || state.is(Blocks.POWDER_SNOW)) {
+                    if (NaturalBlocks.isSnowOrIce(state)) {
                         candidates.add(new ClearCell(x, y, z, ClearKind.SNOW));
                         continue;
                     }
-                    if (isVegetation(state)) {
+                    if (NaturalBlocks.isVegetation(state)) {
                         candidates.add(new ClearCell(x, y, z, ClearKind.VEGETATION));
                         continue;
                     }
@@ -145,17 +144,5 @@ public final class ClearScan {
             }
         }
         return loaded;
-    }
-
-    private static boolean isVegetation(BlockState state) {
-        if (state.is(BlockTags.CROPS)) {
-            return false;
-        }
-        return state.is(BlockTags.LEAVES)
-                || state.is(BlockTags.LOGS)
-                || state.is(BlockTags.FLOWERS)
-                || state.is(BlockTags.SAPLINGS)
-                || state.is(BlockTags.REPLACEABLE_BY_TREES)
-                || state.canBeReplaced();
     }
 }

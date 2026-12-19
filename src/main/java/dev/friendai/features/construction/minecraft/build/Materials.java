@@ -69,10 +69,12 @@ public final class Materials {
                         BuiltInRegistries.BLOCK.getKey(state.getBlock()) + " can't be placed by hand");
         };
     }
-    /** What the companion has at hand: its inventory, its main hand, and storage within {@link #STORAGE_RADIUS}. */
+    /**
+     * What the companion definitely has at hand for preview arithmetic: its inventory and main hand. Nearby chests
+     * are not opened by a preview; a build takes from them in its material pass and rechecks the shortfall then.
+     */
     public static Map<Item, Integer> have(CompanionEntity companion, ServerLevel level) {
-        Map<Item, Integer> have = carried(companion);
-        return have;
+        return carried(companion);
     }
     /** What the companion carries in its own inventory and main hand, without any storage. */
     public static Map<Item, Integer> carried(CompanionEntity companion) {

@@ -168,7 +168,8 @@ public final class WishPlans {
 
     private static Optional<String> shelterMaterial(AutonomyFacts f) {
         if (f.self().cobblestone() >= ReflexPlans.SHELTER_BLOCKS) return Optional.of("minecraft:cobblestone");
-        if (f.self().oakPlanks() >= ReflexPlans.SHELTER_BLOCKS) return Optional.of("minecraft:oak_planks");
+        if (f.self().planks() >= ReflexPlans.SHELTER_BLOCKS)
+            return Optional.of(f.self().plankBlock());
         return Optional.empty();
     }
 

@@ -86,7 +86,7 @@ final class ConstructionToolSupport {
         Cost cost = group == ToolGroup.BUILDING ? Cost.MEDIUM : Cost.HIGH;
         String hint = switch (name) {
             case "build_structure" ->
-                "- For buildings, prefer a generator for standard shapes, call blueprint_help for the format, and preview_structure before build_structure. preview_structure reports the parts (floor, walls, roof, entrance, window, interior); pass parts to build only some of them. A failed build stays half built at its origin: call build_structure again without coordinates to resume it there instead of choosing a new place.";
+                "- For buildings, prefer a generator for standard shapes, call blueprint_help for the format, and preview_structure before build_structure. Pass \"wood\":\"auto\" (or omit walls/floor) so the walls, door and stairs use the wood that grows in the current biome and nearby (spruce in snowy/taiga, birch in birch forest, and so on), not oak by habit. preview_structure reports the palette, materials, site problems and the parts (floor, walls, roof, entrance, window, interior); pass parts to build only some of them. A failed build stays half built at its origin: call build_structure again without coordinates to resume it there instead of choosing a new place; pass abandon=true to drop an unfinished record you no longer want.";
             case "clear_area" ->
                 "- Use clear_area to empty a plot before building: it clears vegetation and snow by default, takes water sources when it carries an empty bucket, and breaks solid blocks only with blocks=true. Chests, lava and protected places are never touched.";
             default -> "";

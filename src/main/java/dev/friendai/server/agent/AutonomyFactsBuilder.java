@@ -91,6 +91,9 @@ final class AutonomyFactsBuilder {
         boolean flintAndSteel = false;
         int obsidian = 0;
         int oakPlanks = 0;
+        int planks = 0;
+        String plankBlock = "minecraft:oak_planks";
+        int bestPlanks = 0;
         int cobblestone = 0;
         int dirt = 0;
         double wear = 1.0;
@@ -125,6 +128,13 @@ final class AutonomyFactsBuilder {
                 obsidian += stack.getCount();
             }
             if (stack.is(Items.OAK_PLANKS)) oakPlanks += stack.getCount();
+            if (stack.is(ItemTags.PLANKS)) {
+                planks += stack.getCount();
+                if (stack.getCount() > bestPlanks) {
+                    bestPlanks = stack.getCount();
+                    plankBlock = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                }
+            }
             if (stack.is(Items.COBBLESTONE)) cobblestone += stack.getCount();
             if (stack.is(Items.DIRT)) dirt += stack.getCount();
             wear = Math.min(wear, wear(stack));
@@ -202,7 +212,9 @@ final class AutonomyFactsBuilder {
                 unlitInterior,
                 oakPlanks,
                 cobblestone,
-                dirt);
+                dirt,
+                planks,
+                plankBlock);
         Optional<Place> unloadAt = storages.stream()
                 .filter(PlaceQuery.Result::sameDimension)
                 .findFirst()

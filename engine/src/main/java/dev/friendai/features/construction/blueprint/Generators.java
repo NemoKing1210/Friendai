@@ -37,11 +37,12 @@ public final class Generators {
             return ParseResult.failed(errors);
         }
         JsonArray ops = new JsonArray();
+        ConstructionPalette.Choice palette = palette(spec, knownState);
         switch (type) {
-            case "house" -> house(spec, ops, errors, notes, knownState);
-            case "tower" -> tower(spec, ops, errors);
+            case "house" -> house(spec, ops, errors, notes, knownState, palette);
+            case "tower" -> tower(spec, ops, errors, palette);
             case "wall" -> wall(spec, ops, errors);
-            case "fence" -> fence(spec, ops, errors);
+            case "fence" -> fence(spec, ops, errors, palette);
             case "platform" -> platform(spec, ops, errors);
             case "bridge" -> bridge(spec, ops, errors);
             default -> errors.add("unknown type '" + type + "'");
@@ -61,26 +62,73 @@ public final class Generators {
         return ParseResult.ok(parsed.blueprint().get(), allNotes);
     }
 
+    /** The palette requested by the generator spec; world-derived defaults are injected by the command adapter. */
+    private static ConstructionPalette.Choice palette(JsonObject spec, Predicate<String> knownState) {
+        String wood = text(spec, "wood");
+        if (wood.equalsIgnoreCase("auto")) {
+            wood = "";
+        }
+        return ConstructionPalette.choose(
+                new ConstructionPalette.Input(
+                        "", null, null, null, wood, text(spec, "floor"), text(spec, "roof"), text(spec, "windows")),
+                knownState);
+    }
+
+    private static String text(JsonObject spec, String name) {
+        return spec.has(name) && spec.get(name).isJsonPrimitive()
+                ? spec.get(name).getAsString()
+                : "";
+    }
+
     private static void house(
-            JsonObject spec, JsonArray ops, List<String> errors, List<String> notes, Predicate<String> knownState) {
+            JsonObject spec,
+            JsonArray ops,
+            List<String> errors,
+            List<String> notes,
+            Predicate<String> knownState,
+            ConstructionPalette.Choice palette) {
         int width = range(spec, "width", 5, 15, errors);
         int depth = range(spec, "depth", 5, 15, errors);
         int floors = spec.has("floors") ? range(spec, "floors", 1, 3, errors) : 1;
-        String walls = required(spec, "walls", errors);
-        String floor = required(spec, "floor", errors);
-        String roof = spec.has("roof") ? spec.get("roof").getAsString() : null;
+        boolean paletteRequested = spec.has("wood") && spec.get("wood").isJsonPrimitive();
+        String walls = text(spec, "walls");
+        if (walls.isBlank() && paletteRequested) {
+            walls = palette.wood().planks();
+            notes.add(
+                    "walls omitted; using " + walls + " from " + palette.wood().family());
+        }
+        if (walls.isBlank()) {
+            errors.add("walls is required");
+        }
+        String floor = text(spec, "floor");
+        if (floor.isBlank() && paletteRequested) {
+            floor = palette.floor();
+            notes.add("floor omitted; using " + floor);
+        }
+        if (floor.isBlank()) {
+            errors.add("floor is required");
+        }
+        String roof = text(spec, "roof");
+        if (roof.isBlank()) {
+            roof = null;
+        }
         String style = spec.has("roof_style") ? spec.get("roof_style").getAsString() : "gable";
-        String window = spec.has("windows") ? spec.get("windows").getAsString() : DEFAULT_WINDOW;
+        String window = palette.windows();
         String side = spec.has("door_side") ? spec.get("door_side").getAsString() : "south";
         if (!SIDES.contains(side)) {
             errors.add("door side '" + side + "' is not north, east, south or west");
         }
-        if (walls == null || floor == null) {
+        if (walls.isBlank() || floor.isBlank()) {
             return;
         }
         if (roof == null) {
-            roof = walls;
-            notes.add("roof omitted; using " + roof + " from the walls");
+            roof = paletteRequested && !walls.endsWith("_planks")
+                    ? palette.wood().stairs()
+                    : walls;
+            notes.add("roof omitted; using " + roof
+                    + (roof.equals(walls)
+                            ? " from the walls"
+                            : " from " + palette.wood().family()));
         }
         if (style.equals("gable") || style.equals("pyramid")) {
             String requested = roof;
@@ -94,7 +142,9 @@ public final class Generators {
                 notes.add("roof " + requested + " has no stairs of its own; using " + roof);
             }
         }
-        String door = spec.has("door") ? spec.get("door").getAsString() : deriveDoor(walls);
+        String door = spec.has("door")
+                ? spec.get("door").getAsString()
+                : deriveDoor(walls, paletteRequested ? palette.wood().door() : null);
         String frame = spec.has("frame") ? spec.get("frame").getAsString() : null;
         int wallHeight = 3 * floors;
 
@@ -185,11 +235,15 @@ public final class Generators {
         ops.add(roofOp);
     }
 
-    private static void tower(JsonObject spec, JsonArray ops, List<String> errors) {
+    private static void tower(JsonObject spec, JsonArray ops, List<String> errors, ConstructionPalette.Choice palette) {
         int size = range(spec, "size", 3, 9, errors);
         int height = range(spec, "height", 4, 24, errors);
-        String walls = required(spec, "walls", errors);
-        if (walls == null) {
+        String walls = text(spec, "walls");
+        if (walls.isBlank() && spec.has("wood") && spec.get("wood").isJsonPrimitive()) {
+            walls = palette.wood().planks();
+        }
+        if (walls.isBlank()) {
+            errors.add("walls is required");
             return;
         }
         box(ops, 0, 0, 0, size - 1, 0, size - 1, walls);
@@ -225,18 +279,28 @@ public final class Generators {
         }
     }
 
-    private static void fence(JsonObject spec, JsonArray ops, List<String> errors) {
+    private static void fence(JsonObject spec, JsonArray ops, List<String> errors, ConstructionPalette.Choice palette) {
         int width = range(spec, "width", 3, 32, errors);
         int depth = range(spec, "depth", 3, 32, errors);
-        String block = required(spec, "block", errors);
+        String block = text(spec, "block");
+        if (block.isBlank() && spec.has("wood") && spec.get("wood").isJsonPrimitive()) {
+            block = palette.wood().fence();
+        }
+        if (block.isBlank()) {
+            errors.add("block is required");
+            return;
+        }
         String side = spec.has("gate_side") ? spec.get("gate_side").getAsString() : "south";
         if (!SIDES.contains(side)) {
             errors.add("gate side '" + side + "' is not north, east, south or west");
         }
-        if (block == null) {
-            return;
-        }
-        String gate = spec.has("gate") ? spec.get("gate").getAsString() : deriveGate(block);
+        String gate = spec.has("gate")
+                ? spec.get("gate").getAsString()
+                : deriveGate(
+                        block,
+                        spec.has("wood") && spec.get("wood").isJsonPrimitive()
+                                ? palette.wood().fenceGate()
+                                : null);
         walls(ops, 0, 0, 0, width - 1, 0, depth - 1, block, null);
         int gateX;
         int gateZ;
@@ -301,16 +365,18 @@ public final class Generators {
         return positions;
     }
 
-    private static String deriveDoor(String walls) {
-        return walls.endsWith("_planks")
-                ? walls.substring(0, walls.length() - "_planks".length()) + "_door"
-                : DEFAULT_DOOR;
+    private static String deriveDoor(String walls, String fallback) {
+        if (walls.endsWith("_planks")) {
+            return walls.substring(0, walls.length() - "_planks".length()) + "_door";
+        }
+        return fallback == null || fallback.isBlank() ? DEFAULT_DOOR : fallback;
     }
 
-    private static String deriveGate(String fence) {
-        return fence.endsWith("_fence")
-                ? fence.substring(0, fence.length() - "_fence".length()) + "_fence_gate"
-                : DEFAULT_GATE;
+    private static String deriveGate(String fence, String fallback) {
+        if (fence.endsWith("_fence")) {
+            return fence.substring(0, fence.length() - "_fence".length()) + "_fence_gate";
+        }
+        return fallback == null || fallback.isBlank() ? DEFAULT_GATE : fallback;
     }
 
     private static int range(JsonObject spec, String name, int min, int max, List<String> errors) {

@@ -101,7 +101,7 @@ public final class ReflexPlans {
 
     private static Optional<String> shelterMaterial(AutonomyFacts f) {
         if (f.self().cobblestone() >= SHELTER_BLOCKS) return Optional.of("minecraft:cobblestone");
-        if (f.self().oakPlanks() >= SHELTER_BLOCKS) return Optional.of("minecraft:oak_planks");
+        if (f.self().planks() >= SHELTER_BLOCKS) return Optional.of(f.self().plankBlock());
         return Optional.empty();
     }
 
@@ -129,8 +129,8 @@ public final class ReflexPlans {
             return Optional.of(List.of(buildShelterStep(material.get())));
         }
         boolean cobble = f.pickaxe().ordinal() >= Tier.WOOD.ordinal();
-        String chosen = cobble ? "minecraft:cobblestone" : "minecraft:oak_planks";
-        int carried = cobble ? f.self().cobblestone() : f.self().oakPlanks();
+        String chosen = cobble ? "minecraft:cobblestone" : f.self().plankBlock();
+        int carried = cobble ? f.self().cobblestone() : f.self().planks();
         JsonObject args = new JsonObject();
         args.addProperty("item", chosen);
         args.addProperty("count", Math.max(1, SHELTER_BLOCKS - carried));
