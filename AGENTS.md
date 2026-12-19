@@ -12,16 +12,17 @@ The mod is **not client-only**: the server owns the companion entity, the brain,
 
 **Changing this guide is its own docs commit.** A rule change needs the maintainer's agreement, a `docs:` commit that says why, and no code riding along; never edit a rule to match a shortcut you just took.
 
-**The guide is checked.** `scripts/check-docs.sh` fails on a relative link to a missing path, on a `#anchor` that no heading in that file produces, and on a table row whose cell count differs from its header's; CI's `Docs links` job runs it and `CI gate` requires that job. Run it after you rename a heading, move a file, add a link or edit a table.
+**The guide is checked.** `scripts/check-docs.sh` fails on a relative link to a missing path, on a `#anchor` that no heading in that file produces, on a table row whose cell count differs from its header's, and on a Java package directory with no row in `architecture/PACKAGE_MAP.md`; CI's `Docs links` job runs it and `CI gate` requires that job. Run it after you rename a heading, move a file, add a link or edit a table.
 
 **Orientation for a new agent:**
 
 1. Read "Commands" and "Project map" to find your way around.
-2. Read `ARCHITECTURE.md` — the package map, runtime flows, data and the network protocol — and "Rules that keep it working" here, before changing code. Look a term up in `GLOSSARY.md` when it is unfamiliar.
-3. Find the exact entry point in `ARCHITECTURE.md`, "Where to start".
-4. Follow "Testing" and "Definition of done".
-5. If several sessions work in this checkout, read "Parallel sessions" first.
-6. Before starting, check whether the task splits into independent parts — see "Working with subagents".
+2. Look up the package you are about to touch in `architecture/PACKAGE_MAP.md` (one row per package: path, what it owns and entry classes), and follow the [`navigating-code`](.agents/skills/navigating-code/SKILL.md) skill for lookup recipes and file-name conventions.
+3. Read `ARCHITECTURE.md` — the package map, runtime flows, data and the network protocol — and "Rules that keep it working" here, before changing code. Look a term up in `GLOSSARY.md` when it is unfamiliar. Grep its headings (`^#{2,3} `) and read only the section a task needs.
+4. Find the exact entry point in `ARCHITECTURE.md`, "Where to start", or the package row's entry classes.
+5. Follow "Testing" and "Definition of done".
+6. If several sessions work in this checkout, read "Parallel sessions" first.
+7. Before starting, check whether the task splits into independent parts — see "Working with subagents".
 
 **Verify existing behavior before proposing a change.** Before suggesting a feature or improvement in conversation or adding it to `TODO.md`, trace the current code from the relevant player-facing or runtime entry point and check what it already does using relevant tests, a focused run when needed, or other concrete evidence. Check the backlog for related work. If the requested behavior already works, point to it and avoid a duplicate proposal. If it works in part, label the proposal as an improvement to existing behavior, cite what already works, and describe the remaining gap and the observable result. State any part of the current behavior that you could not verify.
 
@@ -103,13 +104,13 @@ The first build downloads Minecraft and takes minutes; later builds take seconds
 | `build.gradle`, `engine/build.gradle`, `gradle.properties` | Loom + engine setup, dependencies and all versions including `mod_version`. |
 | `scripts/`, `.github/workflows/`, `.githooks/` | Docs/release/gametest scripts, CI, and the local `commit-msg` hook (enable with `git config core.hooksPath .githooks`). |
 | `docs/superpowers/{specs,plans}/` | Local design specs and plans. **Git-ignored**; read for context, never commit. |
-| `architecture/` | Tracked build, dependency and migration inventories and rules. |
+| `architecture/` | The package map `PACKAGE_MAP.md` (one row per package with entry classes, checked by `scripts/check-docs.sh`), enforced dependency rules, coupling baseline, settings inventory and migration inventories. |
 | `test-builds/`, `run/`, `build/`, `logs/`, `.gradle/`, `config/` | Local artifacts; git-ignored. |
 | `index.html`, `site/` | The capability map: `site/app.js` holds the data, `site/style.css` the look, `site/i18n.ru.js` the Russian text. Keep it current (see Definition of done). |
 | `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `README.md` | Rules, reference, the human summary, the term list and the player-facing guide. |
 | `TODO.md`, `CHANGELOG.md`, `MANUAL_CHECKLIST.md` | The work list, the player-facing history and the checks automation cannot cover. |
 
-**The rest of the map and every runtime flow live in `ARCHITECTURE.md`:** source sets, the **Where to start** table, the dependency rule, every package, one chat turn, the task lifecycle, the menu, configuration, speech in and out, persistence, the network protocol and access rules. Read it before changing a package you have not touched. Add or move a package either guide names, and update it in the same commit.
+**The rest of the map and every runtime flow live in `ARCHITECTURE.md`:** source sets, the **Where to start** table, the dependency rule, every package, one chat turn, the task lifecycle, the menu, configuration, speech in and out, persistence, the network protocol and access rules. `architecture/PACKAGE_MAP.md` is the compact per-package index over it. Read the matching section before changing a package you have not touched. Add or move a package either guide names, and update its `PACKAGE_MAP.md` row and `ARCHITECTURE.md` entry in the same commit.
 
 ## Rules that keep it working
 
@@ -376,7 +377,7 @@ A docs-only or `ci:` change says so instead of inventing a version and a jar lin
 
 | Change | Update in the same commit |
 |---|---|
-| A package, class, flow or persistence record | `ARCHITECTURE.md` — its package map, runtime flow or persistence table |
+| A package, class, flow or persistence record | `ARCHITECTURE.md` — its package map, runtime flow or persistence table — and the package's row in `architecture/PACKAGE_MAP.md` |
 | A tool, skill, turn-flow step, stored data or layer rule | `site/app.js`, matching the surrounding entries: tools/skills in `CATS` (`name`/`description`), the turn flow in `FLOW`, stored data in `MEM_CARDS`, layers/packages/rules in `ARCH_CARDS` and `ARCH_FLOW`; add the Russian text to `site/i18n.ru.js` (keys are the exact English strings) and open the page once to check the affected graph renders without overlaps. If nothing it shows changed, no edit is needed. |
 | Player-facing text | `en_us.json`, and every file in `assets/friendai/lang/` mirrors it |
 | Shipped behavior, feature or fix | `CHANGELOG.md` under `Unreleased` |

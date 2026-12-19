@@ -2,7 +2,7 @@
 
 Friendai is a Fabric mod for Minecraft 26.3. The server owns the companion entity, agent, tasks and saved state; the
 client owns rendering, menus, voice input/output and client settings. Both sides need the mod, including the integrated
-server in singleplayer. Read [AGENTS.md](AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md) before changing an area.
+server in singleplayer. Read [AGENTS.md](AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md) before changing an area, and look a package up in [architecture/PACKAGE_MAP.md](architecture/PACKAGE_MAP.md).
 
 `AGENTS.md` is the canonical rulebook and `ARCHITECTURE.md` the reference; this file is a short human-facing
 summary and must not add rules — when they disagree, `AGENTS.md` wins.
@@ -15,7 +15,7 @@ summary and must not add rules — when they disagree, `AGENTS.md` wins.
   with `Minecraft.getInstance().execute`.
 - API keys never appear in logs, chat, exception messages or `toString()`; send them in headers, never URLs.
 - Follow the dependency and ownership boundaries in `ARCHITECTURE.md`. Update its package map, flows or persistence
-  table in the same commit when a change affects them.
+  table, and the package's row in `architecture/PACKAGE_MAP.md`, in the same commit when a change affects them.
 
 ## Build and test commands
 

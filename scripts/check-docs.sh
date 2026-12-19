@@ -3,10 +3,12 @@
 #
 #   scripts/check-docs.sh [file...]
 #
-# Defaults to AGENTS.md, ARCHITECTURE.md, CONTRIBUTING.md, GLOSSARY.md, README.md, MANUAL_CHECKLIST.md and
-# the pull request template. Every relative link must point at an existing path, every #anchor must match a
-# heading of its file (GitHub slug rules: lowercase, punctuation dropped, spaces turned into hyphens),
-# and every table row must have the same number of cells as its header. External links are not
+# Defaults to AGENTS.md, ARCHITECTURE.md, CONTRIBUTING.md, GLOSSARY.md, README.md, MANUAL_CHECKLIST.md,
+# architecture/PACKAGE_MAP.md and the pull request template. Every relative link must point at an existing
+# path, every #anchor must match a heading of its file (GitHub slug rules: lowercase, punctuation dropped,
+# spaces turned into hyphens), and every table row must have the same number of cells as its header.
+# Every Java package directory under the engine, main and client source roots must also have a row in
+# architecture/PACKAGE_MAP.md, so the lookup table cannot silently go stale. External links are not
 # fetched: CI has no network dependency, and a moved web page is not this repository's problem.
 set -eu
 
@@ -14,11 +16,12 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 if [ "$#" -eq 0 ]; then
-    set -- AGENTS.md ARCHITECTURE.md CONTRIBUTING.md GLOSSARY.md README.md MANUAL_CHECKLIST.md .github/PULL_REQUEST_TEMPLATE.md
+    set -- AGENTS.md ARCHITECTURE.md CONTRIBUTING.md GLOSSARY.md README.md MANUAL_CHECKLIST.md architecture/PACKAGE_MAP.md .github/PULL_REQUEST_TEMPLATE.md
 fi
 
 errors=$(mktemp)
-trap 'rm -f "$errors"' EXIT
+packages=
+trap 'rm -f "$errors" $packages' EXIT
 
 # GitHub's heading slug: lowercase, drop everything that is not a letter, digit, space, hyphen or
 # underscore, then replace spaces with hyphens.
@@ -99,6 +102,39 @@ for file in "$@"; do
         { open = 0 }
     ' "$file" >>"$errors"
 done
+
+# Every package directory that holds Java sources needs a row in the package map. The row's first
+# cell is the package path relative to its source root (`(root)` for files directly in the root
+# package); the root package exists in the main and client source roots. The directory list is
+# collected in one pass per source root and compared in one awk call, so the check adds no
+# per-package process spawns.
+package_map=architecture/PACKAGE_MAP.md
+if [ -f "$package_map" ]; then
+    packages=$(mktemp)
+    for source_root in engine/src/main/java/dev/friendai src/main/java/dev/friendai src/client/java/dev/friendai/client; do
+        find "$source_root" -type f -name '*.java' | awk -v root="$source_root/" '
+            {
+                d = $0
+                if (index(d, root) == 1) d = substr(d, length(root) + 1)
+                if (index(d, "/") == 0) d = "(root)"
+                else sub(/\/[^\/]*$/, "", d)
+                if (!(d in seen)) { seen[d] = 1; print d }
+            }
+        ' >>"$packages"
+    done
+    awk -v map="$package_map" '
+        FNR == NR {
+            if (match($0, /^\| `[^`]+` \|/)) {
+                p = substr($0, 4, RLENGTH - 6)
+                rows[p] = 1
+            }
+            next
+        }
+        !($0 in rows) { printf "check-docs: %s: package %s has no row\n", map, $0 }
+    ' "$package_map" "$packages" >>"$errors"
+    rm -f "$packages"
+    packages=
+fi
 
 if [ -s "$errors" ]; then
     cat "$errors" >&2

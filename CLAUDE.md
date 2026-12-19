@@ -2,7 +2,7 @@
 
 # Claude Code specifics
 
-The shared project guide is `AGENTS.md` (imported above) for commands, rules, testing and git hygiene, with `ARCHITECTURE.md` as the package/flow/persistence/protocol reference and `GLOSSARY.md` for terms. Read the `ARCHITECTURE.md` section a task needs instead of importing the whole file; this file adds only what is specific to working with Claude Code here.
+The shared project guide is `AGENTS.md` (imported above) for commands, rules, testing and git hygiene, with `ARCHITECTURE.md` as the package/flow/persistence/protocol reference and `GLOSSARY.md` for terms. Read the `ARCHITECTURE.md` section a task needs instead of importing the whole file (grep its `^#{2,3} ` headings first); `architecture/PACKAGE_MAP.md` lists every package with its entry classes and the [`navigating-code`](.agents/skills/navigating-code/SKILL.md) skill has lookup recipes. This file adds only what is specific to working with Claude Code here.
 
 ## Working style
 
@@ -37,6 +37,7 @@ The shared project guide is `AGENTS.md` (imported above) for commands, rules, te
 
 ## Where things are
 
+- Package lookup: `architecture/PACKAGE_MAP.md` (path → owns → entry classes); lookup recipes: `.agents/skills/navigating-code/SKILL.md`.
 - Entry points: `FriendaiMod` (common), `FriendaiClient` (client), `ModMenuIntegration` (optional).
 - Tools and skills: `tool/builtin/FriendaiTools.java`, `task/builtin/`.
 - The prompt: `brain/PromptBuilder.java`. The agent loop: `brain/CompanionBrain.java`.
