@@ -95,6 +95,8 @@ connected components over class-level edges and fails the build on any component
 
 ## Pure Java modules
 
+### Model protocols, wire contract and configuration
+
 - `engine/.../agent/llm/model/` — `Message`, `ToolCall`, `LlmRequest`/`LlmResponse`, `LlmException`, `SystemPrompt`
 (the stable prefix and the per-turn remainder, so a provider can cache the former), `Usage` (input, output and cache
 read/write tokens). Invariant: a malformed tool-argument value — arguments JSON that is not an object, or an
@@ -143,6 +145,9 @@ ignored) and `LanguageMemory` (commits the first confident sample, switches only
 the stored value before each sample so a language forgotten in the menu is learned again from the next message) learn
 the owner's language. `foundation/session/ClientSessionId` names one client connection, so a callback queued by an
 older connection can be rejected.
+
+### Tool execution and the agent layer
+
 - `engine/.../execution/tool/` — `Tool`, `ToolRegistry`, `ArgValidator`, `SchemaBuilder`, `AccessLevel`/`Caller`,
 `PlanParser`, `InventoryAccess`, `StopScope`. `ToolRegistry.run` never throws: unknown/disabled tool, wrong access,
 bad JSON or schema violation become `ToolResult.error`. A documented argument alias is applied everywhere a call is
@@ -347,9 +352,9 @@ plan; there is no second scheduler.
     places; `NeedsAssessor` agenda out (at most six needs, reflex or director) covering self-care, base, ladder, farm,
     trade, enchanting and nether needs; `ProgressionLadder` (wood → stone → iron → diamond as data, with the missing
     gear item ids a fallback asks for); `ShiftPolicy` (once a second: reflex, director, fallback template or wait; an
-    expired shift closes; `FALLBACK_ORDER` builds the base and storage before ladder stock; owner work, an active
-    owner goal and the quiet period after the owner speaks come first), `ShiftBudget` (director shifts per hour online
-    and offline, doubling backoff), `IdleStartPolicy`, `DefaultActivityPolicy` (the idle fallback follows the owner
+    expired shift closes; `FALLBACK_ORDER` builds the base and storage before ladder stock; owner work on that
+    body, an active owner goal plan it carries and the quiet spell after a line addressed to it come first),
+    `ShiftBudget` (director shifts per hour online and offline per companion, doubling backoff), `IdleStartPolicy`, `DefaultActivityPolicy` (the idle fallback follows the owner
     only when the follow mode is on and free time is not the companion's own business), `IdleWatchdog`, `ReflexPlans`
     (hunger, sleep, unload, shelter, farm creation, collect and the spent-budget fallbacks; the BUILD fallback caps
     its queued `obtain_item` target at 64 and marks the `build_structure` step `gather:true` so the build gathers the
@@ -365,6 +370,9 @@ plan; there is no second scheduler.
     `core/OutcomeFacts`, `server/agent/FreeTimeDriver` (free time on the server thread) and `AutonomyFactsBuilder`
     (world → `AutonomyFacts`, cached 5 s).
   - Goal tools: `set_goal`, `update_goal`, `finish_goal` (OWNER only: a goal is replayed with the owner's authority).
+
+### Plan queue, guards and archives
+
 - `engine/.../execution/queue/` — the plan queue behind `run_plan` and every goal: `Job`/`JobState`/`JobQueue`,
   `Guard`/`GuardAction`/`GuardFacts` (including boolean composition and world facts, and a three-valued `Guard.Truth`
   where a fact that cannot be read — an unloaded position, an absent owner record, an unreadable clock — is `UNKNOWN`
@@ -415,6 +423,9 @@ before that sync (the admitted job is authoritative for its arguments), and a co
 matches its job blocks only that plan, which is archived with a notice while every other queued job loads.
 `server/execution/tools/QueueTools` exposes `plan_help` and dry-run `plan_validate`; `ConditionalPlansTests` covers
 server-side branch, cap, hold, cancel, access-revocation and unknown-evidence behavior.
+
+### Feature policies: inventory, storage, combat, creative, crafting and acquisition
+
 - `engine/.../features/inventory/` — pure inventory policies that need no world: `DeliveredLedger` (the bounded
 newest-32 hand-overs the companion performed itself, each with the drop entity that carries it, the owner's stock at
 that moment, and a 600-tick window; `count` keeps the legacy live-drop evidence, while `handedOver` and `pickedUp`
@@ -540,6 +551,9 @@ contributor.
     for the same recipe need refused by the same typed blocker stop the acquisition and name it
     (`AcquisitionAttempts.MAX_SAME_BLOCKER`), because a second source ending in the same refusal is the same blocked
     way under another name; a verified step clears the streak, so changed terrain makes the route eligible again.
+
+### Kernel: space, movement and places
+
 - `engine/.../foundation/spatial/` — pure block-grid A* and shared geometry: `PathSearch` (incremental, per-tick time
   budget, resumable; the clock is read before the first expansion and then at a cadence measured from that call's own
   node rate, capped at sixteen nodes and halved against the remaining slice, so a slice smaller than one batch still
@@ -588,6 +602,9 @@ step timeout). Minecraft body writes remain in entity/task adapters.
 - `engine/.../foundation/places/` — the place values and portal policy shared by the place feature and the kernel:
 `Place`, `PlaceValues`, `PlaceLimits`, `PlaceNames`, `PortalRoutePolicy` (linked/build-and-light/refuse for a
 dimension pair from consent, lease and landing facts), `PlaceProtection` and `PlaceSource`.
+
+### Feature policies: mining and felling
+
 - `engine/.../features/mining/` — digging decisions without the world: `MiningGoal` (block targets reachable from a
 stance, optionally through an occluded approach), `MiningPathPolicy`, `ReturnAssessment` (the inverse route checked
 edge by edge with the proposed breaks applied: the first refused leg wins and is typed as stale evidence, a dimension
@@ -667,13 +684,14 @@ task, and only while outstanding target cells extend to that depth, and otherwis
 of waiting out the timeout (`MiningSession.DescentRules`/`descentAllowed`); `ExcavationCheckpoints` and
 `TreeCheckpoints` restore a bounded job through the existing `withCheckpoint` seam. `tool/ExcavationTools` contributes
 the `excavate` definition beside `GatheringTools`.
+
+### Feature adapters: placements, places, memory and instructions
+
 - `features/placements/minecraft/tool/` — `PlacedTools` queries the surviving placement ledger and shares mining block
 matching to filter placed blocks.
 - `features/places/minecraft/` — `PlaceService` is the server-thread adapter; `task/GoToTask`, `FollowTask` and
 `ApproachEntityTask` use the resource journey for targets beyond 64 blocks; `task/GoToPlaceTask` visits a remembered
-place, and `tool/PlaceTools` contributes named-place search and visit definitions. Pure `PlaceQuery.Result` carries
-horizontal distance, compass side and vertical delta, and `PlaceText` renders the same-level, above and below
-wording for the prompt, planner and place search lines. `world/targeting/NearResolver`
+place, and `tool/PlaceTools` contributes named-place search and visit definitions. `world/targeting/NearResolver`
 turns a tool's `near` and `x`/`y`/`z` arguments into a search origin and says whether the call named it: the companion
 unless the call names a player, a remembered place or a point, and every tool reads its answer instead of deciding a
 default of its own.
@@ -685,6 +703,9 @@ redacted on read, and carry ids and a continuation when cut. `server/memory/Trus
 owner-confirmed trust requests and their chat buttons.
 - `features/instructions/minecraft/tool/` — `SkillTools` adapts owner skill requests and teaching to the server-owned
 skill session; the server service beside it owns persistence and prompt assembly.
+
+### Feature policies: construction, fire, farming and survival
+
 - `engine/.../features/construction/blueprint/` — `Blueprint` (relative to the min corner; max 32³ / 8192 blocks),
 `BlockSpec`, `BlueprintParser` (palette + ops + ASCII layers, collects all errors; resolves the stair `shape` of a
 pyramid or gable roof after the layers), `BuildOrder`, `PlacementRefusal` (the sealed pure placement taxonomy),
@@ -716,6 +737,9 @@ and `DeathRecord`. `selfcare/` decides which emergency item the body spends on i
 `SelfCareDecision` and the ordered `SelfCarePlanner`. Minecraft adapters live in `features/survival/minecraft/`,
 including `HungerWatcher`, and the eating, food-gathering and sleeping tasks; the `Food` item facts and the one eating
 loop are kernel code in `world/food/`.
+
+### Memory, instructions and knowledge
+
 - `features/memory/retrieval/` — opt-in bounded retrieval: `LexicalEmbedder` (hashed bag-of-words, no dependency or
   off-device data), `RetrievalIndex` (versioned derived cache), `RetrievalDigest` (stable key), `MemoryRetrieval`
   (visibility before scoring, redaction, top-k/char caps, epoch-guarded publish) and the existing ranking rule.
@@ -780,6 +804,9 @@ Server adapter: `server/instructions/SkillService`; `SkillTurnSession` is the tu
   family, so two searches for different blocks never share a session. It offers `interruptActive()` (a reload: the
   phase to resume from is kept) beside a deliberate `interrupt()`; `resume(id, owner, dimension, goal, now)` continues
   exactly that interrupted trip and refuses another goal, owner, or a session stopped on purpose.
+
+### Persistence, places, trading, appearance, conversation and speech
+
 - `infrastructure/persistence/` — `OwnerFileStore` and repository implementations: lazy owner books, debounced writes,
   atomic replace and `.bak` recovery.
   - `OwnerStoreWriter` is the shared bounded writer the runtime owns, and the pure
@@ -856,6 +883,9 @@ SHA-256 values, licenses and memory guidance): `SttProtocol` with `OpenAiSttProt
   - `client/audio/` owns `LocalSttBundleManager` (one downloader for every entry: pinned URL, staging, per-file size +
     SHA-256, atomic publish and a verification marker) and `VoiceModelManager` (size + SHA-256, `.part` then atomic
     move).
+
+### Diagnostics, perception and shared limits
+
 - `engine/.../foundation/diagnostics/` — `DebugLog` (bounded; redacted then truncated), `LogEntry`/`LogKind`,
   `SecretRedactor`, `DiagnosticRedaction` (config masks and credential-free URLs), `DiagnosticBundleWriter` (atomic
   bounded bundle directory with retention), `ClockGapPolicy` (which cause a gap's measurements can prove),
@@ -909,18 +939,12 @@ and the root skill-teaching adapter.
   `UndergroundSurvey`, `TeammateView`, `BiomeTraits`); `BiomeTraits` derives temperature class, moisture and terrain
   family from biome data and tags and formats the canonical `minecraft:<path>` id with those traits; `SelfStatus`
   carries the companion's body state including its own compass facing (`Facing: <compass>`) and is filled from the
-  adapter's yaw via `RelativeDirection.facing`; `SurfaceContext` classifies the companion as on the surface, in a
-  shallow or deep cave, or unknown from the loaded column's heightmap, sky visibility and light; `StructureHint`
-  reports one `Structure: <name>` line when observed marker blocks prove a catalogued structure eligible in the current
-  dimension; `DayTime` maps the world clock to a day phase and minutes until the
+  adapter's yaw via `RelativeDirection.facing`; `DayTime` maps the world clock to a day phase and minutes until the
   next sunset or sunrise and names the fixed-time dimension case explicitly; `HungerStatus` derives the companion's
   natural-regeneration state from food, saturation, health and the world rule; `GearStatus` renders bounded wear and
   enchantment suffixes for held and worn items (empty for plain stacks); `NearbyDrops` deduplicates visible dropped
   items by id and renders one bounded `Drops:` line with count, nearest distance, relative direction and pickup-delay
-  state; `NearbyPlayers` lists visible players nearest first as name, relationship (owner, trusted, guest, stranger) and
-  distance, bounded, and never repeats the speaking principal; `PerceptionDelta` compares two snapshots into one
-  bounded `Since last look:` line and clears its baseline on death, dimension or owner change or a teleport jump,
-  with the adapter keeping one weak-map baseline per companion; `UndergroundSurvey` renders one bounded
+  state; `UndergroundSurvey` renders one bounded
   underground snapshot (depth, facing, light, health, hunger, nearest visible ores and fluids with relative direction
   and vertical offset, hard character cap); `TeammateView` is one bounded line per other companion of the same owner —
   identity, name, distance, a coarse activity word, the tick it was observed and whether it is the owner's leader —
@@ -947,6 +971,8 @@ and the root skill-teaching adapter.
 - `engine/.../foundation/limits/RateLimiter` — session/server-owned rate-limiting policy.
 
 ## Minecraft layer
+
+### Mixin, server runtime and server services
 
 - `mixin/` — the mixin set declared in `friendai.mixins.json` with `defaultRequire: 1`: `PiglinAiInvoker`,
 `BehaviorUtilsBarterOutputMixin`, `NearestAttackableTargetGoalMixin` (vanilla hostile goals ask for `Player`, so after
@@ -1029,6 +1055,9 @@ with `emitsEvents()` false), so neither a trader it cannot reach nor a routine i
 tick, visiting at most `OWNERS_PER_WINDOW` owners per sampling window in a stable `BoundedRotation`; it reads the
 runtime's tick count and companion set, so it lives with the other server-facing adapters while
 `features/cartography/` keeps the pure grid, sampler and selection policy.
+
+### Entity, task contract and Minecraft kernel
+
 - `entity/` — `EquipmentText` (one bounded prompt label per stack: short item id plus `GearStatus` wear and
 enchantments, with a line cap shared by the equipment line), `CompanionEntity` (a `PathfinderMob` with a 27-slot
 inventory, hunger, combat, furnace jobs, never despawns; orb collection scans every `ORB_SCAN_INTERVAL` (5) ticks
@@ -1091,6 +1120,9 @@ shutdown), and `PortalTrips` (the navigation adapter for feature tasks that trav
     is `task/PlaceLookup`, which a kernel task receives from `TaskContext`); and `world/placement/`
     (`PlacementLedger`).
   - Feature tasks and tools import from here; the kernel never imports back.
+
+### Feature tasks: movement, interaction and inventory
+
 - `features/navigation/minecraft/task/` — `CircleTask`, `FlyToTask`, `FollowTask`, `GoToTask` (an owner-targeted walk
 is bound to the world it was resolved in and refuses to start anywhere else), `JumpTask`, `RelativeMoveTask`,
 `StayTask`, `TurnTask`, and `TravelThroughPortalTask` (resumable prepare/build/enter/transit/land/outbound phases,
@@ -1133,12 +1165,30 @@ through the server registration API, including the read-only `find_stored_item` 
     the knowledge file's shared bound is reached.
 - `task/builtin/` no longer contains gameplay skill tasks; feature adapters live in their `features/*/minecraft/task/`
 packages.
+
+### Feature adapters: construction, stations, animals, combat, survival and acquisition
+
 - `features/construction/minecraft/` — `task/BuildTask` (with `BuildSiteClearing` for its CLEAR phase,
 `BuildMaterialSupply` for its TAKE phase (it requests the needed total including carried stock from its obtain
 child, matching `ObtainTask`'s total-inventory target) and `BuildReport` for its result sentences), `ClearAreaTask`,
 `LightAreaTask`, `PlaceBlockTask`, `SpecialStructureTask`; `build/` owns blueprint persistence, material resolution,
 scaffold and placement helpers. `ConstructionTools` registers placement, site preparation, blueprint and
 special-structure skills.
+
+  `SiteFinder` picks the site for `preview_structure` and `build_structure` when no coordinates are given: the
+  legacy spot in front of the owner is tried first, and when its preflight refuses it (or a sibling's live
+  `workClaims` overlap it) the candidate offsets from the pure `SiteSearch` policy are tried with a base height that
+  keeps the foundation within the cap. `NaturalBlocks` is the one natural-ground classification shared by the build
+  site scan and `ClearScan`; `Site.Staged` also scans unlisted cells inside the blueprint box when clearing, so
+  interior terrain is removed. `LocalPalette` reads biome, nearby loaded-chunk logs and carried stock to resolve
+  `ConstructionPalette` defaults for generators and preview advice. The in-progress record carries the companion id
+  and matches a companion's own record first; preview intents persist under the blueprint store, and an unfinished
+  record can be dropped with `abandon`. A build claims its remaining cells through `workClaims`, leaves cells
+  claimed by siblings to them, and treats a ledger block as its own only when it matches the planned block.
+  Several companions can build one site together: a companion that asks for an
+  already active site with different `parts` joins as a crew part with its own record and cells, defers cells claimed
+  by siblings, and waits for the faces or supports another part provides instead of installing scaffold around a
+  missing floor.
 
   The build preflight is bounded: CHECK computes placement, the ownership set and the planned cells, then the SITE
   phase reads the footprint through `Site.Staged` in slices of 512 cells per tick, and one pass answers both the site
@@ -1274,6 +1324,9 @@ base).
 - `features/farming/minecraft/` — `Crops`, `Animals`, `FarmPass` (executes a `FarmPlan` step by step and re-plans when
 the world disagrees), `Harvestable`, `CropIndex` (registries → `CropBook`), `FarmSnapshotBuilder` (world →
 `FarmSnapshot`).
+
+### Shared task helpers
+
 - `task/interact/` — `CompanionHands` (one Fabric fake player per companion: vanilla placement/right-click, protection
 checks, and `openStorage`, which asks the block's menu provider whether the block may be opened at all — a blocked lid
 or a lock refuses there, both halves of a double chest are checked — before the session touches the merged container),
@@ -1302,6 +1355,9 @@ starting the leg), `SearchTargets` (target resolution, candidate facts and the p
 marked in `ExecutionCoordinator`) never breaks inside an owner-known place, takes only from containers inside one and
 never builds over one — except a farm it tends with a farm tool and a dig site it registered itself
 (`PlaceSource.MINE`); owner orders are unaffected.
+
+### Server agent, execution state, commands and networking
+
 - `server/agent/tools/` — `FriendaiTools` composes ordered feature contributors with server-agent tools, then derives
 catalog metadata, planning definitions and the restorable task-name set from the same contribution registry.
 `ToolDependencies` supplies server capabilities to adapters; `PerceptionTools`, `GoalTools`, `FreeTimeTools` and
@@ -1370,7 +1426,11 @@ menus and server adapters. Feature services live with their feature; server-faci
   - The same facade carries crew talk and delegation: `tell_teammate` posts a bounded `BrainEvent.TeammateSaid` to one
     live sibling (6 messages per 1200 ticks, 200 characters each), the owner's leader may `assign_task` one queueable
     task onto a sibling's ordinary queue with the owner as principal, and `team_status` renders the roster and the
-    active or last team plan.
+    active or last team plan. Before a fresh owner-delivery acquisition plan (`obtain_item`/`obtain_items` plus
+    matching `give_items`) is queued on the leader, `LeaderPlanSplit` divides its owner share across the leader and
+    idle companions in hearing: each worker slice is queued as a flat plan with the team token and the owner as
+    principal, retained stock stays on the leader, and a worker's verified `give_items` delivery is mirrored into the
+    leader's `DeliveredLedger` so the same goal criteria see it.
   - `assign_task` stages one teammate per model step: `ServerCoordination.assignTask` holds the worker's queued job
     through `ExecutionCoordinator.beginAnnouncement`, emits the leader's chat and speech line via
     `CompanionSpeaker.teammateLine`, records the pending reply, posts `AssignmentGiven`, emits the existing
@@ -1494,6 +1554,8 @@ then `ReleaseConnectionTests` over a loopback dedicated server for appearance an
 The second mode starts the negotiated companion menu with YACL and Mod Menu disabled. The CI gate requires both
 client jobs under a virtual display. Audio comes from fixture PCM and scripted services.
 
+### Client packages
+
 - `client/` — `FriendaiClient`: entity renderer, container screen, HUD, pause-menu button and push-to-talk
 registration. `client/net/ClientProtocolNetworking` registers S2C receivers, accepts the handshake and applies
 correlated typed views. `client/runtime/ClientRuntime` owns connection/app resources; `ClientLifecycle` closes them by
@@ -1599,12 +1661,10 @@ unaddressed line reaches only the sender's own companion, and only with `chat.li
    error path and lets the next queued turn proceed.
 4. `maybeStartTurn` batches the events for one principal, fixes `turnCaller`, appends one USER message and calls
 `requestStep`.
-4a. The batch is routed (`TurnRouter` → `RouteDecision`) from typed signals and settings: a failed or blocked plan
-with replans left whose principal still holds every step's access (`PlanAuthority`) routes to `RECOVERY` with the
-repair kit and a `TroubledPlan` subject, an event turn routes to `EVENT` with the event groups, an exact whole-utterance
-greeting or thanks (`IntentVocabulary.isConversation`) routes to `CHAT` with the read-only catalogue and the lighter
-reply-only prompt, and every other player message starts in `ACTION` with the bounded player catalogue
-(`ToolCatalog.playerGroups()`:
+4a. The batch is routed (`TurnRouter` → `RouteDecision`) from typed signals and settings, never from the player's
+words: a failed or blocked plan with replans left whose principal still holds every step's access (`PlanAuthority`)
+routes to `RECOVERY` with the repair kit and a `TroubledPlan` subject, an event turn routes to `EVENT` with the event
+groups, and every player message starts in `ACTION` with the bounded player catalogue (`ToolCatalog.playerGroups()`:
 looking, moving, remembering, inventory, crew and the queue controls) so a request in any language reaches the same
 tool families and the same planning path. The model chooses how to handle the message: answer, ask one short
 clarifying question, call a tool, unlock another family with `request_tools`, or call the core `request_plan` tool
@@ -1731,10 +1791,9 @@ captured at start, `thinking` set before any request, `turnCaller` fixed for the
 `RouteDecision`. A spend scope is minted only when the batch carries the owner's own words, the route is not `CHAT`,
 the route exposes `TRADING`, the turn is not a plan proposal, and the owner's message is an affirmative trade
 instruction. It must not start a turn while one is in flight or reuse another principal's history.
-5. `TurnRouter.route` — decides mode and groups from typed signals; only the exact whole-utterance conversation
-markers in `IntentVocabulary` route a player message to `CHAT` with `readOnlyGroups()` and no planning: `RECOVERY` for
-a failed plan, `EVENT` for an event turn, `CHAT` for a plain greeting or thanks, and `ACTION` with `playerGroups()` for
-any order or other player message (the model stays in charge of what it does with it). Contract: the refusal for any other tool names the `request_tools` group that unlocks
+5. `TurnRouter.route` — decides mode and groups from typed signals without reading the player's words: `RECOVERY` for
+a failed plan, `EVENT` for an event turn, `ACTION` with `playerGroups()` for every player message (the model stays in
+charge of what it does with it). Contract: the refusal for any other tool names the `request_tools` group that unlocks
 it, so the bounded catalogue costs one round trip at worst and never capability; the planner is asked by
 `PlanningPolicy.beforeTurn(signals, plannerMode)` under `agent.plannerMode` for typed occasions only, plus `always`
 for owner text; only an affirmative owner trade instruction mints a spend scope
@@ -1855,7 +1914,7 @@ none of these is charged as a failed attempt (`ObtainTask`), so an unchanged rou
 near an owner when it has only generic exploration to offer. Failed needs wait for their existing cooldown, and new
 carried food can reopen a hunger reflex after a failed search. `IdleWatchdog` tracks the director choice's window. The
 driver clears an unanswered choice and charges the regular backoff once. All new director decisions go through the
-ordinary hourly budget and backoff in `ShiftPolicy`.
+body's own hourly budget and backoff in `ShiftPolicy`.
 
 Every server tick runs the reflexes before the queue: `CombatController` (fight, retreat, eat), `FireReflex` (a
 burning body or owner), `SelfCareReflex` (a water drop, a milk bucket, a golden apple, a potion) and `RecoveryReflex`
@@ -2077,10 +2136,6 @@ string list, so the owner's client locale resolves them on return.
 
 `features/social/` is pure and holds the affect model. `InteractionStyle` is the owner's choice of how much the
 companion says (CONCISE/BALANCED/EXPRESSIVE, one bounded clause appended to the tone line, never a permission).
-`CombatCommentary` is the bounded combat-commentary policy beside `ConversationCadence`: it groups nearby hostiles
-into one danger sentence, classifies controller notices (retreat urgent, start/end/ammo routine) and allows at most
-one routine line per window; `SocialDirector` applies it per owner, with `CombatController.FightOutcome` crediting a
-kill only when the companion's own melee, arrow or potion dealt the fatal blow.
 `MoodModel` turns observed facts into one of six faces with
 hysteresis — ten ticks of danger before it turns `WORRIED` and twenty quiet ticks before it lets go — while `pulse`
 and `cue(SpeechCue)` add a bounded eighty-tick reaction to a deed or to something the owner explicitly said. `CompanionEntity.updateMood` counts only a real active task as work: the default `follow` activity is idle, so an idle following companion stays `CALM` while explicit tasks show `FOCUSED`; `ExecutionCoordinator.idleCurrent` shares that allocation-free rule with `CompanionBody` and `CompanionEntity.idle()`. With `idle_gestures` enabled, `CompanionBody.tick` plays a bounded occasional nod or head shake (8-20 s cooldown, `Emotes` through `CompanionFacing.aim`) only while idle, still, grounded and free of work, combat, sleep, riding, held looks or reply turns; movement or work cancels it. The face
@@ -2158,9 +2213,7 @@ participation with distance and stable identity breaking ties. A teammate openin
 receipts
 and `GoalStatus.DONE` goals through `CrewTopics`; active, blocked or abandoned goals and owner-only statements never
 become crew topics, and the shared topic ring consumes each grounded story once. The chosen
-identity is committed only when the event is actually posted; an owner-facing question records that subject as
-pending, so an owner answer within the answer window marks it answered and clears the question's cadence backoff,
-while a matched silence marks it ignored. Both the ring and the taste learned from answers live in
+identity is committed only when the event is actually posted. Both the ring and the taste learned from answers live in
 the owner's versioned `SocialMemorySave` record (`infrastructure/persistence/social/SocialMemoryStore`), which also
 carries the bounded pair bonds of verified teammate deeds (`TeammateBonds`), loaded on first
 use and saved whenever they change, so a restart neither repeats a subject nor forgets a preference;
@@ -2237,8 +2290,8 @@ its id and `free time: ` goal, so `FreeTimeDriver` reopens the shift; the driver
 `isDeadOrDying()` body so a zero-health corpse cannot trigger a reflex that cancels it. Free time keeps one shift and
 one
 pending choice per permanent companion identity (`FreeTime.companionShifts`, `awaitingCompanions`): every loaded body
-of a released owner is driven on its own, with its own planner request, plan link and status, a blocked or unloaded
-sibling does not strand the others, duplicate work is refused across siblings, and an owner stop closes every shift.
+of a released owner is driven on its own, with its own planner request, plan link, status, director budget, backoff and quiet spell, a blocked or
+unloaded sibling does not strand the others, duplicate work is refused across siblings, and an owner stop closes every shift.
 
 ### Bundled companion skins
 
@@ -2393,12 +2446,8 @@ is selected. New bundles live in `<gameDir>/friendai/models/stt/<id>/`, legacy W
 Streamed replies use the same family: `CompanionSpeechStreamView` (operation 129) carries `streamId`, `sessionId`,
 `sequence` and `last`. Each brain response gets a process-wide unique `streamId`, so concurrent replies from several
 companions never collide; the client feeds every stream to `SpeechStreamBuffer`, which tracks up to 16 streams at
-once, orders and de-duplicates sentences per stream (accepting up to the protocol's 2,000-character text bound), validates
- each stream's session and drops a stale one, and evicts completed streams before refusing new ones; a malformed frame
-is logged and dropped on the client thread instead of throwing. The brain splits long streamed text into ordered frames
-bounded by 1,000 characters and 2,000 UTF-8 bytes, sends one `last=true` closing frame on completion, cancellation,
-error, suppression or stop, and `CompanionSpeaker` ensures that closing frame still reaches its addressee when the
-nearby recipient list no longer contains them. `voice.streamReplies` buffers the sentences locally per stream when off;
+once, orders and de-duplicates sentences per stream, validates each stream's session and drops a stale one, and evicts
+completed streams before refusing new ones. `voice.streamReplies` buffers the sentences locally per stream when off;
 stopping cancels every open stream — its buffered and late sentences are dropped, the buffer stays open, and the next
 reply starts fresh — while a disconnect invalidates the buffer; one incomplete-stream notice is reported when a stream
 was cut off. The client writes speech diagnostics (`speech.stream`, `speech.play`, `speech.drop`, `speech.error`) with
