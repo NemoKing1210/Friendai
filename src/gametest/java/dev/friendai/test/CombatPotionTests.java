@@ -82,6 +82,38 @@ public class CombatPotionTests {
         return zombie;
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 300)
+    public void potionKillIsCreditedToCompanion(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setCombatSettings(c.combatSettings().withSplashPotions(true));
+        c.inventory().addItem(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.HARMING));
+        var spider = h.spawnWithNoFreeWill(EntityTypes.SPIDER, 8, 2, 2);
+        spider.setNoAi(true);
+        spider.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH)
+                .setBaseValue(20.0);
+        spider.setHealth(2.0f);
+        h.runAfterDelay(10, () -> c.combatController().fight(spider));
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    spider.isDeadOrDying() || spider.isRemoved(),
+                    "spider should be killed by the potion: health " + spider.getHealth() + ", state "
+                            + c.combatController().state() + ", potions left "
+                            + c.inventory().countItem(Items.SPLASH_POTION));
+            h.assertTrue(
+                    c.combatController().state() == dev.friendai.features.combat.minecraft.CombatController.State.IDLE,
+                    "waiting for fight end");
+            h.assertTrue(
+                    c.combatController().lastFightKilled(),
+                    "potion kill was not credited: " + c.combatController().lastFightOutcome());
+            h.assertValueEqual(
+                    c.combatController().lastFightOutcome(),
+                    dev.friendai.features.combat.minecraft.CombatController.FightOutcome.KILLED,
+                    "outcome");
+            h.succeed();
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 200)
     public void blockedThrowConsumesNothing(GameTestHelper h) {
         GameTestSupport.platform(h, 15);

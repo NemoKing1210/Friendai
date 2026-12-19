@@ -45,6 +45,36 @@ public class SocialOpeningTests {
         }
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void severalNearbyMobsBecomeOneDangerLine(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        Zombie first = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 5, 2, 5);
+        Zombie second = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 6, 2, 5);
+        first.setNoAi(true);
+        second.setNoAi(true);
+        long[] clock = {1_000};
+        h.succeedWhen(() -> {
+            clock[0] += 50;
+            runtime.socialDirector().tickOpeningsFor(owner.getUUID(), runtime, clock[0]);
+            List<String> openings = socialOpenings(script);
+            if (openings.isEmpty()) {
+                return;
+            }
+            h.assertValueEqual(
+                    openingsAbout(openings, "I see 2 zombies very close to me."),
+                    1,
+                    "one grouped danger line for the group: " + openings);
+            h.assertValueEqual(openingsAbout(openings, "very close to me"), 1, "no per-mob danger lines: " + openings);
+            h.succeed();
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void aJournalEntryReachesTheOwnerAsOneToollessLine(GameTestHelper h) {
         GameTestSupport.platform(h, 12);

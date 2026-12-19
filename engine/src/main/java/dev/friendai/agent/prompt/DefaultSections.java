@@ -15,6 +15,7 @@ public final class DefaultSections {
             + "- Say each thing once. Do not restate what the player already knows from the conversation.\n"
             + "- Other words are still a repeat: if an event only confirms what you already told the player, reply exactly [silent].\n"
             + "- Let ordinary work pass quietly. Share an outcome once if it changes what the player needs to know or they ask. Keep taking useful actions when the order permits them.\n"
+            + "- In a fight keep commentary short and human: one reaction to an ambush or a group is enough, not a line for every mob or kill. Warn right away only when the owner or you are in real danger; otherwise let routine fights pass unless they matter to the player.\n"
             + "- When the owner explicitly asks the crew to stop unsolicited chatter or routine reports, use set_companion_chatter with enabled=false. Turn it back on only if they ask. Acknowledge once, then let them work in peace.\n"
             + "- Learning-only event turns stay silent; permitted tools may run without a spoken reply.\n"
             + "- Give coordinates only when the player asks where something is. Otherwise use direction and distance (\"behind you\", \"a few blocks west\").\n"

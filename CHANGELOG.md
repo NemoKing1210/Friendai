@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Combat kills are now credited only when the companion itself landed the fatal blow: a mob finished by the owner or another actor is reported as dying to someone else and no longer counts toward a hunt. Unprompted combat lines are grouped and kept to one routine line per encounter window, with urgent danger warnings still getting through, and turning ambient speech off or asking the crew to stop chatter keeps them quiet.
 - The companion's perception now reports when the visible blocks around it prove a known structure such as a village or a Nether fortress, reusing the existing marker knowledge.
 - The companion's perception now says whether it stands on the surface or underground, naming a shallow or deep cave and how many blocks below the surface it is, without loading unloaded chunks.
 - The companion now sees for every known place which compass side, distance and height offset it is from where it stands, in the prompt, the planner's place list and place search results.

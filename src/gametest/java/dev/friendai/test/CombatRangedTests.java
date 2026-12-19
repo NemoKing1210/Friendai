@@ -2,6 +2,7 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.combat.minecraft.CombatController;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -39,6 +40,34 @@ public class CombatRangedTests {
 
     private static int arrowsInWorld(GameTestHelper h, CompanionEntity c) {
         return c.inventory().countItem(Items.ARROW) + flyingArrows(h, c);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void arrowKillIsCreditedToCompanion(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.BOW));
+        c.inventory().addItem(new ItemStack(Items.ARROW, 8));
+        var husk = h.spawnWithNoFreeWill(EntityTypes.HUSK, 13, 2, 2);
+        husk.setNoAi(true);
+        husk.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1.0);
+        husk.setHealth(1.0f);
+        h.runAfterDelay(
+                20,
+                () -> c.hurtServer(h.getLevel(), h.getLevel().damageSources().mobAttack(husk), 1.0f));
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    husk.isDeadOrDying() || husk.isRemoved(),
+                    "husk should be shot: health " + husk.getHealth() + ", state "
+                            + c.combatController().state());
+            h.assertTrue(c.combatController().state() == CombatController.State.IDLE, "waiting for fight end");
+            h.assertTrue(
+                    c.combatController().lastFightKilled(),
+                    "arrow kill was not credited: " + c.combatController().lastFightOutcome());
+            h.assertValueEqual(
+                    c.combatController().lastFightOutcome(), CombatController.FightOutcome.KILLED, "outcome");
+            h.succeed();
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)

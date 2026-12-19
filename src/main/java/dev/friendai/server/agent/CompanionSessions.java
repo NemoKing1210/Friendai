@@ -61,6 +61,7 @@ import dev.friendai.features.memory.transcript.TranscriptPolicy;
 import dev.friendai.features.placements.minecraft.PlacedService;
 import dev.friendai.features.places.PlaceCandidate;
 import dev.friendai.features.places.minecraft.PlaceService;
+import dev.friendai.features.social.CombatCommentary;
 import dev.friendai.features.social.InteractionStyle;
 import dev.friendai.features.trading.TradeAuthority;
 import dev.friendai.features.trading.TradePromptSummary;
@@ -2110,6 +2111,20 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             @Override
             public void onNotice(String text) {
                 if (!isCurrent(session, companion)) return;
+                if (CombatCommentary.isCombatNotice(text)) {
+                    if (config != null && !config.chat.ambientSpeech) return;
+                    var runtime = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server);
+                    if (runtime.isPresent()
+                            && !runtime.get()
+                                    .socialDirector()
+                                    .allowCombatNotice(
+                                            owner,
+                                            text,
+                                            runtime.get().server().overworld().getGameTime(),
+                                            true)) {
+                        return;
+                    }
+                }
                 postFromSession(session, companion, owner, new BrainEvent.WorldNotice(text));
             }
 

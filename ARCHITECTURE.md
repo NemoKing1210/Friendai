@@ -1995,6 +1995,10 @@ string list, so the owner's client locale resolves them on return.
 
 `features/social/` is pure and holds the affect model. `InteractionStyle` is the owner's choice of how much the
 companion says (CONCISE/BALANCED/EXPRESSIVE, one bounded clause appended to the tone line, never a permission).
+`CombatCommentary` is the bounded combat-commentary policy beside `ConversationCadence`: it groups nearby hostiles
+into one danger sentence, classifies controller notices (retreat urgent, start/end/ammo routine) and allows at most
+one routine line per window; `SocialDirector` applies it per owner, with `CombatController.FightOutcome` crediting a
+kill only when the companion's own melee, arrow or potion dealt the fatal blow.
 `MoodModel` turns observed facts into one of six faces with
 hysteresis — ten ticks of danger before it turns `WORRIED` and twenty quiet ticks before it lets go — while `pulse`
 and `cue(SpeechCue)` add a bounded eighty-tick reaction to a deed or to something the owner explicitly said. The face

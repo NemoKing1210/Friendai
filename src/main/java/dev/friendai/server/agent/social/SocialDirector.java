@@ -5,6 +5,7 @@ import dev.friendai.agent.verify.LoopMetrics;
 import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.memory.Subject;
+import dev.friendai.features.social.CombatCommentary;
 import dev.friendai.features.social.ConversationCadence;
 import dev.friendai.features.social.CrewTopics;
 import dev.friendai.features.social.SocialActivity;
@@ -83,6 +84,8 @@ public final class SocialDirector {
     private final Map<UUID, PendingTopic> pendingTopic = new HashMap<>();
     /** What happened in the current window, per owner: logged and then cleared, never player-facing. */
     private final Map<UUID, SocialActivity> activity = new HashMap<>();
+    /** The bounded combat-commentary policy beside the cadence, per owner. */
+    private final Map<UUID, CombatCommentary> combat = new HashMap<>();
 
     public SocialDirector(SocialMemoryRepository memory) {
         this.memory = memory;
@@ -103,10 +106,61 @@ public final class SocialDirector {
 
     private record PendingTopic(String topic, long raisedAt) {}
 
-    /** One line worth saying and its identity, committed only when the line is actually posted. */
-    private record Fact(String text, String key, boolean deferDuringOwnerJob) {}
+    private enum FactKind {
+        NEWS,
+        ROUTINE,
+        COMBAT_ROUTINE,
+        COMBAT_URGENT
+    }
 
-    private record Held(String text, String key, long since, boolean deferDuringOwnerJob) {}
+    /** One line worth saying and its identity, committed only when the line is actually posted. */
+    private record Fact(String text, String key, FactKind kind) {
+        boolean deferDuringOwnerJob() {
+            return kind == FactKind.ROUTINE;
+        }
+
+        BrainEvent.SocialOpening.Urgency openingUrgency() {
+            return kind == FactKind.NEWS || kind == FactKind.COMBAT_URGENT
+                    ? BrainEvent.SocialOpening.Urgency.HIGH
+                    : BrainEvent.SocialOpening.Urgency.ORDINARY;
+        }
+
+        boolean combat() {
+            return kind == FactKind.COMBAT_ROUTINE || kind == FactKind.COMBAT_URGENT;
+        }
+
+        CombatCommentary.Urgency combatUrgency() {
+            return kind == FactKind.COMBAT_URGENT ? CombatCommentary.Urgency.URGENT : CombatCommentary.Urgency.ROUTINE;
+        }
+    }
+
+    private record Held(Fact fact, long since) {}
+
+    private CombatCommentary combatOf(UUID owner) {
+        return combat.computeIfAbsent(owner, ignored -> new CombatCommentary());
+    }
+
+    /**
+     * Whether an unprompted combat notice may reach the brain now. Ambient speech off or the owner's routine chatter
+     * off suppresses every combat notice; otherwise routine start/end/ammo news shares the one-line-per-window policy
+     * with danger lines, while an urgent warning (retreating) gets through sooner.
+     */
+    public boolean allowCombatNotice(UUID owner, String text, long gameTime, boolean ambientSpeech) {
+        if (!CombatCommentary.isCombatNotice(text)) {
+            return true;
+        }
+        if (!ambientSpeech || !allowsRoutineSpeech(owner)) {
+            return false;
+        }
+        CombatCommentary notice = combatOf(owner);
+        CombatCommentary.Urgency urgency = CombatCommentary.noticeUrgency(text);
+        int tick = (int) gameTime;
+        if (!notice.allowed(urgency, tick)) {
+            return false;
+        }
+        notice.record(urgency, tick);
+        return true;
+    }
 
     /** The owner said something: no unprompted line for the cadence's quiet window. */
     public void ownerSpoke(UUID owner, long gameTime) {
@@ -245,7 +299,7 @@ public final class SocialDirector {
                 continue;
             }
             Held waiting = held.get(owner);
-            if (waiting != null && fact != null && waiting.key().equals(fact.key())) {
+            if (waiting != null && fact != null && waiting.fact().key().equals(fact.key())) {
                 held.remove(owner);
             }
             if (fact != null) {
@@ -253,18 +307,15 @@ public final class SocialDirector {
                 announced
                         .computeIfAbsent(owner, ignored -> new java.util.HashSet<>())
                         .add(fact.key());
+                if (fact.combat()) {
+                    combatOf(owner).record(fact.combatUrgency(), (int) now);
+                }
                 // A happening is news: it takes the line alone and a topic is not considered at all.
                 runtime.sessions()
                         .post(
                                 owner,
                                 companion.companionId().orElse(null),
-                                new BrainEvent.SocialOpening(
-                                        fact.deferDuringOwnerJob()
-                                                ? BrainEvent.SocialOpening.Urgency.ORDINARY
-                                                : BrainEvent.SocialOpening.Urgency.HIGH,
-                                        List.of(fact.text()),
-                                        "",
-                                        false));
+                                new BrainEvent.SocialOpening(fact.openingUrgency(), List.of(fact.text()), "", false));
                 // A statement, not a question: nothing waits for an answer.
                 pace.recordLine(scene, (int) now, false, false);
                 pace.speakerOpened(companion.companionId().orElse(null));
@@ -410,13 +461,14 @@ public final class SocialDirector {
                 held.remove(owner);
                 activityOf(owner).dropped();
                 // A line nobody could hear is dropped once; keeping its key stops the same fact from returning later.
-                spoken.add(waiting.key());
+                spoken.add(waiting.fact().key());
                 waiting = null;
-            } else if (!waiting.deferDuringOwnerJob()) {
-                return new Fact(waiting.text(), waiting.key(), false);
+            } else if (!waiting.fact().deferDuringOwnerJob()
+                    && (allowRoutine || !waiting.fact().combat())) {
+                return waiting.fact();
             }
         }
-        Fact danger = dangerFact(runtime, companion, spoken);
+        Fact danger = allowRoutine ? dangerFact(runtime, owner, companion, spoken, now) : null;
         if (danger != null) {
             return danger;
         }
@@ -427,7 +479,9 @@ public final class SocialDirector {
                         happening.text(),
                         happening.key(),
                         happening.importance() == dev.friendai.foundation.social.Happening.Importance.LOW
-                                || happening.kind() == dev.friendai.foundation.social.Happening.Kind.ADVANCEMENT);
+                                        || happening.kind() == dev.friendai.foundation.social.Happening.Kind.ADVANCEMENT
+                                ? FactKind.ROUTINE
+                                : FactKind.NEWS);
                 if (!candidate.deferDuringOwnerJob()) {
                     return candidate;
                 }
@@ -445,31 +499,48 @@ public final class SocialDirector {
                     .journal(owner)
                     .contains("mydeath:" + death.get().tick());
             if (!journalAlreadyHasDeath && !spoken.contains(key)) {
-                return new Fact("I died not long ago at " + death.get().describe() + ".", key, false);
+                return new Fact("I died not long ago at " + death.get().describe() + ".", key, FactKind.NEWS);
             }
         }
         if (allowRoutine && waiting != null) {
-            return new Fact(waiting.text(), waiting.key(), true);
+            return new Fact(waiting.fact().text(), waiting.fact().key(), FactKind.ROUTINE);
         }
         return allowRoutine ? lowPriority : null;
     }
 
     /**
-     * A verified hostile mob close to the companion is a fact that may interrupt the usual pace; its stable identity
-     * keeps the same danger from being announced twice until it is gone or its identity changes.
+     * A group of verified hostile mobs close to the companion becomes one bounded fact: duplicates are counted and
+     * the text is keyed by the group so it is not repeated per entity. Routine danger lines share the commentary
+     * window; a real danger to the companion or owner (low health, owner hurt or targeted) is urgent and bypasses
+     * the routine window.
      */
-    private static Fact dangerFact(ServerRuntime runtime, CompanionEntity companion, java.util.Set<String> spoken) {
+    private Fact dangerFact(
+            ServerRuntime runtime, UUID owner, CompanionEntity companion, java.util.Set<String> spoken, long now) {
         if (companion == null || companion.getTarget() != null) return null;
-        var danger = Threats.dangersNear(
-                        (net.minecraft.server.level.ServerLevel) companion.level(), companion.position(), 12, companion)
-                .stream()
-                .findFirst()
-                .orElse(null);
-        if (danger == null) return null;
-        String key = "danger:" + danger.getUUID();
+        var dangers = Threats.dangersNear(
+                (net.minecraft.server.level.ServerLevel) companion.level(), companion.position(), 12, companion);
+        if (dangers.isEmpty()) return null;
+        java.util.List<String> labels = new ArrayList<>();
+        ServerPlayer ownerPlayer = companion.owner().orElse(null);
+        boolean ownerTargeted = false;
+        for (var danger : dangers) {
+            labels.add(EntityTargets.label(danger).replace('_', ' '));
+            if (danger instanceof net.minecraft.world.entity.Mob mob
+                    && ownerPlayer != null
+                    && mob.getTarget() == ownerPlayer) {
+                ownerTargeted = true;
+            }
+        }
+        String line = CombatCommentary.dangerLine(labels);
+        if (line.isEmpty()) return null;
+        boolean urgent = companion.getHealth() <= companion.getMaxHealth() * 0.5F
+                || (ownerPlayer != null && ownerPlayer.hurtTime > 0)
+                || ownerTargeted;
+        String key = (urgent ? "danger-urgent:" : "danger:") + line;
         if (spoken.contains(key)) return null;
-        String label = EntityTargets.label(danger).replace('_', ' ');
-        return new Fact("I see a " + label + " very close to me.", key, false);
+        CombatCommentary.Urgency urgency = urgent ? CombatCommentary.Urgency.URGENT : CombatCommentary.Urgency.ROUTINE;
+        if (!combatOf(owner).allowed(urgency, (int) now)) return null;
+        return new Fact(line, key, urgent ? FactKind.COMBAT_URGENT : FactKind.COMBAT_ROUTINE);
     }
 
     /** A raised subject nobody answered stops counting as liked once its window closes. */
@@ -666,7 +737,7 @@ public final class SocialDirector {
         if (held.containsKey(owner)) {
             return;
         }
-        held.put(owner, new Held(fact.text(), fact.key(), now, fact.deferDuringOwnerJob()));
+        held.put(owner, new Held(fact, now));
         activityOf(owner).held();
     }
 

@@ -181,6 +181,79 @@ public class CombatTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void ownerKillIsNotCreditedToCompanion(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 3, 2, 3);
+        c.setOwner(owner.getUUID());
+        c.inventory().addItem(new ItemStack(Items.STONE_SWORD));
+        Notices notices = listen(c);
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 5, 2, 2);
+        zombie.setNoAi(true);
+        zombie.setCustomName(Component.literal("test-owner-kill-zombie"));
+        zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+        zombie.setHealth(100.0f);
+        roof(h, 5, 2);
+        h.runAfterDelay(
+                20,
+                () -> c.hurtServer(h.getLevel(), h.getLevel().damageSources().mobAttack(zombie), 1.0F));
+        h.runAfterDelay(40, () -> {
+            h.assertTrue(
+                    c.combatController().state() == CombatController.State.FIGHTING,
+                    "companion should be fighting: " + c.combatController().state());
+            zombie.hurtServer(h.getLevel(), h.getLevel().damageSources().playerAttack(owner), 1000.0F);
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(c.combatController().state() == CombatController.State.IDLE, "waiting for fight end");
+            h.assertFalse(c.combatController().lastFightKilled(), "the owner's kill was credited to the companion");
+            h.assertValueEqual(
+                    c.combatController().lastFightOutcome(),
+                    CombatController.FightOutcome.KILLED_BY_OTHER,
+                    "fight outcome");
+            h.assertTrue(
+                    notices.texts.stream().noneMatch(n -> n.contains("killed")), "no killed claim: " + notices.texts);
+            h.assertTrue(
+                    notices.texts.stream().anyMatch(n -> n.contains("died to someone else")),
+                    "notice: " + notices.texts);
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void ownerKillDoesNotAdvanceHuntQuota(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 3, 2, 3);
+        c.setOwner(owner.getUUID());
+        c.inventory().addItem(new ItemStack(Items.STONE_SWORD));
+        Notices notices = listen(c);
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 5, 2, 2);
+        zombie.setNoAi(true);
+        zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+        zombie.setHealth(100.0f);
+        roof(h, 5, 2);
+        h.runAfterDelay(
+                10,
+                () -> c.executionCoordinator()
+                        .start(new HuntTask(type -> type == EntityTypes.ZOMBIE, "minecraft:zombie", 1, 16), "attack"));
+        h.runAfterDelay(
+                30,
+                () -> zombie.hurtServer(
+                        h.getLevel(), h.getLevel().damageSources().playerAttack(owner), 1000.0F));
+        h.succeedWhen(() -> {
+            if (notices.finalStatus == null) {
+                return;
+            }
+            h.assertTrue(
+                    notices.finalStatus == TaskStatus.FAILED,
+                    "status " + notices.finalStatus + " " + notices.finalSummary);
+            h.assertTrue(!notices.finalSummary.startsWith("killed"), "hunt quota advanced: " + notices.finalSummary);
+            h.assertFalse(c.combatController().lastFightKilled(), "owner kill credited in the hunt");
+            h.succeed();
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
     public void fightsBackZombie(GameTestHelper h) {
         GameTestSupport.platform(h, 15);

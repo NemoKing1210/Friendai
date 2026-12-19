@@ -78,6 +78,17 @@ public final class CombatController implements EatingController {
         EATING
     }
 
+    /** What happened to the target of the last fight the controller ended. */
+    public enum FightOutcome {
+        NONE,
+        /** The companion's own melee, arrow or potion dealt the fatal blow. */
+        KILLED,
+        /** The target died to someone else: the companion makes no possession claim. */
+        KILLED_BY_OTHER,
+        /** The target was not dead (removed, lost or abandoned alive). */
+        TARGET_GONE
+    }
+
     private static final int SCAN_INTERVAL = 10;
     private static final int ATTACKER_MEMORY = 100;
     private static final double OWNER_DEFENSE_RANGE = 16.0;
@@ -170,8 +181,10 @@ public final class CombatController implements EatingController {
     private boolean ammoNoticed;
     private int retargetTicks;
     private int lastHurtTick;
-    /** True only when the last task-driven fight ended because its target was confirmed dead, not merely removed. */
+    /** True only when the last fight's target died to the companion's own melee, arrow or potion. */
     private boolean lastFightKilled;
+
+    private FightOutcome lastFightOutcome = FightOutcome.NONE;
 
     private CombatDecision decision = CombatDecision.none();
 
@@ -219,9 +232,14 @@ public final class CombatController implements EatingController {
         return loot != null;
     }
 
-    /** Whether the most recent task fight ended in a confirmed target death. Reset when a new fight starts or stops. */
+    /** Whether the most recent fight ended in a kill the companion itself dealt. Reset when a fight starts or stops. */
     public boolean lastFightKilled() {
         return lastFightKilled;
+    }
+
+    /** The typed outcome of the last ended fight, distinguishing own kills, someone else's and a gone target. */
+    public FightOutcome lastFightOutcome() {
+        return lastFightOutcome;
     }
 
     /** Drops the loot round, leaving whatever is on the ground where it lies. */
@@ -282,6 +300,7 @@ public final class CombatController implements EatingController {
         taskDriven = false;
         ownerConsent = false;
         lastFightKilled = false;
+        lastFightOutcome = FightOutcome.NONE;
         band = WeaponPolicy.Band.UNKNOWN;
         decision = CombatDecision.none();
     }
@@ -921,6 +940,7 @@ public final class CombatController implements EatingController {
         usingBow = false;
         lastSeenTick = companion.tickCount;
         lastFightKilled = false;
+        lastFightOutcome = FightOutcome.NONE;
         kills.clear();
         anchor = companion
                 .owner()
@@ -1720,10 +1740,8 @@ public final class CombatController implements EatingController {
     }
 
     private void abandonFight() {
-        lastFightKilled = confirmedDead(target);
-        if (lastFightKilled) {
-            kills.merge(nameOf(target), 1, Integer::sum);
-        }
+        LivingEntity ended = target;
+        settleKill(ended);
         companion.getNavigation().stop();
         companion.stopUsingItem();
         usingBow = false;
@@ -1733,7 +1751,7 @@ public final class CombatController implements EatingController {
         decision = CombatDecision.none();
         band = WeaponPolicy.Band.UNKNOWN;
         if (!taskDriven) {
-            companion.taskExecution().notice(endNotice());
+            companion.taskExecution().notice(endNotice(ended));
         }
         state = State.IDLE;
         target = null;
@@ -1752,11 +1770,34 @@ public final class CombatController implements EatingController {
         return ended != null && (ended.isDeadOrDying() || ended.getHealth() <= 0.0F);
     }
 
-    private void endFight(ServerLevel level, LivingEntity ended) {
-        lastFightKilled = confirmedDead(ended);
-        if (lastFightKilled) {
-            kills.merge(nameOf(ended), 1, Integer::sum);
+    /**
+     * Records whether the companion itself dealt the fatal blow. The target's last damage source names the causing
+     * entity: melee names the companion, an arrow names its owner, and a splash potion's harmful effect names its
+     * thrower, while an owner or another mob's blow names that actor. No source means the target merely went away.
+     */
+    private boolean creditedKill(LivingEntity ended) {
+        if (ended == null) {
+            return false;
         }
+        var source = ended.getLastDamageSource();
+        return source != null && source.getEntity() == companion;
+    }
+
+    private void settleKill(LivingEntity ended) {
+        boolean dead = confirmedDead(ended);
+        lastFightKilled = dead && creditedKill(ended);
+        if (!dead) {
+            lastFightOutcome = FightOutcome.TARGET_GONE;
+        } else if (lastFightKilled) {
+            lastFightOutcome = FightOutcome.KILLED;
+            kills.merge(nameOf(ended), 1, Integer::sum);
+        } else {
+            lastFightOutcome = FightOutcome.KILLED_BY_OTHER;
+        }
+    }
+
+    private void endFight(ServerLevel level, LivingEntity ended) {
+        settleKill(ended);
         // The loot is on the ground where the fight ended: walk to it once the fight is over.
         loot = new DropCollector(companion.position(), (int) LOOT_RADIUS);
         companion.getNavigation().stop();
@@ -1772,7 +1813,7 @@ public final class CombatController implements EatingController {
         unreachableTicks = 0;
         lastDistance = Double.MAX_VALUE;
         if (!taskDriven) {
-            companion.taskExecution().notice(endNotice());
+            companion.taskExecution().notice(endNotice(ended));
             releaseExecutionHold();
         }
         taskDriven = false;
@@ -1788,15 +1829,18 @@ public final class CombatController implements EatingController {
         };
     }
 
-    private String endNotice() {
+    private String endNotice(LivingEntity ended) {
         StringBuilder text = new StringBuilder("fight over: ");
-        if (kills.isEmpty()) {
-            text.append("nothing killed");
-        } else {
+        if (!kills.isEmpty()) {
             text.append("killed ")
                     .append(kills.entrySet().stream()
                             .map(kill -> kill.getValue() + " " + kill.getKey())
                             .collect(Collectors.joining(", ")));
+        } else if (lastFightOutcome == FightOutcome.KILLED_BY_OTHER && ended != null) {
+            // Another actor landed the fatal blow: no possession claim, and no "killed" wording.
+            text.append("the ").append(nameOf(ended)).append(" died to someone else");
+        } else {
+            text.append("nothing killed");
         }
         return text.append(", health ")
                 .append(number(companion.getHealth()))
