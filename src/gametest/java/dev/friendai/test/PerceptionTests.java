@@ -10,6 +10,9 @@ import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
 public class PerceptionTests {
@@ -84,6 +87,41 @@ public class PerceptionTests {
                 p.toPromptText().matches("(?s).*biome: minecraft:[a-z0-9_/]+ \\([a-z]+, [a-z]+, [a-z]+\\).*"),
                 p.toPromptText());
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void lookAroundShowsHeldToolWear(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.mockPlayerAt(h, 4.5, 2, 2.5);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        c.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_PICKAXE));
+        var tools = GameTestToolRegistry.create(c, () -> 32).bind(c);
+        var caller = new dev.friendai.execution.tool.Caller(
+                owner.getUUID(), "owner", dev.friendai.execution.tool.AccessLevel.OWNER);
+        boolean[] first = {false};
+        h.succeedWhen(() -> {
+            var result = tools.execute(
+                    new dev.friendai.agent.llm.model.ToolCall(
+                            "1", "look_around", new com.google.gson.JsonObject(), "{}", null),
+                    caller);
+            h.assertTrue(!result.error(), result.content());
+            if (!first[0]) {
+                h.assertTrue(
+                        result.content().contains("holding: iron_pickaxe;"),
+                        "fresh tool should stay terse: " + result.content());
+                c.getMainHandItem().hurtAndBreak(10, c, EquipmentSlot.MAINHAND);
+                first[0] = true;
+                return;
+            }
+            int damaged = c.getMainHandItem().getDamageValue();
+            int max = c.getMainHandItem().getMaxDamage();
+            int remaining = max - damaged;
+            int percent = (int) Math.round(remaining * 100.0 / max);
+            String wear = "holding: iron_pickaxe (" + percent + "% " + remaining + "/" + max + ")";
+            h.assertTrue(result.content().contains(wear), "expected " + wear + " in: " + result.content());
+            h.succeed();
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)

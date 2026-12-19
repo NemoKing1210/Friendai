@@ -124,7 +124,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests cover the thresholds and formatting; food 20 with saturation 0 and food 18 with saturation 5 produce distinct lines, and a snapshot after eating shows the updated saturation and regeneration state.
 
-- [ ] **466. Include tool and armor durability and enchantments in the equipment line.**
+- [x] **466. Include tool and armor durability and enchantments in the equipment line.**
 
   **Evidence and entry points.** `CompanionEntity.equipmentText()` (`src/main/java/dev/friendai/entity/CompanionEntity.java:1077-1108`) prints only item ids and combat settings, and `itemName` (`:1110-1113`) drops stack data. Durability is already computed in `ExpeditionKit.java:160-175`, `WorldScan.java:61` and `AutonomyFactsBuilder.java:255-260`, and tool behaviour lives in data components (`DataComponents.TOOL`, `ATTRIBUTE_MODIFIERS`). The model cannot distinguish a nearly broken pickaxe or enchanted sword from a fresh one.
 

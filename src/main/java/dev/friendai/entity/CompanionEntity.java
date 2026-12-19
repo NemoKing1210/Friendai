@@ -49,13 +49,11 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -1083,7 +1081,7 @@ public class CompanionEntity extends PathfinderMob {
                 if (anyArmor) {
                     text.append(", ");
                 }
-                text.append(itemName(stack));
+                text.append(EquipmentText.itemLabel(stack));
                 anyArmor = true;
             }
         }
@@ -1092,10 +1090,10 @@ public class CompanionEntity extends PathfinderMob {
         }
         text.append("; holding: ");
         ItemStack mainHand = getMainHandItem();
-        text.append(mainHand.isEmpty() ? "nothing" : itemName(mainHand));
+        text.append(mainHand.isEmpty() ? "nothing" : EquipmentText.itemLabel(mainHand));
         ItemStack offHand = getItemBySlot(EquipmentSlot.OFFHAND);
         if (!offHand.isEmpty()) {
-            text.append(" (offhand: ").append(itemName(offHand)).append(')');
+            text.append(" (offhand: ").append(EquipmentText.itemLabel(offHand)).append(')');
         }
         text.append("; combat: ")
                 .append(combatSettings.protection().label())
@@ -1104,12 +1102,7 @@ public class CompanionEntity extends PathfinderMob {
         if (paceMode != PaceMode.AUTO) {
             text.append("; pace: ").append(paceMode.label());
         }
-        return text.toString();
-    }
-
-    private static String itemName(ItemStack stack) {
-        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        return id.getNamespace().equals("minecraft") ? id.getPath() : id.toString();
+        return EquipmentText.capLine(text.toString());
     }
 
     public static AttributeSupplier.Builder createAttributes() {
