@@ -123,6 +123,7 @@ class CompanionBrainPlannerTest {
     private FakeToolExecutor tools;
     private RecordingSpeaker speaker;
     private FakePort port;
+    private ManualScheduler scheduler;
     private CompanionBrain brain;
 
     @BeforeEach
@@ -132,6 +133,7 @@ class CompanionBrainPlannerTest {
                 .offers("queue_add", "set_goal", "mine_blocks", "stay", "request_plan", "request_tools");
         speaker = new RecordingSpeaker();
         port = new FakePort();
+        scheduler = new ManualScheduler();
         brain = new CompanionBrain(
                 () -> new Persona("Friendai", "friendly", "auto"),
                 () -> new BrainSettings(8, 30, 0, 0),
@@ -139,7 +141,7 @@ class CompanionBrainPlannerTest {
                 tools,
                 () -> "state",
                 speaker,
-                new ManualScheduler(),
+                scheduler,
                 AccessResolver.of(OWNER, new HashSet<UUID>()::contains));
         brain.setPlannerPort(port);
     }
@@ -195,34 +197,49 @@ class CompanionBrainPlannerTest {
     }
 
     @Test
-    void aModelPlanRequestIsThePlanningPhaseAndItsResultReachesTheModel() {
+    void aModelPlanRequestAcknowledgesWhileThePlannerIsHeldThenResumesWithThePlan() {
         port.answer = new CompletableFuture<>();
         gateway.enqueue(calls("", planRequest("p1", false)));
         var reply = gateway.enqueuePending();
+        gateway.enqueue(text("Running it."));
         brain.post(said("do something complex"));
 
-        // The first request is answered with the plan request; the planner is asked on the way to the second.
-        assertEquals(TurnPhase.PLANNING, brain.turnPhase(), "the turn waits for the planner");
+        // The first request is answered with the plan request; a words-only step asks for the acknowledgement.
+        assertEquals(TurnPhase.WAITING_REPLY, brain.turnPhase(), "the acknowledgement waits for the model");
+        assertEquals(1, port.proposed.size(), "the planner is asked once");
+        assertTrue(
+                gateway.requests.get(1).system().contains("nothing has started yet"),
+                "the ack step says nothing started");
+        assertTrue(port.appliedFor.isEmpty(), "no plan is delivered while the planner is held");
+
+        reply.complete(text("Let me work that out."));
+        assertEquals(TurnPhase.IDLE, brain.turnPhase(), "the acknowledgement ends the turn");
+        assertEquals(List.of("Let me work that out."), speaker.said);
+        assertTrue(port.appliedFor.isEmpty(), "the held planner still has no plan");
 
         port.answer.complete(proposal());
-        assertEquals(TurnPhase.WAITING_REPLY, brain.turnPhase(), "the queued plan is handed back to the model");
-
-        reply.complete(text("Running it."));
-        assertEquals(TurnPhase.IDLE, brain.turnPhase(), "a delivered reply ends the turn");
+        assertEquals(1, port.appliedFor.size(), "the held proposal still starts through the planner port");
+        assertEquals(List.of("Let me work that out.", "Running it."), speaker.said);
+        assertEquals(TurnPhase.IDLE, brain.turnPhase());
     }
 
     @Test
     void aStoppedPlanRequestLeavesNoPhaseBehind() {
         port.answer = new CompletableFuture<>();
         gateway.enqueue(calls("", planRequest("p1", false)));
+        var reply = gateway.enqueuePending();
         brain.post(said("do something complex"));
+        assertTrue(brain.isThinking(), "waiting for the acknowledgement while the planner is held");
 
         brain.cancel();
         // A late proposal must not restore a phase the owner already stopped.
+        reply.complete(text("Working it out."));
         port.answer.complete(proposal());
 
         assertEquals(TurnPhase.IDLE, brain.turnPhase());
         assertTrue(port.appliedFor.isEmpty());
+        assertTrue(speaker.said.isEmpty(), "a stopped acknowledgement is not delivered");
+        assertFalse(brain.hasPendingWork());
     }
 
     @Test
@@ -249,6 +266,113 @@ class CompanionBrainPlannerTest {
         reply.complete(text("Done."));
         assertEquals(TurnPhase.IDLE, brain.turnPhase(), "a delivered reply ends the turn");
         assertEquals(List.of("Done."), speaker.said);
+    }
+
+    @Test
+    void heldPlannerAcknowledgesTheOwnerBeforeDeliveringAndAppliesAsAFollowUp() {
+        port.answer = new CompletableFuture<>();
+        List<String> events = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onReply(Caller caller, String text) {
+                events.add("reply:" + text);
+            }
+
+            @Override
+            public void onPlannerAttempt(PlannerAttempt attempt) {
+                if ("delivered".equals(attempt.disposition())) {
+                    events.add("delivered:" + attempt.planId());
+                }
+            }
+        });
+        gateway.enqueue(calls("Let me work that out.", planRequest("p1", false)));
+        gateway.enqueue(text("Starting on it."));
+
+        brain.post(said("do something complex"));
+
+        assertEquals(List.of("Let me work that out."), speaker.said, "the acknowledgement is the first reply");
+        assertEquals(TurnPhase.IDLE, brain.turnPhase(), "the turn does not wait in the planning phase");
+        assertFalse(brain.isThinking());
+        assertTrue(port.appliedFor.isEmpty(), "the plan is not delivered while the planner is held");
+        assertEquals(List.of("reply:Let me work that out."), events);
+
+        scheduler.advance(80_000);
+        assertTrue(port.appliedFor.isEmpty(), "an 80 s planner hold still has delivered no plan");
+        assertEquals(1, speaker.said.size(), "nothing else is spoken during the hold");
+
+        port.answer.complete(proposal());
+
+        assertEquals(1, port.appliedFor.size(), "the held proposal still starts through the planner port");
+        assertEquals(
+                1,
+                port.subjects.stream()
+                        .filter(PlanSubject.OwnerOrder.class::isInstance)
+                        .count(),
+                "the planner was asked for the owner's order");
+        assertEquals(List.of("Let me work that out.", "Starting on it."), speaker.said);
+        assertTrue(
+                events.indexOf("reply:Let me work that out.") < events.indexOf("delivered:5"),
+                "the owner heard the acknowledgement before the plan was delivered: " + events);
+        assertEquals(2, gateway.requests.size(), "the follow-up turn is the only extra request");
+        assertTrue(
+                gateway.requests.get(1).messages().stream()
+                        .anyMatch(m -> m.text() != null
+                                && m.text().contains("Steps are ready to run (plan #5 added: 1 jobs)")),
+                "the follow-up turn carries the planner result note: "
+                        + gateway.requests.get(1).messages());
+    }
+
+    @Test
+    void cancellingWhileAHeldPlannerIsDetachedDiscardsTheLateProposal() {
+        port.answer = new CompletableFuture<>();
+        gateway.enqueue(calls("Working it out.", planRequest("p1", false)));
+
+        brain.post(said("do something complex"));
+        assertEquals(List.of("Working it out."), speaker.said);
+
+        brain.cancel();
+        assertTrue(port.cancellation.getFirst().getAsBoolean(), "the detached planner sees the cancellation");
+        port.answer.complete(proposal());
+
+        assertTrue(port.appliedFor.isEmpty(), "a late proposal after stop never queues anything");
+        assertEquals(List.of("Working it out."), speaker.said, "no follow-up line is spoken after stop");
+        assertEquals(1, gateway.requests.size(), "no follow-up turn runs after stop");
+        assertFalse(brain.hasPendingWork());
+    }
+
+    @Test
+    void anOwnerCorrectionCancelsAHeldDetachedPlanner() {
+        port.answer = new CompletableFuture<>();
+        gateway.enqueue(calls("Working it out.", planRequest("p1", false)));
+
+        brain.post(said("do something complex"));
+        assertEquals(List.of("Working it out."), speaker.said);
+
+        gateway.enqueue(text("Sandstone it is."));
+        brain.post(said("No, build it out of sandstone"));
+
+        assertTrue(port.answer.isCancelled(), "the correction cancels the detached planner future");
+        port.answer.complete(proposal());
+        assertTrue(port.appliedFor.isEmpty(), "the corrected order's late proposal never applies");
+        assertEquals(List.of("Working it out.", "Sandstone it is."), speaker.said);
+    }
+
+    @Test
+    void aDetachedShowOnlyProposalIsDroppedWhenTheOwnerMovesOn() {
+        port.answer = new CompletableFuture<>();
+        gateway.enqueue(calls("Drafting it.", planRequest("p1", true)));
+
+        brain.post(said("make a plan for a house"));
+        assertEquals(List.of("Drafting it."), speaker.said);
+
+        gateway.enqueue(text("Gathering logs."));
+        brain.post(said("Bring me some oak logs."));
+        port.answer.complete(proposal());
+
+        assertTrue(
+                brain.pendingPlanId(OWNER).isEmpty(), "the proposal from the earlier request is no longer approvable");
+        assertEquals(List.of("Drafting it.", "Gathering logs."), speaker.said);
+        assertEquals(2, gateway.requests.size(), "the stale proposal opens no follow-up turn");
     }
 
     @Test

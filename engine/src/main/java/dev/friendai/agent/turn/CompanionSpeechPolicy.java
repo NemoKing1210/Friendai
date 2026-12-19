@@ -33,6 +33,7 @@ public final class CompanionSpeechPolicy {
             case BrainEvent.AutonomyNotice notice -> notice.important();
             case BrainEvent.AwayReport ignored -> true;
             case BrainEvent.TeamNotice ignored -> true;
+            case BrainEvent.PlanFollowUp ignored -> true;
             default -> false;
         };
     }

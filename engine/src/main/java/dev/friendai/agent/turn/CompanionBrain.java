@@ -165,8 +165,20 @@ public final class CompanionBrain {
     /** What the planner just did; shown once in the next request's Mission block. */
     private String plannerNote = "";
 
-    /** The in-flight planner proposal, dropped by {@link #cancel()} like a late model response. */
-    private CompletableFuture<PlanProposal> plannerFuture;
+    /** Planner proposals still owned by the running turn, dropped by {@link #cancel()} and supersede paths. */
+    private final java.util.Set<CompletableFuture<PlanProposal>> plannerFutures = new java.util.LinkedHashSet<>();
+
+    /** Plan requests whose owner turn already delivered its acknowledgement; cancelled only by stop or correction. */
+    private final java.util.Set<CompletableFuture<PlanProposal>> detachedPlanners = new java.util.LinkedHashSet<>();
+
+    /** Failed execution events seen so far; a detached plan whose request predates one is stale. */
+    private long executionFailures;
+
+    /** Owner player lines accepted so far; a detached show-only proposal is stale once a newer line arrives. */
+    private long ownerPlayerLines;
+
+    /** Owner player lines counted when the running turn opened, so lines posted during it are newer. */
+    private long turnOwnerLines;
     /** A social batch answers with words only: no schema is sent and no tool call is accepted. */
     private boolean socialTurn;
 
@@ -411,11 +423,26 @@ public final class CompanionBrain {
         if (supersedes) abortForCorrection();
         boolean ownerLine =
                 e instanceof BrainEvent.PlayerSaid said && said.playerUuid().equals(access.owner());
+        if (ownerLine) {
+            ownerPlayerLines++;
+            if (router.marksCorrection(((BrainEvent.PlayerSaid) e).text())) {
+                cancelPlanners(detachedPlanners);
+            }
+        }
         if (ownerLine && (crewTurn != null || queue.stream().anyMatch(CompanionBrain::isCrewTurn))) {
             abortCrewForOwner();
         }
         if (ownerLine) abortEventForOwner();
         maybeStartTurn();
+    }
+
+    /** Cancels every planner future in one set and clears it, so their callbacks see they are no longer current. */
+    private static void cancelPlanners(java.util.Set<CompletableFuture<PlanProposal>> futures) {
+        java.util.List<CompletableFuture<PlanProposal>> snapshot = java.util.List.copyOf(futures);
+        futures.clear();
+        for (CompletableFuture<PlanProposal> planning : snapshot) {
+            planning.cancel(true);
+        }
     }
 
     /**
@@ -437,6 +464,7 @@ public final class CompanionBrain {
      * open the next turn. The task already running is not touched: stopping work stays the owner's explicit stop.
      */
     private void abortForCorrection() {
+        cancelPlanners(detachedPlanners);
         supersedeTurn();
         speakSafely("thinking", () -> speaker.thinking(false));
     }
@@ -489,9 +517,7 @@ public final class CompanionBrain {
     private void supersedeTurn() {
         reportTurnEnd("superseded");
         generation++;
-        CompletableFuture<PlanProposal> planning = plannerFuture;
-        plannerFuture = null;
-        if (planning != null) planning.cancel(true);
+        cancelPlanners(plannerFutures);
         CompletableFuture<LlmResponse> request = requestFuture;
         requestFuture = null;
         if (request != null) request.cancel(true);
@@ -537,6 +563,7 @@ public final class CompanionBrain {
                 } else if (!task.disposition().failure() || FailureHandler.isCancellation(task.summary())) {
                     incidents.cancelled();
                 } else {
+                    executionFailures++;
                     incidents.failed(task.planId(), task.toolName(), task.summary(), task.extra());
                 }
             }
@@ -620,9 +647,8 @@ public final class CompanionBrain {
         // during the post-turn cooldown belong to no turn, and a delivered turn has already ended.
         if (thinking) reportTurnEnd("cancelled");
         generation++;
-        CompletableFuture<PlanProposal> planning = plannerFuture;
-        plannerFuture = null;
-        if (planning != null) planning.cancel(true);
+        cancelPlanners(plannerFutures);
+        cancelPlanners(detachedPlanners);
         CompletableFuture<LlmResponse> request = requestFuture;
         requestFuture = null;
         if (request != null) request.cancel(true);
@@ -1227,9 +1253,22 @@ public final class CompanionBrain {
                     lastOwnerText = said.text();
                     lastOwnerAtMillis = scheduler.nowMillis();
                 }
+            } else if (event instanceof BrainEvent.PlanFollowUp followUp) {
+                // The owner's planner outcome keeps the audience and name of the request it answers.
+                if (followUp.audience() == Audience.PRIVATE) {
+                    turnAudience = Audience.PRIVATE;
+                } else if (turnAudience == Audience.NEARBY && followUp.audience() == Audience.PUBLIC) {
+                    turnAudience = Audience.PUBLIC;
+                }
+                if (name.isEmpty() && !followUp.playerName().isBlank()) {
+                    name = followUp.playerName();
+                    turnPlayerName = name;
+                }
             }
         }
-        turnKind = turnPlayerTexts.isEmpty() ? TurnKind.EVENT : TurnKind.PLAYER;
+        boolean planFollowUp = batch.stream().anyMatch(BrainEvent.PlanFollowUp.class::isInstance);
+        turnKind = !turnPlayerTexts.isEmpty() || planFollowUp ? TurnKind.PLAYER : TurnKind.EVENT;
+        turnOwnerLines = ownerPlayerLines;
         terminalOnlyTurn = turnKind == TurnKind.EVENT
                 && !batch.isEmpty()
                 && batch.stream()
@@ -1623,34 +1662,78 @@ public final class CompanionBrain {
         return true;
     }
 
+    /** Context of a model-requested plan that may deliver its guarded reply before the planner answers. */
+    private static final class RequestPlanAck {
+        final String ackText;
+        final String raw;
+        final Caller caller;
+        final Audience audience;
+        final String playerName;
+        final Runnable withhold;
+        final boolean fallbackAck;
+        final long failuresAtStart;
+        final long ownerLinesAtRequest;
+        boolean settled;
+        boolean detached;
+
+        RequestPlanAck(
+                String ackText,
+                String raw,
+                Caller caller,
+                Audience audience,
+                String playerName,
+                Runnable withhold,
+                boolean fallbackAck,
+                long failuresAtStart,
+                long ownerLinesAtRequest) {
+            this.ackText = ackText;
+            this.raw = raw;
+            this.caller = caller;
+            this.audience = audience;
+            this.playerName = playerName;
+            this.withhold = withhold;
+            this.fallbackAck = fallbackAck;
+            this.failuresAtStart = failuresAtStart;
+            this.ownerLinesAtRequest = ownerLinesAtRequest;
+        }
+    }
+
     /**
      * One planner consultation per turn for one subject. The reply is applied on the scheduler thread and shown to
      * the model once, in the Mission block of the next request. A stop, dismissal or logout meanwhile bumps the
-     * generation, so a late proposal is dropped without touching the queue (rule 5).
+     * generation, so a late proposal is dropped without touching the queue (rule 5). An owner plan request that
+     * carried an acknowledgement delivers that reply first and leaves the planner answer as a follow-up event.
      */
     private void plan(int gen, PlanSubject subject, String failure, boolean proposeOnly) {
+        plan(gen, subject, failure, proposeOnly, null);
+    }
+
+    private void plan(int gen, PlanSubject subject, String failure, boolean proposeOnly, RequestPlanAck ack) {
+        Caller caller = ack == null ? turnCaller : ack.caller;
         Optional<PlannerInput> input;
         long troubledPlan = subject instanceof PlanSubject.TroubledPlan trouble ? trouble.planId() : 0L;
         try {
             // What the player pointed at with this line is evidence a reference can be resolved from, exactly like
             // the dialogue and the remembered facts; the port decides whether the line needs it.
             UtteranceReferent pointed = turnReferent.orElse(null);
-            Optional<PlannerPort.Refusal> refusal = plannerPort.preflight(subject, turnCaller, pointed);
+            Optional<PlannerPort.Refusal> refusal = plannerPort.preflight(subject, caller, pointed);
             if (refusal.isPresent()) {
                 PlannerPort.Refusal rejected = refusal.get();
                 observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", rejected.code(), 0L, 0L)));
                 noPlannerProgress(troubledPlan);
                 plannerNote = rejected.guidance();
+                if (ack != null) ack.withhold.run();
                 requestStep(gen);
                 return;
             }
-            input = plannerPort.inputFor(subject, turnCaller, failure, pointed);
+            input = plannerPort.inputFor(subject, caller, failure, pointed);
         } catch (RuntimeException e) {
             LOGGER.warn("Planner input failed", e);
             input = Optional.empty();
         }
         if (input.isEmpty()) {
             observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", "no-input", 0L, 0L)));
+            if (ack != null) ack.withhold.run();
             requestStep(gen);
             return;
         }
@@ -1662,14 +1745,18 @@ public final class CompanionBrain {
         } catch (RuntimeException e) {
             future = CompletableFuture.failedFuture(e);
         }
-        plannerFuture = future;
-        turnPhase = TurnPhase.PLANNING;
         CompletableFuture<PlanProposal> handle = future;
+        plannerFutures.add(handle);
+        turnPhase = TurnPhase.PLANNING;
         future.whenComplete((proposal, error) -> scheduler.execute(() -> {
-            if (plannerFuture == handle) {
-                plannerFuture = null;
+            boolean detached = ack != null && ack.detached;
+            boolean current = detached ? detachedPlanners.remove(handle) : plannerFutures.remove(handle);
+            if (ack != null) ack.settled = true;
+            if (!current || (!detached && gen != generation)) {
+                return;
             }
-            if (gen != generation) {
+            if (detached) {
+                detachedPlanResult(ack, subject, proposeOnly, troubledPlan, started, proposal, error);
                 return;
             }
             // The proposal is in: whatever happens next happens on this thread, not at the provider.
@@ -1679,68 +1766,132 @@ public final class CompanionBrain {
                 observe(o -> o.onPlannerAttempt(
                         new PlannerAttempt(subject, 1, "fallback", "new-execution-outcome", durationMs, 0L)));
                 plannerNote = "What was being prepared predates the new failure. Check the current work before acting.";
+                if (ack != null) ack.withhold.run();
                 refreshAfterFailure(gen);
                 return;
             }
-            if (error != null || proposal == null) {
-                Throwable cause = error == null ? null : PlanFailure.unwrap(error);
-                PlanFailure planFailure = cause instanceof PlannerException planner ? planner.failure() : null;
-                PlanFailure.Code code = planFailure == null ? PlanFailure.Code.REQUEST_FAILED : planFailure.code();
-                Map<String, String> facts = failureFacts(planFailure);
-                LOGGER.info("Planner gave no plan: {}", code);
-                observe(o -> o.onPlannerAttempt(
-                        new PlannerAttempt(subject, 1, "failed", code.name(), durationMs, 0L, facts)));
-                String reason = fallbackReason(cause);
-                observe(o ->
-                        o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", reason, durationMs, 0L, facts)));
-                noPlannerProgress(troubledPlan);
-                if (code == PlanFailure.Code.BLOCKED) {
-                    try {
-                        plannerPort.blocked(turnCaller, subject, planFailure.detail());
-                    } catch (RuntimeException e) {
-                        LOGGER.warn("Could not record the planner blocker", e);
-                    }
-                    plannerNote = "What is missing: " + planFailure.detail()
-                            + ". Nothing was started. Tell the owner what you need or get it first, then carry on.";
-                } else {
-                    plannerNote = "No steps were prepared (" + code + "). Work out the next step yourself.";
-                }
-            } else if (proposeOnly && subject instanceof PlanSubject.OwnerOrder order) {
-                deliverProposal(subject, order, proposal, durationMs);
-            } else {
-                ToolResult applied;
-                try {
-                    applied = plannerPort.apply(turnCaller, subject, proposal);
-                } catch (RuntimeException e) {
-                    applied = ToolResult.error("could not start the prepared steps");
-                }
-                long planId = applied.error() ? 0L : planIdIn(applied.content());
-                if (applied.error()) {
-                    noPlannerProgress(troubledPlan);
-                    Map<String, String> rejectedFacts = rejectionFacts(applied.content());
-                    observe(o -> o.onPlannerAttempt(
-                            new PlannerAttempt(subject, 1, "fallback", "rejected", durationMs, 0L, rejectedFacts)));
-                } else {
-                    // A repair or a replacement plan is progress on the incident it serves, so its budget starts
-                    // again even though the queue still has work to do.
-                    if (troubledPlan > 0) {
-                        incidents.repaired(troubledPlan);
-                        if (turnPlayerTexts.isEmpty()) automaticRepairSilent = true;
-                    }
-                    observe(o ->
-                            o.onPlannerAttempt(new PlannerAttempt(subject, 1, "delivered", "", durationMs, planId)));
-                }
-                plannerNote = applied.error()
-                        ? "The prepared steps could not be started (" + applied.content()
-                                + "). Work out the next step yourself."
-                        : "Steps are ready to run (" + applied.content() + "): " + proposal.rationale()
-                                + (proposal.expectedOutcome().isBlank()
-                                        ? ""
-                                        : "; expected: " + proposal.expectedOutcome())
-                                + ". Follow them and do not add duplicates.";
-            }
+            String note = applyPlanOutcome(caller, subject, proposeOnly, troubledPlan, durationMs, proposal, error);
+            if (ack != null) ack.withhold.run();
+            plannerNote = note;
             requestStep(gen);
         }));
+        if (ack != null && !ack.settled && !future.isDone()) {
+            if (ack.ackText != null) {
+                // The planner is still working: give the owner the acknowledgement now, end the turn, and post the
+                // planner result through the ordinary queue instead of holding the reply behind the provider call.
+                ack.detached = true;
+                plannerFutures.remove(handle);
+                detachedPlanners.add(handle);
+                deliverTurnReply(ack.ackText, ack.raw);
+                endTurn();
+            } else if (ack.fallbackAck) {
+                // The model called request_plan with no prose: one words-only step asks for the short
+                // acknowledgement while the planner keeps working in the background.
+                ack.detached = true;
+                plannerFutures.remove(handle);
+                detachedPlanners.add(handle);
+                acknowledgementOnlyTurn = true;
+                plannerNote = "Your plan is being prepared for the owner's request; nothing has started yet. Reply "
+                        + "to the owner with one short, natural acknowledgement that you are working it out. Do not "
+                        + "claim anything started and do not call any tools.";
+                requestStep(gen);
+            }
+        }
+    }
+
+    /**
+     * The planner answered a turn that already spoke its acknowledgement and ended. The existing apply/validate
+     * outcome runs on this scheduler thread; a cancelled future is no longer in the detached set and drops before
+     * this method, and a failure that arrived since the request makes the proposal stale instead of applying older
+     * work.
+     */
+    private void detachedPlanResult(
+            RequestPlanAck ack,
+            PlanSubject subject,
+            boolean proposeOnly,
+            long troubledPlan,
+            long started,
+            PlanProposal proposal,
+            Throwable error) {
+        long durationMs = (System.nanoTime() - started) / 1_000_000L;
+        if (proposeOnly && ack.ownerLinesAtRequest != ownerPlayerLines) {
+            observe(o -> o.onPlannerAttempt(
+                    new PlannerAttempt(subject, 1, "fallback", "proposal-replaced", durationMs, 0L)));
+            return;
+        }
+        if (executionFailures != ack.failuresAtStart) {
+            observe(o -> o.onPlannerAttempt(
+                    new PlannerAttempt(subject, 1, "fallback", "new-execution-outcome", durationMs, 0L)));
+            return;
+        }
+        String note = applyPlanOutcome(ack.caller, subject, proposeOnly, troubledPlan, durationMs, proposal, error);
+        post(new BrainEvent.PlanFollowUp(note, ack.audience, ack.playerName));
+    }
+
+    /**
+     * Applies one planner answer through the shared port flow and returns the internal note the model answers
+     * from: queued plan, shown proposal, blocker or fallback guidance. Runs on the scheduler thread.
+     */
+    private String applyPlanOutcome(
+            Caller caller,
+            PlanSubject subject,
+            boolean proposeOnly,
+            long troubledPlan,
+            long durationMs,
+            PlanProposal proposal,
+            Throwable error) {
+        if (error != null || proposal == null) {
+            Throwable cause = error == null ? null : PlanFailure.unwrap(error);
+            PlanFailure planFailure = cause instanceof PlannerException planner ? planner.failure() : null;
+            PlanFailure.Code code = planFailure == null ? PlanFailure.Code.REQUEST_FAILED : planFailure.code();
+            Map<String, String> facts = failureFacts(planFailure);
+            LOGGER.info("Planner gave no plan: {}", code);
+            observe(o ->
+                    o.onPlannerAttempt(new PlannerAttempt(subject, 1, "failed", code.name(), durationMs, 0L, facts)));
+            String reason = fallbackReason(cause);
+            observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", reason, durationMs, 0L, facts)));
+            noPlannerProgress(troubledPlan);
+            if (code == PlanFailure.Code.BLOCKED) {
+                try {
+                    plannerPort.blocked(caller, subject, planFailure.detail());
+                } catch (RuntimeException e) {
+                    LOGGER.warn("Could not record the planner blocker", e);
+                }
+                return "What is missing: " + planFailure.detail()
+                        + ". Nothing was started. Tell the owner what you need or get it first, then carry on.";
+            }
+            return "No steps were prepared (" + code + "). Work out the next step yourself.";
+        }
+        if (proposeOnly && subject instanceof PlanSubject.OwnerOrder order) {
+            return deliverProposal(caller, subject, order, proposal, durationMs);
+        }
+        ToolResult applied;
+        try {
+            applied = plannerPort.apply(caller, subject, proposal);
+        } catch (RuntimeException e) {
+            applied = ToolResult.error("could not start the prepared steps");
+        }
+        long planId = applied.error() ? 0L : planIdIn(applied.content());
+        if (applied.error()) {
+            noPlannerProgress(troubledPlan);
+            Map<String, String> rejectedFacts = rejectionFacts(applied.content());
+            observe(o -> o.onPlannerAttempt(
+                    new PlannerAttempt(subject, 1, "fallback", "rejected", durationMs, 0L, rejectedFacts)));
+        } else {
+            // A repair or a replacement plan is progress on the incident it serves, so its budget starts
+            // again even though the queue still has work to do.
+            if (troubledPlan > 0) {
+                incidents.repaired(troubledPlan);
+                if (turnPlayerTexts.isEmpty()) automaticRepairSilent = true;
+            }
+            observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "delivered", "", durationMs, planId)));
+        }
+        return applied.error()
+                ? "The prepared steps could not be started (" + applied.content()
+                        + "). Work out the next step yourself."
+                : "Steps are ready to run (" + applied.content() + "): " + proposal.rationale()
+                        + (proposal.expectedOutcome().isBlank() ? "" : "; expected: " + proposal.expectedOutcome())
+                        + ". Follow them and do not add duplicates.";
     }
 
     /**
@@ -1748,11 +1899,11 @@ public final class CompanionBrain {
      * shown to the model once. The turn carries only read-only tools, so neither the model nor a fallback reply can
      * start the work the owner asked it to hold.
      */
-    private void deliverProposal(
-            PlanSubject subject, PlanSubject.OwnerOrder order, PlanProposal proposal, long durationMs) {
+    private String deliverProposal(
+            Caller caller, PlanSubject subject, PlanSubject.OwnerOrder order, PlanProposal proposal, long durationMs) {
         ToolResult valid;
         try {
-            valid = plannerPort.validate(turnCaller, subject, proposal);
+            valid = plannerPort.validate(caller, subject, proposal);
         } catch (RuntimeException e) {
             LOGGER.warn("Could not validate the proposed plan", e);
             valid = ToolResult.error("the plan could not be checked");
@@ -1761,15 +1912,14 @@ public final class CompanionBrain {
             Map<String, String> rejectedFacts = rejectionFacts(valid.content());
             observe(o -> o.onPlannerAttempt(
                     new PlannerAttempt(subject, 1, "fallback", "rejected", durationMs, 0L, rejectedFacts)));
-            plannerNote = "What you proposed did not pass validation (" + valid.content()
+            return "What you proposed did not pass validation (" + valid.content()
                     + "). Tell the owner what is wrong with it and what you would change.";
-            return;
         }
         long proposalId = nextProposalId++;
-        pendingPlans.put(turnCaller.uuid(), new PendingPlan(proposalId, scheduler.nowMillis(), order, proposal));
+        pendingPlans.put(caller.uuid(), new PendingPlan(proposalId, scheduler.nowMillis(), order, proposal));
         observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "delivered", "", durationMs, 0L)));
         String preview = dev.friendai.agent.plan.PlanPreview.summarize(proposal);
-        plannerNote = "The owner asked to see the work before it starts; nothing has started. Proposed steps: "
+        return "The owner asked to see the work before it starts; nothing has started. Proposed steps: "
                 + proposal.stepsJson()
                 + (proposal.rationale().isBlank() ? "" : "; rationale: " + proposal.rationale())
                 + (proposal.expectedOutcome().isBlank() ? "" : "; expected: " + proposal.expectedOutcome())
@@ -2456,7 +2606,7 @@ public final class CompanionBrain {
         if (spoken != null && !anyCallFailed && !planRequested) {
             deliverTurnReply(spoken, raw);
         }
-        if (spoken != null && (anyCallFailed || planRequested) && heldAssistant != null) {
+        if (spoken != null && anyCallFailed && !planRequested && heldAssistant != null) {
             // The held sentence was just withheld from the owner, so it must not survive as something the companion
             // has already said: the next request keeps the call envelope and its ordered results, but replaces the
             // prose with the same silent sentinel a deliberately wordless turn uses.
@@ -2467,7 +2617,30 @@ public final class CompanionBrain {
             boolean showOnly = requestedPlanShowOnly;
             requestedPlan = null;
             requestedPlanShowOnly = false;
-            plan(gen, subject, "", showOnly);
+            final String replyText = spoken;
+            final Message held = heldAssistant;
+            Runnable withhold = () -> {
+                if (replyText != null && held != null) {
+                    // A plan request the turn had to wait for is never narrated by the response that produced it:
+                    // the next request keeps the call envelope and its ordered results, with silent prose.
+                    memory.amendText(held, ReplyGuard.SILENT);
+                }
+            };
+            plan(
+                    gen,
+                    subject,
+                    "",
+                    showOnly,
+                    new RequestPlanAck(
+                            !anyCallFailed ? replyText : null,
+                            raw,
+                            turnCaller,
+                            turnAudience,
+                            turnPlayerName,
+                            withhold,
+                            !anyCallFailed && raw.isBlank(),
+                            executionFailures,
+                            turnOwnerLines));
             return;
         }
         if (activityChosen) {

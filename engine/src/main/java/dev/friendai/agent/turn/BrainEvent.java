@@ -301,6 +301,32 @@ public sealed interface BrainEvent {
     }
 
     /**
+     * A planner answer for an owner request whose turn ended after the acknowledgement, so the owner heard the
+     * reply before the planner returned. The note is an internal instruction the model answers from in its own
+     * words; the follow-up turn never quotes it.
+     */
+    record PlanFollowUp(String note, Audience audience, String playerName) implements BrainEvent {
+        static final int MAX_NOTE = 65_536;
+        static final int MAX_NAME = 64;
+
+        public PlanFollowUp(String note) {
+            this(note, Audience.NEARBY, "");
+        }
+
+        public PlanFollowUp {
+            note = note == null ? "" : note.strip();
+            if (note.length() > MAX_NOTE) note = note.substring(0, MAX_NOTE);
+            audience = audience == null ? Audience.NEARBY : audience;
+            playerName = fact(playerName, MAX_NAME);
+        }
+
+        @Override
+        public String toPromptLine() {
+            return "[event] Internal instruction (never quote or mention it to the player): " + note;
+        }
+    }
+
+    /**
      * The queue is idle but the goal is not finished: a nudge to continue or to say what blocks it. Blocked team
      * facts name the teammate and item that still hold the goal open, and the possession flag asks the turn to see
      * what the owner holds.

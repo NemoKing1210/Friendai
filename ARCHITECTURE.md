@@ -1591,7 +1591,13 @@ tool families and the same planning path. The model chooses how to handle the me
 clarifying question, call a tool, unlock another family with `request_tools`, or call the core `request_plan` tool
 (`objective` optional, defaults to the player message, capped by `TurnRouter.MAX_TEXT`; `show_only` presents the plan
 without starting it). `request_plan` is refused for a guest and under `plannerMode=off`, runs the same planner flow at
-the end of the response and resumes the turn with its result; a `show_only` request refuses every other call in the
+the end of the response; when the planner is still pending it delivers the response's short acknowledgement (or one
+words-only acknowledgement step if the response carried no prose) and ends the turn, applies or validates the proposal
+on the scheduler thread when the planner answers, and posts a `PlanFollowUp` event carrying the internal planner note
+as a follow-up owner-facing turn with the owner's audience and player name so the next turn answers from the result;
+a synchronous planner and an explicit `[silent]` response keep the in-turn `PLANNING` path, a detached show-only
+proposal drops when a newer owner line arrives, and stop, correction, dismissal or logout cancel the pending planner
+future and drop the late proposal; a `show_only` request refuses every other call in the
 same response, narrows the rest of the turn to `ToolCatalog.readOnlyGroups()` and drops any pending spending scope.
 `PlanningPolicy` names a `PlanSubject` only for typed occasions — a troubled plan, an unmet active goal with no queued
 work (`ActiveGoal`), a free-time shift — and under `plannerMode=always` for every non-blank owner player message

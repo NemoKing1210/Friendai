@@ -90,4 +90,13 @@ class BrainEventTest {
     void worldNoticeLine() {
         assertEquals("[event] the furnace is done", new BrainEvent.WorldNotice("the furnace is done").toPromptLine());
     }
+
+    @Test
+    void planFollowUpCarriesAnInternalInstruction() {
+        assertEquals(
+                "[event] Internal instruction (never quote or mention it to the player): Steps are ready to run",
+                new BrainEvent.PlanFollowUp(" Steps are ready to run ").toPromptLine());
+        org.junit.jupiter.api.Assertions.assertTrue(CompanionSpeechPolicy.maySpeak(
+                java.util.List.of(new BrainEvent.PlanFollowUp("Steps are ready to run")), false, false));
+    }
 }
