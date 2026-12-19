@@ -2217,6 +2217,38 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aLongToolTurnKeepsItsOrderThroughAFailureInjection() {
+        brain = new CompanionBrain(
+                () -> new Persona("Friendai", "friendly", "auto"),
+                () -> new BrainSettings(maxSteps, 4, cooldown, guestCooldown),
+                () -> gatewaySupplier.get(),
+                tools,
+                () -> perceptionText,
+                speaker,
+                scheduler,
+                AccessResolver.of(OWNER, trusted::contains));
+        gateway.enqueue(calls("", call("c1", "stay")));
+        CompletableFuture<LlmResponse> pending = gateway.enqueuePending();
+        gateway.enqueue(text("I need a stone pickaxe."));
+
+        brain.post(said("mine everything"));
+        brain.post(new BrainEvent.TaskFinished(7, "mine_blocks", false, "no pickaxe in the inventory"));
+        pending.complete(text("I keep mining."));
+
+        List<Message> recovery =
+                gateway.requests.get(gateway.requests.size() - 1).messages();
+        assertEquals(Role.USER, recovery.getFirst().role(), recovery.toString());
+        assertTrue(recovery.getFirst().text().contains("mine everything"), recovery.toString());
+        assertTrue(
+                recovery.stream()
+                        .anyMatch(m -> m.role() == Role.TOOL && m.toolCallId().equals("c1")),
+                "the pre-failure tool exchange stays: " + recovery);
+        assertTrue(
+                recovery.stream().anyMatch(m -> m.text().contains("no pickaxe in the inventory")),
+                "the injected failure outcome is present: " + recovery);
+    }
+
+    @Test
     void aFailureDuringARequestReAsksMemoryAboutTheBlockerNotOnlyTheOrder() {
         List<String> queries = new ArrayList<>();
         recordMemoryQueries(queries);

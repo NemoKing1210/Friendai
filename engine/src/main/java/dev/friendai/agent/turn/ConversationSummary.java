@@ -79,7 +79,7 @@ public final class ConversationSummary {
     }
 
     private static String digestLine(Message message) {
-        if (message == null || message.role() == null || isSummaryMessage(message)) return null;
+        if (message == null || message.role() == null || message.internal() || isSummaryMessage(message)) return null;
         if (!message.toolCalls().isEmpty()) return null;
         if (message.role() != Role.USER && message.role() != Role.ASSISTANT) return null;
         String text = message.text() == null ? "" : message.text().strip().replaceAll("\\s+", " ");

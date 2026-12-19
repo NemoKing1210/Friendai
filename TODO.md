@@ -525,7 +525,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A full book keeps rules/speaker and a bounded set of facts; `GoalTick`/`FreeTimeShift` turns with `memory.retrieval=lexical` render relevant facts instead of `nothing relevant`; prompt goldens updated as needed.
 
-- [ ] **511. Keep the active turn boundary safe from injected mid-turn user lines.**
+- [x] **511. Keep the active turn boundary safe from injected mid-turn user lines.**
 
   **Problem and observable result.** `ConversationMemory` trimming (`engine/src/main/java/dev/friendai/agent/turn/ConversationMemory.java:55`) and `RequestBudget.compactWholeExchanges` treat every `Role.USER` message as a turn boundary, but `CompanionBrain.refreshAfterFailure` injects a mid-turn `Message.user(outcomeLines)` (`CompanionBrain.java:1587`). A long tool loop exceeding `historyMessages` that receives a failure outcome then trims up to the injected line, dropping the owner's original request and pre-failure tool history while the turn is still running (rule 4). Audit F26.
 

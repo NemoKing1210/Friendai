@@ -88,6 +88,21 @@ class ConversationMemoryTest {
     }
 
     @Test
+    void anInjectedInternalUserLineIsNotATurnBoundary() {
+        ConversationMemory memory = new ConversationMemory(4);
+        memory.add(Message.user("mine everything"));
+        memory.add(Message.assistant("", List.of(call("c1"))));
+        memory.add(Message.toolResult("c1", "tool", "ok"));
+        memory.add(Message.assistant("", List.of(call("c2"))));
+        memory.add(Message.internalUser("failure outcome"));
+        memory.add(Message.toolResult("c2", "tool", "ok"));
+
+        List<Message> snap = memory.snapshot();
+        assertEquals("mine everything", snap.getFirst().text(), "the active order and its tool history stay");
+        assertTrue(snap.stream().anyMatch(m -> m.internal() && m.text().equals("failure outcome")));
+    }
+
+    @Test
     void amendingKeepsTheCallEnvelopeAndThePosition() {
         ConversationMemory memory = new ConversationMemory(10);
         memory.add(Message.user("mine"));

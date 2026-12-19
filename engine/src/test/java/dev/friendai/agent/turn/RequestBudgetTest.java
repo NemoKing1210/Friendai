@@ -139,6 +139,27 @@ class RequestBudgetTest {
     }
 
     @Test
+    void anInjectedInternalUserLineDoesNotSplitAnExchange() {
+        List<Message> history = List.of(
+                Message.user("first request " + "u".repeat(4_000)),
+                Message.assistant("", List.of(new ToolCall("c1", "mine_blocks", new JsonObject(), "{}", null))),
+                Message.toolResult("c1", "mine_blocks", "r".repeat(4_000)),
+                Message.internalUser("outcome " + "o".repeat(4_000)),
+                Message.user("second request " + "s".repeat(4_000)),
+                Message.assistant("done", List.of()));
+
+        List<Message> compacted = RequestBudget.compactWholeExchanges(history, 3_000);
+
+        assertEquals(Role.USER, compacted.getFirst().role());
+        assertTrue(
+                compacted.getFirst().text().startsWith("second request"),
+                compacted.getFirst().text());
+        assertTrue(
+                compacted.stream().noneMatch(Message::internal),
+                "the injected note left with the exchange it belonged to");
+    }
+
+    @Test
     void aSingleOversizedMessageIsRefusedInsteadOfSent() {
         List<Message> history = List.of(Message.user("x".repeat(40_000)));
 

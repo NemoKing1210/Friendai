@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A long tool-using turn that receives a mid-turn failure update keeps your original order and its earlier tool history instead of losing them while the turn is still running.
 - A full memory book in the prompt is now trimmed row by row within its character limit and ranks below the working rules and speaker line, while automatic goal reminders and free-time turns retrieve relevant facts from their goal and event text instead of reporting that nothing is relevant.
 - A trusted player's prompt now shows only the world facts and their own facts, matching what retrieval and the memory overview already allowed, and older remembered facts are masked consistently in the continuation hint and the memory menu tab.
 - A companion now keeps a compact running summary of earlier exchanges and sizes both its live history and the restored conversation from the model's context window, so long-context models keep more of the conversation while a reload or death no longer cuts it to a few lines; a public reply after a private whisper still restores the public exchange.

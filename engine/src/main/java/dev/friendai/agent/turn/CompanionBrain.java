@@ -1739,7 +1739,7 @@ public final class CompanionBrain {
         // not only for the order that started the turn.
         turnMemoryQuery =
                 recoveryMemoryQuery(goalSource.view(turnCaller), String.join("\n", turnPlayerTexts), outcomeLines);
-        memory.add(Message.user(outcomeLines));
+        memory.add(Message.internalUser(outcomeLines));
         visibleGroups.addAll(ToolCatalog.recoveryGroups());
         for (BrainEvent.TaskFinished task : outcomes) {
             catalog.meta(task.toolName()).ifPresent(meta -> visibleGroups.add(meta.group()));

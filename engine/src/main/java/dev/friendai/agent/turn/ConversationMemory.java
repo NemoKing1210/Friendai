@@ -97,7 +97,12 @@ public final class ConversationMemory {
                 messages.set(
                         i,
                         new Message(
-                                message.role(), text, message.toolCalls(), message.toolCallId(), message.toolName()));
+                                message.role(),
+                                text,
+                                message.toolCalls(),
+                                message.toolCallId(),
+                                message.toolName(),
+                                message.internal()));
                 return;
             }
         }
@@ -105,7 +110,8 @@ public final class ConversationMemory {
 
     private int nextUserIndexAfterHead() {
         for (int i = 1; i < messages.size(); i++) {
-            if (messages.get(i).role() == Role.USER) {
+            Message message = messages.get(i);
+            if (message.role() == Role.USER && !message.internal()) {
                 return i;
             }
         }

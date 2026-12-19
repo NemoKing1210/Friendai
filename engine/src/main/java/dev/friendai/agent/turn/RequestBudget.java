@@ -131,7 +131,8 @@ public final class RequestBudget {
     static List<Message> compactWholeExchanges(List<Message> history, int historyBudget) {
         List<Integer> starts = new ArrayList<>();
         for (int i = 0; i < history.size(); i++) {
-            if (history.get(i).role() == dev.friendai.agent.llm.model.Role.USER) {
+            if (history.get(i).role() == dev.friendai.agent.llm.model.Role.USER
+                    && !history.get(i).internal()) {
                 starts.add(i);
             }
         }
