@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.360.0-blue)
+![Version](https://img.shields.io/badge/version-0.360.1-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Icône de Friendai" width="128" align="right">
@@ -76,7 +76,7 @@ Le compagnon garde les chunks qui l'entourent chargés : il continue donc de tra
 
 ## Mises à niveau de la configuration
 
-Les anciens fichiers de configuration pris en charge sont mis à niveau automatiquement : schémas serveur 3–26 vers 25, et schémas client 1–11 vers 11. Les profils de fournisseur, clés d'API, modèles, appareils et réglages explicites sont conservés ; les nouveaux champs reçoivent des valeurs par défaut validées. Les réglages renommés sont convertis explicitement. Les champs d'extension inconnus survivent aux mises à niveau et aux sauvegardes suivantes, y compris lorsque les règles de routage sont réordonnées. Si plusieurs entrées de tableau modifiées portent des champs supplémentaires et que leur identité devient ambiguë, la sauvegarde est refusée plutôt que de deviner à quelle entrée appartiennent ces champs ; modifiez ce fichier directement, jeu ou serveur arrêté.
+Les anciens fichiers de configuration pris en charge sont mis à niveau automatiquement : schémas serveur 3–25 vers 26, et schémas client 1–10 vers 11. Les profils de fournisseur, clés d'API, modèles, appareils et réglages explicites sont conservés ; les nouveaux champs reçoivent des valeurs par défaut validées. Les réglages renommés sont convertis explicitement. Les champs d'extension inconnus survivent aux mises à niveau et aux sauvegardes suivantes, y compris lorsque les règles de routage sont réordonnées. Si plusieurs entrées de tableau modifiées portent des champs supplémentaires et que leur identité devient ambiguë, la sauvegarde est refusée plutôt que de deviner à quelle entrée appartiennent ces champs ; modifiez ce fichier directement, jeu ou serveur arrêté.
 
 Avant remplacement, le mod valide le résultat et enregistre les octets originaux exacts à côté du fichier sous le nom `<filename>.v<old-version>.<unique-id>.bak`. Les sauvegardes ne sont jamais écrasées par une autre mise à niveau. Les écritures utilisent un remplacement atomique ; les fichiers de configuration sont limités à 8 MiB. Si une mise à niveau, une sauvegarde ou un remplacement échoue, l'original reste intact et en lecture seule, tandis que les valeurs par défaut sont utilisées en mémoire. Corrigez le problème, puis rouvrez l'écran de réglages du serveur ou redémarrez le jeu/serveur pour réessayer.
 

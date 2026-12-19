@@ -519,7 +519,7 @@ const MEM_CARDS = [
   { title: "Settings & caches", sub: "config/ and the game directory",
     hub: { label: "Settings", icon: "⚙️", color: COLORS.iron, desc: "API keys may be written as env:NAME so they never sit in a file." },
     color: COLORS.iron, items: [
-      "~Server config v24|Tasks, agent, places, autonomy, chunk loading, build pace, and the per-owner companion limit (10 by default, 0 for no cap).", "~Client config v9|Voice recognition and synthesis, UI.",
+      "~Server config v26|Tasks, agent, places, autonomy, chunk loading, build pace, and the per-owner companion limit (10 by default, 0 for no cap).", "~Client config v11|Voice recognition and synthesis, UI.",
       "~Automatic config upgrades|Validated upgrades with unique backups; unknown and future formats stay read-only.", "~Speech models|Whisper plus Parakeet, Nemotron and GigaAM; pinned hashes.",
       "~Piper voices|Five catalogued voices.", "~Skins|Fetched and cached by hash.", "~Atomic save|Temp file then move." ] },
   { title: "The memory book", sub: "What it remembers and who may see it",
@@ -562,7 +562,7 @@ const ARCH_CARDS = [
     color: COLORS.grass, items: [
       "~server/runtime|One lifecycle per server.", "~server/agent|Sessions, gateways, planner adapter.", "~server/execution|Active task, queue driver, persistence.",
       "~world|Minecraft kernel: movement, blocks, food, targeting, placement.",
-      "~features/*/minecraft|Tasks and tools per skill.", "~entity|CompanionEntity and manager.", "~net, chat, command|Protocol and commands.", "~mixin|Two, so hostiles target it." ] },
+      "~features/*/minecraft|Tasks and tools per skill.", "~entity|CompanionEntity and manager.", "~net, chat, command|Protocol and commands.", "~mixin|Nine, so hostiles target it." ] },
   { title: "Client side", sub: "src/client/java",
     hub: { label: "Client", icon: "🖥️", color: COLORS.water, desc: "Reads only data the server syncs." },
     color: COLORS.water, items: [
@@ -605,7 +605,7 @@ const DOC = {
     graph: { w: 1200, h: 460, nodes: [
       { id: "engine", x: 110, y: 230, label: "Engine unit tests", icon: "🧪", color: COLORS.amethyst, kind: "hub", desc: "`engine/src/test`: queue, planner, policies, LLM protocols, config migration. No Minecraft, no Fabric." },
       { id: "root", x: 410, y: 230, label: "Root unit tests", icon: "🧱", color: COLORS.grass, kind: "hub", desc: "`src/test`: server adapters, tools and features, run without booting a game." },
-      { id: "game", x: 710, y: 230, label: "GameTests", icon: "🌍", color: COLORS.copper, kind: "hub", desc: "115 classes in the separate `friendai-gametest` mod, in one shared world, six CI shards." },
+      { id: "game", x: 710, y: 230, label: "GameTests", icon: "🌍", color: COLORS.copper, kind: "hub", desc: "132 classes in the separate `friendai-gametest` mod, in one shared world, six CI shards." },
       { id: "client", x: 1010, y: 350, label: "Client UI test", icon: "🖥️", color: COLORS.water, kind: "cat", desc: "`runClientGameTest` checks eight locales, integrated and dedicated connections, skins and voice reconnect. A second mode disables YACL and Mod Menu." },
       { id: "gate", x: 1010, y: 90, label: "CI gate", icon: "🚦", color: COLORS.gold, kind: "cat", desc: "The required check: unit suites, server and client GameTests, formatting, packaging, shard map and docs links." }
     ], edges: [
@@ -626,7 +626,7 @@ const DOC = {
       { title: "GameTests", sub: "A separate mod, one shared world, six CI shards", color: COLORS.copper,
         hub: { label: "GameTests", icon: "🌍", color: COLORS.copper, desc: "In-game tests that drive the real server thread, entity, tasks and world." },
         items: [
-          "~Separate mod|`friendai-gametest` registers 115 classes in `src/gametest/resources/fabric.mod.json`.",
+          "~Separate mod|`friendai-gametest` registers 132 classes in `src/gametest/resources/fabric.mod.json`.",
           "~Shards|`.github/gametest-shards.json` splits them into six CI shards, one class per server boot.",
           "~Shard check|`verifyGametestShards` fails a class that is missing, listed twice or unknown.",
           "~Shared world|Each test owns its block type and arena; counts are filtered by type.",

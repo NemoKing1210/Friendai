@@ -1,6 +1,4 @@
 "use strict";
-  "An opt-in bounded journal condenses recent conversation through the existing gateway into validated ordinary facts.": "Опциональный ограниченный журнал сокращает недавний разговор через существующий шлюз в проверенные обычные факты.",
-
 /* Russian translation of the capability map. Keys are the exact English strings used in app.js and index.html;
    anything missing here is shown in English. Tool ids (snake_case) are never translated. Keep in sync with app.js. */
 const RU_PLURALS = {
@@ -605,7 +603,7 @@ const RU = {
   "Pause, resume or defer the first plan from the menu.": "Пауза, продолжение или отсрочка первого плана из меню.",
   "Hold reason": "Причина простоя",
   "The Control tab says why nothing runs: your pause, owner away, your stop, or a temporary hold such as combat.": "Вкладка «Контроль» объясняет, почему ничего не выполняется: ваша пауза, хозяин не в игре, ваша остановка или временное удержание, например бой.",
-  "While a turn waits on a provider, the Control tab names which one: preparing a plan, or waiting for the reply. Local work shows as thinking and an idle companion shows nothing.": "Пока ход ждёт провайдера, вкладка «Контроль» говорит, какого именно: готовится план или ожидается ответ. Локальная работа показывается как «думает», а свободный компаньон не показывает ничего."
+  "While a turn waits on a provider, the Control tab names which one: preparing a plan, or waiting for the reply. Local work shows as thinking and an idle companion shows nothing.": "Пока ход ждёт провайдера, вкладка «Контроль» говорит, какого именно: готовится план или ожидается ответ. Локальная работа показывается как «думает», а свободный компаньон не показывает ничего.",
   "Appearance": "Внешний вид",
   "Name, a random bundled outfit color for each new companion, and custom skins.": "Имя, случайный цвет одежды у каждого нового компаньона и возможность загрузить свой скин.",
   "Traders": "Торговцы",
@@ -788,11 +786,11 @@ const RU = {
   "config/ and the game directory": "config/ и каталог игры",
   "Settings": "Настройки",
   "API keys may be written as env:NAME so they never sit in a file.": "Ключи API можно писать как env:NAME, чтобы они не лежали в файле.",
-  "Server config v24": "Серверный конфиг v24",
+  "Server config v26": "Серверный конфиг v26",
   "Automatic config upgrades": "Автоматическое обновление конфигурации",
   "Validated upgrades with unique backups; unknown and future formats stay read-only.": "Проверка перед обновлением и отдельные резервные копии; неизвестные и будущие форматы остаются только для чтения.",
   "Tasks, agent, places, autonomy, chunk loading, build pace, and the per-owner companion limit (10 by default, 0 for no cap).": "Задачи, агент, места, автономность, загрузка чанков, темп строительства и лимит компаньонов на владельца (по умолчанию 10, 0 — без лимита).",
-  "Client config v9": "Клиентский конфиг v9",
+  "Client config v11": "Клиентский конфиг v11",
   "Voice recognition and synthesis, UI.": "Распознавание и синтез речи, интерфейс.",
   "Speech models": "Модели речи",
   "Whisper plus Parakeet, Nemotron and GigaAM; pinned hashes.": "Whisper, Parakeet, Nemotron и GigaAM; закреплённые хэши.",
@@ -880,8 +878,8 @@ Object.assign(RU, {
   "Root unit tests": "Юнит-тесты мода",
   "`src/test`: server adapters, tools and features, run without booting a game.":
     "`src/test`: серверные адаптеры, инструменты и фичи, без запуска игры.",
-  "115 classes in the separate `friendai-gametest` mod, in one shared world, six CI shards.":
-    "115 классов в отдельном моде `friendai-gametest`, в общем мире, шесть шардов CI.",
+  "132 classes in the separate `friendai-gametest` mod, in one shared world, six CI shards.":
+    "132 класса в отдельном моде `friendai-gametest`, в общем мире, шесть шардов CI.",
   "Client UI test": "Тест клиентского интерфейса",
   "`runClientGameTest` checks eight locales, integrated and dedicated connections, skins and voice reconnect. A second mode disables YACL and Mod Menu.":
     "`runClientGameTest` проверяет восемь локалей, встроенный и выделенный серверы, скины и голос после переподключения. Второй режим отключает YACL и Mod Menu.",
@@ -913,8 +911,8 @@ Object.assign(RU, {
   "In-game tests that drive the real server thread, entity, tasks and world.":
     "Тесты в игре, которые работают с настоящим серверным потоком, сущностью, задачами и миром.",
   "Separate mod": "Отдельный мод",
-  "`friendai-gametest` registers 115 classes in `src/gametest/resources/fabric.mod.json`.":
-    "`friendai-gametest` регистрирует 115 классов в `src/gametest/resources/fabric.mod.json`.",
+  "`friendai-gametest` registers 132 classes in `src/gametest/resources/fabric.mod.json`.":
+    "`friendai-gametest` регистрирует 132 классов в `src/gametest/resources/fabric.mod.json`.",
   "Shards": "Шарды",
   "`.github/gametest-shards.json` splits them into six CI shards, one class per server boot.":
     "`.github/gametest-shards.json` делит их на шесть шардов CI, по одному классу на запуск сервера.",

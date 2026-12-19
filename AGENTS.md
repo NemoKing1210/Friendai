@@ -57,7 +57,7 @@ Java **25** is required (Gradle and Loom refuse older JVMs); prefix commands wit
 | `./gradlew build` | Compile, unit tests, Fabric GameTests, then package. |
 | `./gradlew check --continue` | Unit tests, GameTests and `spotlessCheck` without packaging; full local verification before pushing broad changes. |
 | `./gradlew test` | Root and engine unit tests (root `test` aggregates `:engine:test`). |
-| `./gradlew :engine:test --tests 'dev.friendai.<package>.*'` / `./gradlew test --tests '*SomeTest'` | One pure engine package / one unit test class. |
+| `./gradlew :engine:test --tests 'dev.friendai.<package>.*'` / `./gradlew test --tests '*SomeTest'` | One pure engine package / one root unit test class (a filtered root `test` run skips `:engine:test`; use `:engine:test --tests` for engine classes). |
 | `./gradlew compileGametestJava` | Compiles GameTest sources without booting Minecraft. |
 | `./gradlew runGameTest -Dfabric-api.gametest.filter='friendai-gametest:<class>_tests_*'` | One GameTest class in under a minute; the filter is a single glob (no negation or list). Without the filter: the whole suite (several minutes). |
 | `./gradlew runClientGameTest` | Isolated YACL settings and client checks; needs a display; no paid providers. |

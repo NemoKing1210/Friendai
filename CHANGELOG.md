@@ -6,6 +6,29 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.360.1] - 2026-12-20
+
+### Fixed
+
+- Companion facts and bonds saved for an online owner are no longer lost when many other owners' memory books were loaded.
+- The new cloud speech providers now work in voice settings instead of failing with a generic error, and paid providers no longer show as local.
+- Clearing the transcript while a reply is running no longer sends the cleared exchange to the model or erases the next turn.
+- After a reload the companion restores the right companion's session, retries the row you picked, and stops restored work when you teleport or cancel a build site.
+- Boating docks at the bank cell and dismounts on stop; foundation orders clear grass, flowers and snow on the site, check water above a matching surface, and resume after a reload.
+- Chest sorting no longer hangs on a full chest, open-water routes without a bank are refused, and cobblestone generator and replanting rules no longer name blocks that do not exist.
+- Transcript, memory, place and placement saves now respect their per-flush size bound and long player names no longer push a transcript past its file limit.
+- The Russian capability map loads again, and all READMEs show the current configuration schema versions.
+
+### Changed
+
+- Idle servers no longer copy debug viewer lists, scan siblings for block claims, or parse the build site file every tick when no menu or board is active.
+- Debug logs and task histories are released when an owner leaves, and an idle own debug view is no longer kept forever.
+- Log summaries count cancelled and unknown task endings separately from failed tasks.
+
+## [0.360.0] - 2026-12-20
+
+### Added
+
 - A compact cobblestone-generator plan now defines its channel, hole, wall, water, lava and output cells, typed refusals for the Nether, slopes, water, protected cells and missing materials, interruption reconstruction, duplicate-free steps and bucket/ice accounting.
 - Routes now track wooden doors and unpowered fence gates they opened, close them once the companion has passed and the doorway is clear, and leave already-open, powered, protected, foreign-opened or room-held doors alone with bounded blocked retries.
 - A narrow-gap bridge policy now allows one- or two-cell lava or fire crossings with real carried solid non-falling blocks placed before stepping, safe landing and side support, and typed refusals for wide pools, hazards, protected cells, missing or wrong material.
@@ -23,7 +46,6 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A held-item sample order now captures the live owner main-hand item and shown stack count, refuses empty or stale hands and offline or distant owners, takes stock from carried items, containers and nearby ground before marking any shortfall for crafting confirmation.
 - A consent-gated chore offer policy now supports bounded water, home-chest, harvest, trader-scout and fishing offers with target validation, owner-only yes/no resolution, a one-minute expiry, cooldown and a pause after two ignored offers.
 - A bounded joke and anecdote bank now parses custom line-per-joke and block-format files with status counts, limits, duplicate and markup rejection, retains the last good set on a bad reload, and picks quiet-moment stories with context weighting, cooldown and no immediate repeat.
-- A bounded campfire music library now parses mood numbers and titles from OGG filenames only, scans up to 128 unique custom tracks and selects another, sadder, happier or vanilla tracks without repeating until the list wraps.
 - A bounded campfire music library now parses mood numbers and titles from OGG filenames only, scans up to 128 unique custom tracks and selects another, sadder, happier or vanilla tracks without repeating until the list wraps.
 - A companion horse bond now keeps one stable owner-bound horse with saddle accounting, last-known location and dimension, and bounded ride/jump/dismount decisions that fall back to walking on water, damage, stop, distance or tall obstacles.
 - Companion pet bonds now keep at most one stable bond per cat, dog and parrot with stray detection, real bait selection and consumption on attempts, follow/sit/stay/home state commands and location/forget support.
@@ -130,59 +152,18 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Crews can now request an exact carried item from a named teammate through the normal drop-and-pickup handoff, share one prerequisite-linked objective across complementary workers, report the next unmet base milestone from real facilities, and spread scouting tasks over distinct sectors.
 - Legacy `/friendai summon` no longer creates an empty duplicate while your living companion is only unloaded; it says the companion is not loaded and keeps the original body, its items and its identity for when it returns.
 - Navigation now reports structured route telemetry: attempt count, replan count, search outcome, measured horizontal distance travelled, remaining route distance, nodes, cost and partial flag, both in task decisions and the movement debug overlay.
-
 - Friendai now records bounded synchronous stage timings for its server pipeline every reporting window, with count, total, maximum and p95 per subsystem and explicit separation from asynchronous waits and world pauses.
-
 - Shared route and planning budgets now expose saturation, minimum-grant, exhaustion and actual-use counters with real search-time reporting, and client speech logs carry measured queue wait, engine load, synthesis and playback timing by backend and companion.
-
 - Free time now records each companion body‚Äôs waiting intervals with the concrete reason, elapsed duration and release cause, including bounded samples during long waits, without speaking or flooding chat.
-
 - Session digests now open with a compact overview of participating companions, verified successes, failed terminals, repeated blockers and unfinished activations, and diagnostic bundles carry a stable redacted fingerprint of the effective versions, profile and settings.
-
 - Owner pickup evidence now follows the actual delivered drop: picking up unrelated matching stock or a bystander grabbing the item no longer proves receipt, and a confirmed partial pickup credits exactly the quantity the owner took.
-
 - The log now records plan admission, plan step, plan finish, queue add and queue activation events, and nested acquisition spans carry the child task‚Äôs measured result and the parent‚Äôs verified-or-unchanged verdict instead of a generic success marker.
-
 - Durable logs now carry boot and source identity through searches, digests and incident reports, so equal sequence numbers from different game restarts cannot be mixed; diagnostic exports include every roster member with unloaded bodies labeled and the shared team plan, keep the newest records within the excerpt budget, and report scanned versus written counts.
-
 - Site clearance now treats natural grass, podzol, mycelium and mud as natural ground, so an ordinary house can be built on a grassy plot; explicit `clear_site=false` and player structures are still respected.
 - Builder, harvesting, fishing and other nested tasks now pass real measured progress and waits up to their parent, following crews keep a stable formation spot through small owner turns, and emailed-style transliterated teammate openings are normalized once instead of repeating the name.
 - Worker assignment acknowledgements now reflect the real job state: a task that already failed, finished or was stopped no longer gets an unconditional "I'll take it" line, and client log records receive unique increasing sequence numbers.
 - Teammate message length limits are published in tool schemas and count Unicode characters consistently, while crop names such as "wheat" resolve to the matching seed item.
-### Added
-
 - The Appearance tab now keeps a custom skin when you switch it between wide and slim arms: change the shape even after reopening the menu, and the server confirms the model on your selected companion while the same image stays in place.
-
-### Changed
-
-- The companion's skill menu now answers a burst of rejected actions with a small notice instead of rebuilding the whole catalogue each time, so rapid clicks stay responsive.
-- A retired companion's personal traits and work experience are released with the roster slot, while its identity protection and all live sibling data remain intact.
-- Custom skin loading is now bounded for large groups: textures, pending requests and broken images rotate fairly and retry with growing delays instead of piling up requests.
-- Free-time choices, cooldowns, owner return and movement transitions are tracked per companion body, so one sibling no longer clears or blocks another's state.
-- Routines now stay bound to the body and plan that started them, replan requests and world notices go to the owning companion, and goal evidence remains while any sibling still references it.
-- Trade menu actions now stay bound to the selected companion and its open query, so switching tabs or selection cannot act on a different body.
-- Memory retrieval also searches relevant newer facts after the small vector index is full, without dropping older matches.
-- Pushing to talk now processes releases in order even when recognition finishes later, and ignores stale captures after a disconnect or settings change.
-- Closed piglin barter, dismissed companions, dropped or thrown items, fishing, hunting, gliding and milking now use checked physical outcomes and restore what the world refused.
-- Configuration files from a newer mod version are kept read-only in the settings screen, and client log masking updates when speech credentials change.
-
-### Fixed
-
-- Creating a companion now works on ground covered by snow, tall grass, flowers and other non-solid plants; liquid and hazardous blocks are still refused.
-- The construction generator example now includes the required house walls and floor, so a model can copy it without a validation retry.
-
-- A dismissed companion drops its tool, shield, armor and bag exactly once; if the world refuses a drop, dismissal stops and keeps the companion and the rejected stack intact.
-- Piglin barter now consumes exactly one ingot and never duplicates payment when the piglin refuses or an interaction fails.
-- Dropping or throwing items now counts only stacks the world accepted, returning refused stacks and reporting a partial result instead of claiming delivery.
-- Fishing now casts into live water, waits for a real bite, reels the vanilla catch and resumes the remaining count after a reload.
-- Free time now keeps each sibling's pending choice, need cooldown and owner-return transition independent, and a due routine only yields its own worker's conflicting shift.
-- Skill menu mutations that exceed the request limit no longer trigger a full catalogue rebuild, and retired companions no longer accumulate personal memory or active-slot scans.
-- The complete voice pipeline now enforces a bounded response-body deadline, releases stalled workers and validates decoded audio duration and rates before allocation.
-- Build site traversal and owner file-store flushes now use bounded per-tick work, and anchor/terrain rotations no longer re-sort all owners on unchanged ticks.
-- Windows, wide-arm buttons and other appearance changes now apply to an existing custom skin from synced server state instead of a temporary local image.
-
-### Added
-
 - A healthy companion now steps in when a hostile mob attacks a wounded same-owner teammate nearby, while the hurt companion retreats to safety instead of everyone rushing the same enemy; peaceful or self-only combat settings start no team fight.
 - A travelling crew now keeps distinct formation slots instead of piling onto the same spot: followers fan out with spacing on open ground, line up single-file in narrow passages and stairs, step around unsupported or occupied spots, and wait briefly for a lagging teammate before continuing and reporting separation.
 - Companions now build flexible specializations from real verified work: productive mining, felling, building, farming, crafting, hauling, combat or scouting gradually earns a bounded preference for that kind of assignment, failures and empty successes earn nothing, equipment and health always come first, and the experience persists per companion across rename and reload.
@@ -215,6 +196,16 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
+- The companion's skill menu now answers a burst of rejected actions with a small notice instead of rebuilding the whole catalogue each time, so rapid clicks stay responsive.
+- A retired companion's personal traits and work experience are released with the roster slot, while its identity protection and all live sibling data remain intact.
+- Custom skin loading is now bounded for large groups: textures, pending requests and broken images rotate fairly and retry with growing delays instead of piling up requests.
+- Free-time choices, cooldowns, owner return and movement transitions are tracked per companion body, so one sibling no longer clears or blocks another's state.
+- Routines now stay bound to the body and plan that started them, replan requests and world notices go to the owning companion, and goal evidence remains while any sibling still references it.
+- Trade menu actions now stay bound to the selected companion and its open query, so switching tabs or selection cannot act on a different body.
+- Memory retrieval also searches relevant newer facts after the small vector index is full, without dropping older matches.
+- Pushing to talk now processes releases in order even when recognition finishes later, and ignores stale captures after a disconnect or settings change.
+- Closed piglin barter, dismissed companions, dropped or thrown items, fishing, hunting, gliding and milking now use checked physical outcomes and restore what the world refused.
+- Configuration files from a newer mod version are kept read-only in the settings screen, and client log masking updates when speech credentials change.
 - The Memory tab's Description page now picks a character preset from one dropdown instead of six buttons, keeping the page compact; the list works with the mouse, wheel, arrow keys, Enter and Escape.
 - The companion can now make player-style melee attacks through its fake-player hands, so vanilla Player-only damage rules such as the dragon hurt filter are satisfied when the companion fights such a target.
 - Order admission now falls back to the typed item, site and dimension criteria the model recorded when the owner line is outside the English word lists, so translated and paraphrased orders receive the same quantity, material and location checks.
@@ -230,6 +221,17 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Creating a companion now works on ground covered by snow, tall grass, flowers and other non-solid plants; liquid and hazardous blocks are still refused.
+- The construction generator example now includes the required house walls and floor, so a model can copy it without a validation retry.
+- A dismissed companion drops its tool, shield, armor and bag exactly once; if the world refuses a drop, dismissal stops and keeps the companion and the rejected stack intact.
+- Piglin barter now consumes exactly one ingot and never duplicates payment when the piglin refuses or an interaction fails.
+- Dropping or throwing items now counts only stacks the world accepted, returning refused stacks and reporting a partial result instead of claiming delivery.
+- Fishing now casts into live water, waits for a real bite, reels the vanilla catch and resumes the remaining count after a reload.
+- Free time now keeps each sibling's pending choice, need cooldown and owner-return transition independent, and a due routine only yields its own worker's conflicting shift.
+- Skill menu mutations that exceed the request limit no longer trigger a full catalogue rebuild, and retired companions no longer accumulate personal memory or active-slot scans.
+- The complete voice pipeline now enforces a bounded response-body deadline, releases stalled workers and validates decoded audio duration and rates before allocation.
+- Build site traversal and owner file-store flushes now use bounded per-tick work, and anchor/terrain rotations no longer re-sort all owners on unchanged ticks.
+- Windows, wide-arm buttons and other appearance changes now apply to an existing custom skin from synced server state instead of a temporary local image.
 - Mining no longer treats a visible block it is not allowed to use as a local source: the companion skips protected or otherwise refused stone, explores for an accessible one, or stops with the exact refusal and the full outstanding receipt instead of repeating the search.
 - Speaking to one companion no longer cancels another sibling's pending free-time decision; a late decision after a real interruption now settles quietly without an extra model request.
 - Free-time wood gathering now fells whole trees for a measured stock instead of repeating one-log climbs, gives the loop enough bounded attempts, and reports an exhausted repeat with the remaining-work remedy.
@@ -246,8 +248,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Planner failures now keep their redacted error detail and a bounded excerpt of the model reply in the world's session log, so a long failed plan can be diagnosed after the world closes.
 - A companion now answers a task assignment even after the crew's owner-wide message window is full, while unsolicited teammate chatter stays limited to six messages per window.
 - A deep-mining refusal now says how much pickaxe durability is carried against what the trip needs and how many more stone pickaxes to bring, so the companion asks for the right count instead of repeating a one-pickaxe order it already has.
-- Mining that stops at its time or block limit now records the target or exploration depth, the budget cause, the remaining candidates, the broken/max block count and the elapsed ticks in both its decision record and log warning instead of only ìnoneî.
-- A cave search that scans a passage and finds nothing now records the inspected viewpoint, says the cave scan ended without evidence, and continues with a mining leg when your pickaxe and budget allow instead of stopping early with a misleading ì0 viewpointsî exhaustion.
+- Mining that stops at its time or block limit now records the target or exploration depth, the budget cause, the remaining candidates, the broken/max block count and the elapsed ticks in both its decision record and log warning instead of only ‚Äúnone‚Äù.
+- A cave search that scans a passage and finds nothing now records the inspected viewpoint, says the cave scan ended without evidence, and continues with a mining leg when your pickaxe and budget allow instead of stopping early with a misleading ‚Äú0 viewpoints‚Äù exhaustion.
 - Excavation plans are checked when queued: a missing run or a straight-down stair is refused at once with an error naming the missing field or the direction a stair or shaft needs.
 - Searching for a craftable block now accepts the source block it actually finds: an exploration step planned for cobblestone is credited when its search reveals stone.
 - Portal trips now remember the portal on the far side, find it again after walking away or reloading and refuse an encased exit instead of arriving trapped.
