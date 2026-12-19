@@ -39,7 +39,7 @@ const CATS = [
     desc: "Places blocks through a fake player so vanilla rules and protection apply. Blueprints up to 32x32x32.",
     items: [
       "place_block|Place one block.", "use_block|Use a block, wait for a powered button to release, or set a repeater's delay and a comparator's mode.", "light_area|Place torches to stop mob spawns.",
-      "clear_area|Clear vegetation, snow and stray blocks, up to 256 cells per call.", "preview_structure|Show a ghost preview of exactly the build and options you will authorize.", "build_structure|Build from a generated or saved layout, build exactly the last preview with use_preview, or resume a started build with revised options.",
+      "clear_area|Clear vegetation, snow and stray blocks, up to 256 cells per call.", "prepare_foundation|Prepare a bounded flat dirt or cobblestone foundation: clear cover, grade shallow dips, place the top layer and report the prepared surface.", "preview_structure|Show a ghost preview of exactly the build and options you will authorize.", "build_structure|Build from a generated or saved layout, build exactly the last preview with use_preview, or resume a started build with revised options.",
       "save_blueprint|Store a layout as JSON.", "list_blueprints|List saved blueprints.", "blueprint_help|Explain the blueprint format.",
       "build_special|Build an iron golem, snow golem or nether portal.", "plan_special|Dry-run a special structure.",
       "~Blueprint parser|Palette, ops and ASCII layers; reports every error at once.", "~Resumable builds|Progress survives restarts, and the notes are written in the background so a slow disk never stalls the game.", "~Final check|A finished build is read back from the world before it counts, and a block the world changed is put back.", "~Fake-player hands|Respects world protection." ] },
@@ -226,6 +226,7 @@ const CODE = {
   "use_block": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/UseBlockTask.java"],
   "light_area": ["src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java", "src/main/java/dev/friendai/features/construction/minecraft/task/LightAreaTask.java"],
   "clear_area": ["src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java", "src/main/java/dev/friendai/features/construction/minecraft/task/ClearAreaTask.java"],
+  "prepare_foundation": ["src/main/java/dev/friendai/features/construction/minecraft/tool/FoundationTools.java", "src/main/java/dev/friendai/features/construction/minecraft/task/FoundationTask.java"],
   "brew_potion": ["src/main/java/dev/friendai/features/brewing/minecraft/tool/BrewTools.java", "src/main/java/dev/friendai/features/brewing/minecraft/task/BrewTask.java"],
   "plan_brew": ["src/main/java/dev/friendai/features/brewing/minecraft/tool/BrewTools.java"],
   "preview_structure": ["src/main/java/dev/friendai/features/construction/minecraft/tool/BuildTools.java"],

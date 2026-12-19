@@ -1,0 +1,136 @@
+package dev.friendai.features.construction.minecraft.task;
+
+import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.construction.foundation.FoundationPlan;
+import dev.friendai.features.construction.foundation.FoundationProbe;
+import dev.friendai.features.construction.foundation.FoundationSpec;
+import dev.friendai.features.construction.minecraft.build.NaturalBlocks;
+import dev.friendai.features.placements.PlacedBlock;
+import dev.friendai.features.placements.minecraft.PlacedService;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
+
+/** Builds the pure foundation probes from a live server world; the pure plan owns every decision. */
+final class FoundationSurvey {
+    private FoundationSurvey() {}
+
+    static FoundationPlan plan(
+            ServerLevel level, FoundationSpec spec, CompanionEntity companion, PlacedService placed) {
+        BlockPos origin =
+                new BlockPos(spec.origin().x(), spec.origin().y(), spec.origin().z());
+        BlockState wanted = wantedState(spec);
+        Set<BlockPos> owned = ownedCells(level, companion, placed);
+        int maxGrade = spec.maxGradeDepth();
+        List<FoundationProbe> probes = new ArrayList<>(spec.cellCount());
+        for (int z = 0; z < spec.depth(); z++) {
+            for (int x = 0; x < spec.width(); x++) {
+                int worldX = origin.getX() + x;
+                int worldZ = origin.getZ() + z;
+                int topY = origin.getY();
+                BlockPos topPos = new BlockPos(worldX, topY, worldZ);
+                if (!level.hasChunkAt(topPos)) {
+                    probes.add(FoundationProbe.unloaded(x, z));
+                    continue;
+                }
+                BlockState top = level.getBlockState(topPos);
+                if (top.equals(wanted)) {
+                    probes.add(FoundationProbe.satisfied(x, z, topY, blockId(top)));
+                    continue;
+                }
+                if (!companion.hands().canInteract(topPos)) {
+                    probes.add(FoundationProbe.protectedCell(x, z, topY));
+                    continue;
+                }
+                int terrainTop = topY - maxGrade - 1;
+                int fluidTop = FoundationProbe.NO_FLUID;
+                boolean foreign = false;
+                boolean ownedBlock = false;
+                String blockName = "";
+                // Terrain above the requested surface is either cover that the survey reports as a high slope or,
+                // when non-natural, a foreign obstruction. Water above is reported separately.
+                for (int y = topY + 1; y <= topY + maxGrade; y++) {
+                    BlockPos at = new BlockPos(worldX, y, worldZ);
+                    BlockState state = level.getBlockState(at);
+                    if (!state.getFluidState().isEmpty()) {
+                        fluidTop = Math.max(fluidTop, y);
+                        continue;
+                    }
+                    if (state.isAir()) {
+                        continue;
+                    }
+                    if (isNaturalGround(state)) {
+                        terrainTop = Math.max(terrainTop, y);
+                    } else {
+                        foreign = true;
+                        ownedBlock = owned.contains(at);
+                        blockName = blockId(state);
+                    }
+                }
+                boolean foundGround = false;
+                for (int y = topY; y >= topY - maxGrade - 1; y--) {
+                    BlockPos at = new BlockPos(worldX, y, worldZ);
+                    BlockState state = level.getBlockState(at);
+                    if (!state.getFluidState().isEmpty()) {
+                        fluidTop = Math.max(fluidTop, y);
+                        continue;
+                    }
+                    if (state.isAir()) {
+                        continue;
+                    }
+                    if (isNaturalGround(state)) {
+                        if (!foundGround) {
+                            terrainTop = Math.max(terrainTop, y);
+                            foundGround = true;
+                        }
+                        break;
+                    }
+                    if (!foundGround) {
+                        foreign = true;
+                        ownedBlock = owned.contains(at);
+                        blockName = blockId(state);
+                    }
+                    break;
+                }
+                if (!foundGround && terrainTop < topY) {
+                    terrainTop = topY - maxGrade - 1;
+                }
+                probes.add(new FoundationProbe(
+                        x, z, terrainTop, fluidTop, false, foreign, ownedBlock, false, false, blockName));
+            }
+        }
+        return FoundationPlan.plan(spec, probes);
+    }
+
+    static BlockState wantedState(FoundationSpec spec) {
+        return switch (spec.material()) {
+            case DIRT -> net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState();
+            case COBBLESTONE -> net.minecraft.world.level.block.Blocks.COBBLESTONE.defaultBlockState();
+        };
+    }
+
+    private static boolean isNaturalGround(BlockState state) {
+        return !state.isAir() && state.getFluidState().isEmpty() && NaturalBlocks.isNatural(state);
+    }
+
+    private static Set<BlockPos> ownedCells(ServerLevel level, CompanionEntity companion, PlacedService placed) {
+        Set<BlockPos> owned = new HashSet<>();
+        if (placed == null) {
+            return owned;
+        }
+        String dimension = level.dimension().identifier().toString();
+        for (PlacedBlock block : placed.book(companion).inDimension(dimension)) {
+            owned.add(new BlockPos(block.pos().x(), block.pos().y(), block.pos().z()));
+        }
+        return owned;
+    }
+
+    private static String blockId(BlockState state) {
+        return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+    }
+}

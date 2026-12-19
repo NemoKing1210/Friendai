@@ -261,7 +261,15 @@ public final class ToolCatalog {
                         + " a job that was for the owner, give them the items it produced: their request is the"
                         + " permission, so never ask whether to hand them over. A hand-over is not storage: use"
                         + " store_items for a container and drop_items to drop at your feet.");
-        group(metas, ToolGroup.BUILDING, Cost.MEDIUM, "place_block", "use_block", "light_area", "clear_area");
+        group(
+                metas,
+                ToolGroup.BUILDING,
+                Cost.MEDIUM,
+                "place_block",
+                "use_block",
+                "light_area",
+                "clear_area",
+                "prepare_foundation");
         group(
                 metas,
                 ToolGroup.STORAGE,
@@ -546,6 +554,10 @@ public final class ToolCatalog {
                 metas,
                 "clear_area",
                 "- Use clear_area to empty a plot before building: it clears vegetation and snow by default, takes water sources when it carries an empty bucket, and breaks solid blocks only with blocks=true. Chests, lava and protected places are never touched.");
+        hint(
+                metas,
+                "prepare_foundation",
+                "- Use prepare_foundation for an uneven building site: request a bounded dirt or cobblestone rectangle and the companion clears cover, grades shallow dips and places the top layer; steep drops, water above, foreign blocks and protected places are refused with a typed reason.");
         hint(
                 metas,
                 "set_follow_mode",

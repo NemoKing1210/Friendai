@@ -24,6 +24,7 @@ public final class ConstructionTools implements FeatureToolContributor {
     public void register(FeatureToolRegistry registry) {
         BuildingTools.register(registry);
         BuildTools.register(registry, obtainFactory, placed);
+        FoundationTools.register(registry, obtainFactory);
         StructureTools.register(registry, obtainFactory);
     }
 }

@@ -138,6 +138,7 @@ const RU = {
   "Use a block, wait for a powered button to release, or set a repeater's delay and a comparator's mode.": "Взаимодействовать с блоком, дождаться отпускания нажатой кнопки или настроить задержку повторителя и режим компаратора.",
   "Place torches to stop mob spawns.": "Расставить факелы, чтобы не спавнились мобы.",
   "Clear vegetation, snow and stray blocks, up to 256 cells per call.": "Убирает растительность, снег и лишние блоки — до 256 клеток за вызов.",
+  "Prepare a bounded flat dirt or cobblestone foundation: clear cover, grade shallow dips, place the top layer and report the prepared surface.": "Подготовить ровный фундамент из земли или булыжника ограниченного размера: очистить покров, сгладить мелкие впадины, уложить верхний слой и один раз сообщить о готовой поверхности.",
   "Show a ghost preview of exactly the build and options you will authorize.":
     "Показать призрачный предпросмотр ровно той постройки и настроек, которые вы одобрите.",
   "Build from a generated or saved layout, build exactly the last preview with use_preview, or resume a started build with revised options.":

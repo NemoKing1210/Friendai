@@ -30,6 +30,7 @@
 		{
 			"name": "build-mining",
 			"classes": [
+				"FoundationTests",
 				"ExcavationTests",
 				"MiningTests",
 				"TreeFellingTests",

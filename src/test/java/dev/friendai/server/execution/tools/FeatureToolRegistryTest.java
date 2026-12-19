@@ -239,6 +239,7 @@ class FeatureToolRegistryTest {
                 "place_block",
                 "light_area",
                 "clear_area",
+                "prepare_foundation",
                 "blueprint_help",
                 "preview_structure",
                 "build_structure",

@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Ask the companion to prepare a flat dirt or cobblestone foundation (2-35 blocks per side); it clears natural cover, grades shallow dips, places the top layer over small holes or water, gathers missing material or says what is missing, and refuses steep drops, water above, foreign blocks and protected places.
 - Trading menu previews, the piglin barter warning and trading failure notices now appear in your language, and a failed trading action no longer exposes technical error text in chat.
 - An idle Skills tab no longer rebuilds and resends its view when nothing changed, received menu views copy their payload less on the way to the client, and installing a local speech model no longer ties up shared background workers.
 - A deeply nested malformed protocol view is now rejected as an invalid field instead of crashing the client, and refusing a companion dismissal leaves the owner's free time running.

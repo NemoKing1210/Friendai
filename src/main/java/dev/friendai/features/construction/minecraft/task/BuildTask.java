@@ -200,7 +200,8 @@ public final class BuildTask implements Task {
             // Every material is in hand. Gathering can dig under the footprint, so re-read the site before the
             // first placement and refuse a changed site instead of discovering a missing support mid-build.
             recheckingSite = true;
-            stagedSite = new Site.Staged(context.level(), placed, context.companion(), clearSite, ownedCells::contains);
+            stagedSite = new Site.Staged(
+                    context.level(), placed, context.companion(), clearSite, ownedCells::contains, foundationFill);
             phase = Phase.SITE;
         }
 
@@ -233,6 +234,9 @@ public final class BuildTask implements Task {
     private boolean recheckingSite;
     /** One parse per distinct state across this build's placement, support and ownership passes. */
     private Placement.StateCache parseCache;
+    /** Explicit block state for shallow foundation fills, or null when the build picks from the bag as usual. */
+    private final BlockState foundationFill;
+
     /** The cells still wrong when the site pass finished; the first checkpoint and the failure report reuse it. */
     private List<Placement.PlacedSpec> remainingSpecs = List.of();
     /** The store of this build's checkpoints, opened on first use so a failed preflight never creates one. */
@@ -408,6 +412,20 @@ public final class BuildTask implements Task {
             String id,
             List<BlockPos> adoptedScaffold,
             Set<PartKind> parts) {
+        this(blueprint, origin, rotation, clearSite, gather, obtainFactory, id, adoptedScaffold, parts, null);
+    }
+
+    private BuildTask(
+            Blueprint blueprint,
+            BlockPos origin,
+            Rotation rotation,
+            boolean clearSite,
+            boolean gather,
+            ObtainFactory obtainFactory,
+            String id,
+            List<BlockPos> adoptedScaffold,
+            Set<PartKind> parts,
+            BlockState foundationFill) {
         this.blueprint = blueprint;
         this.buildPlan = blueprint;
         this.parts = parts == null ? Set.of() : Set.copyOf(parts);
@@ -416,9 +434,30 @@ public final class BuildTask implements Task {
         this.clearSite = clearSite;
         this.gather = gather;
         this.obtainFactory = obtainFactory;
+        this.foundationFill = foundationFill;
         this.tickLimit = blueprint.blocks().size() * 60 + 12_000;
         this.id = id;
         this.adoptedScaffold = List.copyOf(adoptedScaffold);
+    }
+
+    /** The foundation order reuses this build engine with an explicit fill material for shallow dips. */
+    static BuildTask forFoundation(
+            Blueprint blueprint,
+            BlockPos origin,
+            boolean gather,
+            ObtainFactory obtainFactory,
+            BlockState foundationFill) {
+        return new BuildTask(
+                blueprint,
+                origin,
+                Rotation.NONE,
+                true,
+                gather,
+                obtainFactory,
+                newId(),
+                List.of(),
+                Set.of(),
+                foundationFill);
     }
 
     /** Resumes a partial build, keeping the parts it was asked for. */
@@ -579,7 +618,7 @@ public final class BuildTask implements Task {
                 parts.isEmpty()
                         ? placed.specs()
                         : Placement.at(blueprint, origin, rotation, parseCache).specs());
-        stagedSite = new Site.Staged(level, placed, c.companion(), clearSite, ownedCells::contains);
+        stagedSite = new Site.Staged(level, placed, c.companion(), clearSite, ownedCells::contains, foundationFill);
         phase = Phase.SITE;
         return TaskStatus.RUNNING;
     }

@@ -711,6 +711,10 @@ skill session; the server service beside it owns persistence and prompt assembly
 pyramid or gable roof after the layers), `BuildOrder`, `PlacementRefusal` (the sealed pure placement taxonomy),
 `StanceOrder`, `Generators`, `RoofStairs` (roof block → stairs mapping), `BlueprintJson`, `StructureParts`/`PartKind`,
 `ClearPlan`/`ClearCell`/`ClearKind`.
+- `engine/.../features/construction/foundation/` — `FoundationSpec` (bounded rectangle of dirt or cobblestone, 2–35
+  blocks per side and a 1–4 block grade limit), `FoundationProbe`/`FoundationPlan` (pure grading cells: clear, fill and
+  top layer plus material count) and `FoundationRefusal` (typed high-slope, water-above, flooding, foreign, placed,
+  protected and unloaded causes).
 - `engine/.../features/construction/clear/` — `ClearSkip` (the typed reason a cell was not cleared) and `ClearOutcome`
 (one run's counts; the task's status is a function of it).
 - `engine/.../features/construction/special/` — special structures as data: `SpecialStructure` (a `Blueprint` body, a
@@ -1180,9 +1184,11 @@ packages.
 - `features/construction/minecraft/` — `task/BuildTask` (with `BuildSiteClearing` for its CLEAR phase,
 `BuildMaterialSupply` for its TAKE phase (it requests the needed total including carried stock from its obtain
 child, matching `ObtainTask`'s total-inventory target) and `BuildReport` for its result sentences), `ClearAreaTask`,
-`LightAreaTask`, `PlaceBlockTask`, `SpecialStructureTask`; `build/` owns blueprint persistence, material resolution,
-scaffold and placement helpers. `ConstructionTools` registers placement, site preparation, blueprint and
-special-structure skills.
+`LightAreaTask`, `PlaceBlockTask`, `SpecialStructureTask`, `FoundationTask` (with `FoundationSurvey` building pure
+probes from the live world and `FoundationCheckpoints` restoring its request; it reuses `BuildTask` with an explicit
+fill material so the ordinary queue, material supply, protection and report rules stay shared); `build/` owns
+blueprint persistence, material resolution, scaffold and placement helpers. `ConstructionTools` registers placement,
+site preparation, `prepare_foundation`, blueprint and special-structure skills.
 
   `SiteFinder` picks the site for `preview_structure` and `build_structure` when no coordinates are given: the
   legacy spot in front of the owner is tried first, and when its preflight refuses it (or a sibling's live

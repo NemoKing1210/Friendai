@@ -109,12 +109,26 @@ public final class Site {
                 CompanionEntity companion,
                 boolean clearSite,
                 Predicate<BlockPos> owned) {
+            this(level, placed, companion, clearSite, owned, null);
+        }
+
+        /**
+         * Builds the same report but fills shallow dips with {@code foundationFill} when given, instead of choosing
+         * dirt or cobblestone from the companion's bag. Used by the explicit foundation order.
+         */
+        public Staged(
+                ServerLevel level,
+                Placement.PlacedBlueprint placed,
+                CompanionEntity companion,
+                boolean clearSite,
+                Predicate<BlockPos> owned,
+                BlockState foundationFill) {
             this.level = level;
             this.placed = placed;
             this.companion = companion;
             this.clearSite = clearSite;
             this.owned = owned;
-            this.fill = foundationMaterial(companion);
+            this.fill = foundationFill == null ? foundationMaterial(companion) : foundationFill;
             int minX = Integer.MAX_VALUE;
             int minY = Integer.MAX_VALUE;
             int minZ = Integer.MAX_VALUE;

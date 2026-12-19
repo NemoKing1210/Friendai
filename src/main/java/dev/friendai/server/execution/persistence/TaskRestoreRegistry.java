@@ -13,6 +13,7 @@ import dev.friendai.features.acquisition.minecraft.task.BatchObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.SearchResourceTask;
 import dev.friendai.features.construction.minecraft.task.BuildCheckpoints;
+import dev.friendai.features.construction.minecraft.task.FoundationCheckpoints;
 import dev.friendai.features.farming.minecraft.task.FarmCheckpoints;
 import dev.friendai.features.mining.minecraft.task.MineBlocksCheckpoints;
 import dev.friendai.features.navigation.minecraft.task.NavigationCheckpoints;
@@ -55,6 +56,11 @@ public final class TaskRestoreRegistry {
             MineBlocksCheckpoints::mine,
             "build_structure",
             (state, context) -> BuildCheckpoints.build(
+                    state,
+                    context,
+                    dev.friendai.features.construction.minecraft.task.BuildTask.ObtainFactory.UNAVAILABLE),
+            dev.friendai.features.construction.minecraft.task.FoundationTask.TYPE,
+            (state, context) -> FoundationCheckpoints.build(
                     state,
                     context,
                     dev.friendai.features.construction.minecraft.task.BuildTask.ObtainFactory.UNAVAILABLE));

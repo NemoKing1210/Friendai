@@ -733,7 +733,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `scripts/check-docs.sh` covers those files and passes; `ArchitectureRulesTest` validates every GameTest entrypoint group without a brittle manual count; `ReadmeLinkTest` catches a badge/version mismatch; guide references resolve.
 
-- [ ] **537. Add a foundation grading order for building sites.**
+- [x] **537. Add a foundation grading order for building sites.**
 
   **Problem and observable result.** A build site that is uneven, dips into a ravine, or has a missing support cell currently fails during `build_structure` preflight/recovery (see item 453; `Site.java:32,188-199`, `BuildTask.java:557-601`), and the owner has no direct way to ask for a graded rectangular platform first. After the change the owner can request a bounded dirt or cobblestone foundation (2–35 blocks per side) and the companion clears natural cover, grades shallow dips, places a top layer over small holes or water from an accessible edge, asks for missing material when it cannot gather it, and reports the prepared surface once. Inspired by AI-Companion's `CompanionFoundation` (reimplemented server-side, not ported).
 
