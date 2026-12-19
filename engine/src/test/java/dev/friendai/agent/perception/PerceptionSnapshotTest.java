@@ -457,8 +457,7 @@ class PerceptionSnapshotTest {
 
         PerceptionSnapshot rounded = snapshotForHunger(20, 2.34F, true);
         assertTrue(
-                rounded.toPromptText().contains("Hunger: 20/20, saturation 2.3, saturated\n"),
-                rounded.toPromptText());
+                rounded.toPromptText().contains("Hunger: 20/20, saturation 2.3, saturated\n"), rounded.toPromptText());
 
         PerceptionSnapshot ruleOff = snapshotForHunger(20, 5.0F, false);
         assertTrue(
@@ -518,6 +517,48 @@ class PerceptionSnapshotTest {
                 List.of());
         assertTrue(
                 desert.toPromptText().contains("biome: minecraft:desert (hot, dry, desert)\n"), desert.toPromptText());
+    }
+
+    @Test
+    void promptShowsNearbyDropsAndOmitsTheLineWhenEmpty() {
+        PerceptionSnapshot withDrops = new PerceptionSnapshot(
+                "0 0 0",
+                "overworld",
+                20f,
+                20f,
+                20,
+                "day",
+                "plains",
+                "clear",
+                null,
+                Map.of(),
+                Map.of("item", 3),
+                Map.of(),
+                "Wearing: nothing; holding: nothing; combat: bodyguard/balanced",
+                "none",
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                0,
+                false,
+                List.of(),
+                0.0F,
+                true,
+                List.of(
+                        new NearbyDrops.Drop("oak_log", 5, 3.0, "ahead", false),
+                        new NearbyDrops.Drop("wheat_seeds", 2, 2.0, "left", true)));
+        assertTrue(
+                withDrops
+                        .toPromptText()
+                        .contains("Nearby entities: item×3\n"
+                                + "Drops: oak_log×5 3.0 blocks ahead; wheat_seeds×2 2.0 blocks left (pickup delay)\n"
+                                + "Inventory: empty\n"),
+                withDrops.toPromptText());
+
+        PerceptionSnapshot withoutDrops = snapshotForHunger(20, 0.0F, true);
+        assertFalse(withoutDrops.toPromptText().contains("Drops:"), withoutDrops.toPromptText());
     }
 
     @Test

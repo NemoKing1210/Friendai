@@ -132,7 +132,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A root test pins damaged and enchanted stacks with their percentages and enchantments while plain stacks stay terse; `look_around` reflects the lower durability after using a tool.
 
-- [ ] **467. Name nearby dropped items in perception instead of collapsing them into `item×N`.**
+- [x] **467. Name nearby dropped items in perception instead of collapsing them into `item×N`.**
 
   **Evidence and entry points.** `PerceptionBuilder.countEntities` (`PerceptionBuilder.java:260-273`) merges every entity by type short name, so item entities appear only as `item`; `pickup_items` (`InventoryTools.java:73`, `PickupItemsTask.java:46`) takes known item ids but no perception line says which items lie nearby, how far or whether pickup delay is still active. The existing `countEntities` pass already does the one bounded entity query and line-of-sight clip per snapshot.
 

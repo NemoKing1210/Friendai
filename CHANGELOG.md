@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- The companion's perception now lists nearby dropped items by name and total count with the nearest distance, relative direction and whether pickup delay is still active instead of showing only a generic item count.
 - The companion's equipment line now shows remaining durability as a percent and points for damaged tools and armor and names their enchantments, while plain gear stays as short as before.
 - The companion's perception now shows food saturation and whether it can regenerate health (regenerating, saturated, can regenerate, needs food, or natural regeneration off), so it can tell when eating has built up a reserve.
 - The companion's perception now names biomes by their full id and adds simple climate and terrain traits such as temperate, rainy and forest, matching the ids guards and searches already use.

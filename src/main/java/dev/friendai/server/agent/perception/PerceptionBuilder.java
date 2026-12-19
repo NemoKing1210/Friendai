@@ -2,6 +2,7 @@ package dev.friendai.server.agent.perception;
 
 import dev.friendai.agent.autonomy.FreeTimeText;
 import dev.friendai.agent.perception.DayTime;
+import dev.friendai.agent.perception.NearbyDrops;
 import dev.friendai.agent.perception.OwnerFocus;
 import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.agent.perception.SelfStatus;
@@ -19,6 +20,7 @@ import dev.friendai.server.configuration.ServerSettings;
 import dev.friendai.world.biome.BiomeLookup;
 import dev.friendai.world.block.BlockMatcher;
 import dev.friendai.world.targeting.Threats;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,6 +36,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -115,6 +118,7 @@ public final class PerceptionBuilder {
             task = freeTime.isEmpty() ? task : task + "\n" + freeTime;
         }
         var resources = context.resources();
+        VisibleEntities visible = scanEntities(c, level);
         return new PerceptionSnapshot(
                 pos.getX() + " " + pos.getY() + " " + pos.getZ(),
                 level.dimension().identifier().getPath(),
@@ -126,7 +130,7 @@ public final class PerceptionBuilder {
                 weather,
                 ownerDistance,
                 top(countBlocks(resources, c, blockRadius)),
-                top(countEntities(c, level)),
+                top(visible.counts()),
                 inventory(c),
                 equipmentText(c),
                 task,
@@ -139,7 +143,8 @@ public final class PerceptionBuilder {
                 c.creativeMode(),
                 teammates(c, context),
                 c.hunger().saturation(),
-                level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION));
+                level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION),
+                visible.drops());
     }
 
     /**
@@ -262,19 +267,33 @@ public final class PerceptionBuilder {
         return counts;
     }
 
-    private static Map<String, Integer> countEntities(CompanionEntity c, ServerLevel level) {
+    private record VisibleEntities(Map<String, Integer> counts, List<NearbyDrops.Drop> drops) {}
+
+    /** One bounded entity pass for the type counts and the visible dropped items, under the same sight clip. */
+    private static VisibleEntities scanEntities(CompanionEntity c, ServerLevel level) {
         Map<String, Integer> counts = new LinkedHashMap<>();
+        List<NearbyDrops.Sighting> sightings = new ArrayList<>();
         List<Entity> nearby = level.getEntities(c, c.getBoundingBox().inflate(ENTITY_RADIUS));
+        Vec3 eye = c.getEyePosition();
         for (Entity e : nearby) {
-            Vec3 eye = c.getEyePosition();
             Vec3 target = e.getBoundingBox().getCenter();
             if (eye.distanceToSqr(target) > ENTITY_RADIUS * ENTITY_RADIUS
                     || level.clip(new ClipContext(eye, target, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, c))
                                     .getType()
                             != HitResult.Type.MISS) continue;
             counts.merge(shortName(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType())), 1, Integer::sum);
+            if (e instanceof ItemEntity item && !item.getItem().isEmpty()) {
+                ItemStack stack = item.getItem();
+                sightings.add(new NearbyDrops.Sighting(
+                        shortName(BuiltInRegistries.ITEM.getKey(stack.getItem())),
+                        stack.getCount(),
+                        e.getX() - c.getX(),
+                        e.getY() - c.getY(),
+                        e.getZ() - c.getZ(),
+                        item.hasPickUpDelay()));
+            }
         }
-        return counts;
+        return new VisibleEntities(counts, NearbyDrops.summarize(sightings, c.getYRot()));
     }
 
     private static Map<String, Integer> inventory(CompanionEntity c) {

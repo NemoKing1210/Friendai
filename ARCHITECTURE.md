@@ -889,7 +889,9 @@ and the root skill-teaching adapter.
   adapter's yaw via `RelativeDirection.facing`; `DayTime` maps the world clock to a day phase and minutes until the
   next sunset or sunrise and names the fixed-time dimension case explicitly; `HungerStatus` derives the companion's
   natural-regeneration state from food, saturation, health and the world rule; `GearStatus` renders bounded wear and
-  enchantment suffixes for held and worn items (empty for plain stacks); `UndergroundSurvey` renders one bounded
+  enchantment suffixes for held and worn items (empty for plain stacks); `NearbyDrops` deduplicates visible dropped
+  items by id and renders one bounded `Drops:` line with count, nearest distance, relative direction and pickup-delay
+  state; `UndergroundSurvey` renders one bounded
   underground snapshot (depth, facing, light, health, hunger, nearest visible ores and fluids with relative direction
   and vertical offset, hard character cap); `TeammateView` is one bounded line per other companion of the same owner —
   identity, name, distance, a coarse activity word, the tick it was observed and whether it is the owner's leader —

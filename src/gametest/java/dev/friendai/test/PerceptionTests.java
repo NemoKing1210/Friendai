@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -122,6 +123,56 @@ public class PerceptionTests {
             h.assertTrue(result.content().contains(wear), "expected " + wear + " in: " + result.content());
             h.succeed();
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void lookAroundNamesNearbyDropsAndPickupDelay(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var level = h.getLevel();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setYRot(0.0F);
+        h.setBlock(2, 2, 6, Blocks.STONE);
+        h.setBlock(2, 3, 6, Blocks.STONE);
+        drop(h, level, 5, 2, 2, new ItemStack(Items.OAK_LOG, 3), 0);
+        drop(h, level, 3, 2, 5, new ItemStack(Items.OAK_LOG, 2), 0);
+        drop(h, level, 2, 2, 5, new ItemStack(Items.WHEAT_SEEDS, 2), 100);
+        drop(h, level, 2, 2, 8, new ItemStack(Items.APPLE, 1), 0);
+
+        PerceptionSnapshot p = brief(c);
+        String text = p.toPromptText();
+        h.assertTrue(text.contains("Nearby entities: item×3"), text);
+        h.assertTrue(text.contains("Drops: "), text);
+        h.assertTrue(text.contains("oak_log×5 "), text);
+        h.assertTrue(text.contains("wheat_seeds×2 "), text);
+        h.assertTrue(text.matches("(?s).*wheat_seeds×2 [0-9.]+ blocks [a-z-]+ \\(pickup delay\\).*"), text);
+        h.assertTrue(!text.contains("apple"), "a hidden drop must stay unseen: " + text);
+
+        var owner = GameTestSupport.mockPlayerAt(h, 4.5, 2, 2.5);
+        c.setOwner(owner.getUUID());
+        var tools = GameTestToolRegistry.create(c, () -> 32).bind(c);
+        var result = tools.execute(
+                new dev.friendai.agent.llm.model.ToolCall(
+                        "1", "look_around", new com.google.gson.JsonObject(), "{}", null),
+                new dev.friendai.execution.tool.Caller(
+                        owner.getUUID(), "owner", dev.friendai.execution.tool.AccessLevel.OWNER));
+        h.assertTrue(!result.error(), result.content());
+        h.assertTrue(result.content().contains("oak_log×5 "), result.content());
+        h.assertTrue(result.content().contains("wheat_seeds×2 "), result.content());
+        h.succeed();
+    }
+
+    private static void drop(
+            GameTestHelper h,
+            net.minecraft.server.level.ServerLevel level,
+            int x,
+            int y,
+            int z,
+            ItemStack stack,
+            int pickupDelay) {
+        BlockPos pos = h.absolutePos(new BlockPos(x, y, z));
+        ItemEntity entity = new ItemEntity(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, stack);
+        entity.setPickUpDelay(pickupDelay);
+        level.addFreshEntity(entity);
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
