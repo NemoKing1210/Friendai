@@ -578,7 +578,16 @@ public final class MineBlocksTask implements Task {
     }
 
     private TaskStatus tickTask(TaskContext c) {
+        int untilBeforeFeet = untilMatcher == null ? 0 : matchingInventoryCount(c);
         DropCollector.pickupAtFeet(c, FEET_RADIUS, null);
+        if (untilMatcher != null) {
+            untilTaken += Math.max(0, matchingInventoryCount(c) - untilBeforeFeet);
+            if (sweep == null && miningSession == null && breaker == null && untilReached()) {
+                summary = "took " + untilTaken + " " + untilMatcher.label() + " after mining " + mined + " "
+                        + matcher.label();
+                return TaskStatus.SUCCESS;
+            }
+        }
         TaskStatus guarded = tickCatchPlatform(c);
         if (guarded != null) {
             return guarded;
@@ -783,7 +792,7 @@ public final class MineBlocksTask implements Task {
         boolean claimedBlocked = false;
         if (mined >= count) {
             clearClaimWait();
-            if (startSweep()) {
+            if (startSweep(true)) {
                 return TaskStatus.RUNNING;
             }
             if (untilMatcher != null && untilTaken < untilCount) {
@@ -807,8 +816,9 @@ public final class MineBlocksTask implements Task {
         } else {
             candidates = treeCandidates(c);
             if (candidates.isEmpty()) {
-                if (startSweep()) {
-                    // The tree is finished: pick its drops up before going anywhere else.
+                if (startSweep(false)) {
+                    // The tree is finished: pick its drops up before going anywhere else. A mid-job sweep is not
+                    // final: another block or candidate may follow, and only the count limit ends the job.
                     return TaskStatus.RUNNING;
                 }
                 var evidence = c.resources();
@@ -925,6 +935,16 @@ public final class MineBlocksTask implements Task {
             }
             pendingObservation = null;
             if (allNearby && mined > 0 && blacklist.isEmpty() && lastRefusal == null && !toolSkipped) {
+                if (untilMatcher != null && !untilReached()) {
+                    summary = "mined " + mined + " " + matcher.label() + ", took " + untilTaken + " of " + untilCount
+                            + " " + untilMatcher.label();
+                    return TaskStatus.FAILED;
+                }
+                if (untilMatcher != null) {
+                    summary = "took " + untilTaken + " " + untilMatcher.label() + " after mining " + mined + " "
+                            + matcher.label();
+                    return TaskStatus.SUCCESS;
+                }
                 // Everything in view is taken: that is the whole order, not a shortfall, and no search follows.
                 summary = "mined " + mined + " " + matcher.label()
                         + (incompleteLook
@@ -1087,7 +1107,7 @@ public final class MineBlocksTask implements Task {
      * Starts a round on the drops around the last broken block; false when there is no block to sweep from or the
      * drops are not wanted.
      */
-    private boolean startSweep() {
+    private boolean startSweep(boolean terminal) {
         if (lastBroken == null) {
             return false;
         }
@@ -1097,9 +1117,21 @@ public final class MineBlocksTask implements Task {
         }
         sweep = new DropCollector(Vec3.atCenterOf(lastBroken), SWEEP_RADIUS);
         sweepForUntil = untilMatcher != null;
-        finalSweep = true;
+        finalSweep = terminal;
         lastBroken = null;
         return true;
+    }
+
+    /** How many matching items the bag holds now; until_item counts items actually taken during the job. */
+    private int matchingInventoryCount(TaskContext c) {
+        if (untilMatcher == null) return 0;
+        int total = 0;
+        var inventory = c.companion().inventory();
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            if (untilMatcher.test(stack)) total += stack.getCount();
+        }
+        return total;
     }
 
     private int matchingTaken(List<ItemStack> stacks) {

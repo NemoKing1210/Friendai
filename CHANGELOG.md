@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A mining job that waits for a specific drop keeps mining past the first block and reports a shortfall only when the search is exhausted; one nearby block no longer ends the job or makes all-nearby report success.
+- Mining stops retrying a block that supports the companion or failed the walk after a couple of attempts and moves to the remaining candidates, so a stuck refusal no longer loops for the full timeout or fills the log with repeated notes.
 - A remembered resource site that a visit confirms is present is no longer visited over and over until the 40-step limit; the companion either turns it into a real gathering step or stops with a concrete blocker.
 - Searching for wheat seeds now resolves its grass, fern and crop sources as a surface plant search, and surface plants are recognised as surface sources when obtaining materials.
 - A build that is still gathering missing materials is no longer stopped as stalled, and if gathering changes the ground under the site the companion refuses the changed site once and says to choose another place instead of trying to place blocks in the gap.

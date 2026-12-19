@@ -37,6 +37,7 @@ import dev.friendai.world.movement.MaterialPicker;
 import dev.friendai.world.movement.PathExecutor;
 import dev.friendai.world.placement.PlacementLedger;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -113,6 +114,11 @@ public final class MiningSession {
     private int brokenBlocks;
     private int completedExplorationSteps;
     private int noProgressPlans;
+    /** The target the walking route was planned for, so a failed walk can exclude it rather than retry it. */
+    private Pos walkingTarget;
+    /** How many times one target was refused for unsafe support from different stances. */
+    private final Map<Pos, Integer> unsafeSupportRefusals = new HashMap<>();
+
     private int airborneTicks;
     private boolean mustRelocateFromSupport;
     private boolean closeApproach;
@@ -653,6 +659,12 @@ public final class MiningSession {
                         || reason.key().equals("friendai.mining.unsafe_passage")
                         || !companion.hands().canInteract(target)) {
                     excludedTargets.add(plain(target));
+                } else if (reason.key().equals("friendai.mining.unsafe_support")
+                        && unsafeSupportRefusals.merge(plain(target), 1, Integer::sum) >= 2) {
+                    // A second stance refuses the same block for the same reason: stop offering the target
+                    // instead of cycling stances until the task times out.
+                    excludedTargets.add(plain(target));
+                    unsafeSupportRefusals.remove(plain(target));
                 } else {
                     excludedStances.add(current);
                 }
@@ -662,6 +674,10 @@ public final class MiningSession {
             extraction = new BreakAction(target);
             return State.WORKING;
         }
+        walkingTarget = passage.end() == null
+                ? null
+                : goal.targetAt(passage.end(), ExcavationGuard.planningView(context, context.pathingConfig()))
+                        .orElse(null);
         return executeSteps(context, passage.steps());
     }
 
@@ -750,6 +766,18 @@ public final class MiningSession {
                     refusedExplorationSteps.add(refused.to());
                 }
             }
+            if (mode == Mode.TARGETS) {
+                // The route to this target failed: exclude it, or at least the stance it aimed for, so the next
+                // plan tries another remaining candidate instead of walking the same way three times.
+                if (walkingTarget != null) {
+                    excludedTargets.add(walkingTarget);
+                }
+                for (PathStep step : activeSteps) {
+                    excludedStances.add(step.to());
+                }
+                if (activeSteps.isEmpty()) excludedStances.add(node());
+            }
+            walkingTarget = null;
             executor.stop(context);
             executor = null;
             activeSteps = List.of();
@@ -774,9 +802,12 @@ public final class MiningSession {
                 completedExplorationSteps++;
             }
         }
-        noProgressPlans = 0;
-        diagnostic = "";
-        excludedStances.clear();
+        walkingTarget = null;
+        if (mode != Mode.TARGETS) {
+            noProgressPlans = 0;
+            diagnostic = "";
+            excludedStances.clear();
+        }
         refusedExplorationSteps.clear();
         explorationRetryFrom = null;
         activeSteps = List.of();
@@ -1055,6 +1086,7 @@ public final class MiningSession {
             brokenBlocks++;
             noProgressPlans = 0;
             diagnostic = "";
+            unsafeSupportRefusals.clear();
             search = null;
             descent = false;
             return lastState = State.EXTRACTED;

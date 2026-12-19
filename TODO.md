@@ -36,7 +36,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit test: a planner returning one `VisitResource` step for a present site performs one visit and either advances or fails with a blocker, never loops to `maxSteps`. A seed acquisition GameTest obtains seeds from grass or reports a real blocker.
 
-- [ ] **455. Continue `mine_blocks` `until_item` jobs after the first block instead of failing on a premature final sweep.**
+- [x] **455. Continue `mine_blocks` `until_item` jobs after the first block instead of failing on a premature final sweep.**
 
   **Evidence and entry points.** Owner session `b06e26`, seq 7351: `mine_blocks {"block":"minecraft:short_grass","count":64,"all_nearby":true,"radius":24,"until_item":"minecraft:wheat_seeds","until_count":4}`; seq 7404 `mined=1`, seq 7406 `task.finish mine_blocks: failed` with `mined 1 minecraft:short_grass, took 0 of 4 minecraft:wheat_seeds`. Same at seq 7631 (count 32, radius 32) and seq 7947 (fern). In `src/main/java/dev/friendai/features/mining/minecraft/task/MineBlocksTask.java:808-811`, an empty `treeCandidates` after any broken block calls `startSweep()`; `:1090-1101` sets `finalSweep = true` unconditionally; `:593-605` fails when `wasFinal && untilMatcher != null` without the item goal, before the `mined >= count` and all-nearby branches at `:784-791,927-931` can run.
 
@@ -44,7 +44,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit/GameTest: an isolated matching block with no `until_item` drop keeps searching for the next block and only fails after the block/search budget is exhausted; a job whose `until_item` drops continue until `until_count` is reached.
 
-- [ ] **456. Bound the `MiningSession` `unsafe_support` refusal loop and its repeated diagnostics.**
+- [x] **456. Bound the `MiningSession` `unsafe_support` refusal loop and its repeated diagnostics.**
 
   **Evidence and entry points.** Owner session `b06e26`, companion `f2f100c8` job 17 (seq 7979 `mine_blocks short_grass count 24 radius 48 explore true`): seq 8081-9116 contain 433 identical `resource.decision` records with `diagnostic=refused-unsafe_support, target=95 67 -58, excludedTargets=0, excludedStances=1, candidates=1`; progress at seq 8085-9094 repeatedly shows `phase=extract why=refused-unsafe_support x1 cand=1 ex=0/1 ... searching`; seq 9117 ends `timed_out` after `durationMs=300006`, `activeTicks=6001`. Code: `src/main/java/dev/friendai/features/mining/minecraft/mining/MiningSession.java:650-660` (refusal adds a stance and calls `retryPlan`), `:1372-1404` (decision emitted per call; fails at `noProgressPlans >= 3`), `:766-781` (a completed walk leg resets `noProgressPlans`, `diagnostic` and `excludedStances`); `DebugService.java:129` logs decisions at INFO.
 
@@ -52,7 +52,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A test with a target refused for `unsafe_support` stops within a few attempts or moves to another candidate, a walk leg cannot reset the refusal streak, and at most one diagnostic is recorded per attempt.
 
-- [ ] **457. Exclude an unreachable mining target after a failed walk so the batch continues.**
+- [x] **457. Exclude an unreachable mining target after a failed walk so the batch continues.**
 
   **Evidence and entry points.** Boot `b06e26`: seq 641 `Mining stopped for Hazelhaven: friendai.mining.unreachable (diagnostic=walk-failed, target=34 64 -40, candidates=8, broken=9/128, ticks=274/6000)`; seq 2706 Kale the same at `target=53 65 -64`, `broken=5/128`; seq 2811 Kale `target-refused-unreachable ... candidates=8, broken=1/128, ticks=66/6000`. Session seq 631-643 retried target `34 64 -40` (`refused-unreachable`, then `walk-failed` twice, `excludedTargets=0, candidates=8`) and ended `mined 9 of 18, the walk to the block failed ...; 8 candidate(s) left` (seq 645); Kale seq 2708/2813/2815/2818 repeats the pattern and fails `obtain_items`. `src/main/java/dev/friendai/features/mining/minecraft/mining/MiningSession.java:742-759` sets `diagnostic = "walk-failed"` and calls `retryPlan` without excluding the target or stance; `:1368-1404` fails after three plans.
 

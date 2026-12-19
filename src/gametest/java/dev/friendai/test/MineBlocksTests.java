@@ -16,6 +16,7 @@ import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
 import dev.friendai.server.agent.tools.FriendaiTools;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
+import dev.friendai.task.BlockSearchTaskFactory;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskState;
@@ -176,6 +177,71 @@ public class MineBlocksTests {
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) h.setBlock(x, 2, z, Blocks.RED_SAND);
         }
+    }
+
+    private static MineBlocksTask until(String block, String item, int count, int untilCount) {
+        BlockMatcher matcher = BlockMatcher.parse(block).orElseThrow();
+        return new MineBlocksTask(
+                new BlockFilter(matcher, List.of()),
+                count,
+                12,
+                null,
+                true,
+                false,
+                true,
+                ItemMatcher.parse(item).orElseThrow(),
+                untilCount,
+                BlockSearchTaskFactory.NONE,
+                false,
+                null);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void untilItemKeepsMiningUntilTheItemGoalIsMet(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos[] ores = {new BlockPos(6, 2, 4), new BlockPos(9, 2, 7), new BlockPos(5, 2, 9)};
+        for (BlockPos ore : ores) h.setBlock(ore, Blocks.COAL_ORE);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(java.util.UUID.randomUUID());
+        c.inventory().addItem(Items.WOODEN_PICKAXE.getDefaultInstance());
+        for (BlockPos ore : ores) {
+            h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(ore)), "coal ore must be visible: " + ore);
+        }
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(until("minecraft:coal_ore", "minecraft:coal", 3, 2), "mine_blocks");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status != null, "mining did not finish: " + result.summary);
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS,
+                    "until_item must continue after the first block: " + result.status + " " + result.summary);
+            h.assertTrue(
+                    c.inventory().countItem(Items.COAL) >= 2,
+                    "coal taken: " + c.inventory().countItem(Items.COAL));
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1800)
+    public void allNearbyUntilItemReportsAShortfallInsteadOfSuccess(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos ore = new BlockPos(6, 2, 4);
+        h.setBlock(ore, Blocks.COAL_ORE);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(java.util.UUID.randomUUID());
+        c.inventory().addItem(Items.WOODEN_PICKAXE.getDefaultInstance());
+        h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(ore)), "coal ore must be visible");
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(until("minecraft:coal_ore", "minecraft:coal", 4, 2).allNearby(), "mine_blocks");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status != null, "mining did not finish");
+            h.assertTrue(
+                    result.status == TaskStatus.FAILED,
+                    "one block cannot meet a two-item goal: " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("took 1 of 2"), "the shortfall must be named: " + result.summary);
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
