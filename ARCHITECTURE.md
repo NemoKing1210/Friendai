@@ -888,7 +888,8 @@ and the root skill-teaching adapter.
   `UndergroundSurvey`, `TeammateView`, `BiomeTraits`); `BiomeTraits` derives temperature class, moisture and terrain
   family from biome data and tags and formats the canonical `minecraft:<path>` id with those traits; `SelfStatus`
   carries the companion's body state including its own compass facing (`Facing: <compass>`) and is filled from the
-  adapter's yaw via `RelativeDirection.facing`; `DayTime` maps the world clock to a day phase and minutes until the
+  adapter's yaw via `RelativeDirection.facing`; `SurfaceContext` classifies the companion as on the surface, in a
+  shallow or deep cave, or unknown from the loaded column's heightmap, sky visibility and light; `DayTime` maps the world clock to a day phase and minutes until the
   next sunset or sunrise and names the fixed-time dimension case explicitly; `HungerStatus` derives the companion's
   natural-regeneration state from food, saturation, health and the world rule; `GearStatus` renders bounded wear and
   enchantment suffixes for held and worn items (empty for plain stacks); `NearbyDrops` deduplicates visible dropped

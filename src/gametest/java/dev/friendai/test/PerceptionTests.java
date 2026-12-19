@@ -463,6 +463,33 @@ public class PerceptionTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void selfReportsSurfaceUnderOpenSky(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        String text = brief(c).toPromptText();
+        h.assertTrue(text.contains("Surface: on the surface"), text);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void selfReportsUndergroundUnderARoof(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        for (int x = 0; x < 5; x++) {
+            for (int z = 0; z < 5; z++) {
+                h.setBlock(x, 5, z, Blocks.STONE);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        // canSeeSky() reads propagated sky light, which the light engine settles after a tick.
+        h.succeedWhen(() -> {
+            PerceptionSnapshot p = brief(c);
+            h.assertTrue(!p.self().seesSky(), p.toPromptText());
+            h.assertTrue(p.toPromptText().contains("Surface: underground"), p.toPromptText());
+            h.assertTrue(!p.toPromptText().contains("Surface: on the surface"), p.toPromptText());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void selfReportsNoSkyUnderARoof(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         for (int x = 0; x < 5; x++) {

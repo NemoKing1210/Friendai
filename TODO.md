@@ -164,7 +164,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `PlaceTextTest`/`PlaceQueryTest` pin same-level, higher and lower places; the planner line for a place includes compass/distance and vertical offset, and `promptBlock` gains the vertical offset consistently.
 
-- [ ] **471. Tell the companion whether it is underground or on the surface.**
+- [x] **471. Tell the companion whether it is underground or on the surface.**
 
   **Evidence and entry points.** `SelfStatus` (`SelfStatus.java:9-22`) has `seesSky`, `lightLevel`, `underfoot` and `headroom`, and the snapshot carries absolute `position`/`dimension`, but nothing compares feet Y to the column surface. `MinecraftTerrainSource.sample` (`src/main/java/dev/friendai/features/cartography/minecraft/MinecraftTerrainSource.java:30-41`) already reads the surface height with `Heightmap.Types.MOTION_BLOCKING_NO_LEAVES`.
 

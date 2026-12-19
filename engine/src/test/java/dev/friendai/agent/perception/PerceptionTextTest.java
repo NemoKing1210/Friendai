@@ -45,6 +45,32 @@ class PerceptionTextTest {
     }
 
     @Test
+    void surfaceContextLineRendersAfterFacing() {
+        SelfStatus cave = new SelfStatus(
+                true,
+                false,
+                false,
+                false,
+                false,
+                false,
+                3,
+                "stone at 1 63 2",
+                4,
+                1.0F,
+                0.0F,
+                List.of(),
+                SelfCareStock.EMPTY,
+                "south",
+                "Surface: underground, shallow cave (4 blocks below the surface)");
+        assertTrue(
+                cave.toPromptText()
+                        .endsWith("Facing: south\nSurface: underground, shallow cave (4 blocks below the surface)"),
+                cave.toPromptText());
+        SelfStatus plain = new SelfStatus(true, false, false, false, false, true, 15, "stone at 1 63 2", 4);
+        assertTrue(!plain.toPromptText().contains("Surface:"), plain.toPromptText());
+    }
+
+    @Test
     void selfStatusLineIsCompact() {
         SelfStatus dry = new SelfStatus(true, false, false, false, false, true, 15, "stone at 1 63 2", 4);
         assertEquals(

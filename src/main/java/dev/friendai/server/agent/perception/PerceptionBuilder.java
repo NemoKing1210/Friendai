@@ -8,6 +8,7 @@ import dev.friendai.agent.perception.OwnerFocus;
 import dev.friendai.agent.perception.PerceptionDelta;
 import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.agent.perception.SelfStatus;
+import dev.friendai.agent.perception.SurfaceContext;
 import dev.friendai.agent.perception.TeammateView;
 import dev.friendai.agent.turn.UtteranceReferent;
 import dev.friendai.entity.CompanionEntity;
@@ -42,6 +43,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -277,21 +279,29 @@ public final class PerceptionBuilder {
             }
             headroom++;
         }
+        boolean seesSky = level.canSeeSky(pos);
+        int light = level.getMaxLocalRawBrightness(pos);
+        boolean columnLoaded = level.hasChunkAt(pos);
+        int surfaceHeight =
+                columnLoaded ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ()) : 0;
+        String surface = SurfaceContext.classify(columnLoaded, pos.getY(), surfaceHeight, seesSky, light)
+                .toPromptText();
         return new SelfStatus(
                 c.onGround(),
                 c.isInWater(),
                 c.isInLava(),
                 c.isOnFire(),
                 c.isInWall(),
-                level.canSeeSky(pos),
-                level.getMaxLocalRawBrightness(pos),
+                seesSky,
+                light,
                 GroundText.under(level, c),
                 headroom,
                 c.getHealth() / Math.max(1.0F, c.getMaxHealth()),
                 (float) c.fallDistance,
                 SelfCareItems.effects(c),
                 SelfCareItems.stock(c.inventory()),
-                RelativeDirection.facing(c.getYRot()));
+                RelativeDirection.facing(c.getYRot()),
+                surface);
     }
 
     private static Map<String, Integer> countBlocks(

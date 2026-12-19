@@ -20,13 +20,49 @@ public record SelfStatus(
         float fallDistance,
         List<SelfCareEffect> effects,
         SelfCareStock stock,
-        String facing) {
+        String facing,
+        String surface) {
 
     /** Headroom is reported up to this many blocks, then as "4+". */
     public static final int MAX_HEADROOM = 4;
 
     public SelfStatus {
         facing = facing == null ? "" : facing;
+        surface = surface == null ? "" : surface;
+    }
+
+    /** Constructor retained for statuses created before the surface context field was added. */
+    public SelfStatus(
+            boolean onGround,
+            boolean inWater,
+            boolean inLava,
+            boolean onFire,
+            boolean inWall,
+            boolean seesSky,
+            int lightLevel,
+            String underfoot,
+            int headroom,
+            float healthFraction,
+            float fallDistance,
+            List<SelfCareEffect> effects,
+            SelfCareStock stock,
+            String facing) {
+        this(
+                onGround,
+                inWater,
+                inLava,
+                onFire,
+                inWall,
+                seesSky,
+                lightLevel,
+                underfoot,
+                headroom,
+                healthFraction,
+                fallDistance,
+                effects,
+                stock,
+                facing,
+                "");
     }
 
     /** A body with nothing to report: full health, no effects, no emergency stock and no facing. */
@@ -126,6 +162,9 @@ public record SelfStatus(
         }
         if (!facing.isEmpty()) {
             line.append('\n').append("Facing: ").append(facing);
+        }
+        if (!surface.isEmpty()) {
+            line.append('\n').append(surface);
         }
         if (!effects.isEmpty()) {
             line.append('\n').append("Effects: ");
