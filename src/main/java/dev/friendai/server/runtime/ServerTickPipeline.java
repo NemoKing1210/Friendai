@@ -68,6 +68,10 @@ public final class ServerTickPipeline {
         stageTimer.end("terrain_chunks", mark);
 
         mark = stageTimer.begin();
+        dev.friendai.server.construction.BuildSiteBoardService.tick(runtime);
+        stageTimer.end("build_boards", mark);
+
+        mark = stageTimer.begin();
         CompanionManager.get(server).tick();
         runtime.coordination().tickTeams();
         stageTimer.end("companions_teams", mark);

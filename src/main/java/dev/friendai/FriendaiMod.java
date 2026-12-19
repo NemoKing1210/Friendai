@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
@@ -38,6 +39,7 @@ public class FriendaiMod implements ModInitializer {
             ServerRuntimeRegistry.find(level.getServer()).ifPresent(runtime -> runtime.onEntityUnloaded(entity));
         });
         FriendaiNetworking.register();
+        UseBlockCallback.EVENT.register(dev.friendai.server.construction.BuildSiteBoardService::interact);
         ChatRouter.register();
         dev.friendai.server.agent.social.HappeningFeed.register();
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {

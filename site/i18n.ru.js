@@ -676,6 +676,7 @@ const RU = {
   "STT / TTS": "STT / TTS",
   "Engine module": "Модуль движка",
   "Reusable pure Java library, embedded once in the mod jar.": "Переиспользуемая чисто-явовская библиотека, один раз встроенная в jar мода.",
+  "A confirmed build shows a board and a bounded 27-slot site chest; the owner pauses or resumes at the board, arms then confirms a cancel, and the chest takes only needed materials before staying as a normal leftover chest.": "Подтверждённая постройка показывает доску и ограниченный сундук площадки на 27 ячеек; владелец ставит паузу или продолжает у доски, сначала взводит, а затем подтверждает отмену, а сундук принимает только нужные материалы и после завершения остаётся обычным сундуком с остатками.",
   "foundation": "foundation",
   "Text, limits, diagnostics, persistence contracts.": "Текст, лимиты, диагностика, контракты хранения.",
   "execution": "execution",

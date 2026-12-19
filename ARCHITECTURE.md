@@ -711,6 +711,8 @@ skill session; the server service beside it owns persistence and prompt assembly
 pyramid or gable roof after the layers), `BuildOrder`, `PlacementRefusal` (the sealed pure placement taxonomy),
 `StanceOrder`, `Generators`, `RoofStairs` (roof block → stairs mapping), `BlueprintJson`, `StructureParts`/`PartKind`,
 `ClearPlan`/`ClearCell`/`ClearKind`.
+- `engine/.../features/construction/board/` — `BuildSiteBoardState`: the pure pause/resume and two-click cancel-confirm
+  state machine (an armed cancel expires after a bounded tick window).
 - `engine/.../features/construction/foundation/` — `FoundationSpec` (bounded rectangle of dirt or cobblestone, 2–35
   blocks per side and a 1–4 block grade limit), `FoundationProbe`/`FoundationPlan` (pure grading cells: clear, fill and
   top layer plus material count) and `FoundationRefusal` (typed high-slope, water-above, flooding, foreign, placed,
@@ -1189,6 +1191,12 @@ probes from the live world and `FoundationCheckpoints` restoring its request; it
 fill material so the ordinary queue, material supply, protection and report rules stay shared); `build/` owns
 blueprint persistence, material resolution, scaffold and placement helpers. `ConstructionTools` registers placement,
 site preparation, `prepare_foundation`, blueprint and special-structure skills.
+
+  `BuildSiteBoardService` (with `BuildSiteBoard` and `BuildSiteChest`) deploys an in-world sign board and one bounded
+  27-slot site chest beside an unfinished build record, lets only the owner pause/resume or confirm a cancel (a
+  second sneak-click inside the bounded window stops the active build and removes its record), filters unneeded
+  stack types out of the site chest back to the owner, and forgets the chest on completion or cancel so whatever is
+  left stays as an ordinary leftover chest. The server tick filters active site chests and retires finished boards.
 
   `SiteFinder` picks the site for `preview_structure` and `build_structure` when no coordinates are given: the
   legacy spot in front of the owner is tried first, and when its preflight refuses it (or a sibling's live

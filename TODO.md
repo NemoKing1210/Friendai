@@ -743,7 +743,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure unit tests pin rectangle geometry, grade limits, water/slope/foreign-block refusals and material counts; a GameTest builds a platform on uneven natural terrain, gathers missing dirt/cobblestone, leaves player-placed blocks/containers untouched, refuses a site with fluid or a steep drop with a typed reason, and resumes/cancels through the existing queue; `BuildTests` stay green, docs/changelog/site updated.
 
-- [ ] **538. Add an in-world build site board with pause/resume/cancel and a site material chest.**
+- [x] **538. Add an in-world build site board with pause/resume/cancel and a site material chest.**
 
   **Problem and observable result.** The owner can only watch a build through the Tasks tab or the short `preview_structure` particle outline; there is no persistent board listing needed vs carried materials, no in-world pause/resume/cancel control, and no place at the site where the owner can drop missing blocks and get leftovers back. After the change a confirmed build shows a bounded board/easel with its material rows and owner-only actions, and a site chest beside it accepts the items the remaining build needs and leaves the rest as a normal leftover chest when the build ends. Inspired by AI-Companion's `CompanionBuildBoard`/`CompanionSiteChest`/`CompanionBuildStorage` (server-authoritative reimplementation).
 

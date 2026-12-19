@@ -479,6 +479,11 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] "Get diamonds, but don't wander off" (explore=false): it reports what is missing instead of digging.
 - [ ] The first obtain call on a large modpack: note how long the drop index takes (log line "Indexed drops …").
 
+## Build site board and site chest
+
+- [ ] Start a build with an owner account and confirm an in-world sign board and a 27-slot chest appear beside the footprint. Right-click the board: the companion pauses; right-click again: it resumes. Sneak-click once: the board shows a cancel armed state and the build keeps running; sneak-click again inside a couple of seconds: the active build stops and its resume record disappears; wait out the window after one sneak-click and confirm a fresh sneak-click only arms it again.
+- [ ] As a sibling or another player, right-click the site chest and the board: both are refused; the owner still opens the chest normally. Put a needed stack and an unrelated stack into the chest: the unrelated stack returns to the owner (or drops beside the chest when the inventory is full) while the needed stack stays and the build consumes it. After the build finishes (or is cancelled), the leftover needed stacks stay in a chest that opens as a normal chest for everyone.
+
 ## Building
 
 - [ ] "Build me a small house here": the companion picks a generator, previews the outline (END_ROD for 10 seconds), then builds it block by block.

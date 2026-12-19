@@ -1,0 +1,217 @@
+package dev.friendai.test;
+
+import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.construction.blueprint.BlockSpec;
+import dev.friendai.features.construction.blueprint.Blueprint;
+import dev.friendai.features.construction.minecraft.build.BlueprintStore;
+import dev.friendai.features.construction.minecraft.build.BuildSiteBoard;
+import dev.friendai.features.construction.minecraft.build.BuildSiteChest;
+import dev.friendai.features.construction.minecraft.task.BuildTask;
+import dev.friendai.server.construction.BuildSiteBoardService;
+import dev.friendai.server.execution.ExecutionCoordinator;
+import dev.friendai.server.execution.TaskEventSink;
+import dev.friendai.task.TaskStatus;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+
+/** The build site board, its pause/resume/cancel controls and the owner-only site material chest. */
+public class BuildSiteBoardTests {
+    private static final class Result implements TaskEventSink {
+        TaskStatus status;
+        String summary;
+
+        @Override
+        public void onFinished(int id, String toolName, TaskStatus status, String summary) {
+            this.status = status;
+            this.summary = summary;
+        }
+
+        @Override
+        public void onCancelled(int id, String toolName, String reason) {}
+
+        @Override
+        public void onNotice(String text) {}
+    }
+
+    private static ExecutionCoordinator runner(CompanionEntity companion, Result result) {
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 600, () -> false);
+        runner.setEventSink(result);
+        return runner;
+    }
+
+    private static Blueprint platform(int width, int depth) {
+        List<BlockSpec> cells = new ArrayList<>();
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+                cells.add(new BlockSpec(x, 0, z, "minecraft:cobblestone"));
+            }
+        }
+        return new Blueprint("site", width, 1, depth, cells);
+    }
+
+    private static BuildSiteBoard deploy(
+            GameTestHelper h,
+            ServerPlayer owner,
+            CompanionEntity companion,
+            BuildTask task,
+            Blueprint blueprint,
+            BlockPos origin) {
+        BlueprintStore.forLevel(h.getLevel())
+                .saveInProgress(new BlueprintStore.InProgress(
+                        blueprint,
+                        origin,
+                        Rotation.NONE,
+                        true,
+                        false,
+                        List.of(),
+                        task.buildId(),
+                        Set.of(),
+                        List.of(),
+                        owner.getUUID().toString(),
+                        h.getLevel().dimension().identifier().toString(),
+                        companion.companionId().map(Object::toString).orElse("")));
+        return BuildSiteBoardService.open(h.getLevel(), owner, task.buildId()).orElseThrow();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2500)
+    public void siteChestFeedsTheBuildAndLeavesLeftoversAsANormalChest(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 4, 2, 2);
+        ServerPlayer stranger = GameTestSupport.mockPlayerAt(h, 12, 2, 12);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        Blueprint blueprint = platform(2, 2);
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BuildTask task = new BuildTask(blueprint, origin, Rotation.NONE, true, false);
+        BuildSiteBoard board = deploy(h, owner, companion, task, blueprint, origin);
+
+        ChestBlockEntity chest = (ChestBlockEntity) h.getLevel().getBlockEntity(board.chestPos());
+        chest.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+        chest.setItem(1, new ItemStack(Items.STICK, 3));
+        h.assertTrue(
+                BuildSiteBoardService.canOpenChest(h.getLevel(), owner, board.chestPos()),
+                "owner opens the site chest");
+        h.assertFalse(
+                BuildSiteBoardService.canOpenChest(h.getLevel(), stranger, board.chestPos()),
+                "a stranger cannot open the site chest");
+        BuildSiteBoardService.tick(GameTestSupport.runtime(h.getLevel().getServer()));
+        h.assertTrue(chest.getItem(1).isEmpty(), "unneeded sticks were filtered out");
+        h.assertValueEqual(
+                BuildSiteChest.count(chest, Items.COBBLESTONE), 10, "needed cobblestone stays available to the build");
+        h.assertTrue(count(owner, Items.STICK) == 3, "the filtered stack returned to the owner's inventory");
+
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        runner.start(task, "build_structure");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null) return;
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "build " + result.status + ": " + result.summary);
+            for (int x = 0; x < 2; x++) {
+                for (int z = 0; z < 2; z++) {
+                    h.assertTrue(
+                            h.getBlockState(new BlockPos(5 + x, 2, 5 + z)).is(Blocks.COBBLESTONE),
+                            "supplied cobblestone placed at " + x + "," + z);
+                }
+            }
+            h.assertValueEqual(
+                    BuildSiteChest.count(chest, Items.COBBLESTONE),
+                    6,
+                    "six surplus blocks stay in the chest as a reachable leftover");
+            h.assertTrue(
+                    h.getBlockState(board.chestPos()).is(Blocks.CHEST),
+                    "the site chest becomes a normal chest instead of disappearing");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1000)
+    public void ownerCanPauseResumeAndCancelThroughTheBoard(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 4, 2, 2);
+        ServerPlayer stranger = GameTestSupport.mockPlayerAt(h, 12, 2, 12);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        Blueprint blueprint = platform(4, 4);
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BuildTask task = new BuildTask(blueprint, origin, Rotation.NONE, true, false);
+        BuildSiteBoard board = deploy(h, owner, companion, task, blueprint, origin);
+        h.assertFalse(board.boardPos().equals(board.chestPos()), "board and chest are separate blocks");
+        h.assertTrue(
+                h.getLevel().getBlockState(board.chestPos()).is(Blocks.CHEST),
+                "deploy placed the site chest: " + h.getLevel().getBlockState(board.chestPos()) + " at "
+                        + board.chestPos());
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        runner.start(task, "build_structure");
+        runner.tick();
+
+        h.assertFalse(
+                BuildSiteBoardService.setPaused(h.getLevel(), stranger, task.buildId(), true),
+                "a stranger cannot pause the board");
+        h.assertTrue(BuildSiteBoardService.setPaused(h.getLevel(), owner, task.buildId(), true), "the owner pauses");
+        h.assertTrue(companion.executionCoordinator().manualPause(), "the companion is paused");
+        h.assertValueEqual(
+                BuildSiteBoardService.view(h.getLevel(), owner, task.buildId())
+                        .orElseThrow()
+                        .status(),
+                BuildSiteBoard.Status.PAUSED,
+                "board status");
+        h.assertTrue(BuildSiteBoardService.setPaused(h.getLevel(), owner, task.buildId(), false), "the owner resumes");
+        h.assertFalse(companion.executionCoordinator().manualPause(), "the companion resumes");
+        h.assertValueEqual(
+                BuildSiteBoardService.view(h.getLevel(), owner, task.buildId())
+                        .orElseThrow()
+                        .status(),
+                BuildSiteBoard.Status.RUNNING,
+                "board status after resume");
+
+        h.assertValueEqual(
+                BuildSiteBoardService.requestCancel(
+                        h.getLevel(), stranger, task.buildId(), h.getLevel().getGameTime()),
+                BuildSiteBoardService.CancelResult.REFUSED,
+                "a stranger cannot cancel");
+        long tick = h.getLevel().getGameTime();
+        h.assertValueEqual(
+                BuildSiteBoardService.requestCancel(h.getLevel(), owner, task.buildId(), tick),
+                BuildSiteBoardService.CancelResult.ARMED,
+                "the first click only arms the cancel");
+        h.assertValueEqual(
+                BuildSiteBoardService.requestCancel(h.getLevel(), owner, task.buildId(), tick + 2),
+                BuildSiteBoardService.CancelResult.CANCELLED,
+                "the second click inside the window cancels");
+        h.assertTrue(
+                h.getLevel().getBlockState(board.chestPos()).is(Blocks.CHEST),
+                "the cancelled site chest stays as a normal chest");
+        h.assertTrue(
+                BuildSiteBoardService.view(h.getLevel(), owner, task.buildId()).isEmpty(),
+                "the cancelled board is gone");
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    BlueprintStore.forLevel(h.getLevel())
+                            .loadInProgress(task.buildId())
+                            .isEmpty(),
+                    "the cancelled build record is removed");
+        });
+    }
+
+    private static int count(ServerPlayer player, net.minecraft.world.item.Item item) {
+        int total = 0;
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (!stack.isEmpty() && stack.getItem() == item) total += stack.getCount();
+        }
+        return total;
+    }
+}

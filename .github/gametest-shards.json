@@ -4,6 +4,7 @@
 		{
 			"name": "plan-task",
 			"classes": [
+				"BuildSiteBoardTests",
 				"FriendaiGameTests",
 				"ProtocolAccessTests",
 				"ActiveTaskLifecycleTests",
