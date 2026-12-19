@@ -659,20 +659,27 @@ class ArchitectureRulesTest {
         }
 
         JsonObject gameTestMetadata = readJson(PROJECT_ROOT.resolve("src/gametest/resources/fabric.mod.json"));
-        JsonArray registeredGameTests =
-                gameTestMetadata.getAsJsonObject("entrypoints").getAsJsonArray("fabric-gametest");
+        JsonObject gameTestEntrypoints = gameTestMetadata.getAsJsonObject("entrypoints");
+        Set<String> allGameTestEntrypoints = new HashSet<>();
         Set<String> gameTestClasses = new HashSet<>();
-        for (var entrypoint : registeredGameTests) {
-            String className = entrypoint.getAsString();
-            assertTrue(gameTestClasses.add(className), "Duplicate GameTest entrypoint: " + className);
-            assertTrue(
-                    sourceFor(PROJECT_ROOT.resolve("src/gametest/java"), className)
-                            .toFile()
-                            .isFile(),
-                    "Missing GameTest entrypoint: " + className);
+        for (String group : gameTestEntrypoints.keySet()) {
+            JsonArray groupEntries = gameTestEntrypoints.getAsJsonArray(group);
+            assertFalse(
+                    groupEntries == null || groupEntries.isEmpty(),
+                    "GameTest entrypoint group is empty or invalid: " + group);
+            for (var entrypoint : groupEntries) {
+                String className = entrypoint.getAsString();
+                assertTrue(allGameTestEntrypoints.add(className), "Duplicate GameTest entrypoint: " + className);
+                assertTrue(
+                        sourceFor(PROJECT_ROOT.resolve("src/gametest/java"), className)
+                                .toFile()
+                                .isFile(),
+                        "Missing GameTest entrypoint in " + group + ": " + className);
+                if ("fabric-gametest".equals(group)) {
+                    gameTestClasses.add(className);
+                }
+            }
         }
-        assertEquals(
-                130, gameTestClasses.size(), "Update this inventory count when GameTest scope intentionally changes");
 
         try (Stream<Path> files = Files.walk(PROJECT_ROOT.resolve("src/gametest/java"))) {
             for (Path file :

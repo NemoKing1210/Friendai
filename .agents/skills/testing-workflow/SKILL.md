@@ -28,7 +28,7 @@ description: Use when writing or running tests in Friendai: batching edits and G
 
 - **A test that passes on the first run has proven nothing.** Write it against the current behavior when you can; otherwise change the one guarded line, watch the red, then restore it.
 - **A failure that is not the one you are testing hides the truth.** A missing floor, an unregistered GameTest class, a throwing fixture — each makes a green run meaningless.
-- **TDD, batched.** Write the test before the implementation, but do not run it alone after each edit. Reusable pure fakes live in `engine/src/testFixtures/java/dev/friendai/testutil`; root-only helpers stay in `src/test/java/dev/friendai/testutil`. No mocking frameworks.
+- **TDD, batched.** Write the test before the implementation, but do not run it alone after each edit. Reusable pure fakes live in `engine/src/testFixtures/java/dev/friendai/testutil`; root tests keep any adapter-local helpers beside their package under `src/test/java/dev/friendai/`. No mocking frameworks.
 - **What a test must prove:** behavior, boundaries, state transitions, precedence, error paths — nothing else. Do not pin translation wording, assert that a helper was called, echo a fake's own input, or re-pin incidental defaults. A test that only proves the code still says what it says is deleted with the change it guards.
 - **Reusable fakes:** `MockHttpServer`, `FakeGateway`, `FakeToolExecutor`, `ManualScheduler`, `GridCellView`, `RecordingSpeaker`.
 

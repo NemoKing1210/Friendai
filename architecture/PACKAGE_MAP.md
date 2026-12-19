@@ -310,7 +310,7 @@ Paths are relative to `src/client/java/dev/friendai/client/`.
   older flat packages (`agent`, `brain`, `chat`, `combat`, `crafting`, `debug`, `knowledge`, `memory`, `mining`,
   `movement`, `pathing`, `perception`, `place`, `placed`, `queue`, `skill`, `skin`, `store`, `structure`, `survival`,
   `text`, `tool`, `trading`, `transport`, `tree`, `voice`, `world`) still hold adapter tests by topic. Root-only
-  helpers live in `src/test/java/dev/friendai/testutil`.
+  helpers live beside their package under `src/test/java/dev/friendai/`.
 - **Fabric GameTests** live in `src/gametest/java/dev/friendai/test/<Area>Tests.java`; the shared harness is
   `GameTestSupport`, `GameTestArenas`, `GameTestToolRegistry`, `OrderGateway` and `TaskTrace`. A new class must be
   registered in `src/gametest/resources/fabric.mod.json` and one shard of `.github/gametest-shards.json`

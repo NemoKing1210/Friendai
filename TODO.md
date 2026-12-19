@@ -725,7 +725,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** All READMEs show current schemas/version and provider rows; `MANUAL_CHECKLIST.md` lists all shipped presets/tabs; docs checks pass.
 
-- [ ] **536. Align guide references, GameTest entrypoint checks and docs link coverage.**
+- [x] **536. Align guide references, GameTest entrypoint checks and docs link coverage.**
 
   **Problem and observable result.** `CONTRIBUTING.md:134` points to a nonexistent "CI checks and red runs" section in `AGENTS.md` (content lives in the `testing-workflow` skill); `ARCHITECTURE.md:54` and `testing-workflow/SKILL.md:31` point at nonexistent `src/test/.../testutil` (helpers live in `engine/src/testFixtures`); `GLOSSARY.md:12-13` says skills live in `skill/` and descriptions in memory format 4. `architecture/RULES.md:63` says not to maintain a manual GameTest count while `ArchitectureRulesTest.java:674` asserts exactly 130, and the metadata check only inspects the `fabric-gametest` entrypoint, not `main`/`fabric-client-gametest`. `scripts/check-docs.sh:20` omits `architecture/RULES.md`, `BASELINE.md`, `coupling-baseline.md`, `settings-inventory.md`, `TODO.md`, `CHANGELOG.md` and localized READMEs; `ReadmeLinkTest` does not check badges against `mod_version`. Audit F71, F72, F73.
 

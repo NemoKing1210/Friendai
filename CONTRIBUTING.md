@@ -132,7 +132,7 @@ git config core.hooksPath .githooks
 
 On every pull request, GitHub Actions runs the full unit tests, Fabric GameTests, formatting, artifact packaging and
 registration checks. The `CI gate` job is required; the `Commit lint gate` checks commits and the PR title. See
-"CI checks and red runs" in `AGENTS.md` for the shard map, the nightly run and how to triage a red shard. Do not mark
+the [`testing-workflow`](.agents/skills/testing-workflow/SKILL.md) skill's "CI checks and red runs" section for the shard map, the nightly run and how to triage a red shard. Do not mark
 manual checks complete unless they were performed; record remaining platform/provider/microphone checks in
 `MANUAL_CHECKLIST.md`.
 

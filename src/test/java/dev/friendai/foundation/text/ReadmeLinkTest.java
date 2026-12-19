@@ -1,5 +1,7 @@
 package dev.friendai.foundation.text;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -44,6 +46,22 @@ class ReadmeLinkTest {
             }
         }
         assertTrue(missing.isEmpty(), "Missing README targets: " + missing);
+    }
+
+    @Test
+    void everyReadmeShowsTheCurrentModVersionBadge() throws IOException {
+        String version = Files.readAllLines(Path.of("gradle.properties")).stream()
+                .filter(line -> line.startsWith("mod_version="))
+                .map(line -> line.substring("mod_version=".length()).strip())
+                .findFirst()
+                .orElseThrow();
+        Pattern badge = Pattern.compile("!\\[Version]\\(https://img\\.shields\\.io/badge/version-(.+?)-blue\\)");
+        for (String readme : READMES) {
+            Matcher matcher = badge.matcher(Files.readString(Path.of(readme)));
+            assertTrue(matcher.find(), readme + " is missing the mod version badge");
+            assertEquals(version, matcher.group(1), readme + " version badge does not match mod_version");
+            assertFalse(matcher.find(), readme + " has more than one version badge");
+        }
     }
 
     @Test

@@ -3,37 +3,44 @@
 #
 #   scripts/check-docs.sh [file...]
 #
-# Defaults to AGENTS.md, ARCHITECTURE.md, CONTRIBUTING.md, GLOSSARY.md, README.md, MANUAL_CHECKLIST.md,
-# architecture/PACKAGE_MAP.md, architecture/MINECRAFT_API.md and the pull request template. Every relative
-# link must point at an existing path, every #anchor must match a heading of its file (GitHub slug rules:
-# lowercase, punctuation dropped, spaces turned into hyphens), and every table row must have the same number
-# of cells as its header. Every Java package directory under the engine, main and client source roots must
-# also have a row in architecture/PACKAGE_MAP.md, so the lookup table cannot silently go stale, and every
-# file under .agents/skills must have an identical copy under .claude/skills for the Claude harness. External
-# links are not fetched: CI has no network dependency, and a moved web page is not this repository's problem.
+# Defaults to the root guides and READMEs (including localized READMEs), architecture/RULES.md, BASELINE.md,
+# coupling-baseline.md, settings-inventory.md, TODO.md, CHANGELOG.md, the package map, API notes and the pull request
+# template. Every relative link must point at an existing path, every #anchor must match a heading of its file
+# (GitHub slug rules: lowercase, punctuation dropped, spaces turned into hyphens, Unicode letters kept), and every
+# table row must have the same number of cells as its header. Every Java package directory under the engine, main
+# and client source roots must also have a row in architecture/PACKAGE_MAP.md, so the lookup table cannot silently
+# go stale, and every file under .agents/skills must have an identical copy under .claude/skills for the Claude
+# harness. External links are not fetched: CI has no network dependency, and a moved web page is not this
+# repository's problem.
 set -eu
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 if [ "$#" -eq 0 ]; then
-    set -- AGENTS.md ARCHITECTURE.md CONTRIBUTING.md GLOSSARY.md README.md MANUAL_CHECKLIST.md architecture/PACKAGE_MAP.md architecture/MINECRAFT_API.md .agents/skills/*/SKILL.md .github/PULL_REQUEST_TEMPLATE.md
+    set -- AGENTS.md ARCHITECTURE.md CONTRIBUTING.md GLOSSARY.md README.md README.*.md MANUAL_CHECKLIST.md TODO.md CHANGELOG.md architecture/PACKAGE_MAP.md architecture/MINECRAFT_API.md architecture/RULES.md architecture/BASELINE.md architecture/coupling-baseline.md architecture/settings-inventory.md .agents/skills/*/SKILL.md .github/PULL_REQUEST_TEMPLATE.md
 fi
 
 errors=$(mktemp)
 packages=
 trap 'rm -f "$errors" $packages' EXIT
 
-# GitHub's heading slug: lowercase, drop everything that is not a letter, digit, space, hyphen or
-# underscore, then replace spaces with hyphens.
-slug() {
-    printf '%s\n' "$1" \
-        | tr '[:upper:]' '[:lower:]' \
-        | sed -e 's/[^a-z0-9 _-]//g' -e 's/ /-/g'
+# GitHub's heading slug: lowercase, drop everything that is not a Unicode letter, digit, space, hyphen or
+# underscore, then replace spaces with hyphens. Python is used because Unicode categories stay correct in C/UTF-8
+# locales, unlike sed's [[:alpha:]] under C.UTF-8.
+python=$(command -v python3 || command -v python || true)
+[ -n "$python" ] || {
+    echo "check-docs: python is required to compute heading anchors" >&2
+    exit 2
 }
-
 anchors_of() {
-    grep -E '^#{1,6} ' "$1" | sed -E 's/^#{1,6}[[:space:]]+//' | while IFS= read -r heading; do slug "$heading"; done
+    grep -E '^#{1,6} ' "$1" | sed -E 's/^#{1,6}[[:space:]]+//' | PYTHONUTF8=1 "$python" -c '
+import sys, unicodedata
+for line in sys.stdin:
+    text = line.rstrip("\r\n").strip().lower()
+    slug = "".join(ch for ch in text if ch in " -_" or unicodedata.category(ch)[0] in "LN")
+    print(slug.replace(" ", "-"))
+'
 }
 
 for file in "$@"; do
