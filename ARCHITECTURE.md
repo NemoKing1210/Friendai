@@ -919,7 +919,8 @@ SHA-256 values, licenses and memory guidance): `SttProtocol` with `OpenAiSttProt
     and the pure menu theme, whose colours are measured with `presentation/UiContrast` (WCAG relative luminance and
     contrast, plus the compositing that makes a translucent wash measurable).
   - Protocol view codecs live under `engine/.../protocol/`; `transport/protocol/MovementDebugProtocolAdapter` bridges
-    the engine view and root debug model.
+    the engine view and root debug model. JSON view decoding turns malformed, trailing or deeply nested bodies into
+    `INVALID_FIELD` instead of letting a stack overflow escape.
   - The diagnostics upgrade adds `LogContext`/`LogEventData`/`LogRecordBounds` (identity keys, bounded data, redaction
     before truncation), `LogFlushResult`/`LogHealth` (honest barriers and writer state),
     `TaskLogEvent`/`TaskLogCorrelation`/`TaskLogSpan`/`ExecutionTiming`/`TaskDiagnosticEpisode`/`TaskSampleReason`
@@ -1873,9 +1874,12 @@ catch up ends the task and releases only its own surviving attachments. Tying ch
 A burning-entity target carries its UUID. Extinguishing checks that same living entity in the original
 dimension after pouring and bounds recovery of the exact water source.
 
-Menu subscription intent is recorded even when the initial snapshot is throttled or coalesced. The existing
-snapshot rotation delivers the latest pending open after checking the current player and authority.
-A non-operator snapshot clears cached client diagnostic text.
+Read-only menu opens (menu, memory and places) are coalesced to one build per owner, kind and tick and do not
+spend the control-mutation throttle, so a quick tab switch never leaves a tab blank; menu subscription intent is
+recorded even when its initial snapshot is coalesced, and the existing snapshot rotation delivers the latest pending
+open after checking the current player and authority. A snapshot whose frame is refused by the connection does not
+advance the viewer's log cursor, so those lines arrive on the next delivered snapshot. A non-operator snapshot
+clears cached client diagnostic text.
 
 Tool arguments pass through feature-owned normalizers and the engine schema validator. Direct calls, plan parsing,
 queue edits and restored jobs share the same schema rules. Fire and honey tools require all coordinates together when

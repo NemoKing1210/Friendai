@@ -1,5 +1,6 @@
 package dev.friendai.test;
 
+import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.entity.CompanionCreateResult;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -373,6 +374,32 @@ public class CompanionRosterActionTests {
                                 Items.IRON_BOOTS,
                                 Items.TORCH)),
                 "the exact equipment and bag items reached the world");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void refusedMenuDismissalLeavesFreeTimeRunning(GameTestHelper h) {
+        int floor = 120;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-dismiss-free-time", 2, floor + 1, 2, true)
+                .player();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity body = manager.create(owner, "Busy").body().orElseThrow();
+        CompanionId id = body.companionId().orElseThrow();
+        var freeTime = runtime.sessions().freeTime();
+        freeTime.start(body, FreeTime.Origin.COMMAND, "");
+        h.assertTrue(freeTime.state(owner.getUUID()).on(), "free time starts on for the owner");
+
+        CompanionRosterActions.dismiss(runtime, owner, new ControlRequest.DismissNamed(CompanionId.create()));
+
+        h.assertTrue(manager.findById(id).isPresent(), "the missing target did not dismiss the body");
+        h.assertTrue(
+                freeTime.state(owner.getUUID()).on(), "a refused dismissal must leave the owner's free time running");
+
+        CompanionRosterActions.dismiss(runtime, owner, new ControlRequest.DismissNamed(id));
+        h.assertTrue(manager.findById(id).isEmpty(), "the selected companion is dismissed");
+        h.assertTrue(!freeTime.state(owner.getUUID()).on(), "a successful dismissal ends free time");
         h.succeed();
     }
 

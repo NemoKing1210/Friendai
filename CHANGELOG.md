@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A deeply nested malformed protocol view is now rejected as an invalid field instead of crashing the client, and refusing a companion dismissal leaves the owner's free time running.
+- Opening the Memory or Places tab right after another menu click no longer leaves it blank, and a refused menu snapshot no longer hides log lines that were never delivered.
 - A stopped companion reply is now logged as cancelled instead of completed, a stalled local voice download now fails after a timeout and can be retried, and saving unrelated settings no longer cuts off speech, drops a queued voice line or cancels a synthesis in progress.
 - Releasing the push-to-talk key no longer stalls the game while a recording is converted and prepared for speech recognition, and the settings test recording now reports an unavailable or silent microphone cleanly instead of sending an empty clip.
 - Push-to-talk keeps working after a disconnect with a release pending, a failing wake-word detector waits before retrying instead of reopening the microphone every tick, a full voice queue shows its refusal visibly, and wake-word utterances no longer repeat their first sound.

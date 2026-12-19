@@ -72,6 +72,18 @@ final class CompanionSnapshotProtocolCodecTest {
     }
 
     @Test
+    void deeplyNestedJsonBodyFailsAsInvalidFieldInsteadOfOverflowingTheStack() {
+        int depth = 100_000;
+        String json = "{\"unused\":" + "[".repeat(depth) + "]".repeat(depth) + "}";
+        byte[] forged = ProtocolViewCodec.encode(ProtocolFamily.CONTROL, 128, 1, json.getBytes(StandardCharsets.UTF_8));
+
+        DecodeResult<ProtocolView<CompanionSnapshotView>> decoded = CompanionSnapshotProtocolCodec.decode(forged);
+
+        DecodeResult.Malformed<?> malformed = assertInstanceOf(DecodeResult.Malformed.class, decoded);
+        assertEquals(DecodeResult.Reason.INVALID_FIELD, malformed.reason());
+    }
+
+    @Test
     void decoderRejectsOperatorFieldsOnPublicSnapshots() {
         byte[] operatorEncoded = CompanionSnapshotProtocolCodec.encodeForRecipient(snapshot(), true, 3);
         String json = new String(

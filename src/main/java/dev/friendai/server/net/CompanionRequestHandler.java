@@ -319,10 +319,12 @@ public final class CompanionRequestHandler {
         runtime.debugStream().sendNow(runtime, player, requestId);
     }
 
-    /** An open builds and encodes a snapshot: it passes the same throughput gate as other control work, once a tick. */
+    /**
+     * An open is read-only and builds at most one snapshot of its kind per owner and tick; it does not share the
+     * control-mutation limiter, so a quick tab switch is never silently left blank.
+     */
     private static boolean mayOpen(ServerRuntime runtime, UUID owner, String kind, MinecraftServer server) {
-        return runtime.protocolConnections().controlLimiter().tryAcquire(owner)
-                && runtime.protocolConnections().menuOpenCoalescer().mayBuild(kind, owner, server.getTickCount());
+        return runtime.protocolConnections().menuOpenCoalescer().mayBuild(kind, owner, server.getTickCount());
     }
 
     private static DebugAccess.Action accessAction(ClientRequest request) {

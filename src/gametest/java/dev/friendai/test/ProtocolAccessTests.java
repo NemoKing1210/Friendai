@@ -12,6 +12,7 @@ import dev.friendai.protocol.control.CompanionSnapshotProtocolCodec;
 import dev.friendai.protocol.control.CompanionSnapshotView;
 import dev.friendai.protocol.control.ControlRequest;
 import dev.friendai.protocol.memory.MemoryRequest;
+import dev.friendai.protocol.places.PlaceRequest;
 import dev.friendai.server.net.AuthenticatedRequestContext;
 import dev.friendai.server.net.Operators;
 import dev.friendai.server.net.ServerRequestDispatcher;
@@ -79,6 +80,34 @@ public class ProtocolAccessTests {
             h.assertTrue(debug.subscribers().contains(player.getUUID()), "a coalesced reopen still subscribes");
         } finally {
             runtime.debugStream().closeMenu(runtime, player.getUUID());
+        }
+        h.succeed();
+    }
+
+    @GameTest(maxTicks = 100)
+    public void backToBackMemoryAndPlaceOpensBothSubscribeDespiteControlThrottle(GameTestHelper h) {
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var connections = runtime.protocolConnections();
+        RateLimiter original = connections.controlLimiter();
+        RateLimiter exhausted = new RateLimiter(300, () -> 0);
+        connections.setControlLimiterForTest(exhausted);
+        try {
+            h.assertTrue(exhausted.tryAcquire(player.getUUID()), "the control mutation throttle is closed");
+            ServerRequestDispatcher.handle(
+                    new AuthenticatedRequestContext(player, UUID.randomUUID(), 21, runtime), new MemoryRequest.Open());
+            ServerRequestDispatcher.handle(
+                    new AuthenticatedRequestContext(player, UUID.randomUUID(), 22, runtime), new PlaceRequest.Open());
+            h.assertTrue(
+                    runtime.memoryViewers().isOpen(player.getUUID()),
+                    "the memory open subscribes without the control mutation throttle");
+            h.assertTrue(
+                    runtime.placeViewers().isOpen(player.getUUID()),
+                    "the places open subscribes without the control mutation throttle");
+        } finally {
+            connections.setControlLimiterForTest(original);
+            runtime.memoryViewStream().close(runtime, player);
+            runtime.placeViewStream().close(runtime, player);
         }
         h.succeed();
     }

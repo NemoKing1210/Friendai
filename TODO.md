@@ -669,7 +669,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A stopped reply logs `cancelled`/`stopped` not `completed`; a stalled download fails within the timeout and can retry; changing log level or outline leaves voice/speech untouched; settings rebuilds reuse one client.
 
-- [ ] **529. Fix menu/network edge cases: open throttling, codec overflow, dismiss ordering and debug cursor.**
+- [x] **529. Fix menu/network edge cases: open throttling, codec overflow, dismiss ordering and debug cursor.**
 
   **Problem and observable result.** `MemoryRequest.Open`, `PlaceRequest.Open` and `ControlRequest.Subscribe` share the 300 ms `controlLimiter` and return silently when refused (`CompanionRequestHandler.java:322`); the client sends `Open` once per tab, so a quick tab switch can leave Memory/Places blank until re-entry. `ProtocolJsonViewCodec.decode`/`decodeBody` catch `IOException`/`JsonParseException`/`RuntimeException` but not `StackOverflowError` (`ProtocolJsonViewCodec.java:69`), so deeply nested JSON within the 1 MiB cap can take the client down. `CompanionRosterActions.dismiss` stops the owner's free-time shift before validating the target (`CompanionRosterActions.java:35`), so a refused dismissal still has a side effect. `DebugStream.send` calls `debug.markSent` before `sendView` and ignores its boolean (`DebugStream.java:208`), losing log lines when a send is refused. Audit F53, F63, F64, F66.
 

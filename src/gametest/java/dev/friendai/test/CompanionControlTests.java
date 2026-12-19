@@ -556,6 +556,31 @@ public class CompanionControlTests {
     }
 
     @GameTest(maxTicks = 100)
+    public void refusedMenuSnapshotSendKeepsTheLogCursorUnchanged(GameTestHelper h) {
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        var server = h.getLevel().getServer();
+        CompanionSessions brains = GameTestSupport.runtime(server).sessions();
+        op(player);
+        try {
+            CompanionManager.get(server).summon(player);
+            brains.debug().subscribe(player.getUUID());
+            brains.debug().logOf(player.getUUID()).add(LogKind.USER, "unread line");
+            DebugStream stream = new DebugStream((snapshot, operator, requestId) -> new byte[0]);
+
+            stream.sendNow(runtime(player), player, 1);
+
+            h.assertValueEqual(
+                    brains.debug().lastSent(player.getUUID()),
+                    0L,
+                    "a refused snapshot send leaves the log cursor unchanged");
+        } finally {
+            brains.debug().unsubscribe(player.getUUID());
+            deop(player);
+        }
+        h.succeed();
+    }
+
+    @GameTest(maxTicks = 100)
     public void menuSnapshotFailureKeepsTheTickAlive(GameTestHelper h) {
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         var server = h.getLevel().getServer();

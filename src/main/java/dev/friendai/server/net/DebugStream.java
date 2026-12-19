@@ -206,10 +206,7 @@ public final class DebugStream {
                                 target == null ? null : target.value(), selected == null ? 0 : selected.requestId())
                         : null;
         List<LogEntry> log = snapshot.newLog();
-        if (!log.isEmpty()) {
-            debug.markSent(owner, log.get(log.size() - 1).id());
-        }
-        runtime.protocolConnections()
+        boolean snapshotSent = runtime.protocolConnections()
                 .sendView(
                         player,
                         ProtocolFamily.CONTROL,
@@ -217,12 +214,15 @@ public final class DebugStream {
                                 CompanionSnapshotProtocolAdapter.toProtocol(snapshot, shown),
                                 Operators.isOperator(player),
                                 requestId));
-
-        runtime.protocolConnections()
+        boolean mapSent = runtime.protocolConnections()
                 .sendView(
                         player,
                         ProtocolFamily.CONTROL,
                         TerrainMapProtocolCodec.encode(terrainMap(runtime, player, owner), requestId));
+        if (snapshotSent && mapSent && !log.isEmpty()) {
+            // A refused frame did not deliver those lines, so the viewer must receive them on the next one.
+            debug.markSent(owner, log.get(log.size() - 1).id());
+        }
         lastPush.put(owner, tick);
     }
 

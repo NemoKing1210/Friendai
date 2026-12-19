@@ -33,10 +33,12 @@ public final class CompanionRosterActions {
     }
 
     public static void dismiss(ServerRuntime runtime, ServerPlayer player, ControlRequest.DismissNamed request) {
-        // A dismissal stops free time first, exactly as the name and legacy commands do.
-        runtime.sessions().freeTime().stop(player.getUUID(), "dismissed");
         CompanionControlResult result =
                 CompanionRosterRequests.dismiss(runtime.companions(), player.getUUID(), request.target());
+        // Only a dismissed companion ends the owner's free time; a refused target leaves the shift running.
+        if (result.succeeded()) {
+            runtime.sessions().freeTime().stop(player.getUUID(), "dismissed");
+        }
         Component label = shown(runtime, player, request.target());
         Component message = switch (result) {
             case CompanionControlResult.Ok ok -> Component.translatable("friendai.command.dismissed", label);

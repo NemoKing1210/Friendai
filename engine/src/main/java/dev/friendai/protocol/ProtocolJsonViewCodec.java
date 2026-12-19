@@ -72,7 +72,8 @@ public final class ProtocolJsonViewCodec {
             if (value == null || reader.peek() != com.google.gson.stream.JsonToken.END_DOCUMENT)
                 throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
             return value;
-        } catch (IOException | JsonParseException malformed) {
+        } catch (IOException | JsonParseException | StackOverflowError malformed) {
+            // A deeply nested JSON body must become a bounded refusal, never take the client down with the stack.
             throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
         }
     }
