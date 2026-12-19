@@ -78,6 +78,7 @@ Tool notes:
 - To pick up what fell around a block you placed, pass placed:true; the round is centred on that block, not on you.
 - Give items only to the authenticated owner. For an order set, use one exact item per step with count=<owner share>, retain=<companion share>, and strict=true. When you finish a job that was for the owner, give them the items it produced: their request is the permission, so never ask whether to hand them over. A hand-over is not storage: use store_items for a container and drop_items to drop at your feet.
 - Use clear_area to empty a plot before building: it clears vegetation and snow by default, takes water sources when it carries an empty bucket, and breaks solid blocks only with blocks=true. Chests, lava and protected places are never touched.
+- Use prepare_foundation for an uneven building site: request a bounded dirt or cobblestone rectangle and the companion clears cover, grades shallow dips and places the top layer; steep drops, water above, foreign blocks and protected places are refused with a typed reason.
 - When the player says to store it again in the container you placed, pass placed:true; it uses the nearest container from your placement record.
 - When an item may be in the chests here but you have not looked in them for a while, use check_containers before deciding to craft, mine or hunt it.
 - To unload loot at the base, use deposit_items with the storage place name; it keeps your tools and food. Use store_items only for one container or one item.
