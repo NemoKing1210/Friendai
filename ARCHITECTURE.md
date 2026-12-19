@@ -336,7 +336,12 @@ plan; there is no second scheduler.
     beside each cap error, so no consumer matches English wording; `PlanPatchPolicy.reject`/`rejectPlan` name what an
     edit may touch — a flat pending or failed step, or a structured tree that never started — and are the one rule
     both the preflight and the patch apply), `tick/` (`GoalTickPolicy` decides when an idle companion with an
-    unfinished goal is nudged; only `autonomous` may also ask what to do next), `autonomy/` (free time: `FreeTime`
+    unfinished goal is nudged; only `autonomous` may also ask what to do next), `LookaheadPolicy` and `GoalRevision`
+    decide without Minecraft whether an active goal in its plan tail, a free-time shift in its tail or near idle-spell
+    expiry with a deterministic template, or a team run with an outstanding wave may have its next work prepared;
+    one subject at a time (goal before shift before team) under the same owner, pause, stop, combat, budget and quiet
+    gates, while `QueueEpoch` in `execution/queue` is a deterministic token over queue contents outside one target
+    plan so that plan's own progress and archive leave it stable), `autonomy/` (free time: `FreeTime`
     state per owner saved through the independent `FreeTimeRepository`; `AutonomyFacts` in, including a nested
     `SelfFacts` with own hunger, XP, gear wear, bed/table/anvil at home and portal materials, and `TradeRef` trade
     places; `NeedsAssessor` agenda out (at most six needs, reflex or director) covering self-care, base, ladder, farm,
@@ -1318,7 +1323,16 @@ menus and server adapters. Feature services live with their feature; server-faci
   handover, only while the inventory still holds it), `SessionRegistry` (the companion map, one session per
   `CompanionId`), `GoalOutcomeRecorder` (the goal-checkability and shortest-fact bookkeeping behind one goal's
   outcome), `OwnerSkillTools` (the skill surface), `PlannerFacade` (the planner consultation of one owner),
-  `AgentIdleTick` (the idle and free-time tick), `ShiftPlanRequester`/`ShiftReporter`/`ReflexQueue` (a free-time
+  `AgentIdleTick` (the idle and free-time tick), `LookaheadDriver` (one in-flight planner request per owner reusing
+  `ShiftPlanRequester.Request` cancellation and an in-memory, non-persistent prepared plan/template map; it prepares
+  active-goal stages through `PlannerFacade.propose` and admits them at `CompanionSessions.onPlanFinished` through
+  `PlannerFacade.admitPrepared` and the existing `GamePlannerPort.apply`/`QueueTools.addPlan` path after rechecking
+  goal revision, `QueueEpoch`, live principal access and pause/stop/combat/turn gates; admitting a prepared plan
+  suppresses the `PlanFinished` model turn so the next task starts on the boundary tick without speech, free-time
+  boundaries recheck the deterministic template through `FreeTimeDriver.admitTemplate`/`ReflexQueue.template` or
+  start the first deterministic reflex immediately when preparation missed, and `LoopMetrics` adds
+  `preparedPlan.hit`/`missed`/`stale`/`refused` to the existing `effectiveness.window` with bounded `preparedPlan.*`
+  planner debug lines; nothing is persisted and no config key is added), `ShiftPlanRequester`/`ShiftReporter`/`ReflexQueue` (a free-time
   shift's planner request and dispositions (`FreeTimeQueueResult` carries the enqueued plan id or the queue's
   refusal text; `ReflexQueue` records the refusal in the shift summary and `shift.end` with diagnosis `QUEUE_REFUSED`,
   and `ShiftPlanRequester` includes it in its `no plan:` shift end; `ShiftPlanRequester` and `FreeTimeDriver` post

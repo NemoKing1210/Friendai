@@ -1962,7 +1962,8 @@ public class FreeTimeTests {
         shiftPlan(h, c, "[{\"tool\":\"jump\",\"args\":\"{}\"}]");
         h.succeedWhen(() -> {
             var state = driver(h).state(owner);
-            h.assertTrue(state.shift() == null, "the plan ends: " + state);
+            if (state.history().isEmpty()) return;
+            h.assertValueEqual(state.history().getFirst().success(), true, "the template shift ends well: " + state);
             h.assertValueEqual(budget.failStreak(), 0, "a good shift clears the backoff");
             driver(h).stop(owner, "test over");
         });

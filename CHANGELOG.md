@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A companion no longer stands idle at the end of a goal plan or free-time shift while the planner thinks: the next plan or deterministic reflex is prepared in the background and starts on the boundary tick, while a changed order, goal, trust, pause, stop or queue drops it silently.
 - The leader now hands out one teammate's part per step, and visible queued work starts only after the companion's chat and voice line announcing it, so crews no longer scatter before their orders are heard.
 - The companion now replies to your order before a long plan draft finishes, and reports the started plan once it is ready instead of holding your reply behind the planner.
 - Your message now takes priority over a companion's running automatic event turn such as a goal reminder: the companion answers you right away instead of finishing the background turn first, while a failure it was about to handle is still kept for its next reply.
