@@ -140,7 +140,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A pure formatting/dedupe test passes; a GameTest with two dropped stacks shows item ids and counts in `look_around`/state, an item on pickup delay is reported as designed, and the list stays within its cap.
 
-- [ ] **468. List nearby players with names and relationship in perception.**
+- [x] **468. List nearby players with names and relationship in perception.**
 
   **Evidence and entry points.** Only the speaking player is described, through `OwnerFocus` (`OwnerFocusBuilder.java:50-75`); `PerceptionBuilder.countEntities` (`:260-273`) reports every other player as `player×N`; `TeammateSource` (`src/main/java/dev/friendai/server/agent/perception/TeammateSource.java`) lists only the owner's loaded companions. Access levels live in the session/access layer and never enter the snapshot.
 

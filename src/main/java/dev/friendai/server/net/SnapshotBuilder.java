@@ -149,7 +149,11 @@ public final class SnapshotBuilder {
                         ? PerceptionBuilder.detailed(
                                         c,
                                         new PerceptionContext(
-                                                runtime.resourceCandidates(), runtime.settings(), runtime.freeTime()))
+                                                runtime.resourceCandidates(),
+                                                runtime.settings(),
+                                                runtime.freeTime(),
+                                                dev.friendai.server.agent.perception.PlayerRelation.of(
+                                                        runtime.trustAccess())))
                                 .toPromptText()
                         : "",
                 toolNames,

@@ -25,7 +25,8 @@ public class PerceptionTests {
                         state.resourceCandidates(),
                         state.settings(),
                         state.freeTime(),
-                        dev.friendai.server.agent.perception.TeammateSource.managers()));
+                        dev.friendai.server.agent.perception.TeammateSource.managers(),
+                        dev.friendai.server.agent.perception.PlayerRelation.of(state.trustAccess())));
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
@@ -60,6 +61,54 @@ public class PerceptionTests {
         h.assertTrue(result.content().contains("Facing: east"), result.content());
         c.setYRot(180.0F);
         h.assertTrue(brief(c).toPromptText().contains("Facing: north"), brief(c).toPromptText());
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void nearbyPlayersShowNamesAndRelationsInPerception(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var state = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "nearby-owner", 4, 2, 2, true);
+        var trustedOnline = GameTestSupport.onlinePlayer(h, "nearby-trusted", 2, 2, 5, true);
+        var guestOnline = GameTestSupport.onlinePlayer(h, "nearby-guest", 5, 2, 5, true);
+        var strangerOnline = GameTestSupport.onlinePlayer(h, "nearby-stranger", 6, 2, 4, true);
+        var distantOnline = GameTestSupport.onlinePlayer(h, "nearby-distant", 14, 2, 14, true);
+        var owner = ownerOnline.player();
+        c.setOwner(owner.getUUID());
+        state.memory()
+                .book(owner.getUUID())
+                .setTrusted(trustedOnline.id(), trustedOnline.player().getName().getString(), true, h.getTick());
+        state.memory()
+                .book(owner.getUUID())
+                .ensurePlayer(guestOnline.id(), guestOnline.player().getName().getString());
+
+        var context = new PerceptionContext(
+                state.resourceCandidates(),
+                state.settings(),
+                state.freeTime(),
+                dev.friendai.server.agent.perception.TeammateSource.managers(),
+                dev.friendai.server.agent.perception.PlayerRelation.of(state.trustAccess()));
+        String text = PerceptionBuilder.brief(c, owner.getUUID(), context).toPromptText();
+        String ownerName = owner.getName().getString();
+        String trustedName = trustedOnline.player().getName().getString();
+        String guestName = guestOnline.player().getName().getString();
+        String strangerName = strangerOnline.player().getName().getString();
+        String distantName = distantOnline.player().getName().getString();
+        h.assertTrue(text.contains("Players nearby: "), text);
+        h.assertTrue(text.contains(trustedName + " (trusted, "), text);
+        h.assertTrue(text.contains(guestName + " (guest, "), text);
+        h.assertTrue(text.contains(strangerName + " (stranger, "), text);
+        h.assertTrue(!text.contains(ownerName + " ("), "speaker must not be listed twice: " + text);
+        h.assertTrue(!text.contains(distantName), "a distant player must be absent: " + text);
+        h.assertTrue(text.contains("Nearby entities: player×"), text);
+
+        var list = h.getLevel().getServer().getPlayerList();
+        list.remove(owner);
+        list.remove(trustedOnline.player());
+        list.remove(guestOnline.player());
+        list.remove(strangerOnline.player());
+        list.remove(distantOnline.player());
         h.succeed();
     }
 

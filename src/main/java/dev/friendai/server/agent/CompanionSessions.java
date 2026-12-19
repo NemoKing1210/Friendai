@@ -233,7 +233,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         this.placedService = placedService;
         this.freeTimeService = freeTimeService;
         this.searchHints = searchHints;
-        this.perceptionContext = () -> new PerceptionContext(resources, settings.get(), freeTimeService);
+        this.perceptionContext = () -> new PerceptionContext(
+                resources,
+                settings.get(),
+                freeTimeService,
+                dev.friendai.server.agent.perception.PlayerRelation.of(trustAccess));
         this.debug = new DebugService(
                 gateways.redactor(),
                 System::currentTimeMillis,

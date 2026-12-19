@@ -36,7 +36,64 @@ public record PerceptionSnapshot(
         List<TeammateView> teammates,
         float saturation,
         boolean naturalRegeneration,
-        List<NearbyDrops.Drop> drops) {
+        List<NearbyDrops.Drop> drops,
+        List<NearbyPlayers.Player> nearbyPlayers) {
+
+    /** Constructor retained for snapshots created before the nearby players field was added. */
+    public PerceptionSnapshot(
+            String position,
+            String dimension,
+            float health,
+            float maxHealth,
+            int food,
+            String timeOfDay,
+            String biome,
+            String weather,
+            Double ownerDistance,
+            Map<String, Integer> nearbyBlocks,
+            Map<String, Integer> nearbyEntities,
+            Map<String, Integer> inventory,
+            String equipment,
+            String currentTask,
+            OwnerFocus ownerFocus,
+            SelfStatus self,
+            List<Threat> threats,
+            List<Landmark> landmarks,
+            List<TreeSummary> trees,
+            int experienceLevel,
+            boolean creativeMode,
+            List<TeammateView> teammates,
+            float saturation,
+            boolean naturalRegeneration,
+            List<NearbyDrops.Drop> drops) {
+        this(
+                position,
+                dimension,
+                health,
+                maxHealth,
+                food,
+                timeOfDay,
+                biome,
+                weather,
+                ownerDistance,
+                nearbyBlocks,
+                nearbyEntities,
+                inventory,
+                equipment,
+                currentTask,
+                ownerFocus,
+                self,
+                threats,
+                landmarks,
+                trees,
+                experienceLevel,
+                creativeMode,
+                teammates,
+                saturation,
+                naturalRegeneration,
+                drops,
+                List.of());
+    }
 
     /** Constructor retained for snapshots created before the nearby drops field was added. */
     public PerceptionSnapshot(
@@ -359,6 +416,10 @@ public record PerceptionSnapshot(
         String dropsLine = NearbyDrops.promptLine(drops);
         if (!dropsLine.isEmpty()) {
             sb.append(dropsLine).append('\n');
+        }
+        String playersLine = NearbyPlayers.promptLine(nearbyPlayers);
+        if (!playersLine.isEmpty()) {
+            sb.append(playersLine).append('\n');
         }
         sb.append("Inventory: ").append(counts(inventory, "empty")).append('\n');
         sb.append(equipment).append('\n');

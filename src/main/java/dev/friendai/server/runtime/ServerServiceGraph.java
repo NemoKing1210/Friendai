@@ -501,6 +501,11 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
     }
 
     @Override
+    public boolean isKnown(UUID owner, UUID target) {
+        return memory.book(owner).player(target).isPresent();
+    }
+
+    @Override
     public TrustRequest request(CompanionEntity companion, UUID target, String targetName, boolean trustPlayer) {
         var owner = companion.owner().orElseThrow(() -> new IllegalStateException("the owner is offline"));
         return trust.request(owner, target, targetName, trustPlayer);

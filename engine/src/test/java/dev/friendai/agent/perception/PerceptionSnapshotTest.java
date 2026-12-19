@@ -562,6 +562,49 @@ class PerceptionSnapshotTest {
     }
 
     @Test
+    void promptShowsNearbyPlayersAndOmitsTheLineWhenEmpty() {
+        PerceptionSnapshot withPlayers = new PerceptionSnapshot(
+                "0 0 0",
+                "overworld",
+                20f,
+                20f,
+                20,
+                "day",
+                "plains",
+                "clear",
+                null,
+                Map.of(),
+                Map.of("player", 2),
+                Map.of(),
+                "Wearing: nothing; holding: nothing; combat: bodyguard/balanced",
+                "none",
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                0,
+                false,
+                List.of(),
+                0.0F,
+                true,
+                List.of(),
+                List.of(
+                        new NearbyPlayers.Player("Alice", "trusted", 4.2),
+                        new NearbyPlayers.Player("Bob", "stranger", 6.0)));
+        assertTrue(
+                withPlayers
+                        .toPromptText()
+                        .contains("Nearby entities: player×2\n"
+                                + "Players nearby: Alice (trusted, 4.2 blocks away); Bob (stranger, 6.0 blocks away)\n"
+                                + "Inventory: empty\n"),
+                withPlayers.toPromptText());
+
+        PerceptionSnapshot withoutPlayers = snapshotForHunger(20, 0.0F, true);
+        assertFalse(withoutPlayers.toPromptText().contains("Players nearby:"), withoutPlayers.toPromptText());
+    }
+
+    @Test
     void runningTaskIsMarkedUnfinished() {
         assertEquals("mining ore (running; no result yet)", PerceptionSnapshot.runningTask("mining ore"));
         assertEquals("none", PerceptionSnapshot.runningTask(null));

@@ -3,6 +3,7 @@ package dev.friendai.server.agent.perception;
 import dev.friendai.agent.autonomy.FreeTimeText;
 import dev.friendai.agent.perception.DayTime;
 import dev.friendai.agent.perception.NearbyDrops;
+import dev.friendai.agent.perception.NearbyPlayers;
 import dev.friendai.agent.perception.OwnerFocus;
 import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.agent.perception.SelfStatus;
@@ -66,12 +67,12 @@ public final class PerceptionBuilder {
     private record DetailedCache(PerceptionContext context, long tick, PerceptionSnapshot snapshot) {}
 
     public static PerceptionSnapshot brief(CompanionEntity c, PerceptionContext context) {
-        return build(c, BRIEF_RADIUS, null, context);
+        return build(c, BRIEF_RADIUS, null, context, null);
     }
 
     /** The brief snapshot with the view of {@code principal} (or the owner when null or offline). */
     public static PerceptionSnapshot brief(CompanionEntity c, UUID principal, PerceptionContext context) {
-        return build(c, BRIEF_RADIUS, OwnerFocusBuilder.of(c, principal), context);
+        return build(c, BRIEF_RADIUS, OwnerFocusBuilder.of(c, principal), context, principal);
     }
 
     /**
@@ -80,7 +81,7 @@ public final class PerceptionBuilder {
      */
     public static PerceptionSnapshot brief(
             CompanionEntity c, UUID principal, PerceptionContext context, Optional<UtteranceReferent> referent) {
-        return build(c, BRIEF_RADIUS, OwnerFocusBuilder.of(c, principal, referent), context);
+        return build(c, BRIEF_RADIUS, OwnerFocusBuilder.of(c, principal, referent), context, principal);
     }
 
     /** The detailed snapshot, shared by every consumer that asks in the same tick with the same context. */
@@ -92,7 +93,7 @@ public final class PerceptionBuilder {
                 return cached.snapshot();
             }
         }
-        PerceptionSnapshot snapshot = build(c, DETAILED_RADIUS, null, context);
+        PerceptionSnapshot snapshot = build(c, DETAILED_RADIUS, null, context, null);
         synchronized (DETAILED) {
             DETAILED.put(c, new DetailedCache(context, tick, snapshot));
         }
@@ -100,7 +101,7 @@ public final class PerceptionBuilder {
     }
 
     private static PerceptionSnapshot build(
-            CompanionEntity c, int blockRadius, OwnerFocus focus, PerceptionContext context) {
+            CompanionEntity c, int blockRadius, OwnerFocus focus, PerceptionContext context, UUID principal) {
         ServerLevel level = (ServerLevel) c.level();
         BlockPos pos = c.blockPosition();
         String biome = BiomeLookup.label(level.getBiome(pos));
@@ -118,7 +119,7 @@ public final class PerceptionBuilder {
             task = freeTime.isEmpty() ? task : task + "\n" + freeTime;
         }
         var resources = context.resources();
-        VisibleEntities visible = scanEntities(c, level);
+        VisibleEntities visible = scanEntities(c, level, principal, context.players());
         return new PerceptionSnapshot(
                 pos.getX() + " " + pos.getY() + " " + pos.getZ(),
                 level.dimension().identifier().getPath(),
@@ -144,7 +145,8 @@ public final class PerceptionBuilder {
                 teammates(c, context),
                 c.hunger().saturation(),
                 level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION),
-                visible.drops());
+                visible.drops(),
+                visible.players());
     }
 
     /**
@@ -267,12 +269,18 @@ public final class PerceptionBuilder {
         return counts;
     }
 
-    private record VisibleEntities(Map<String, Integer> counts, List<NearbyDrops.Drop> drops) {}
+    private record VisibleEntities(
+            Map<String, Integer> counts, List<NearbyDrops.Drop> drops, List<NearbyPlayers.Player> players) {}
 
-    /** One bounded entity pass for the type counts and the visible dropped items, under the same sight clip. */
-    private static VisibleEntities scanEntities(CompanionEntity c, ServerLevel level) {
+    /**
+     * One bounded entity pass for the type counts, the visible dropped items and the nearby players, under the same
+     * sight clip. The speaking principal is already described by the owner focus and is never listed twice.
+     */
+    private static VisibleEntities scanEntities(
+            CompanionEntity c, ServerLevel level, UUID principal, PlayerRelation relation) {
         Map<String, Integer> counts = new LinkedHashMap<>();
         List<NearbyDrops.Sighting> sightings = new ArrayList<>();
+        List<NearbyPlayers.Sighting> playerSightings = new ArrayList<>();
         List<Entity> nearby = level.getEntities(c, c.getBoundingBox().inflate(ENTITY_RADIUS));
         Vec3 eye = c.getEyePosition();
         for (Entity e : nearby) {
@@ -291,9 +299,15 @@ public final class PerceptionBuilder {
                         e.getY() - c.getY(),
                         e.getZ() - c.getZ(),
                         item.hasPickUpDelay()));
+            } else if (e instanceof ServerPlayer player && (principal == null || !principal.equals(player.getUUID()))) {
+                playerSightings.add(new NearbyPlayers.Sighting(
+                        player.getName().getString(),
+                        relation.relation(c.ownerUuid(), player.getUUID()),
+                        c.distanceTo(player)));
             }
         }
-        return new VisibleEntities(counts, NearbyDrops.summarize(sightings, c.getYRot()));
+        return new VisibleEntities(
+                counts, NearbyDrops.summarize(sightings, c.getYRot()), NearbyPlayers.summarize(playerSightings));
     }
 
     private static Map<String, Integer> inventory(CompanionEntity c) {

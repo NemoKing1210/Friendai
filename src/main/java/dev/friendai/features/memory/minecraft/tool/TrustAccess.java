@@ -19,5 +19,10 @@ public interface TrustAccess {
 
     boolean isTrusted(UUID owner, UUID target);
 
+    /** Whether the owner's book already has a record for this player, even if not trusted. */
+    default boolean isKnown(UUID owner, UUID target) {
+        return false;
+    }
+
     TrustRequest request(CompanionEntity companion, UUID target, String targetName, boolean trust);
 }

@@ -33,7 +33,11 @@ final class GameTestToolRegistry {
         ToolDependencies dependencies = new ToolDependencies(
                 memory,
                 state.profiles(),
-                ignored -> new PerceptionContext(state.resourceCandidates(), state.settings(), state.freeTime()),
+                ignored -> new PerceptionContext(
+                        state.resourceCandidates(),
+                        state.settings(),
+                        state.freeTime(),
+                        dev.friendai.server.agent.perception.PlayerRelation.of(state.trustAccess())),
                 ignored -> state.resourceCandidates(),
                 state.tradingAccess(),
                 sessions,
