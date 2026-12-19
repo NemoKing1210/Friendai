@@ -206,7 +206,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A plain conversation turn streams its first safe sentence before the provider finishes and carries the lighter chat prompt; a work order still routes to `ACTION` with the full catalogue; existing prompt goldens are updated deliberately.
 
-- [ ] **476. Make social taste learning and cadence answer-aware.**
+- [x] **476. Make social taste learning and cadence answer-aware.**
 
   **Evidence and entry points.** `SocialDirector` declares `pendingTopic` and reads it in `ownerSpoke`/`expireAnswers` (`src/main/java/dev/friendai/server/agent/social/SocialDirector.java:83,112-121,476-486`) but never writes it; `TopicTaste.answered`/`ignored` never run in production, so the companion never learns preferred subjects. `ConversationCadence.recordTopic` calls `recordLine(scene, tick, ownerQuestion, false)` and `ownerSpoke` clears `awaitingAnswer` without resetting `backoff` (`engine/src/main/java/dev/friendai/features/social/ConversationCadence.java:147-160`); all eight `TopicBank` openers are questions, so answered questions still raise backoff (after three, the `FREE` gap is `2400 × 8` ticks and `maySpeak(COMBAT)` stays false while `backoff > 0`).
 

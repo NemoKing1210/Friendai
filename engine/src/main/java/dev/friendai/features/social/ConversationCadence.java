@@ -73,6 +73,10 @@ public final class ConversationCadence {
 
     public void ownerSpoke(int tick) {
         lastOwnerAt = tick;
+        // An awaited answer consumes the silence backoff this question raised; an unpaid question keeps it.
+        if (awaitingAnswer) {
+            backoff = 0;
+        }
         awaitingAnswer = false;
         releasePartner();
     }

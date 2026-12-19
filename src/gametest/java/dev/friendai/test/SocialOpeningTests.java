@@ -45,6 +45,66 @@ public class SocialOpeningTests {
         }
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void ownerAnswersTeachTasteAndSilenceForgetsIt(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        UUID ownerId = owner.getUUID();
+        setOwnerLanguage(runtime, ownerId, "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(ownerId, script);
+        CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        var book = runtime.memory().book(ownerId);
+        int[] factId = {addFishingFact(ownerId, book)};
+        String topic = "You told me earlier: Do you like fishing?";
+        long[] clock = {h.getLevel().getGameTime() + 1_000};
+        h.runAfterDelay(40, () -> {
+            h.assertValueEqual(
+                    openingsAbout(socialOpenings(script), topic), 1, "the first grounded question is posted");
+            runtime.socialDirector().ownerSpoke(ownerId, clock[0] + 100);
+            book.removeFact(factId[0]);
+            factId[0] = addFishingFact(ownerId, book);
+            clock[0] += 9_000;
+            runtime.socialDirector().tickOpeningsFor(ownerId, runtime, clock[0]);
+            h.runAfterDelay(40, () -> {
+                h.assertValueEqual(
+                        openingsAbout(socialOpenings(script), topic), 2, "the second same-subject question is posted");
+                runtime.socialDirector().ownerSpoke(ownerId, clock[0] + 100);
+                h.assertValueEqual(
+                        runtime.socialDirector().learnedWeight(ownerId, topic),
+                        1,
+                        "two answers mark the subject liked");
+                book.removeFact(factId[0]);
+                factId[0] = addFishingFact(ownerId, book);
+                clock[0] += 10_000;
+                runtime.socialDirector().tickOpeningsFor(ownerId, runtime, clock[0]);
+                h.runAfterDelay(40, () -> {
+                    h.assertValueEqual(openingsAbout(socialOpenings(script), topic), 3, "the third question is posted");
+                    runtime.socialDirector().tickOpeningsFor(ownerId, runtime, clock[0] + 1_901);
+                    h.assertValueEqual(
+                            runtime.socialDirector().learnedWeight(ownerId, topic),
+                            0,
+                            "a matched silence marks the subject ignored");
+                    h.succeed();
+                });
+            });
+        });
+        runtime.socialDirector().tickOpeningsFor(ownerId, runtime, clock[0]);
+    }
+
+    private static int addFishingFact(UUID ownerId, dev.friendai.features.memory.MemoryBook book) {
+        return book.addFact(
+                        new dev.friendai.features.memory.Subject.Player(ownerId),
+                        dev.friendai.features.memory.Category.PREFERENCE,
+                        "Do you like fishing?",
+                        ownerId,
+                        "social-taste",
+                        0,
+                        dev.friendai.features.memory.MemoryLimits.DEFAULTS)
+                .id();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void severalNearbyMobsBecomeOneDangerLine(GameTestHelper h) {
         GameTestSupport.platform(h, 12);

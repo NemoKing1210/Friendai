@@ -2068,7 +2068,9 @@ participation with distance and stable identity breaking ties. A teammate openin
 receipts
 and `GoalStatus.DONE` goals through `CrewTopics`; active, blocked or abandoned goals and owner-only statements never
 become crew topics, and the shared topic ring consumes each grounded story once. The chosen
-identity is committed only when the event is actually posted. Both the ring and the taste learned from answers live in
+identity is committed only when the event is actually posted; an owner-facing question records that subject as
+pending, so an owner answer within the answer window marks it answered and clears the question's cadence backoff,
+while a matched silence marks it ignored. Both the ring and the taste learned from answers live in
 the owner's versioned `SocialMemorySave` record (`infrastructure/persistence/social/SocialMemoryStore`), which also
 carries the bounded pair bonds of verified teammate deeds (`TeammateBonds`), loaded on first
 use and saved whenever they change, so a restart neither repeats a subject nor forgets a preference.

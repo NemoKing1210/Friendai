@@ -98,6 +98,19 @@ class ConversationCadenceTest {
     }
 
     @Test
+    void anOwnerAnswerToAWaitingQuestionClearsTheBackoffItRaised() {
+        ConversationCadence cadence = new ConversationCadence();
+        cadence.recordTopic(ConversationCadence.Scene.FREE, 0, true, false);
+        assertTrue(cadence.awaitingAnswer());
+        assertTrue(cadence.backoff() > 0);
+        cadence.ownerSpoke(100);
+        assertFalse(cadence.awaitingAnswer());
+        assertEquals(0, cadence.backoff(), "an answered question must not leave its backoff behind");
+        cadence.recordTopic(ConversationCadence.Scene.FREE, 100_000, true, false);
+        assertEquals(1, cadence.backoff(), "the next unanswered question starts from the first backoff step");
+    }
+
+    @Test
     void theOwnersQuietWindowHasAnExactEnd() {
         ConversationCadence cadence = new ConversationCadence();
         cadence.ownerSpoke(100);

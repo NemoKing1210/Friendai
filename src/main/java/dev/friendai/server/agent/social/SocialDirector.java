@@ -317,6 +317,7 @@ public final class SocialDirector {
                                 companion.companionId().orElse(null),
                                 new BrainEvent.SocialOpening(fact.openingUrgency(), List.of(fact.text()), "", false));
                 // A statement, not a question: nothing waits for an answer.
+                pendingTopic.remove(owner);
                 pace.recordLine(scene, (int) now, false, false);
                 pace.speakerOpened(companion.companionId().orElse(null));
                 activityOf(owner).line(true);
@@ -362,7 +363,12 @@ public final class SocialDirector {
                             listener.getName().getString(),
                             topic.text());
             runtime.sessions().post(owner, companion.companionId().orElse(null), opening);
-            // Only a question to the owner waits for an owner answer.
+            // Only an owner-facing question waits for an owner answer; the taste window follows that subject.
+            if (listener == null && asks) {
+                pendingTopic.put(owner, new PendingTopic(topic.text(), now));
+            } else {
+                pendingTopic.remove(owner);
+            }
             pace.recordTopic(scene, (int) now, listener == null && asks, listener != null);
             pace.speakerOpened(companion.companionId().orElse(null));
             if (listener != null) {
@@ -421,6 +427,7 @@ public final class SocialDirector {
                                 listener.getName().getString(),
                                 topic.text()));
         pace.recordTopic(ConversationCadence.Scene.FREE, (int) now, false, true);
+        pendingTopic.remove(owner);
         pace.speakerOpened(speaker.companionId().orElse(null));
         pace.partnerSpoke(listener.companionId().orElse(null), (int) now);
         activityOf(owner).line(false);
@@ -677,6 +684,11 @@ public final class SocialDirector {
     }
 
     /** The owner's taste, loaded from their record the first time it is needed. */
+    /** The learned answer weight of one owner subject, zero when it was never answered enough or was ignored. */
+    public int learnedWeight(UUID owner, String topic) {
+        return tasteOf(owner).weight(topic);
+    }
+
     private TopicTaste tasteOf(UUID owner) {
         TopicTaste saved = taste.get(owner);
         if (saved == null) {
