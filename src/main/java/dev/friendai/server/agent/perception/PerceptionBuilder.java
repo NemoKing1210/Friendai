@@ -1,6 +1,7 @@
 package dev.friendai.server.agent.perception;
 
 import dev.friendai.agent.autonomy.FreeTimeText;
+import dev.friendai.agent.perception.DayTime;
 import dev.friendai.agent.perception.OwnerFocus;
 import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.agent.perception.SelfStatus;
@@ -102,6 +103,8 @@ public final class PerceptionBuilder {
                 .map(k -> k.identifier().getPath())
                 .orElse("unknown");
         String weather = level.isThundering() ? "thunder" : level.isRaining() ? "rain" : "clear";
+        String timeOfDay =
+                level.dimensionType().hasFixedTime() ? DayTime.NO_CYCLE : DayTime.describe(level.getDefaultClockTime());
         Double ownerDistance = c.owner()
                 .filter(o -> o.level() == level)
                 .map(o -> (double) c.distanceTo(o))
@@ -119,7 +122,7 @@ public final class PerceptionBuilder {
                 c.getHealth(),
                 c.getMaxHealth(),
                 c.hunger().food(),
-                level.isBrightOutside() ? "day" : "night",
+                timeOfDay,
                 biome,
                 weather,
                 ownerDistance,

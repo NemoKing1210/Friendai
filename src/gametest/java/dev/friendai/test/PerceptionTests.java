@@ -1,5 +1,6 @@
 package dev.friendai.test;
 
+import dev.friendai.agent.perception.DayTime;
 import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
@@ -55,6 +56,16 @@ public class PerceptionTests {
         h.assertTrue(result.content().contains("Facing: east"), result.content());
         c.setYRot(180.0F);
         h.assertTrue(brief(c).toPromptText().contains("Facing: north"), brief(c).toPromptText());
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void selfReportsDayPhaseAndNextTransition(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        PerceptionSnapshot p = brief(c);
+        String expected = "Time: " + DayTime.describe(h.getLevel().getDefaultClockTime()) + ", weather:";
+        h.assertTrue(p.toPromptText().contains(expected), p.toPromptText());
         h.succeed();
     }
 

@@ -395,6 +395,57 @@ class PerceptionSnapshotTest {
     }
 
     @Test
+    void promptShowsDayPhaseAndNoCycleDimension() {
+        PerceptionSnapshot day = new PerceptionSnapshot(
+                "0 0 0",
+                "overworld",
+                20f,
+                20f,
+                20,
+                DayTime.describe(6_000),
+                "plains",
+                "clear",
+                null,
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "Wearing: nothing; holding: nothing; combat: bodyguard/balanced",
+                "none",
+                null,
+                null,
+                null,
+                null,
+                List.of());
+        assertTrue(
+                day.toPromptText().contains("Time: noon, sunset in 5 min, weather: clear, biome: plains\n"),
+                day.toPromptText());
+
+        PerceptionSnapshot fixed = new PerceptionSnapshot(
+                "0 0 0",
+                "the_nether",
+                20f,
+                20f,
+                20,
+                DayTime.NO_CYCLE,
+                "nether_wastes",
+                "clear",
+                null,
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "Wearing: nothing; holding: nothing; combat: bodyguard/balanced",
+                "none",
+                null,
+                null,
+                null,
+                null,
+                List.of());
+        assertTrue(
+                fixed.toPromptText().contains("Time: no day cycle, weather: clear, biome: nether_wastes\n"),
+                fixed.toPromptText());
+    }
+
+    @Test
     void runningTaskIsMarkedUnfinished() {
         assertEquals("mining ore (running; no result yet)", PerceptionSnapshot.runningTask("mining ore"));
         assertEquals("none", PerceptionSnapshot.runningTask(null));

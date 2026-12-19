@@ -100,7 +100,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A pure test in `engine/src/test/java/dev/friendai/agent/perception/` pins all eight compass directions and the rendered line; `look_around` and a normal turn both report the companion's own facing.
 
-- [ ] **463. Report the time-of-day phase and the time until the next night or day.**
+- [x] **463. Report the time-of-day phase and the time until the next night or day.**
 
   **Evidence and entry points.** `PerceptionBuilder.java:122` uses `level.isBrightOutside() ? "day" : "night"`, discarding the clock; the world clock is `level.getDefaultClockTime()`, already used by `RoutineDriver.java:675-676` and `CompanionGuardFacts.java:395` (mod 24 000). `PerceptionSnapshot` stores only the `timeOfDay` string (`PerceptionSnapshot.java:20,202-208`).
 
