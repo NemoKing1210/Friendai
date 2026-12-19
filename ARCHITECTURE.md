@@ -749,6 +749,10 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/survival/selfcare/AutoMealPolicy` decides routine auto-meals from hunger/health/safe-food facts with a
+  cooldown, inventory-open/reserved-item/combat/danger gates, emergency-only golden apples, a 20-point nutrition cap
+  and bowl/stew remainder handling through the existing vanilla use path.
+
 - `features/survival/SleepTogetherPolicy` decides whether a nearby free companion may join the owner's night sleep
   once per owner sleep in a bed-allowed dimension without threats, chooses an existing free bed, carried bed or a real
   three-same-color-wool-and-three-planks craft, validates a safe two-cell spot and removes/returns only the bed the

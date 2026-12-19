@@ -281,6 +281,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Let the companion drift a manner through normal interaction or a drifted companion from an older save: the tone clause appears in the prompt and the Memory tab shows the trait; reject that manner by voice or the self reset and confirm it drops to neutral at once and does not drift back on later interactions, while the other manners continue. Confirm a reset-all clears the manner and any companion-authored topics without touching ordinary remembered facts.
 
+## Automatic meals from carried food
+
+- [ ] Leave a hungry companion with safe carried bread: it eats on its own after the cooldown with real use time and stack decrement, and a full companion leaves food alone. An injured hungry companion eats enough for regeneration; stew returns its bowl; golden apples are used only in a critical emergency; an open inventory, reserved/protected item, danger wait or combat suppresses eating without chat notices.
+
 ## Sleeping together and portable bed
 
 - [ ] At night, let the owner go to sleep with a nearby idle companion: it once tries a free existing bed, otherwise uses a carried bed or crafts one from three same-color wool and three planks with real item cost, places it in a safe two-cell spot through normal placement and sleeps; on wake it removes and collects only the bed it placed itself. In a no-bed dimension, near a threat, with the toggle off, or with no safe spot it refuses cleanly.

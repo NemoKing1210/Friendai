@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A routine auto-meal policy now lets a hungry or injured companion eat safe carried food with real use and remainder handling, gated by cooldown, open inventory, reserved items, combat and danger, with golden apples kept for critical emergencies.
 - A narrow opt-in local control-intent allowlist now recognizes short addressed stop, follow, stay, come, sleep and where/status phrases without a model request, while negation, multi-clause, other-subject, guest and free-form lines still route to the model or normal failure policy.
 - Settings now have a first-run Quick Start policy with verified provider and local links, validated keybind transfer with rollback and no secret export, and a base-URL change warning that names only the new host when a stored key would be sent there.
 - A bounded reasoning policy maps profile effort levels to known provider wire fields, falls back once without the field when a provider rejects it, and retries an empty or truncated reply once with a capped larger token budget while dropping cancelled work.
