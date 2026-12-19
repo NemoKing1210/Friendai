@@ -5,6 +5,7 @@ import dev.friendai.agent.perception.DayTime;
 import dev.friendai.agent.perception.NearbyDrops;
 import dev.friendai.agent.perception.NearbyPlayers;
 import dev.friendai.agent.perception.OwnerFocus;
+import dev.friendai.agent.perception.PerceptionDelta;
 import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.agent.perception.SelfStatus;
 import dev.friendai.agent.perception.TeammateView;
@@ -66,6 +67,14 @@ public final class PerceptionBuilder {
 
     private record DetailedCache(PerceptionContext context, long tick, PerceptionSnapshot snapshot) {}
 
+    /** Most companions whose previous look is retained; a loaded world normally stays far below this. */
+    private static final int MAX_LAST_LOOKS = 128;
+
+    /** The previous snapshot and its identity, kept weakly per companion beside the detailed cache. */
+    private static final Map<CompanionEntity, LastLook> LAST_LOOK = new java.util.WeakHashMap<>();
+
+    private record LastLook(PerceptionSnapshot snapshot, PerceptionDelta.Context context) {}
+
     public static PerceptionSnapshot brief(CompanionEntity c, PerceptionContext context) {
         return build(c, BRIEF_RADIUS, null, context, null);
     }
@@ -120,7 +129,7 @@ public final class PerceptionBuilder {
         }
         var resources = context.resources();
         VisibleEntities visible = scanEntities(c, level, principal, context.players());
-        return new PerceptionSnapshot(
+        PerceptionSnapshot base = new PerceptionSnapshot(
                 pos.getX() + " " + pos.getY() + " " + pos.getZ(),
                 level.dimension().identifier().getPath(),
                 c.getHealth(),
@@ -146,7 +155,35 @@ public final class PerceptionBuilder {
                 c.hunger().saturation(),
                 level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION),
                 visible.drops(),
-                visible.players());
+                visible.players(),
+                "");
+        String sinceLastLook = recordAndDelta(c, base);
+        return sinceLastLook.isEmpty() ? base : base.withSinceLastLook(sinceLastLook);
+    }
+
+    /**
+     * Stores the current snapshot as the companion's next baseline and returns the bounded change line against the
+     * previous look. A dead companion drops its baseline; reset conditions (dimension, owner, teleport) are decided by
+     * {@link PerceptionDelta#resets}.
+     */
+    private static String recordAndDelta(CompanionEntity c, PerceptionSnapshot current) {
+        PerceptionDelta.Context context =
+                new PerceptionDelta.Context(current.dimension(), current.position(), c.ownerUuid(), c.isAlive());
+        synchronized (LAST_LOOK) {
+            if (!context.alive()) {
+                LAST_LOOK.remove(c);
+                return "";
+            }
+            LastLook previous = LAST_LOOK.get(c);
+            String delta = previous == null
+                    ? ""
+                    : PerceptionDelta.delta(previous.snapshot(), current, previous.context(), context);
+            if (previous == null && LAST_LOOK.size() >= MAX_LAST_LOOKS) {
+                LAST_LOOK.clear();
+            }
+            LAST_LOOK.put(c, new LastLook(current, context));
+            return delta;
+        }
     }
 
     /**

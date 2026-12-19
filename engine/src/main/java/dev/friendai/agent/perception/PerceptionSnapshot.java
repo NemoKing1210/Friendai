@@ -37,7 +37,98 @@ public record PerceptionSnapshot(
         float saturation,
         boolean naturalRegeneration,
         List<NearbyDrops.Drop> drops,
-        List<NearbyPlayers.Player> nearbyPlayers) {
+        List<NearbyPlayers.Player> nearbyPlayers,
+        String sinceLastLook) {
+
+    /** Constructor retained for snapshots created before the change-since-last-look field was added. */
+    public PerceptionSnapshot(
+            String position,
+            String dimension,
+            float health,
+            float maxHealth,
+            int food,
+            String timeOfDay,
+            String biome,
+            String weather,
+            Double ownerDistance,
+            Map<String, Integer> nearbyBlocks,
+            Map<String, Integer> nearbyEntities,
+            Map<String, Integer> inventory,
+            String equipment,
+            String currentTask,
+            OwnerFocus ownerFocus,
+            SelfStatus self,
+            List<Threat> threats,
+            List<Landmark> landmarks,
+            List<TreeSummary> trees,
+            int experienceLevel,
+            boolean creativeMode,
+            List<TeammateView> teammates,
+            float saturation,
+            boolean naturalRegeneration,
+            List<NearbyDrops.Drop> drops,
+            List<NearbyPlayers.Player> nearbyPlayers) {
+        this(
+                position,
+                dimension,
+                health,
+                maxHealth,
+                food,
+                timeOfDay,
+                biome,
+                weather,
+                ownerDistance,
+                nearbyBlocks,
+                nearbyEntities,
+                inventory,
+                equipment,
+                currentTask,
+                ownerFocus,
+                self,
+                threats,
+                landmarks,
+                trees,
+                experienceLevel,
+                creativeMode,
+                teammates,
+                saturation,
+                naturalRegeneration,
+                drops,
+                nearbyPlayers,
+                "");
+    }
+
+    /** The same snapshot with the change-since-last-look prompt line attached. */
+    public PerceptionSnapshot withSinceLastLook(String line) {
+        return new PerceptionSnapshot(
+                position,
+                dimension,
+                health,
+                maxHealth,
+                food,
+                timeOfDay,
+                biome,
+                weather,
+                ownerDistance,
+                nearbyBlocks,
+                nearbyEntities,
+                inventory,
+                equipment,
+                currentTask,
+                ownerFocus,
+                self,
+                threats,
+                landmarks,
+                trees,
+                experienceLevel,
+                creativeMode,
+                teammates,
+                saturation,
+                naturalRegeneration,
+                drops,
+                nearbyPlayers,
+                line == null ? "" : line);
+    }
 
     /** Constructor retained for snapshots created before the nearby players field was added. */
     public PerceptionSnapshot(
@@ -349,6 +440,9 @@ public record PerceptionSnapshot(
                     "Mode: creative. Ordinary damage and hunger are disabled; flight, free materials, item creation and command execution require the online owner's live permissions.\n");
         } else {
             sb.append("Mode: survival. Normal damage, hunger, material use and ground movement apply.\n");
+        }
+        if (sinceLastLook != null && !sinceLastLook.isBlank()) {
+            sb.append(sinceLastLook).append('\n');
         }
         if (self != null) {
             sb.append(self.toPromptText()).append('\n');

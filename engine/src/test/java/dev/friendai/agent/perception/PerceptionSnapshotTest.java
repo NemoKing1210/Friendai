@@ -605,6 +605,19 @@ class PerceptionSnapshotTest {
     }
 
     @Test
+    void promptShowsChangeSinceLastLookAfterMode() {
+        PerceptionSnapshot base = snapshotForHunger(20, 0.0F, true);
+        assertFalse(base.toPromptText().contains("Since last look:"), base.toPromptText());
+        PerceptionSnapshot changed = base.withSinceLastLook("Since last look: health 20/20 -> 14/20");
+        assertTrue(
+                changed.toPromptText()
+                        .contains("Mode: survival. Normal damage, hunger, material use and ground movement apply.\n"
+                                + "Since last look: health 20/20 -> 14/20\n"
+                                + "Health: 20/20\n"),
+                changed.toPromptText());
+    }
+
+    @Test
     void runningTaskIsMarkedUnfinished() {
         assertEquals("mining ore (running; no result yet)", PerceptionSnapshot.runningTask("mining ore"));
         assertEquals("none", PerceptionSnapshot.runningTask(null));

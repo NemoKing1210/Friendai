@@ -148,7 +148,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A root/GameTest with two nearby players shows their names and access levels in the snapshot, the current speaker is not listed twice, and distant or other-dimension players are absent.
 
-- [ ] **469. Add a bounded change-since-last-look delta to perception.**
+- [x] **469. Add a bounded change-since-last-look delta to perception.**
 
   **Evidence and entry points.** `PerceptionBuilder.build` is stateless apart from the one-tick `DETAILED` cache (`PerceptionBuilder.java:54-94`); every snapshot reports only current totals, so the model cannot tell that it took damage, lost an item, gained a threat or broke a block since its last observation.
 

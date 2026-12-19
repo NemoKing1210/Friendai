@@ -113,6 +113,23 @@ public class PerceptionTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void perceptionReportsChangesSinceLastLookOnce(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        String first = brief(c).toPromptText();
+        h.assertTrue(!first.contains("Since last look:"), "first look must have no delta: " + first);
+        c.setHealth(14.0F);
+        c.hunger().load(16, 0.0F, 0.0F);
+        String second = brief(c).toPromptText();
+        h.assertTrue(second.contains("Since last look: "), second);
+        h.assertTrue(second.contains("health 20/20 -> 14/20"), second);
+        h.assertTrue(second.contains("food 20 -> 16"), second);
+        String third = brief(c).toPromptText();
+        h.assertTrue(!third.contains("Since last look:"), "unchanged look must have no delta: " + third);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void selfReportsDayPhaseAndNextTransition(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

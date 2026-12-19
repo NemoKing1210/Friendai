@@ -892,7 +892,9 @@ and the root skill-teaching adapter.
   enchantment suffixes for held and worn items (empty for plain stacks); `NearbyDrops` deduplicates visible dropped
   items by id and renders one bounded `Drops:` line with count, nearest distance, relative direction and pickup-delay
   state; `NearbyPlayers` lists visible players nearest first as name, relationship (owner, trusted, guest, stranger) and
-  distance, bounded, and never repeats the speaking principal; `UndergroundSurvey` renders one bounded
+  distance, bounded, and never repeats the speaking principal; `PerceptionDelta` compares two snapshots into one
+  bounded `Since last look:` line and clears its baseline on death, dimension or owner change or a teleport jump,
+  with the adapter keeping one weak-map baseline per companion; `UndergroundSurvey` renders one bounded
   underground snapshot (depth, facing, light, health, hunger, nearest visible ores and fluids with relative direction
   and vertical offset, hard character cap); `TeammateView` is one bounded line per other companion of the same owner —
   identity, name, distance, a coarse activity word, the tick it was observed and whether it is the owner's leader —
