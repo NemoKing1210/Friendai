@@ -31,6 +31,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.ScaffoldingBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Walks one planned route step by step: re-checks the world, digs the cells the plan wanted gone, places the blocks
@@ -127,6 +128,14 @@ public final class PathExecutor {
     private CompanionEntity waitingFor;
 
     private int blockedTicks;
+    /** Clears living bodies touching the cell the next placed block will fill. */
+    private PlacementClearance clearance;
+    /** Whether the placement cell is currently being cleared, so the step timeout must not run. */
+    private boolean clearingPlacement;
+    /** The cell whose placement a body blocked persistently, for the navigator to avoid on the next route. */
+    private @Nullable Pos obstructedPlacement;
+
+    private @Nullable Pos obstructedStepTo;
     /** The drop of a just-broken cell, taken at the feet once the vanilla pickup delay has run out. */
     private DropSettle settle;
     /** Ticks between two pickup scans; the delay is ten ticks, so every other tick is enough and halves the scans. */
@@ -201,6 +210,16 @@ public final class PathExecutor {
         return brokenBlocks;
     }
 
+    /** The cell whose placement was persistently blocked by a body on the last failed step, or null. */
+    public @Nullable Pos obstructedPlacement() {
+        return obstructedPlacement;
+    }
+
+    /** The destination cell of the failed placement step, so a search can avoid that column too. */
+    public @Nullable Pos obstructedStepTo() {
+        return obstructedStepTo;
+    }
+
     /** Horizontal blocks left on the route from the body, for the pace decision. */
     public double remainingDistance(CompanionEntity companion) {
         if (remaining.length <= 1) {
@@ -254,7 +273,9 @@ public final class PathExecutor {
             blockedTicks = 0;
             progress.reset(companion.getX(), companion.getY(), companion.getZ());
         }
-        if (++stepTicks > (int) (step.cost() * 3) + 40) {
+        if (clearingPlacement) {
+            // The placement cell is being cleared; PlacementClearance bounds that wait on its own.
+        } else if (++stepTicks > (int) (step.cost() * 3) + 40) {
             return fail(c);
         }
         if (companion.getY() < lowestY - 1.0) {
@@ -283,6 +304,10 @@ public final class PathExecutor {
         settle = null;
         waitingFor = null;
         blockedTicks = 0;
+        clearingPlacement = false;
+        if (clearance != null) {
+            clearance.reset();
+        }
         releaseRunUp(c.companion());
         c.companion().getNavigation().stop();
         c.companion().setPathing(false);
@@ -302,6 +327,12 @@ public final class PathExecutor {
         action = null;
         waitingFor = null;
         blockedTicks = 0;
+        clearingPlacement = false;
+        obstructedPlacement = null;
+        obstructedStepTo = null;
+        if (clearance != null) {
+            clearance.reset();
+        }
         jumped = false;
         leaping = false;
         gapAlignTicks = 0;
@@ -383,6 +414,28 @@ public final class PathExecutor {
 
     private State place(TaskContext c, PathStep step) {
         CompanionEntity companion = c.companion();
+        if (placeTicks > PLACE_TIMEOUT) {
+            return fail(c);
+        }
+        Pos place = places.get(0);
+        BlockPos target = new BlockPos(place.x(), place.y(), place.z());
+        boolean pillarAirborne = step.move() == Move.PILLAR && jumped;
+        PlacementClearance.State clear = clearance(companion).tick(c.level(), target);
+        if (clear != PlacementClearance.State.CLEAR) {
+            if (clear == PlacementClearance.State.BLOCKED || pillarAirborne) {
+                obstructedPlacement = place;
+                obstructedStepTo =
+                        new Pos(step.to().x(), step.to().y(), step.to().z());
+                return fail(c);
+            }
+            // Hold the body still on the ground until another companion steps aside or a mob is pushed clear.
+            clearingPlacement = true;
+            if (companion.onGround()) {
+                holdStill(companion);
+            }
+            return State.RUNNING;
+        }
+        clearingPlacement = false;
         if (placeTicks++ > PLACE_TIMEOUT) {
             return fail(c);
         }
@@ -402,7 +455,6 @@ public final class PathExecutor {
             }
             jumped = true;
         }
-        Pos place = places.get(0);
         Optional<ItemStack> taken = materials.takeCheapest(companion.inventory());
         if (taken.isEmpty()) {
             return fail(c);
@@ -436,6 +488,13 @@ public final class PathExecutor {
             phase = Phase.MOVE;
         }
         return State.RUNNING;
+    }
+
+    private PlacementClearance clearance(CompanionEntity companion) {
+        if (clearance == null) {
+            clearance = new PlacementClearance(companion);
+        }
+        return clearance;
     }
 
     /** Walk into the source cell before rising: a neighbouring ceiling may overlap an off-centre body. */

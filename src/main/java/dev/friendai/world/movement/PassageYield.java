@@ -37,6 +37,8 @@ public final class PassageYield {
     private static final int MAX_RETURN_TICKS = 120;
     /** How far the blocker must be from the vacated spot before the yielding body considers the passage clear. */
     private static final double CLEAR_DISTANCE = 1.35;
+    /** How long an explicit clear request holds this body aside while the requester refreshes it. */
+    private static final int CLEAR_HOLD_TICKS = 40;
 
     private final CompanionEntity companion;
 
@@ -44,6 +46,14 @@ public final class PassageYield {
     private boolean arrived;
     private boolean returning;
     private boolean returnToOrigin;
+    /** True while the active override was started by an explicit clear request rather than route etiquette. */
+    private boolean clearing;
+
+    private int clearTicks;
+    private int clearCellX;
+    private int clearCellY;
+    private int clearCellZ;
+    private @Nullable CompanionEntity clearRequester;
     private double targetX;
     private double targetY;
     private double targetZ;
@@ -69,8 +79,39 @@ public final class PassageYield {
         return active;
     }
 
+    /**
+     * Asks this companion to step out of {@code cell} for a bounded moment while {@code requester} places a block
+     * there. Repeated calls refresh the hold, so the requester controls the duration; a body with no free step aside
+     * simply ignores the ask.
+     */
+    public void requestClear(BlockPos cell, CompanionEntity requester) {
+        if (cell == null || requester == null || requester == companion) {
+            return;
+        }
+        if (companion.isPassenger() || companion.isSleeping() || companion.isNoGravity()) {
+            return;
+        }
+        clearCellX = cell.getX();
+        clearCellY = cell.getY();
+        clearCellZ = cell.getZ();
+        clearRequester = requester;
+        clearTicks = Math.max(clearTicks, CLEAR_HOLD_TICKS);
+    }
+
+    /** Releases a clear request held for {@code requester}, so the body resumes its own task promptly. */
+    public void releaseClear(CompanionEntity requester) {
+        if (requester == null || clearRequester != requester) {
+            return;
+        }
+        clearTicks = 0;
+        clearRequester = null;
+    }
+
     /** Called once per server tick after the companion's task has ticked. */
     public void tick() {
+        if (clearTicks > 0) {
+            clearTicks--;
+        }
         if (active) {
             tickActive();
             return;
@@ -78,6 +119,13 @@ public final class PassageYield {
         if (returning) {
             tickReturn();
             return;
+        }
+        if (clearTicks > 0 && cooldown == 0) {
+            if (startClearing()) {
+                return;
+            }
+            clearTicks = 0;
+            clearRequester = null;
         }
         if (cooldown > 0) {
             cooldown--;
@@ -149,6 +197,7 @@ public final class PassageYield {
         targetY = target.y();
         targetZ = target.z() + 0.5;
         blocker = chosen;
+        clearing = false;
         yieldTask = companion.currentTask();
         returnToOrigin =
                 selfRole == SiblingYield.Role.WAITING && (yieldTask == null || "stay".equals(yieldTask.type()));
@@ -160,19 +209,79 @@ public final class PassageYield {
         companion.getMoveControl().setWantedPosition(targetX, companion.getY(), targetZ, 1.0);
     }
 
+    /** Starts a short step out of the cell {@code clearRequester} is about to fill. */
+    private boolean startClearing() {
+        CompanionEntity requester = clearRequester;
+        if (!(companion.level() instanceof ServerLevel level)
+                || requester == null
+                || requester.isRemoved()
+                || !requester.isAlive()
+                || requester.level() != level) {
+            clearTicks = 0;
+            clearRequester = null;
+            return false;
+        }
+        Pos selfCell = cellOf(companion);
+        Pos clearCell = new Pos(clearCellX, clearCellY, clearCellZ);
+        List<CompanionEntity> siblings = companion.ownerUuid() == null
+                ? Collections.emptyList()
+                : CompanionManager.get(level.getServer()).loadedForOwner(companion.ownerUuid());
+        Optional<Pos> step = SiblingYield.freeSideStep(
+                selfCell, clearCell, cell -> free(level, cell, siblings, companion) && !overlapsCell(requester, cell));
+        if (step.isEmpty()) {
+            return false;
+        }
+        Pos target = step.get();
+        originX = companion.getX();
+        originY = companion.getY();
+        originZ = companion.getZ();
+        originCellX = selfCell.x();
+        originCellY = selfCell.y();
+        originCellZ = selfCell.z();
+        targetX = target.x() + 0.5;
+        targetY = target.y();
+        targetZ = target.z() + 0.5;
+        blocker = null;
+        clearing = true;
+        yieldTask = companion.currentTask();
+        returnToOrigin = yieldTask == null || "stay".equals(yieldTask.type());
+        active = true;
+        arrived = false;
+        activeTicks = 0;
+        holdTicks = 0;
+        companion.setDeltaMovement(0.0, companion.getDeltaMovement().y, 0.0);
+        companion.getMoveControl().setWantedPosition(targetX, companion.getY(), targetZ, 1.0);
+        return true;
+    }
+
     private void tickActive() {
         if (!sameTask()) {
             cancel();
             return;
         }
-        CompanionEntity clearOf = blocker;
-        if (clearOf == null || clearOf.isRemoved() || !clearOf.isAlive() || clearOf.level() != companion.level()) {
-            finish();
-            return;
-        }
-        if (++activeTicks > MAX_YIELD_TICKS) {
-            finish();
-            return;
+        if (clearing) {
+            CompanionEntity requester = clearRequester;
+            if (requester == null
+                    || requester.isRemoved()
+                    || !requester.isAlive()
+                    || requester.level() != companion.level()) {
+                finish();
+                return;
+            }
+            if (++activeTicks > MAX_YIELD_TICKS * 2) {
+                finish();
+                return;
+            }
+        } else {
+            CompanionEntity clearOf = blocker;
+            if (clearOf == null || clearOf.isRemoved() || !clearOf.isAlive() || clearOf.level() != companion.level()) {
+                finish();
+                return;
+            }
+            if (++activeTicks > MAX_YIELD_TICKS) {
+                finish();
+                return;
+            }
         }
         if (!arrived) {
             double dx = targetX - companion.getX();
@@ -186,7 +295,15 @@ public final class PassageYield {
             companion.getMoveControl().setWantedPosition(targetX, companion.getY(), targetZ, 1.0);
             return;
         }
-        if (movedAway(clearOf) || ++holdTicks > MAX_HOLD_TICKS) {
+        if (clearing) {
+            if (clearTicks <= 0) {
+                finish();
+                return;
+            }
+            holdStill();
+            return;
+        }
+        if (movedAway(blocker) || ++holdTicks > MAX_HOLD_TICKS) {
             finish();
             return;
         }
@@ -222,12 +339,26 @@ public final class PassageYield {
     }
 
     private boolean originFree() {
-        if (!(companion.level() instanceof ServerLevel level) || companion.ownerUuid() == null) {
+        if (!(companion.level() instanceof ServerLevel level)) {
             return false;
         }
         Pos origin = new Pos(originCellX, originCellY, originCellZ);
-        List<CompanionEntity> siblings = CompanionManager.get(level.getServer()).loadedForOwner(companion.ownerUuid());
-        return free(level, origin, siblings, companion);
+        List<CompanionEntity> siblings = companion.ownerUuid() == null
+                ? Collections.emptyList()
+                : CompanionManager.get(level.getServer()).loadedForOwner(companion.ownerUuid());
+        if (!free(level, origin, siblings, companion)) {
+            return false;
+        }
+        // The exact original spot may now touch a block someone placed next to it; do not walk back into it.
+        double half = companion.getBbWidth() / 2.0;
+        AABB body = new AABB(
+                originX - half,
+                originY,
+                originZ - half,
+                originX + half,
+                originY + companion.getBbHeight(),
+                originZ + half);
+        return level.noBlockCollision(companion, body);
     }
 
     /** The blocker walked far enough from the vacated cell that the yielding body can resume. */
@@ -251,7 +382,8 @@ public final class PassageYield {
 
     private void finish() {
         CompanionEntity clearOf = blocker;
-        boolean passageClear = clearOf == null
+        boolean passageClear = clearing
+                || clearOf == null
                 || clearOf.isRemoved()
                 || !clearOf.isAlive()
                 || clearOf.level() != companion.level()
@@ -260,6 +392,9 @@ public final class PassageYield {
         arrived = false;
         blocker = null;
         yieldTask = null;
+        clearing = false;
+        clearRequester = null;
+        clearTicks = 0;
         cooldown = COOLDOWN_TICKS;
         holdStill();
         if (returnToOrigin && passageClear) {
@@ -274,6 +409,9 @@ public final class PassageYield {
         arrived = false;
         returning = false;
         returnToOrigin = false;
+        clearing = false;
+        clearTicks = 0;
+        clearRequester = null;
         blocker = null;
         yieldTask = null;
         cooldown = 0;
@@ -286,6 +424,9 @@ public final class PassageYield {
         arrived = false;
         returning = false;
         returnToOrigin = false;
+        clearing = false;
+        clearTicks = 0;
+        clearRequester = null;
         blocker = null;
         yieldTask = null;
         cooldown = 0;
@@ -357,14 +498,22 @@ public final class PassageYield {
             if (other == self || !other.isAlive() || other.isRemoved() || other.level() != level) {
                 continue;
             }
-            BlockPos at = other.blockPosition();
-            if (at.getX() == cell.x()
-                    && at.getZ() == cell.z()
-                    && (at.getY() == cell.y() || at.getY() + 1 == cell.y() || at.getY() - 1 == cell.y())) {
+            if (overlapsCell(other, cell)) {
                 return false;
             }
         }
         return true;
+    }
+
+    /** Whether the companion's body box intersects the unit cube of {@code cell}. */
+    private static boolean overlapsCell(CompanionEntity entity, Pos cell) {
+        var box = entity.getBoundingBox();
+        return box.maxX > cell.x()
+                && box.minX < cell.x() + 1.0
+                && box.maxY > cell.y()
+                && box.minY < cell.y() + 1.0
+                && box.maxZ > cell.z()
+                && box.minZ < cell.z() + 1.0;
     }
 
     /**

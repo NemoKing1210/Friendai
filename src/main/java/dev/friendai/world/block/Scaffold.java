@@ -6,6 +6,7 @@ import dev.friendai.task.interact.PlaceSpot;
 import dev.friendai.task.inventory.CreativeItemLease;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
+import dev.friendai.world.movement.PlacementClearance;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -56,6 +57,7 @@ public final class Scaffold {
     private BlockPos pillarFeet;
     private int pillarTicks;
     private final CompanionEntity companion;
+    private final PlacementClearance clearance;
     private final List<BlockPos> placed = new ArrayList<>();
     private Map<Item, Integer> reserved = Map.of();
     private String failure = "";
@@ -73,6 +75,7 @@ public final class Scaffold {
 
     public Scaffold(CompanionEntity companion) {
         this.companion = companion;
+        this.clearance = new PlacementClearance(companion);
     }
     /** Keeps {@code needed} items for the blueprint: only what is left over may be spent on scaffolding. */
     public void reserve(Map<Item, Integer> needed) {
@@ -339,6 +342,17 @@ public final class Scaffold {
             failure = materialFailure();
             return State.FAILED;
         }
+        PlacementClearance.State clear = clearance.tick(level, feet);
+        if (clear == PlacementClearance.State.BLOCKED) {
+            failure = "something is standing at " + coords(feet);
+            resetPillar();
+            return State.FAILED;
+        }
+        if (clear == PlacementClearance.State.WAITING) {
+            // Let the companion step aside or the mob be pushed clear before spending a jump.
+            holdColumn();
+            return State.CLIMBING;
+        }
         double centerX = feet.getX() + 0.5;
         double centerZ = feet.getZ() + 0.5;
         companion.getNavigation().stop();
@@ -457,6 +471,7 @@ public final class Scaffold {
         pillarPhase = Pillar.IDLE;
         pillarFeet = null;
         pillarTicks = 0;
+        clearance.reset();
     }
 
     /**

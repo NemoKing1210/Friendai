@@ -16,6 +16,7 @@ import dev.friendai.features.navigation.minecraft.task.ApproachEntityTask;
 import dev.friendai.features.navigation.minecraft.task.CircleTask;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.navigation.minecraft.task.GoToTask;
+import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.foundation.diagnostics.LogKind;
@@ -36,6 +37,7 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.world.block.BlockBreaker;
 import dev.friendai.world.block.BlockMatcher;
+import dev.friendai.world.block.Scaffold;
 import dev.friendai.world.movement.Approach;
 import dev.friendai.world.movement.LevelCellView;
 import dev.friendai.world.movement.MaterialPicker;
@@ -53,7 +55,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -1598,6 +1602,168 @@ public class PathingTests {
             h.assertTrue(c.inventory().countItem(Items.DIRT) == 1, "one pillar must spend exactly one block");
             assertBlock(h, 8, base + 1, 8, Blocks.DIRT, "pillar support");
         });
+    }
+
+    /** The cell below a pillar cannot be filled while another body touches it; the companion asks it aside first. */
+    @GameTest(structure = ARENA, maxTicks = 300)
+    public void pillarClearsATouchingCompanionBeforeJumping(GameTestHelper h) {
+        int floor = 305;
+        GameTestSupport.platformAt(h, floor, 12);
+        CompanionEntity builder = h.spawn(FriendaiEntities.COMPANION, new Vec3(5.5, floor + 1, 5.5));
+        CompanionEntity blocker = h.spawn(FriendaiEntities.COMPANION, new Vec3(6.05, floor + 1, 5.5));
+        builder.inventory().addItem(new ItemStack(Items.DIRT, 2));
+        blocker.executionCoordinator().start(new StayTask(600), "stay");
+        BlockPos from = h.absolutePos(new BlockPos(5, floor + 1, 5));
+        PathStep step = new PathStep(
+                new Node(from.getX(), from.getY(), from.getZ()),
+                new Node(from.getX(), from.getY() + 1, from.getZ()),
+                Move.PILLAR,
+                List.of(),
+                List.of(new Pos(from.getX(), from.getY(), from.getZ())),
+                20.0,
+                0);
+        PathExecutor executor = new PathExecutor(
+                new Path(List.of(step), step.cost(), 0, 1, false),
+                new MaterialPicker(PathingConfig.DEFAULTS),
+                PathingConfig.DEFAULTS);
+        TaskContext context = new TaskContext(builder, h.getLevel());
+        PathExecutor.State[] state = {PathExecutor.State.RUNNING};
+        int[] delay = {2};
+        h.onEachTick(() -> {
+            if (delay[0]-- > 0) return;
+            if (state[0] == PathExecutor.State.RUNNING) {
+                state[0] = executor.tick(context);
+            }
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    state[0] == PathExecutor.State.DONE,
+                    "pillar did not finish: " + state[0] + " at " + builder.position() + ", blocker at "
+                            + blocker.position());
+            assertBlock(h, 5, floor + 1, 5, Blocks.DIRT, "pillar support");
+            h.assertTrue(builder.getY() >= from.getY() + 0.99, "did not land on its support: " + builder.position());
+            h.assertTrue(builder.inventory().countItem(Items.DIRT) == 1, "one pillar must spend exactly one block");
+            h.assertTrue(
+                    !blocker.getBoundingBox().intersects(cellBox(h, 5, floor + 1, 5)),
+                    "the blocker should step out of the pillar cell: " + blocker.position());
+        });
+    }
+
+    /** A touching animal is pushed clear of the pillar cell instead of blocking the placement forever. */
+    @GameTest(structure = ARENA, maxTicks = 300)
+    public void pillarPushesATouchingAnimalBeforeJumping(GameTestHelper h) {
+        int floor = 306;
+        GameTestSupport.platformAt(h, floor, 12);
+        CompanionEntity builder = h.spawn(FriendaiEntities.COMPANION, new Vec3(5.5, floor + 1, 5.5));
+        Cow cow = h.spawn(EntityTypes.COW, new Vec3(6.05, floor + 1, 5.5));
+        builder.inventory().addItem(new ItemStack(Items.DIRT, 2));
+        BlockPos from = h.absolutePos(new BlockPos(5, floor + 1, 5));
+        PathStep step = new PathStep(
+                new Node(from.getX(), from.getY(), from.getZ()),
+                new Node(from.getX(), from.getY() + 1, from.getZ()),
+                Move.PILLAR,
+                List.of(),
+                List.of(new Pos(from.getX(), from.getY(), from.getZ())),
+                20.0,
+                0);
+        PathExecutor executor = new PathExecutor(
+                new Path(List.of(step), step.cost(), 0, 1, false),
+                new MaterialPicker(PathingConfig.DEFAULTS),
+                PathingConfig.DEFAULTS);
+        TaskContext context = new TaskContext(builder, h.getLevel());
+        float fullHealth = cow.getHealth();
+        boolean[] pushed = {false};
+        PathExecutor.State[] state = {PathExecutor.State.RUNNING};
+        int[] delay = {2};
+        h.onEachTick(() -> {
+            if (delay[0]-- > 0) return;
+            if (state[0] == PathExecutor.State.RUNNING) {
+                state[0] = executor.tick(context);
+            }
+            if (cow.getDeltaMovement().horizontalDistance() > 0.25) {
+                pushed[0] = true;
+            }
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    state[0] == PathExecutor.State.DONE,
+                    "pillar did not finish: " + state[0] + " at " + builder.position() + ", cow at " + cow.position());
+            assertBlock(h, 5, floor + 1, 5, Blocks.DIRT, "pillar support");
+            h.assertTrue(pushed[0], "the cow should be pushed away by a real velocity impulse");
+            h.assertTrue(cow.isAlive() && cow.getHealth() == fullHealth, "the cow must only be pushed, not hurt");
+            h.assertTrue(
+                    !cow.getBoundingBox().intersects(cellBox(h, 5, floor + 1, 5)),
+                    "the cow should be pushed out of the pillar cell: " + cow.position());
+        });
+    }
+
+    /** The scaffold climb shares the same clearance, so a tree pillar is not blocked by a touching animal. */
+    @GameTest(structure = ARENA, maxTicks = 300)
+    public void scaffoldPillarPushesATouchingAnimal(GameTestHelper h) {
+        int floor = 307;
+        GameTestSupport.platformAt(h, floor, 12);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, new Vec3(5.5, floor + 1, 5.5));
+        companion.inventory().setItem(0, new ItemStack(Items.DIRT, 8));
+        Cow cow = h.spawn(EntityTypes.COW, new Vec3(6.05, floor + 1, 5.5));
+        cow.setNoAi(true);
+        Scaffold scaffold = new Scaffold(companion);
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        int targetY = h.absolutePos(new BlockPos(5, floor + 2, 5)).getY();
+        float fullHealth = cow.getHealth();
+        Scaffold.State[] state = {Scaffold.State.CLIMBING};
+        int[] delay = {2};
+        h.onEachTick(() -> {
+            if (delay[0]-- > 0) return;
+            if (state[0] == Scaffold.State.CLIMBING) {
+                state[0] = scaffold.pillarTo(context, targetY);
+            }
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    state[0] == Scaffold.State.READY,
+                    "scaffold climb failed: " + scaffold.failure() + " at " + companion.position());
+            assertBlock(h, 5, floor + 1, 5, Blocks.DIRT, "scaffold pillar");
+            h.assertTrue(cow.isAlive() && cow.getHealth() == fullHealth, "the cow must not be hurt");
+            h.assertTrue(
+                    !cow.getBoundingBox().intersects(cellBox(h, 5, floor + 1, 5)),
+                    "the cow should be pushed out of the pillar cell: " + cow.position());
+        });
+    }
+
+    /**
+     * When a player keeps touching the pillar cell, the step gives up after its bounded wait and the next search
+     * avoids that column, walking to the free neighbouring cell and climbing out there.
+     */
+    @GameTest(structure = ARENA, maxTicks = 600)
+    public void pillarRouteAvoidsACellBlockedByAPlayer(GameTestHelper h) {
+        int base = 308;
+        GameTestSupport.platformAt(h, base, 12);
+        // A 3x1 pit (x=4..6, z=5) under a two-block bedrock rim at x=3,7 and z=4,6.
+        for (int y = base + 1; y <= base + 2; y++) {
+            for (int x = 3; x <= 7; x++) {
+                h.setBlock(new BlockPos(x, y, 4), Blocks.BEDROCK);
+                h.setBlock(new BlockPos(x, y, 6), Blocks.BEDROCK);
+            }
+            for (int z = 4; z <= 6; z++) {
+                h.setBlock(new BlockPos(3, y, z), Blocks.BEDROCK);
+                h.setBlock(new BlockPos(7, y, z), Blocks.BEDROCK);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, new Vec3(5.5, base + 1, 5.5));
+        c.inventory().addItem(new ItemStack(Items.DIRT, 8));
+        GameTestSupport.mockPlayerAt(h, 6.05, base + 1, 5.5);
+        Outcome out = new Outcome();
+        walkTo(c, h, out, 4.5, base + 3, 4.5);
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    out.status == TaskStatus.SUCCESS, "go_to did not finish: " + out.why() + " at " + c.position());
+            h.assertTrue(out.searches >= 2, "the blocked column should force a re-plan: " + out.why());
+        });
+    }
+
+    private static AABB cellBox(GameTestHelper h, int x, int y, int z) {
+        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
+        return new AABB(p.getX(), p.getY(), p.getZ(), p.getX() + 1.0, p.getY() + 1.0, p.getZ() + 1.0);
     }
 
     @GameTest(structure = ARENA, maxTicks = 100)

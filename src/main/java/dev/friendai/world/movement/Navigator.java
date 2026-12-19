@@ -2,9 +2,11 @@ package dev.friendai.world.movement;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.foundation.spatial.BlockList;
+import dev.friendai.foundation.spatial.Cell;
 import dev.friendai.foundation.spatial.CellView;
 import dev.friendai.foundation.spatial.CostModel;
 import dev.friendai.foundation.spatial.GoalPoint;
+import dev.friendai.foundation.spatial.LongMap;
 import dev.friendai.foundation.spatial.MaterialReserve;
 import dev.friendai.foundation.spatial.MoveGenerator;
 import dev.friendai.foundation.spatial.Node;
@@ -52,6 +54,10 @@ public final class Navigator {
     private static final double PROGRESS = 1.0;
     /** How many leading steps of a new route may be skipped when the companion has already walked past them. */
     private static final int TRIM_LOOKAHEAD = 8;
+    /** Soft cost added to a cell a body recently blocked for placement, so the next search prefers another way. */
+    private static final double AVOID_PENALTY = 120.0;
+    /** How long a blocked placement cell stays avoided; a body may move away long before that. */
+    private static final long AVOID_TICKS = 200L;
 
     private final CompanionEntity companion;
     private final PathingConfig settings;
@@ -97,6 +103,10 @@ public final class Navigator {
     private boolean stopped;
     /** Whether a passage yield interrupted this route and the route must be planned again from the new spot. */
     private boolean yielded;
+    /** Placement cells recently blocked by a body, penalized in later searches until {@link #avoidUntilTick}. */
+    private LongMap<Boolean> avoidedCells = new LongMap<>(8);
+
+    private long avoidUntilTick;
 
     public Navigator(TaskContext context) {
         this(context, true, null, null);
@@ -274,6 +284,8 @@ public final class Navigator {
         failedPlans = 0;
         long goalTick = lastContext == null ? -1L : lastContext.level().getGameTime();
         routeMetrics.reset(companion.getX(), companion.getZ(), goalTick);
+        avoidedCells = new LongMap<>(8);
+        avoidUntilTick = 0L;
         bestHeuristic = goal.heuristic(node(), CostModel.DEFAULTS);
         probing = false;
         gatherRounds = 0;
@@ -388,8 +400,7 @@ public final class Navigator {
     /** Searches once more as if the companion carried every block it needs, to learn how many it is short of. */
     private void beginProbe() {
         PathingConfig settings = config();
-        CellView view = SiblingOccupancy.around(
-                companion, new LevelCellView(companion, settings, CostModel.DEFAULTS, breakList));
+        CellView view = searchView(settings);
         availableAtProbe = materials(settings).count(companion.inventory());
         probing = true;
         searchNanos = 0;
@@ -568,10 +579,7 @@ public final class Navigator {
         }
         Path trimmed = path.afterPosition(node().pos(), TRIM_LOOKAHEAD);
         if (trimmed.steps().size() < path.steps().size()) routeMetrics.trimmed();
-        plan = PathSmoother.simplify(
-                trimmed,
-                SiblingOccupancy.around(
-                        companion, new LevelCellView(companion, config(), CostModel.DEFAULTS, breakList)));
+        plan = PathSmoother.simplify(trimmed, searchView(config()));
         executor = new PathExecutor(plan, materials(config()), config(), PathExecutionGuard.DEFAULT, ledger, breakList);
         state = State.MOVING;
     }
@@ -601,7 +609,9 @@ public final class Navigator {
             return state;
         }
         if (result == PathExecutor.State.FAILED) {
+            PathExecutor failed = executor;
             executor = null;
+            rememberObstruction(c, failed);
             notePlanFailure();
             return afterFailure();
         }
@@ -628,6 +638,65 @@ public final class Navigator {
         return afterFailure();
     }
 
+    /** Carries a persistently body-blocked placement cell into the next search as a soft obstacle. */
+    private void rememberObstruction(TaskContext c, PathExecutor failed) {
+        Pos placement = failed.obstructedPlacement();
+        Pos destination = failed.obstructedStepTo();
+        if (placement == null && destination == null) {
+            return;
+        }
+        long now = c.level().getGameTime();
+        if (now >= avoidUntilTick) {
+            avoidedCells = new LongMap<>(8);
+        }
+        avoidUntilTick = now + AVOID_TICKS;
+        if (placement != null) {
+            avoidedCells.put(Pos.pack(placement.x(), placement.y(), placement.z()), Boolean.TRUE);
+        }
+        if (destination != null) {
+            avoidedCells.put(Pos.pack(destination.x(), destination.y(), destination.z()), Boolean.TRUE);
+        }
+    }
+
+    /** The terrain view for a search, with sibling occupancy and recently blocked placement cells costed in. */
+    private CellView searchView(PathingConfig settings) {
+        CellView view = SiblingOccupancy.around(
+                companion, new LevelCellView(companion, settings, CostModel.DEFAULTS, breakList));
+        if (avoidedCells.size() == 0) {
+            return view;
+        }
+        long now = lastContext == null ? 0L : lastContext.level().getGameTime();
+        if (now >= avoidUntilTick) {
+            avoidedCells = new LongMap<>(8);
+            avoidUntilTick = 0L;
+            return view;
+        }
+        return new AvoidanceView(view, avoidedCells, AVOID_PENALTY);
+    }
+
+    private static final class AvoidanceView implements CellView {
+        private final CellView base;
+        private final LongMap<Boolean> cells;
+        private final double extra;
+
+        AvoidanceView(CellView base, LongMap<Boolean> cells, double extra) {
+            this.base = base;
+            this.cells = cells;
+            this.extra = extra;
+        }
+
+        @Override
+        public Cell at(int x, int y, int z) {
+            return base.at(x, y, z);
+        }
+
+        @Override
+        public double penalty(int x, int y, int z) {
+            double penalty = base.penalty(x, y, z);
+            return cells.get(Pos.pack(x, y, z)) != null ? penalty + extra : penalty;
+        }
+    }
+
     private State afterFailure() {
         if (failedPlans >= REPLAN_LIMIT) {
             state = State.UNREACHABLE;
@@ -652,8 +721,7 @@ public final class Navigator {
     private void startSearch() {
         PathingConfig settings = config();
         Node start = node();
-        CellView view = SiblingOccupancy.around(
-                companion, new LevelCellView(companion, settings, CostModel.DEFAULTS, breakList));
+        CellView view = searchView(settings);
         // An unsupported dry start cannot generate a route. A grounded spawn may have support before its first tick.
         if (!hasFooting() && !MoveGenerator.standable(view, start)) {
             search = null;
