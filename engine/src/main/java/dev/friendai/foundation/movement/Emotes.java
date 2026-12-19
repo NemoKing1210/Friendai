@@ -62,14 +62,40 @@ public final class Emotes {
         if (tick < 0 || tick >= kind.duration()) {
             return Pose.REST;
         }
+        float yawOffset = yawOffset(kind, tick);
+        float pitch = pitch(kind, tick);
         return switch (kind) {
-            case WAVE -> new Pose(0.0f, -10.0f, false, tick % 8 == 0, false);
-            case NOD -> new Pose(0.0f, (float) (25.0 * Math.abs(Math.sin(Math.PI * tick / 12.0))), false, false, false);
-            case SHAKE_HEAD ->
-                new Pose((float) (35.0 * Math.sin(2.0 * Math.PI * tick / 8.0)), 0.0f, false, false, false);
-            case JUMP_FOR_JOY -> new Pose(0.0f, -15.0f, false, tick == 0 || tick == 15, tick == 0 || tick == 15);
-            case BOW -> tick >= 4 && tick < 22 ? new Pose(0.0f, 40.0f, true, false, false) : Pose.REST;
-            case SPIN -> new Pose(360.0f * tick / kind.duration(), 0.0f, false, false, false);
+            case WAVE -> new Pose(yawOffset, pitch, false, tick % 8 == 0, false);
+            case NOD, SHAKE_HEAD -> new Pose(yawOffset, pitch, false, false, false);
+            case JUMP_FOR_JOY -> new Pose(yawOffset, pitch, false, tick == 0 || tick == 15, tick == 0 || tick == 15);
+            case BOW -> new Pose(yawOffset, pitch, tick >= 4 && tick < 22, false, false);
+            case SPIN -> new Pose(yawOffset, pitch, false, false, false);
+        };
+    }
+
+    /** The yaw offset in degrees of {@code kind} at {@code tick}; 0 outside its duration or when it does not turn. */
+    public static float yawOffset(Kind kind, int tick) {
+        if (tick < 0 || tick >= kind.duration()) {
+            return 0.0f;
+        }
+        return switch (kind) {
+            case SHAKE_HEAD -> (float) (35.0 * Math.sin(2.0 * Math.PI * tick / 8.0));
+            case SPIN -> 360.0f * tick / kind.duration();
+            default -> 0.0f;
+        };
+    }
+
+    /** The head pitch in degrees of {@code kind} at {@code tick}; 0 outside its duration or when it stays level. */
+    public static float pitch(Kind kind, int tick) {
+        if (tick < 0 || tick >= kind.duration()) {
+            return 0.0f;
+        }
+        return switch (kind) {
+            case WAVE -> -10.0f;
+            case NOD -> (float) (25.0 * Math.abs(Math.sin(Math.PI * tick / 12.0)));
+            case JUMP_FOR_JOY -> -15.0f;
+            case BOW -> tick >= 4 && tick < 22 ? 40.0f : 0.0f;
+            default -> 0.0f;
         };
     }
 }

@@ -2010,7 +2010,7 @@ one routine line per window; `SocialDirector` applies it per owner, with `Combat
 kill only when the companion's own melee, arrow or potion dealt the fatal blow.
 `MoodModel` turns observed facts into one of six faces with
 hysteresis — ten ticks of danger before it turns `WORRIED` and twenty quiet ticks before it lets go — while `pulse`
-and `cue(SpeechCue)` add a bounded eighty-tick reaction to a deed or to something the owner explicitly said. The face
+and `cue(SpeechCue)` add a bounded eighty-tick reaction to a deed or to something the owner explicitly said. `CompanionEntity.updateMood` counts only a real active task as work: the default `follow` activity is idle, so an idle following companion stays `CALM` while explicit tasks show `FOCUSED`; `ExecutionCoordinator.idleCurrent` shares that allocation-free rule with `CompanionBody` and `CompanionEntity.idle()`. With `idle_gestures` enabled, `CompanionBody.tick` plays a bounded occasional nod or head shake (8-20 s cooldown, `Emotes` through `CompanionFacing.aim`) only while idle, still, grounded and free of work, combat, sleep, riding, held looks or reply turns; movement or work cancels it. The face
 is the only synced value: `DATA_MOOD` (`CompanionEntity.syncedMood`) reaches every tracking client, and
 `CompanionRenderer` draws one mark above the head and, for the owner's own companion farther than twelve blocks or out
 of sight, sets the render state's outline colour so the vanilla glow pass traces every model part; the owner is found

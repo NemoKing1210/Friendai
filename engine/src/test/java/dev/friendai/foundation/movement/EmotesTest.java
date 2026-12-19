@@ -76,4 +76,15 @@ class EmotesTest {
         }
         assertEquals(2, jumps);
     }
+
+    @Test
+    void scalarAccessorsMatchThePoseInsideAndOutsideTheGesture() {
+        for (Emotes.Kind kind : Emotes.Kind.values()) {
+            for (int tick = -1; tick <= kind.duration(); tick++) {
+                Emotes.Pose pose = Emotes.at(kind, tick);
+                assertEquals(pose.yawOffset(), Emotes.yawOffset(kind, tick), 0.0f, kind.name() + " yaw at " + tick);
+                assertEquals(pose.pitch(), Emotes.pitch(kind, tick), 0.0f, kind.name() + " pitch at " + tick);
+            }
+        }
+    }
 }

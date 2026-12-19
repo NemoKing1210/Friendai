@@ -680,6 +680,15 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return activeTask() != null && activeTask().defaultActivity();
     }
 
+    /**
+     * True when nothing but the quiet default follow is running, the same rule as {@link CompanionEntity#idle()},
+     * without allocating an {@code Optional} on the per-tick body path.
+     */
+    public boolean idleCurrent() {
+        ActiveTask active = activeTask();
+        return active == null || active.task() == null || active.task() instanceof FollowTask;
+    }
+
     public boolean currentCreativeActionAllowed(CreativeAction action) {
         return activeTask() != null
                 && CreativeModeService.isActionAuthorized(

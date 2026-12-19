@@ -1,5 +1,7 @@
 package dev.friendai.entity;
 
+import dev.friendai.features.combat.minecraft.CombatController;
+import dev.friendai.foundation.movement.Emotes;
 import java.util.function.Supplier;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Pose;
@@ -20,6 +22,13 @@ public final class CompanionBody {
     public static final double MAX_FOLLOW_DISTANCE = 8.0;
     public static final double DEFAULT_FOLLOW_DISTANCE = 3.0;
 
+    /** Bounds between two idle gestures: 8 to 20 seconds so a nod stays occasional and not metronomic. */
+    private static final int IDLE_GESTURE_COOLDOWN_MIN = 160;
+
+    private static final int IDLE_GESTURE_COOLDOWN_SPAN = 240;
+    /** Horizontal motion below this counts as standing still; a walking companion does not gesture at the air. */
+    private static final double IDLE_GESTURE_STILL_SPEED_SQR = 0.0004;
+
     private static final Identifier SNEAK_SLOWDOWN_ID = Identifier.fromNamespaceAndPath("friendai", "sneaking");
     /** Crouch-walking is about a third slower than walking upright. */
     private static final double SNEAK_SLOWDOWN = -0.3;
@@ -39,6 +48,13 @@ public final class CompanionBody {
     private boolean idleLook = true;
     private boolean idleGestures;
     private double followDistance = DEFAULT_FOLLOW_DISTANCE;
+
+    @Nullable
+    private Emotes.Kind idleGestureKind;
+
+    private int idleGestureTicks;
+    private int idleGestureCooldown;
+    private float idleGestureYaw;
 
     CompanionBody(CompanionEntity companion) {
         this.companion = companion;
@@ -96,6 +112,11 @@ public final class CompanionBody {
 
     public void setIdleGestures(boolean on) {
         this.idleGestures = on;
+        if (!on) {
+            idleGestureKind = null;
+            idleGestureTicks = 0;
+            idleGestureCooldown = 0;
+        }
     }
 
     public double followDistance() {
@@ -111,6 +132,8 @@ public final class CompanionBody {
         sneaking = false;
         sitting = false;
         sneakTicks = 0;
+        idleGestureKind = null;
+        idleGestureTicks = 0;
         releaseLook();
         companion.facing().release();
         apply();
@@ -121,6 +144,7 @@ public final class CompanionBody {
             sneaking = false;
             apply();
         }
+        tickIdleGesture();
         if (looking()) {
             Vec3 target = lookTarget.get();
             if (target == null) {
@@ -134,6 +158,60 @@ public final class CompanionBody {
         if (crouched() && !companion.isSleeping() && companion.getPose() != Pose.CROUCHING) {
             companion.setPose(Pose.CROUCHING);
         }
+    }
+
+    /**
+     * Plays one small scripted gesture (a nod or a slight head shake) now and then while the companion idles beside
+     * its owner. A real task, a fight, sleep, a held look, a reply turn or any movement cancels it, and the gap
+     * after a gesture is bounded so it stays occasional. Nothing is allocated on an ordinary tick.
+     */
+    private void tickIdleGesture() {
+        if (idleGestureKind != null && (!idleGestures || !canIdleGesture())) {
+            idleGestureKind = null;
+            idleGestureTicks = 0;
+            idleGestureCooldown = nextIdleGestureCooldown();
+            return;
+        }
+        if (idleGestureKind == null) {
+            if (!idleGestures || !canIdleGesture()) {
+                return;
+            }
+            if (idleGestureCooldown > 0) {
+                idleGestureCooldown--;
+                return;
+            }
+            idleGestureKind = companion.getRandom().nextBoolean() ? Emotes.Kind.NOD : Emotes.Kind.SHAKE_HEAD;
+            idleGestureTicks = 0;
+            idleGestureYaw = companion.getYRot();
+        }
+        companion
+                .facing()
+                .aim(
+                        idleGestureYaw + Emotes.yawOffset(idleGestureKind, idleGestureTicks),
+                        Emotes.pitch(idleGestureKind, idleGestureTicks),
+                        2);
+        if (++idleGestureTicks >= idleGestureKind.duration()) {
+            idleGestureKind = null;
+            idleGestureTicks = 0;
+            idleGestureCooldown = nextIdleGestureCooldown();
+        }
+    }
+
+    private int nextIdleGestureCooldown() {
+        return IDLE_GESTURE_COOLDOWN_MIN + companion.getRandom().nextInt(IDLE_GESTURE_COOLDOWN_SPAN);
+    }
+
+    private boolean canIdleGesture() {
+        return companion.idle()
+                && !looking()
+                && !companion.speechLooking()
+                && !companion.teammateLooking()
+                && companion.getTarget() == null
+                && companion.combatController().state() == CombatController.State.IDLE
+                && companion.onGround()
+                && !companion.isSleeping()
+                && !companion.isPassenger()
+                && companion.getDeltaMovement().horizontalDistanceSqr() < IDLE_GESTURE_STILL_SPEED_SQR;
     }
 
     private boolean crouched() {

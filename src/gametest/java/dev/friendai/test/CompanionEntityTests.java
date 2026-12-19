@@ -7,6 +7,10 @@ import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.entity.LookAtOwnerGoal;
 import dev.friendai.features.navigation.minecraft.task.JumpTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
+import dev.friendai.features.social.Mood;
+import dev.friendai.foundation.movement.BodyFacing;
+import dev.friendai.foundation.movement.Facing;
+import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -153,6 +157,72 @@ public class CompanionEntityTests {
         }
         h.assertTrue(glances, "an idle companion standing next to its owner should look at them now and then");
         h.succeed();
+    }
+
+    @GameTest(maxTicks = 300)
+    public void idleGesturesMakeSmallOccasionalGestures(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.body().setIdleLook(false);
+        float[] baseYaw = {companion.getYRot()};
+        boolean[] enabled = {false};
+        boolean[] activeSeen = {false};
+        boolean[] ended = {false};
+        boolean[] secondGesture = {false};
+        float[] maxPitch = {0.0f};
+        float[] maxYawOffset = {0.0f};
+        int[] ticksAfterEnd = {0};
+
+        h.runAfterDelay(20, () -> {
+            h.assertFalse(
+                    companion.facing().source() == BodyFacing.Source.ACTION, "idle gestures must stay off by default");
+            baseYaw[0] = companion.getYRot();
+            companion.body().setIdleGestures(true);
+            enabled[0] = true;
+        });
+
+        h.succeedWhen(() -> {
+            h.assertTrue(enabled[0], "waiting for the idle-gestures-off check");
+            boolean active = companion.facing().source() == BodyFacing.Source.ACTION;
+            if (!ended[0]) {
+                if (active) {
+                    activeSeen[0] = true;
+                    maxPitch[0] = Math.max(maxPitch[0], Math.abs(companion.getXRot()));
+                    maxYawOffset[0] = Math.max(maxYawOffset[0], Facing.difference(companion.getYRot(), baseYaw[0]));
+                    h.assertTrue(maxPitch[0] <= 30.0f, "the nod must stay small: " + maxPitch[0]);
+                    h.assertTrue(maxYawOffset[0] <= 40.0f, "the head shake must stay small: " + maxYawOffset[0]);
+                } else if (activeSeen[0]) {
+                    ended[0] = true;
+                    h.assertTrue(
+                            maxPitch[0] > 1.0f || maxYawOffset[0] > 1.0f,
+                            "the idle gesture must actually move the body facing");
+                }
+                h.assertTrue(ended[0], "the idle gesture should start and finish on its own");
+            }
+            if (active) {
+                secondGesture[0] = true;
+            }
+            ticksAfterEnd[0]++;
+            h.assertFalse(secondGesture[0], "a second idle gesture started inside the cooldown");
+            h.assertTrue(
+                    ticksAfterEnd[0] >= 100,
+                    "waiting through the idle gesture cooldown (" + ticksAfterEnd[0] + " ticks)");
+        });
+    }
+
+    @GameTest(maxTicks = 120)
+    public void idleFollowingKeepsTheFaceCalm(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(UUID.randomUUID());
+        h.runAfterDelay(30, () -> {
+            h.assertTrue(
+                    companion.executionCoordinator().currentIsDefaultActivity(),
+                    "the quiet follow should be the active default: "
+                            + companion.executionCoordinator().currentToolName());
+            h.assertValueEqual(companion.syncedMood(), Mood.CALM, "following is not focused work");
+            h.succeed();
+        });
     }
 
     @GameTest

@@ -246,7 +246,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests cover coordinate shapes with and without permission, changed-object/count outcomes, a Chinese question plus short follow-up, and an offline-owner reply that is not recorded as delivered; `ReplyGuardTest` and `ARCHITECTURE.md` agree.
 
-- [ ] **481. Make idle gestures real and keep mood calm while following.**
+- [x] **481. Make idle gestures real and keep mood calm while following.**
 
   **Evidence and entry points.** `set_idle_behavior` advertises `idle_gestures` and replies `"idle gestures: on"` (`src/main/java/dev/friendai/features/interaction/minecraft/tool/BodyTools.java:192-213`), but `CompanionBody.idleGestures` (`CompanionBody.java:40,93-99`) is never read by `CompanionBody.tick` (`:119-137`). `CompanionEntity.updateMood` sets `work = executionCoordinator().current().isPresent()` (`CompanionEntity.java:1312-1318`) although `idle()` treats `FollowTask` as idle (`:852-861`) and `startDefault()` runs `new FollowTask(true)` as a default activity (`ExecutionCoordinator.java:2481-2513`, `currentIsDefaultActivity` at `:671-673`); idle following therefore reports `FOCUSED`.
 

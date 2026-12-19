@@ -13,7 +13,6 @@ import dev.friendai.features.crafting.StationLease;
 import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.fire.minecraft.FireReflex;
 import dev.friendai.features.memory.MemoryBook;
-import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.survival.ExperienceModel;
 import dev.friendai.features.survival.minecraft.HungerWatcher;
 import dev.friendai.features.survival.minecraft.selfcare.SelfCareReflex;
@@ -852,10 +851,7 @@ public class CompanionEntity extends PathfinderMob {
      * may glance at its owner. A real task owns the look, so the companion keeps its eyes on the job instead.
      */
     public boolean idle() {
-        return executionCoordinator
-                .current()
-                .map(task -> task instanceof FollowTask)
-                .orElse(true);
+        return executionCoordinator.idleCurrent();
     }
     /** The companion's food, saturation and exhaustion; ticked every server tick by {@link #tick()}. */
     public HungerModel hunger() {
@@ -1306,7 +1302,8 @@ public class CompanionEntity extends PathfinderMob {
         boolean fire = isOnFire() || isInLava();
         boolean danger = getHealth() < getMaxHealth() * 0.5F || fire || isEyeInFluid(FluidTags.WATER);
         boolean combat = getTarget() != null;
-        boolean work = executionCoordinator().current().isPresent();
+        boolean work = executionCoordinator().current().isPresent()
+                && !executionCoordinator().currentIsDefaultActivity();
         syncMood(moodModel.update(danger, combat, work, false, false, tickCount));
         sampleFaceInputs(danger, fire, combat, work, tickCount);
     }
