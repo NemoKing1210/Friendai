@@ -22,7 +22,8 @@ summary and must not add rules — when they disagree, `AGENTS.md` wins.
 Java 25 is required. If needed, set `JAVA_HOME` to a JDK 25 before invoking Gradle.
 
 ```bash
-./gradlew test --tests 'dev.friendai.<package>.*'                        # selected root tests (includes engine)
+./gradlew test --tests 'dev.friendai.<package>.*'                        # selected root tests only
+./gradlew :engine:test --tests 'dev.friendai.<package>.*'                 # selected engine tests
 ./gradlew runGameTest -Dfabric-api.gametest.filter='friendai-gametest:<class>_tests_*'
 ./gradlew assemble verifyModArtifact                                     # compile, package, refresh the test jar
 ```

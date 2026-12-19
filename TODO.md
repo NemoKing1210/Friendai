@@ -693,7 +693,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** No player-facing hard-coded English remains in `TradeRequestHandler`; placeholders match across all locale files; `LangFilesTest` passes.
 
-- [ ] **532. Fix the filtered root-test guard in build.gradle.**
+- [x] **532. Fix the filtered root-test guard in build.gradle.**
 
   **Problem and observable result.** `rootTestFiltered` checks `gradle.startParameter.taskNames` (`build.gradle:260`), which contains only task names; `--tests` arrives in `taskRequests[*].args`. The `onlyIf` at lines 269–276 never skips `:engine:test`, so every documented `./gradlew test --tests ...` runs the full engine suite and can fail on unrelated tests. `CONTRIBUTING.md:25` also describes filtered root tests as engine-inclusive. Audit F22 (and F73's CONTRIBUTING part).
 

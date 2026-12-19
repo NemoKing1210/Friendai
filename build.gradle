@@ -255,9 +255,11 @@ tasks.register('updatePromptGolden') {
 }
 
 def requestedTaskNames = gradle.startParameter.taskNames
+// Task names carry only the tasks; `--tests` is a task option and arrives in each request's args list.
+def requestedTaskArgs = gradle.startParameter.taskRequests.collectMany { request -> request.args ?: [] }
 def rootTestRequested = requestedTaskNames.any { it == 'test' || it == ':test' }
 def engineTestRequested = requestedTaskNames.any { it == ':engine:test' }
-def rootTestFiltered = requestedTaskNames.any { it == '--tests' || it.startsWith('--tests=') }
+def rootTestFiltered = requestedTaskArgs.any { argument -> argument == '--tests' || argument.startsWith('--tests=') }
 
 project(':engine').plugins.withId('java') {
 	project(':engine').tasks.withType(org.gradle.api.tasks.testing.Test).configureEach { engineTask ->
