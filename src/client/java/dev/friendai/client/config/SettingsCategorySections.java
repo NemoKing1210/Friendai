@@ -949,6 +949,12 @@ final class SettingsCategorySections {
                         true,
                         () -> m.compactionEnabled,
                         v -> m.compactionEnabled = v))
+                .option(booleanOption(
+                        "friendai.config.memory.conversation_extraction",
+                        "friendai.config.memory.conversation_extraction.tooltip",
+                        false,
+                        () -> m.conversationExtraction,
+                        v -> m.conversationExtraction = v))
                 .build();
     }
 

@@ -1075,6 +1075,8 @@
   "friendai.config.memory.compact_at_percent": "Compacting warning at (% full)",
   "friendai.config.memory.compact_at_percent.tooltip": "How full the memory book must be before the model is told it is nearly full (50–100%, default 90).",
   "friendai.config.memory.compaction_enabled": "Let the model compact memory",
+  "friendai.config.memory.conversation_extraction": "Condense conversation into memories",
+  "friendai.config.memory.conversation_extraction.tooltip": "Allow an opt-in background model pass to turn recent ordinary conversation into remembered facts. Off by default; turning memory off stops extraction.",
   "friendai.config.autonomy.while_offline": "Keep working while you are offline",
   "friendai.config.autonomy.resume_after": "Resume the shift after (seconds)",
   "friendai.config.autonomy.resume_after.tooltip": "How long you must be back before a paused free-time shift resumes (10–900 seconds, default 60).",

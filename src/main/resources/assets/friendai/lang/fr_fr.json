@@ -1075,6 +1075,8 @@
   "friendai.config.memory.compact_at_percent": "Alerte de remplissage (%)",
   "friendai.config.memory.compact_at_percent.tooltip": "À quel point le carnet de mémoire doit être rempli avant que le modèle soit averti qu'il est presque plein (50–100 %, par défaut 90).",
   "friendai.config.memory.compaction_enabled": "Autoriser le modèle à compacter la mémoire",
+  "friendai.config.memory.conversation_extraction": "Condenser les conversations en souvenirs",
+  "friendai.config.memory.conversation_extraction.tooltip": "Autorise une passe modèle facultative en arrière-plan à transformer une conversation ordinaire récente en faits mémorisés. Désactivé par défaut ; désactiver la mémoire arrête l’extraction.",
   "friendai.config.autonomy.while_offline": "Continuer à travailler quand vous êtes hors ligne",
   "friendai.config.autonomy.resume_after": "Reprendre la session après (secondes)",
   "friendai.config.autonomy.resume_after.tooltip": "Combien de temps vous devez être revenu avant qu'un créneau de temps libre en pause reprenne (10–900 secondes, par défaut 60).",

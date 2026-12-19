@@ -1075,6 +1075,8 @@
   "friendai.config.memory.compact_at_percent": "填充提醒（%）",
   "friendai.config.memory.compact_at_percent.tooltip": "记忆簿达到多满时告知模型它快满了（50–100%，默认 90）。",
   "friendai.config.memory.compaction_enabled": "允许模型压缩记忆",
+  "friendai.config.memory.conversation_extraction": "将对话浓缩为记忆",
+  "friendai.config.memory.conversation_extraction.tooltip": "允许可选的后台模型处理将最近的普通对话转化为记忆事实。默认关闭；关闭记忆会停止提取。",
   "friendai.config.autonomy.while_offline": "你离线时继续工作",
   "friendai.config.autonomy.resume_after": "恢复时段延迟（秒）",
   "friendai.config.autonomy.resume_after.tooltip": "你回来后多久，暂停的空闲时段才继续（10–900 秒，默认 60）。",

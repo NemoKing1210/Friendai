@@ -23,7 +23,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 25;
+    public static final int VERSION = 26;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -250,6 +250,8 @@ public class ServerConfig {
         public int compactAtPercent = 90;
         /** Whether the model may apply a memory compaction (a dry run is always allowed). */
         public boolean compactionEnabled = true;
+        /** Opt-in background pass that condenses ordinary conversation lines into remembered facts; off by default. */
+        public boolean conversationExtraction = false;
         /**
          * How the prompt picks facts: {@code off} renders the whole book as before, {@code lexical} renders only the
          * bounded top matches of the local hashed bag-of-words backend. This is a word match, not a semantic one: no

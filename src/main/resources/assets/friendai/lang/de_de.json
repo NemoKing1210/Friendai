@@ -1075,6 +1075,8 @@
   "friendai.config.memory.compact_at_percent": "Warnung bei Füllstand (%)",
   "friendai.config.memory.compact_at_percent.tooltip": "Wie voll das Erinnerungsbuch sein muss, bevor das Modell erfährt, dass es fast voll ist (50–100 %, Standard 90).",
   "friendai.config.memory.compaction_enabled": "Modell darf Erinnerungen verdichten",
+  "friendai.config.memory.conversation_extraction": "Gespräche zu Erinnerungen verdichten",
+  "friendai.config.memory.conversation_extraction.tooltip": "Erlaubt einem optionalen Hintergrundmodell-Durchlauf, kürzliche gewöhnliche Gespräche in erinnerte Fakten umzuwandeln. Standardmäßig aus; das Ausschalten des Gedächtnisses stoppt die Extraktion.",
   "friendai.config.autonomy.while_offline": "Weiterarbeiten, während Sie offline sind",
   "friendai.config.autonomy.resume_after": "Schicht fortsetzen nach (Sekunden)",
   "friendai.config.autonomy.resume_after.tooltip": "Wie lange Sie zurück sein müssen, bevor eine pausierte Freizeit-Schicht weiterläuft (10–900 Sekunden, Standard 60).",

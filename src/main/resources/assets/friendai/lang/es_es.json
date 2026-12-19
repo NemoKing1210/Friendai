@@ -1075,6 +1075,8 @@
   "friendai.config.memory.compact_at_percent": "Aviso de llenado (%)",
   "friendai.config.memory.compact_at_percent.tooltip": "Cuánto debe llenarse el libro de memoria para que se avise al modelo de que está casi lleno (50–100 %, por defecto 90).",
   "friendai.config.memory.compaction_enabled": "Permitir al modelo compactar la memoria",
+  "friendai.config.memory.conversation_extraction": "Condensar conversación en recuerdos",
+  "friendai.config.memory.conversation_extraction.tooltip": "Permite una pasada opcional del modelo en segundo plano para convertir conversación reciente normal en hechos recordados. Desactivado por defecto; desactivar la memoria detiene la extracción.",
   "friendai.config.autonomy.while_offline": "Seguir trabajando mientras estás desconectado",
   "friendai.config.autonomy.resume_after": "Reanudar el turno tras (segundos)",
   "friendai.config.autonomy.resume_after.tooltip": "Cuánto tiempo debes volver a estar conectado para que un turno de tiempo libre en pausa se reanude (10–900 segundos, por defecto 60).",

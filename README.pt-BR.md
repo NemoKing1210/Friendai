@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.333.0-blue)
+![Version](https://img.shields.io/badge/version-0.334.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Ícone do Friendai" width="128" align="right">
@@ -76,7 +76,7 @@ O companheiro mantém os chunks ao seu redor carregados, então continua trabalh
 
 ## Atualizações de configuração
 
-Arquivos de configuração antigos compatíveis são atualizados automaticamente: esquemas de servidor 3–25 para 25, e esquemas de cliente 1–11 para 11. Perfis de provedor, chaves de API, modelos, dispositivos e configurações explícitas são mantidos; novos campos recebem padrões validados. Configurações renomeadas são convertidas explicitamente. Campos de extensão desconhecidos sobrevivem às atualizações e às gravações seguintes, inclusive com regras de roteamento reordenadas. Se várias entradas de array editadas carregarem campos extras e sua identidade se tornar ambígua, a gravação é recusada em vez de adivinhar qual entrada é dona desses campos; edite esse arquivo diretamente com o jogo/servidor parado.
+Arquivos de configuração antigos compatíveis são atualizados automaticamente: esquemas de servidor 3–26 para 25, e esquemas de cliente 1–11 para 11. Perfis de provedor, chaves de API, modelos, dispositivos e configurações explícitas são mantidos; novos campos recebem padrões validados. Configurações renomeadas são convertidas explicitamente. Campos de extensão desconhecidos sobrevivem às atualizações e às gravações seguintes, inclusive com regras de roteamento reordenadas. Se várias entradas de array editadas carregarem campos extras e sua identidade se tornar ambígua, a gravação é recusada em vez de adivinhar qual entrada é dona desses campos; edite esse arquivo diretamente com o jogo/servidor parado.
 
 Antes da substituição, o mod valida o resultado e salva os bytes originais exatos ao lado do arquivo como `<filename>.v<old-version>.<unique-id>.bak`. Backups nunca são sobrescritos por outra atualização. As gravações usam substituição atômica; arquivos de configuração são limitados a 8 MiB. Se uma atualização, um backup ou uma substituição falhar, o original permanece intacto e somente leitura, enquanto os padrões são usados na memória. Corrija o problema e reabra a tela de configurações do servidor ou reinicie o jogo/servidor para tentar de novo.
 

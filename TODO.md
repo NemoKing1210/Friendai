@@ -763,7 +763,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests cover catalogue rows, placement transforms, coordinate bounds and preview-intent round trips; protocol/root tests reject a stale/foreign/out-of-range confirm; a client smoke check (`runClient` or `MANUAL_CHECKLIST.md` scenario) shows the catalogue, ghost placement, rotation and confirm in singleplayer and landmarks multiplayer; `BuildTests` remain green; docs/changelog/site updated.
 
-- [ ] **540. Condense ordinary conversation into long-term memories with an opt-in model pass.**
+- [x] **540. Condense ordinary conversation into long-term memories with an opt-in model pass.**
 
   **Problem and observable result.** Our companion remembers what the model explicitly stores with `remember` and what `AutoProfile` regexes catch, but ordinary dialogue never becomes long-term memories on its own; across sessions a player's recurring preferences, shared moments and promises can be forgotten unless the model decides to call `remember` during the chat turn. After the change an opt-in background pass periodically condenses a bounded journal of recent player/companion lines into validated facts (with sensitive text masked), stored as ordinary facts so they are visible and removable in the Memory tab; failures leave the journal intact for a retry and turning memory off stops all extraction. Distinct from TODO 508 (rolling short-term history summary). Inspired by AI-Companion's `CompanionMemoryFlow`/`CompanionMemoryCodec`.
 

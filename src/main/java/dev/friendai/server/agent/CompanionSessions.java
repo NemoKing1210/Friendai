@@ -191,6 +191,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     private final LookaheadDriver lookahead;
     private final RoutineDriver routines;
     private final AgentIdleTick idleTick;
+    private final ConversationExtractionCoordinator conversationExtraction;
     private ServerConfig config;
 
     public CompanionSessions(
@@ -432,6 +433,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         .map(runtime -> runtime.coordination().teamBlockers(owner))
                         .orElse(List.of()));
         reload(initial);
+        this.conversationExtraction =
+                new ConversationExtractionCoordinator(server, memory, gateways, () -> this.config);
         emitStreamStart(fileLog instanceof dev.friendai.debug.LogWriterService writer ? writer.boot() : "");
     }
     /** Free time: the companion working on its own. */
@@ -1067,6 +1070,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     /** The owner left the game: keep the task (a build can resume), but make no progress while they are away. */
     public void onOwnerLeft(UUID owner) {
+        conversationExtraction.onOwnerLeft(owner);
         freeTime.onOwnerLeft(owner);
         cancel(owner);
         lookahead.invalidate(owner);
@@ -1093,6 +1097,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 .loadedForOwner(owner)
                 .forEach(c -> c.executionCoordinator().resume());
         freeTime.onOwnerJoined(owner);
+        conversationExtraction.onOwnerJoined(owner);
     }
 
     /**
@@ -1455,6 +1460,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     @Override
     public void close() {
         stopAcceptingWork();
+        conversationExtraction.close();
         sessions.clear();
         plannerOverrides.clear();
         requestGate.reset();
@@ -1937,6 +1943,14 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                         .companionSpoke(
                                                 owner,
                                                 runtime.server().overworld().getGameTime()));
+                        conversationExtraction.observeReply(session, owner, text);
+                    }
+
+                    @Override
+                    public void onEvent(BrainEvent event) {
+                        if (event instanceof BrainEvent.PlayerSaid said && owner.equals(said.playerUuid())) {
+                            conversationExtraction.observePlayer(session, owner, said.text());
+                        }
                     }
 
                     @Override

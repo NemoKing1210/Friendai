@@ -86,6 +86,27 @@ public final class MemoryActions {
                 + fact.category().name() + ": " + fact.text();
     }
 
+    /** Stores one fact condensed from ordinary conversation, with the conversation provenance. */
+    public String rememberFromConversation(Category category, String text) {
+        if (category == null || text == null || text.isBlank()) {
+            throw new IllegalArgumentException("category and text are required");
+        }
+        autoCompactIfDue();
+        Fact fact =
+                book.addFact(Subject.player(owner), category, redactor.apply(text), owner, "conversation", now, limits);
+        return "Remembered [" + fact.id() + "] from conversation: "
+                + fact.category().name() + ": " + fact.text();
+    }
+
+    /** Removes every fact condensed from conversation; other owner-written, profile, goal and place data is untouched. */
+    public int forgetConversationFacts() {
+        int removed = 0;
+        for (Fact fact : book.allFacts()) {
+            if ("conversation".equals(fact.authorName()) && book.removeFact(fact.id())) removed++;
+        }
+        return removed;
+    }
+
     /** Safe stale-fact decay at the configured fill threshold; never removes owner-authored facts or promises. */
     private void autoCompactIfDue() {
         if (!autoCompaction || !MemoryCompactor.atThreshold(book, owner, limits, compactAtPercent)) {

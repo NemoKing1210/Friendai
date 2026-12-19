@@ -1075,6 +1075,8 @@
   "friendai.config.memory.compact_at_percent": "Попередження про заповнення (%)",
   "friendai.config.memory.compact_at_percent.tooltip": "Наскільки має заповнитися книга пам'яті, щоб модель дізналася, що вона майже повна (50–100%, типово 90).",
   "friendai.config.memory.compaction_enabled": "Дозволяти моделі стискати пам'ять",
+  "friendai.config.memory.conversation_extraction": "Скорочувати розмову у спогади",
+  "friendai.config.memory.conversation_extraction.tooltip": "Дозволити опціональному фоновому проходу моделі перетворювати нещодавню звичайну розмову на запам'ятовані факти. Типово вимкнено; вимкнення пам'яті зупиняє видобування.",
   "friendai.config.autonomy.while_offline": "Працювати, поки вас немає в грі",
   "friendai.config.autonomy.resume_after": "Відновлювати зміну через (секунди)",
   "friendai.config.autonomy.resume_after.tooltip": "Скільки треба бути в грі, щоб призупинена зміна вільного часу продовжилася (10–900 секунд, типово 60).",

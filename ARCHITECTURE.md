@@ -749,6 +749,13 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/memory/ConversationExtraction` (with the transient per-owner `ConversationExtractionCoordinator` on the
+  server) keeps a bounded pending journal of recent player/companion lines, condenses it through the existing main
+  LLM gateway only when `memory.conversationExtraction` is enabled, validates strict JSON fact proposals (rejecting
+  secrets, URLs, coordinates and control text), records accepted facts through `MemoryActions` as ordinary owner
+  facts with conversation provenance, and leaves the journal pending on a failed/empty/stale response. The journal is
+  transient memory, not a second persisted store.
+
 - `features/memory/retrieval/` — opt-in bounded retrieval: `LexicalEmbedder` (hashed bag-of-words, no dependency or
   off-device data), `RetrievalIndex` (versioned derived cache), `RetrievalDigest` (stable key), `MemoryRetrieval`
   (visibility before scoring, redaction, top-k/char caps, epoch-guarded publish) and the existing ranking rule.
@@ -2774,7 +2781,7 @@ files remain read-only until explicit repair, which makes a fresh backup before 
 
 | Data | Location | Notes |
 |---|---|---|
-| Server config | `config/friendai-server.json` | Schema 25; validated defaults and a unique `.vN.*.bak` before atomic replacement. Schema 25 adds a per-profile `contextTokens` override (0 uses the model-family table). `ConfigMigration` and its tests decide which older versions still upgrade; unknown/future versions and failed upgrades remain read-only; API keys may be `env:NAME`. |
+| Server config | `config/friendai-server.json` | Schema 26; validated defaults and a unique `.vN.*.bak` before atomic replacement. Schema 25 adds a per-profile `contextTokens` override (0 uses the model-family table); schema 26 adds the opt-in `memory.conversationExtraction` pass (off by default). `ConfigMigration` and its tests decide which older versions still upgrade; unknown/future versions and failed upgrades remain read-only; API keys may be `env:NAME`. |
 | Client config | `config/friendai-client.json` | Schema 11: recognition (`voice.stt`), synthesis (`voice.tts`), provider maps and UI preferences. Schema 10 dropped the client-wide outline switch, which now lives with the world; schema 11 adds `voice.tts.playback` (`auto` by default, which uses the optional Simple Voice Chat mod whenever it is connected; `builtin` never does). The upgrade chain and its tests live with `ConfigMigration`; unknown/future versions remain untouched. |
 | Companion state | World save, `CompanionEntity` additional data | Owner, inventory, combat settings, pace mode, bundled skin, food/saturation/exhaustion, saved task, and the version 7 execution document (queue with each job's bounded team token, every activation checkpoint with the active ticks and timeout it already used, the owner's manual pause, the owner's own stop and retry progress; older documents read back with the fields they had). Equipment is in the superclass entity data. Hands, previews, station leases and furnace jobs are transient. |
 | Companion life | World `SavedData` `friendai:companion_life` | Per owner: the auto-respawn switch, the bed respawn point, the creative-mode switch, the follow-mode choice (empty until the owner makes it) and the outline switch. Every field is optional in the codec, so a record written before a field existed reads its default; the outline defaults to off. These are the companion menu's Settings switches, so they follow the world rather than the client. |

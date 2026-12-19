@@ -67,6 +67,7 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Memory | memory.transcriptRetentionDays | int | 7 | 1..90 | memory.transcript_retention_days | yes |
 | Memory | memory.compactAtPercent | int | 90 | 50..100 | memory.compact_at_percent | yes |
 | Memory | memory.compactionEnabled | boolean | true |  | memory.compaction_enabled | no |
+| Memory | memory.conversationExtraction | boolean | false |  | memory.conversation_extraction | no |
 | Mining | mining.protectDrops | boolean | true |  | mining.protect_drops | yes |
 | Mining | mining.catchBlocks | int | MiningRuntimeSettings.DEFAULT_CATCH_BLOCKS | 0..27 | mining.catch_blocks | yes |
 | Pathing | pathing.allowBreak | boolean | true |  | pathing.allow_break | yes |
