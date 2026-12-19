@@ -758,6 +758,10 @@ loop are kernel code in `world/food/`.
   three-same-color-wool-and-three-planks craft, validates a safe two-cell spot and removes/returns only the bed the
   companion placed itself on wake.
 
+- `features/interaction/DoorClosePolicy` tracks bounded route-opened wooden doors and fence gates, closes only still-open
+  unpowered entries after the companion has passed and the doorway is clear within reach, skips foreign/already-open,
+  powered, protected and room-hold entries, and forgets blocked retries after a cap.
+
 - `features/interaction/RoomPolicy` picks a nearby wooden door, closes it behind only when the companion opened it and
   the doorway is clear and the gate is not powered, scopes inside-vs-outside threats by room bounds and decides
   enter/close/hold/fight/exit from bounded local facts.

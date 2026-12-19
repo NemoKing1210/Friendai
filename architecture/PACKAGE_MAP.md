@@ -216,7 +216,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `features/fire/minecraft/task` | Extinguish task | `ExtinguishFireTask` |
 | `features/fire/minecraft/tool` | Fire tool contributor | `FireTools` |
 | `features/instructions/minecraft/tool` | Instruction skill tool contributor and access | `SkillTools`, `SkillToolAccess` |
-| `features/interaction` | Pure small-chore and room-entry rules: sapling replant, composter, buckets, eggs, own-log strip, doors/threats | `ChoreRules`, `RoomPolicy` |
+| `features/interaction` | Pure small-chore and room-entry rules: sapling replant, composter, buckets, eggs, own-log strip, doors/threats | `ChoreRules`, `RoomPolicy`, `DoorClosePolicy` |
 | `features/interaction/minecraft/task` | Interaction, body, bucket and command tasks | `ApproachTask`, `ReachEntityTask`, `UseBlockTask`, `InteractEntityTask`, `ExecuteCommandTask`, `EmoteTask`, `OpenVaultTask` |
 | `features/interaction/minecraft/tool` | Body, interaction and command tool contributors | `BodyTools`, `InteractionTools`, `CommandTools` |
 | `features/inventory/minecraft/storage` | Server-thread storage access and query service | `StorageAccess`, `StorageIndexService` |

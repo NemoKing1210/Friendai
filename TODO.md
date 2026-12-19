@@ -1029,7 +1029,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests cover lava-bridge move generation, width/landing/support/material/protection gating and cost accounting; a GameTest crosses a one- and two-block lava gap with carried cobblestone via a real placed bridge while no-block/broad-pool/wrong-material cases refuse or detour without the companion touching lava; existing `PathingTests`/`MiningTests` stay green; docs/changelog/site and `MANUAL_CHECKLIST.md` updated for the Nether feel/safety check.
 
-- [ ] **567. Close wooden doors and fence gates the companion opened after passing through.**
+- [x] **567. Close wooden doors and fence gates the companion opened after passing through.**
 
   **Problem and observable result.** `PathExecutor` opens closed wooden doors and fence gates on a route (`PathExecutor.java:530-576`), but never closes them; ordinary follow/go_to trips leave every door and gate open behind the companion. After the change a route remembers a wooden door/unpowered fence gate it opened, closes it once the companion has passed and the doorway is clear of players/mobs/companions, and leaves alone a door/gate that was already open, one controlled by redstone, or one the companion did not open. This is a small, native-feeling complement to item 555 (room entry), without pathing around open doors or adding any UI. Inspired by AI-Companion's `CompanionGateGoal` close-behind behavior.
 

@@ -289,6 +289,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] At night, let the owner go to sleep with a nearby idle companion: it once tries a free existing bed, otherwise uses a carried bed or crafts one from three same-color wool and three planks with real item cost, places it in a safe two-cell spot through normal placement and sleeps; on wake it removes and collects only the bed it placed itself. In a no-bed dimension, near a threat, with the toggle off, or with no safe spot it refuses cleanly.
 
+## Closing route-opened doors and gates behind
+
+- [ ] Walk the companion on an ordinary route through a closed wooden door and an unpowered fence gate: it opens them through normal interaction and closes each only after passing once the doorway is clear; an already-open door, a redstone-powered gate, a protected door or one another player opened is left alone. If a player or sibling stands in the doorway the close retries briefly then gives up, and route stop/arrival stays clean.
+
 ## Coming inside and room hold
 
 - [ ] Ask the companion to come inside through a wooden door while a zombie waits outside and another is inside: it walks through the real door, closes the door it opened once the doorway is clear (leaving a door that was already open and redstone-powered gates alone), defends the inside threat, ignores the outside one while the owner remains inside, and leaves on a new order, `stop`, owner exit, door removal or no route.
