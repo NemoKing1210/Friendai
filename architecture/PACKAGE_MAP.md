@@ -91,7 +91,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/farming` | Crop book, farm planning, steps and reports | `FarmPlanner`, `FarmGoal`, `FarmPlan`, `CropBook`, `FarmSnapshot`, `FarmReport` |
 | `features/fire` | Fire extinguish planning | `FirePlanner`, `FireFacts`, `FireTarget`, `ExtinguishPlan` |
 | `features/instructions` | Instruction skill models, validation, selector and prompt session | `SkillBook`, `SkillFile`, `SkillSelector`, `SkillPromptSession`, `BuiltinSkills` |
-| `features/inventory` | Delivered hand-over ledger | `DeliveredLedger`, `DeliveredLedgerSave` |
+| `features/inventory` | Delivered hand-over ledger and owner-gift retry policy | `DeliveredLedger`, `DeliveredLedgerSave`, `OwnerGiftRetries` |
 | `features/knowledge` | Resource knowledge, observations, containers, withdrawals, landmarks | `ResourceKnowledge`, `ResourceObservation`, `ContainerWithdrawals`, `Landmark`, `KnowledgeFile` |
 | `features/knowledge/search` | Resumable search session, ledger, target kinds and expedition policies | `SearchSession`, `SearchLedger`, `SearchPlanner`, `TargetKind`, `EscortPolicy`, `ExpeditionKitPolicy` |
 | `features/knowledge/travel` | Trail graph for remembered routes | `TrailGraph` |

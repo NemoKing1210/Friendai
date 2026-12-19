@@ -410,7 +410,9 @@ server-side branch, cap, hold, cancel, access-revocation and unknown-evidence be
 - `engine/.../features/inventory/` — pure inventory policies that need no world: `DeliveredLedger` (the bounded
 newest-32 hand-overs the companion performed itself, each with the drop entity that carries it, the owner's stock at
 that moment, and a 600-tick window; `count` keeps the legacy live-drop evidence, while `handedOver` and `pickedUp`
-serve the execution-linked delivery and pickup criteria).
+serve the execution-linked delivery and pickup criteria); `OwnerGiftRetries` bounds per-drop retry waits and attempts
+for failed owner-gift pickups, skips retries while the bag has no room, and resets when the stack signature changes
+or the drop disappears.
 - `engine/.../features/storage/` — pure query model over observations the knowledge store already records:
 `StorageKey`, `ContainerRecord` (counts, slots, kind, last-seen tick; `slotsTotal == 0` is unknown capacity, so
 `freeSlots()` is never a guess and `capacityKnown()` separates a counted record from a hint), bounded `StorageIndex`
@@ -2026,9 +2028,14 @@ or leaves the roster.
 The owner's gift is a physical errand, not an inventory write: `CompanionPickup.ownerGifts` finds the owner's own
 throws that are on the ground, past the vanilla pickup delay and not the companion's own drops; when the companion is
 idle and not paused, stopped, held, fighting or sleeping, it starts a quiet `CollectOwnerGiftTask` for the nearest
-one. That task walks within `REACH` of the drop, waits out the delay there and calls `CompanionEntity.takeOwnerGift`,
-whose server-side helper moves only what the inventory accepts and records the gift only for the moved share. An
-unreachable drop is left in the world, and the errand is bounded by `MAX_TICKS`.
+eligible one. That task walks within `REACH` of the drop, waits out the delay there and calls
+`CompanionEntity.takeOwnerGift`, whose server-side helper moves only what the inventory accepts and records the gift
+only for the moved share. An unreachable or unaccepted drop is left in the world, and the errand is bounded by
+`MAX_TICKS`. Failed attempts are remembered per drop in `OwnerGiftRetries`: an unchanged drop waits
+`DEFAULT_COOLDOWN_TICKS` (100 ticks), is skipped while the bag has no room for its stack, and is tried at most
+`DEFAULT_MAX_ATTEMPTS` (3) times until the drop's stack signature changes or it disappears.
+`CollectOwnerGiftTask` reports `affectsMood() == false`, so its outcomes never pulse displeasure (a successful pickup
+still records its bond deed through `noteGift`).
 
 The bond is owner-private and never an accessor. `BondLedger` counts only deeds — shared work, a gift past its
 previous peak, a rescue, and an owner hit within the daily cap — with one point of decay per elapsed game day;
