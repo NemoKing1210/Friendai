@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A block-count check interrupted by an unloaded chunk no longer counts the same block once per survey pass, so a guard that needs two matching blocks is no longer satisfied by one block seen twice.
 - Streamed companion replies now coalesce incoming text fragments into one server update per sentence and reuse compiled tool-name patterns, reducing server load during long replies.
 - A stream that fails before its first word now gives its fallback request the same remaining time budget instead of starting a fresh timeout, rate-limit responses asking for a Retry-After longer than the remaining budget stop immediately instead of retrying, and the planner's built-in timeout default now matches the server setting.
 - Malformed JSON arguments for request_tools or request_plan and non-string streamed tool arguments now become error tool results instead of running empty or default calls, blank streamed call ids are refused the same way as non-streamed ones, and a Gemini safety or prompt block now fails as a provider error instead of ending the turn silently.

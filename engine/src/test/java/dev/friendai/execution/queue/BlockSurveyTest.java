@@ -100,6 +100,22 @@ class BlockSurveyTest {
     }
 
     @Test
+    void theSameCellDoesNotCountTwiceAcrossPasses() {
+        World world = new World();
+        world.block(0, 0, 0);
+        world.unload(1, 1, 1);
+        BlockSurvey survey = new BlockSurvey(0, 0, 0, 1, 2);
+
+        assertEquals(BlockSurvey.Outcome.INCOMPLETE, survey.advance(world, 1000).outcome());
+
+        world.unloaded.clear();
+        assertEquals(
+                BlockSurvey.Outcome.ABSENT,
+                survey.advance(world, 1000).outcome(),
+                "a fresh pass clears the earlier match instead of counting one block twice");
+    }
+
+    @Test
     void resetMeasuresTheCubeAgain() {
         World world = new World();
         BlockSurvey survey = new BlockSurvey(0, 0, 0, 1, 1);

@@ -52,6 +52,10 @@ public final class BlockSurvey {
 
     /** Walks the cube from where the last call stopped, spending at most {@code budget} cell reads. */
     public Result advance(Cells cells, int budget) {
+        if (cursor == 0) {
+            // A fresh pass starts with no matches: a cell seen before must not count twice toward the request.
+            found.clear();
+        }
         int inspected = 0;
         while (cursor < volume) {
             if (inspected >= budget) return new Result(Outcome.INCOMPLETE, inspected);

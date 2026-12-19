@@ -613,7 +613,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A synthetic stream of N deltas schedules bounded wake-ups (independent of N growth for unchanged text), repeated tool names do not recompile patterns, and early speech still emits at the same points.
 
-- [ ] **522. Clear BlockSurvey results between passes.**
+- [x] **522. Clear BlockSurvey results between passes.**
 
   **Problem and observable result.** `BlockSurvey.advance` (`engine/src/main/java/dev/friendai/execution/queue/BlockSurvey.java:68`) appends matches to `found` and, after an incomplete pass (`sawUnloaded`) or rescan, resets `cursor = 0` without clearing `found`. Duplicate cells from the next pass can satisfy `count`, so `Guard.BlockWithin`/`hasBlocksOrNull` reports `MATCHED` with fewer real blocks than requested. Audit F14.
 
