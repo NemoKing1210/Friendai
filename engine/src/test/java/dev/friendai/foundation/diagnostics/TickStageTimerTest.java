@@ -35,6 +35,27 @@ class TickStageTimerTest {
     }
 
     @Test
+    void worstTickIsMeasuredFromZeroNotFromClockBaseline() {
+        long[] now = {1_000_000_000L};
+        TickStageTimer timer = new TickStageTimer(() -> now[0]);
+        long tickStart = now[0];
+        now[0] += 3_000_000L;
+        timer.tick(tickStart);
+        tickStart = now[0];
+        now[0] += 7_000_000L;
+        timer.tick(tickStart);
+
+        TickStageTimer.Window window = timer.drain();
+        assertEquals(2, window.ticks());
+        assertEquals(7_000_000L, window.worstTickNanos());
+        assertEquals("7", timer.facts(window).get("worstTickMs"));
+
+        TickStageTimer.Window fresh = timer.snapshot();
+        assertEquals(0, fresh.ticks());
+        assertEquals(0L, fresh.worstTickNanos(), "a fresh window reports no tick until one is measured");
+    }
+
+    @Test
     void histogramStaysBoundedAcrossManyObservations() {
         TickStageTimer timer = new TickStageTimer(() -> 0L);
         for (int i = 0; i < 10_000; i++) timer.record("stage", i * 1_000L);

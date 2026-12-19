@@ -2277,9 +2277,10 @@ that cannot open costs no client tick: the failure reaches the capture's `opened
 wake word share one device owner, and the wake handler stops only the capture it started. An appearance upload is
 bound the same way to the session that started the fetch. The receiver captures the active session and dispatches on
 the server thread; stale transcripts from an old connection are dropped. One admitted transcript produces exactly one
-outcome and never silence: the client classifies the text first (`VoiceTranscript`: blank, over the 500-byte wire
-limit, ready) and refuses an oversized line without cutting it, because its last words can carry the constraint of the
-order; a line it cannot send reports `friendai.voice.error.not_sent` instead of looking accepted. The server answers
+outcome and never silence: the client cleans and classifies the text first (`VoiceTranscript`: recognizer special
+tokens removed, whitespace collapsed, blank, over the 500-byte wire limit, ready) and refuses an oversized line
+without cutting it, because its last words can carry the constraint of the order; a line it cannot send reports
+`friendai.voice.error.not_sent` instead of looking accepted. The server answers
 every admitted transcript with `SpeechAcknowledgement` (SPEECH operation 130, server-to-client only) correlated by the
 request id — accepted, too long, rate limited, no companion or too far — so the rate gate and the routing decision
 reach the speaker's HUD instead of vanishing. A finished recording takes its place in `VoiceOutbox` when it ends, not

@@ -124,8 +124,8 @@ public final class TaskLogEvents {
             LogContext context, String event, String tool, String reason, Map<String, String> facts) {
         requireTool(tool);
         Map<String, String> bounded = new LinkedHashMap<>();
-        if (facts != null) bounded.putAll(facts);
         if (reason != null && !reason.isBlank()) bounded.put("reason", reason);
+        if (facts != null) bounded.putAll(facts);
         return new TaskLogEvent(context, TaskLogEvent.Parent.EXECUTION, event, tool, "decided", -1L, bounded);
     }
 

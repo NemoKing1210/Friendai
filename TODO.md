@@ -278,7 +278,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A→B speech ends A's mark when B starts; centered non-spatial speech survives a missing/dead body; docs and checklist match the configured default.
 
-- [ ] **485. Derive armor tier from worn gear instead of total armor points.**
+- [x] **485. Derive armor tier from worn gear instead of total armor points.**
 
   **Evidence and entry points.** `AutonomyFactsBuilder` counts non-empty armor slots and compares `companion.getArmorValue()` against `IRON_ARMOR_POINTS = 11` and `DIAMOND_ARMOR_POINTS = 14` (`src/main/java/dev/friendai/server/agent/AutonomyFactsBuilder.java:51-53,135-148`). Full gold (11) or chainmail (12) reports `IRON`; diamond chestplate + iron leggings + boots (8+5+2=15) reports `DIAMOND`. `NeedsAssessor`/`ProgressionLadder` (`NeedsAssessor.java:58-69,110-125`, `ProgressionLadder.java:145-173`) then skip needed armor upgrades.
 
@@ -325,7 +325,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Focused unit tests pin the new pure policies (spacing band, strafe direction, kiting, group angle, heal gate, weapon scoring against enchantments/target type, shield/creeper rules); GameTests show: (a) a companion fighting a zombie/husk moves between swings and takes fewer hits than the current stand-still baseline while still winning with an iron sword; (b) a skeleton at range is shielded/dodged and the companion advances under cover or with shield after the draw; (c) a creeper is kited or blocked so the explosion does not kill the companion; (d) a companion at low health eats a golden apple/drinks a potion while kiting and survives, and a hit interrupts eating; (e) against three zombies the companion keeps out of simultaneous reach when space exists and prioritizes the ranged/creeper threat; (f) weapon selection uses Smite on undead and an axe on a shielded target (or the verified scoped limitation); (g) crit/sprint-knockback either works through the verified path or a test pins the limitation; existing combat GameTests (`CombatTests`, `CombatTacticsTests`, `CombatMechanicsTests`, `CombatDefenseTests`, `CombatRangedTests`, `CombatPotionTests`, `CombatCoordinationTests`) stay green, `./gradlew test --tests '*combat*'` and the combat GameTest classes pass, and no new per-tick scan regression is measured in the combat tick. Manual check in `MANUAL_CHECKLIST.md` if any feeling of fairness/visibility cannot be automated.
 
-- [ ] **489. Filter DeepSeek DSML and fullwidth-pipe tool markup in `ReplyGuard`.**
+- [x] **489. Filter DeepSeek DSML and fullwidth-pipe tool markup in `ReplyGuard`.**
 
   **Evidence and entry points.** Owner session `2026-12-19/session-024833-57e486.jsonl`: seq 928 `llm.response` text `<｜DSML｜ calls> <｜DSML｜ invoke name="finish_goal"> … </｜DSML｜ calls>` with `tools=[]`, seq 929 `assistant.text`, and seq 930 `assistant.delivered` (`delivered: <｜DSML｜ calls> … name=" " …` — underscored tool names stripped by the cleanup, tags left visible); the same leaks again at seq 1617-1619 (`get_goals`, `get_inventory`) and stays in `llm.request` history at seq 937, 951, 976, 987, 1598, 1813, 1826, 1842, 1867, 1883. `ReplyGuard.TOOL_TAG` covers only ASCII `<tool_calls>`/`<invoke>`/`<function>`/`<antml:…>` dialects and `CONTROL_TOKEN` only ASCII `<|…|>` (`engine/src/main/java/dev/friendai/agent/turn/ReplyGuard.java:42-54,204-209`); `ReplyGuardTest.java:150-178` tests only those dialects. DeepSeek DSML uses fullwidth `｜` (U+FF5C) and `<｜DSML｜ invoke …>` blocks, which pass `stripToolMarkup` untouched.
 
@@ -333,7 +333,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `./gradlew test --tests '*ReplyGuardTest'` turns both logged payloads into silence (`Silence.TOOL_MARKUP`) and keeps prose beside markup; an end-of-turn check shows no `<｜DSML｜` reaches `assistant.delivered` or `llm.request`.
 
-- [ ] **490. Report the real worst tick duration in `TickStageTimer`.**
+- [x] **490. Report the real worst tick duration in `TickStageTimer`.**
 
   **Evidence and entry points.** Server boot `2026-12-19/boot-57e486.jsonl` seq 12..2016: `worstTickMs` is `553295420` at seq 12 and rises to `553761975` at seq 2016, increasing by roughly `windowMs` (20000) each snapshot — about 6.4 days of system uptime, never a tick duration. `TickStageTimer` initializes `windowWorstWindowNanos = windowStartedNanos` in the constructor and `reset()` (`engine/src/main/java/dev/friendai/foundation/diagnostics/TickStageTimer.java:37,181`), so `tick()`'s comparison `total > windowWorstWindowNanos` (`:137-142`) can never pass; `facts()` emits it as `worstTickMs` (`:190`). `TickStageTimerTest` has no non-zero clock-baseline assertion.
 
@@ -373,7 +373,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Under the same world/save and conditions, `server.tick_cost` includes the worst stage's p95/max and the persistence `worstStageMs` spike drops or is bounded independent of store size; a benchmark/test pins the per-tick persistence stage cost.
 
-- [ ] **495. Strip recognizer special tokens such as `<unk>` in `VoiceTranscript.normalize`.**
+- [x] **495. Strip recognizer special tokens such as `<unk>` in `VoiceTranscript.normalize`.**
 
   **Evidence and entry points.** Owner session `session-024833-57e486.jsonl` seq 1912 `event.posted`: `[Nem0King, by voice]: Ну и ч<unk> ты за мной ходишь?`. `VoiceTranscript.normalize` only strips surrounding whitespace (`engine/src/main/java/dev/friendai/features/speech/VoiceTranscript.java:31-33`) and is used by `src/client/java/dev/friendai/client/voice/VoiceSubmission.java:177` and `src/main/java/dev/friendai/server/net/VoiceTranscriptHandler.java:41`, which also echoes the line to the player (`friendai.voice.chat_line`) and passes it to the brain. The profile has the local `parakeet-v3` STT model; the exact recognizer is unproven because client `speech.input` records are metadata-only at `normal` level.
 
@@ -381,7 +381,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** The unit test turns `Ну и ч<unk> ты за мной ходишь?` into clean text without `<unk>` while preserving ordinary punctuation and non-token Russian text; the server handler and chat line see the cleaned string.
 
-- [ ] **496. Quiet routine `FOUND` navigation decisions in the durable log.**
+- [x] **496. Quiet routine `FOUND` navigation decisions in the durable log.**
 
   **Evidence and entry points.** Owner session `session-024833-57e486.jsonl` is 1,209,604 bytes for 485 s with mostly idle `follow`: 341 INFO `resource.decision` records, of which 265 are route results (`follow: decided` 152, `obtain_item: decided` 84, `give_items` 21, `excavate` 5, `collect_station` 2, `go_to` 1), plus 515 `task.progress` (225 INFO / 290 DEBUG) and 100 INFO `task.phase`; `resource.decision` (210 KB) and `task.progress` (294 KB) are 42% of the file, and the 16-key bound drops `reason` (`truncated:5`) on the route records. `Navigator.handleSearchResult` emits `c.debug(line)` and the `navigation_route` `RESOURCE_DECISION` decision for every finished search (`src/main/java/dev/friendai/world/movement/Navigator.java:501-516`); `normal` level filters at INFO (`engine/src/main/java/dev/friendai/foundation/diagnostics/LogSettings.java:37-43`), so routine successes are written at the default level too.
 

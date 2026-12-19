@@ -6,6 +6,7 @@ import static dev.friendai.testutil.FakeGateway.text;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.testutil.FakeGateway;
@@ -172,6 +173,29 @@ class CompanionBrainObserverTest {
         brain.post(said("just checking in"));
         assertTrue(recorder.calls.contains("suppressed:sentinel"), recorder.calls.toString());
         assertTrue(recorder.replies.isEmpty());
+    }
+
+    @Test
+    void deepSeekDsmlMarkupIsSuppressedAndNeverReachesDeliveredOrTheNextRequest() {
+        String dsml = "\uFF5C" + "DSML" + "\uFF5C";
+        String leaked = "\n\n<" + dsml + " calls>\n<" + dsml + " invoke name=\"finish_goal\">\n\n</" + dsml
+                + " invoke>\n</" + dsml + " calls>";
+        gateway.enqueue(text(leaked));
+        brain.post(said("where are you?"));
+        assertTrue(recorder.calls.contains("suppressed:tool_markup"), recorder.calls.toString());
+        assertTrue(recorder.replies.isEmpty(), "the markup is never delivered as an assistant reply");
+
+        gateway.enqueue(text("Right here."));
+        brain.post(said("and now?"));
+        var history = gateway.requests.get(1).messages();
+        assertTrue(
+                history.stream().noneMatch(message -> message.text().contains(dsml)),
+                "the next model request must not echo the leaked markup: " + history);
+        assertTrue(
+                history.stream()
+                        .anyMatch(message ->
+                                message.role() == Role.ASSISTANT && ReplyGuard.SILENT.equals(message.text())),
+                "the suppressed turn is remembered as the silence sentinel: " + history);
     }
 
     @Test

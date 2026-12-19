@@ -178,6 +178,48 @@ class ReplyGuardTest {
     }
 
     @Test
+    void deepSeekDsmlToolCallsFromTheLogAreSilence() {
+        String dsml = "\uFF5C" + "DSML" + "\uFF5C";
+        String finishGoal = "\n\n<" + dsml + " calls>\n<" + dsml + " invoke name=\"finish_goal\">\n\n</" + dsml
+                + " invoke>\n</" + dsml + " calls>";
+        String inventory = "\n\n<" + dsml + " calls>\n<" + dsml + " invoke name=\"get_goals\">\n\n</"
+                + dsml + " invoke>\n<" + dsml + " invoke name=\"get_inventory\">\n\n</"
+                + dsml + " invoke>\n</" + dsml + " calls>";
+        ReplyGuard.Filtered first = detailed(finishGoal, false, null);
+        assertEquals(ReplyGuard.Silence.TOOL_MARKUP, first.silence());
+        assertTrue(first.text().isEmpty());
+        ReplyGuard.Filtered second = detailed(inventory, false, null);
+        assertEquals(ReplyGuard.Silence.TOOL_MARKUP, second.silence());
+        assertTrue(second.text().isEmpty());
+    }
+
+    @Test
+    void textBesideDeepSeekDsmlMarkupSurvives() {
+        String dsml = "\uFF5C" + "DSML" + "\uFF5C";
+        String leaked = "I'll look for trees.\n<" + dsml + " calls>\n<" + dsml + " invoke name=\"find_trees\">\n<"
+                + dsml + " parameter name=\"radius\">32</" + dsml + " parameter>\n</" + dsml
+                + " invoke>\n</" + dsml + " calls>";
+        assertEquals("I'll look for trees.", filter(leaked, false, null));
+        assertEquals("I'll look for trees. Found one.", filter(leaked + "\nFound one.", false, null));
+    }
+
+    @Test
+    void anUnterminatedDeepSeekDsmlCallTakesOnlyWhatFollowsIt() {
+        String dsml = "\uFF5C" + "DSML" + "\uFF5C";
+        assertEquals(
+                "No idea.",
+                filter("No idea.<" + dsml + " invoke name=\"finish_goal\">\n{\"name\": \"finish_goal\"}", false, null));
+        assertNull(filter("<" + dsml + " parameter name=\"radius\">32</" + dsml + " parameter>", false, null));
+    }
+
+    @Test
+    void fullwidthPipeControlTokensAreDropped() {
+        String pipe = "\uFF5C";
+        assertEquals("Done.", filter("Done. <" + pipe + "im_end" + pipe + ">", false, null));
+        assertEquals("Done.", filter("Done. <" + pipe + "\u2581end\u2581of\u2581text" + pipe + ">", false, null));
+    }
+
+    @Test
     void internalMachinerySentencesAreDroppedAndPlainOnesKept() {
         assertEquals(
                 "I am gathering charcoal myself.",

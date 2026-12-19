@@ -100,6 +100,14 @@ public final class RouteMetrics {
         return lastOutcome;
     }
 
+    /**
+     * True when the last finished search was a clean first-attempt FOUND: no replan, not partial and not a material
+     * probe. Those routine successes stay in the detailed debug line and need no INFO decision record.
+     */
+    public boolean cleanFound() {
+        return attempts == 1 && replans == 0 && "found".equals(lastOutcome);
+    }
+
     /** Ticks from the goal being set until the body first made measurable horizontal progress, or -1. */
     public long firstProgressTicks(long nowTick) {
         if (startedTick < 0L || firstProgressTick < 0L) return -1L;

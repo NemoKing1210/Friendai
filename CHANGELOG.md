@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- The server tick-cost log now reports the real slowest tick duration instead of the system uptime.
+- Voice commands no longer pass recognizer special tokens such as `<unk>` to the companion or its chat echo; the spoken line is cleaned before it is shown or sent.
+- Replies that leaked DeepSeek DSML or fullwidth-pipe tool-call markup are now filtered out instead of being shown or spoken to the owner, and the raw markup no longer stays in the companion's conversation history.
+- Routine successful navigation routes are no longer written to the normal-level log, so a mostly idle session keeps a much smaller durable log; failed, partial and replanned routes still record their decision, and route decisions keep their reason.
+- Companions now judge their worn armor by the material of each piece instead of total armor points, so a gold, chainmail or mixed set no longer counts as an iron or diamond set when planning armor upgrades.
 - Social openings now learn from the owner's answers: a question the owner answers clears the cadence backoff and builds a preference for that subject, while an unanswered one is remembered as ignored.
 - Streamed speech now handles long replies and failures safely: long sentences are split into ordered bounded frames, malformed frames are dropped with a diagnostic instead of crashing the client, and every early stream is closed on an error, stop or silent reply so the client buffer never leaks; the closing frame still reaches its addressee even after the speaker walks away.
 - Plain greetings and thanks now get the lighter conversational prompt and start speaking the first safe sentence while the model is still replying, while work orders keep the full acting prompt and tools.

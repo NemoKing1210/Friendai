@@ -212,6 +212,24 @@ class TaskLifecycleLogTest {
     }
 
     @Test
+    void aDecisionKeepsItsReasonWhenTheRecordBoundDropsOtherFacts() {
+        LogContext context = new LogContext("trace-1", 3L, 0L, 0L, 0L, 7L, 2L, 1L, "follow", 42L);
+        Map<String, String> facts = new java.util.LinkedHashMap<>();
+        facts.put("goal", "follow");
+        for (int i = 0; i < 20; i++) {
+            facts.put("fact" + i, "v" + i);
+        }
+
+        TaskLogEvent decision =
+                TaskLogEvents.decisionEvent(context, LogEvents.RESOURCE_DECISION, "follow", "navigation_route", facts);
+        var data = dev.friendai.foundation.diagnostics.LogEventData.build(decision.context(), decision.facts());
+
+        assertEquals("navigation_route", data.get("reason"));
+        assertTrue(data.containsKey(dev.friendai.foundation.diagnostics.LogEventData.TRUNCATED_KEY));
+        assertEquals("follow", data.get("goal"));
+    }
+
+    @Test
     void factsAreAnImmutableBoundedCopy() {
         Map<String, String> facts = new HashMap<>();
         facts.put("reason", "search_selected");

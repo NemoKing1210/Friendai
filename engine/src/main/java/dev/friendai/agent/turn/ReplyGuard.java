@@ -41,6 +41,12 @@ public final class ReplyGuard {
      */
     private static final String TOOL_TAG =
             "(?:tool_calls?|function_calls?|function|tool_use|tool_result|invoke|parameter|antml:invoke|antml:parameter)";
+    /** The fullwidth vertical line (U+FF5C) DeepSeek DSML uses around its marker and control tokens. */
+    private static final String FULLWIDTH_PIPE = String.valueOf((char) 0xFF5C);
+    /** The DSML marker wrapping a tag name, as in a fullwidth-pipe DSML {@code invoke} element. */
+    private static final String DSML_MARKER = FULLWIDTH_PIPE + "DSML" + FULLWIDTH_PIPE + "\\s*";
+    /** DSML tag names: the DSML {@code calls} wrapper plus the generic call dialect names. */
+    private static final String DSML_TAG = "(?:calls|" + TOOL_TAG + ")";
     /** A complete leaked call: the outer element and everything it wraps. */
     private static final Pattern TOOL_MARKUP_BLOCK = Pattern.compile("(?is)<(" + TOOL_TAG + ")\\b[^>]*>.*?</\\1\\s*>");
     /**
@@ -50,8 +56,19 @@ public final class ReplyGuard {
     private static final Pattern TOOL_MARKUP_OPEN_TO_END = Pattern.compile("(?is)<" + TOOL_TAG + "\\b[^>]*>.*\\z");
     /** A bare opening or closing tag left over from a partly stripped call. */
     private static final Pattern TOOL_MARKUP_TAG = Pattern.compile("(?is)</?" + TOOL_TAG + "\\b[^>]*>");
-    /** Chat-template control tokens such as {@code <|im_end|>} that leak in the same way. */
-    private static final Pattern CONTROL_TOKEN = Pattern.compile("<\\|[^|<>]{1,40}\\|>");
+    /**
+     * The same three shapes in DeepSeek's DSML dialect, whose tag names follow the fullwidth-pipe {@code DSML}
+     * marker rather than an ASCII element name.
+     */
+    private static final Pattern DSML_MARKUP_BLOCK =
+            Pattern.compile("(?is)<" + DSML_MARKER + "(" + DSML_TAG + ")\\b[^>]*>.*?</" + DSML_MARKER + "\\1\\s*>");
+
+    private static final Pattern DSML_MARKUP_OPEN_TO_END =
+            Pattern.compile("(?is)<" + DSML_MARKER + DSML_TAG + "\\b[^>]*>.*\\z");
+    private static final Pattern DSML_MARKUP_TAG = Pattern.compile("(?is)</?" + DSML_MARKER + DSML_TAG + "\\b[^>]*>");
+    /** Chat-template control tokens such as {@code <|im_end|>} in ASCII or fullwidth pipes that leak the same way. */
+    private static final Pattern CONTROL_TOKEN =
+            Pattern.compile("<[|" + FULLWIDTH_PIPE + "][^|" + FULLWIDTH_PIPE + "<>]{1,40}[|" + FULLWIDTH_PIPE + "]>");
     /**
      * Explicit internal machinery words that must never reach a player: a planner/replan reference, internal queue
      * tool names, or a plan/job number. Ordinary talk about a plan or repairing something is not matched.
@@ -205,6 +222,9 @@ public final class ReplyGuard {
         String out = TOOL_MARKUP_BLOCK.matcher(text).replaceAll(" ");
         out = TOOL_MARKUP_OPEN_TO_END.matcher(out).replaceAll(" ");
         out = TOOL_MARKUP_TAG.matcher(out).replaceAll(" ");
+        out = DSML_MARKUP_BLOCK.matcher(out).replaceAll(" ");
+        out = DSML_MARKUP_OPEN_TO_END.matcher(out).replaceAll(" ");
+        out = DSML_MARKUP_TAG.matcher(out).replaceAll(" ");
         return CONTROL_TOKEN.matcher(out).replaceAll(" ");
     }
 

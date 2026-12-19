@@ -22,6 +22,7 @@ import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.task.interact.ContainerAccess;
 import dev.friendai.world.block.BlockMatcher;
 import dev.friendai.world.block.BlockSearch;
+import dev.friendai.world.equipment.Equipment;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -47,10 +48,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 /** Reads {@link AutonomyFacts} from the world on the server thread, at most once per {@link #CACHE_MILLIS}. */
 final class AutonomyFactsBuilder {
     static final long CACHE_MILLIS = 5_000;
-    /** Armor points of an iron chestplate and leggings: "two iron pieces" on the ladder. */
-    static final int IRON_ARMOR_POINTS = 11;
-
-    static final int DIAMOND_ARMOR_POINTS = 14;
     private static final int MAX_CONTAINERS = 16;
     private static final EquipmentSlot[] ARMOR = {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
@@ -134,20 +131,15 @@ final class AutonomyFactsBuilder {
         }
         table |= !Stations.nearbyAll(companion, Station.CRAFTING_TABLE, 1).isEmpty();
         furnace |= !Stations.nearbyAll(companion, Station.FURNACE, 1).isEmpty();
-        int pieces = 0;
+        List<ItemStack> wornArmor = new ArrayList<>(ARMOR.length);
         for (EquipmentSlot slot : ARMOR) {
             ItemStack worn = companion.getItemBySlot(slot);
             if (!worn.isEmpty()) {
-                pieces++;
                 wear = Math.min(wear, wear(worn));
+                wornArmor.add(worn);
             }
         }
-        int armorPoints = companion.getArmorValue();
-        Tier armor = pieces == 0
-                ? Tier.NONE
-                : armorPoints >= DIAMOND_ARMOR_POINTS
-                        ? Tier.DIAMOND
-                        : armorPoints >= IRON_ARMOR_POINTS ? Tier.IRON : Tier.WOOD;
+        Equipment.ArmorSummary armor = Equipment.wornArmor(wornArmor);
 
         var owner = companion.owner();
         double ownerDistance = owner.map(p -> (double) p.distanceTo(companion)).orElse(Double.MAX_VALUE);
@@ -233,8 +225,8 @@ final class AutonomyFactsBuilder {
                 best.getOrDefault(ToolKind.PICKAXE, Tier.NONE),
                 best.getOrDefault(ToolKind.AXE, Tier.NONE),
                 best.getOrDefault(ToolKind.SWORD, Tier.NONE),
-                armor,
-                pieces,
+                armor.tier(),
+                armor.pieces(),
                 shield,
                 bucket,
                 table,

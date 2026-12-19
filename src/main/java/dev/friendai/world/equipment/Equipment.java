@@ -1,6 +1,8 @@
 package dev.friendai.world.equipment;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.foundation.item.Tier;
+import java.util.List;
 import java.util.Set;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
@@ -116,6 +118,85 @@ public final class Equipment {
             }
         }
         return hash;
+    }
+
+    /**
+     * The worn armor set: the weakest piece's tier, {@link Tier#NONE} without armor, and the number of worn armor
+     * pieces.
+     */
+    public record ArmorSummary(Tier tier, int pieces) {}
+
+    /**
+     * Reads the tier of the worn set from each piece's own material instead of summed armor points, so a full gold
+     * or chainmail set stays below iron and a mixed diamond/iron set reports iron.
+     */
+    public static ArmorSummary wornArmor(List<ItemStack> worn) {
+        Tier weakest = null;
+        int pieces = 0;
+        for (ItemStack stack : worn) {
+            Tier tier = armorTier(stack);
+            if (tier == null) {
+                continue;
+            }
+            pieces++;
+            if (weakest == null || tier.ordinal() < weakest.ordinal()) {
+                weakest = tier;
+            }
+        }
+        return weakest == null ? new ArmorSummary(Tier.NONE, 0) : new ArmorSummary(weakest, pieces);
+    }
+
+    /** The armor material tier of one stack, or null when the stack is not a worn armor piece. */
+    public static Tier armorTier(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return null;
+        }
+        Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+        if (equippable == null || !equippable.slot().isArmor()) {
+            return null;
+        }
+        var asset = equippable.assetId();
+        if (asset.isPresent()) {
+            Tier material = materialTier(asset.get().identifier().getPath());
+            if (material != null) {
+                return material;
+            }
+        }
+        return attributeTier(stack, equippable.slot());
+    }
+
+    private static Tier materialTier(String material) {
+        return switch (material) {
+            case "netherite" -> Tier.NETHERITE;
+            case "diamond" -> Tier.DIAMOND;
+            case "iron" -> Tier.IRON;
+            case "chainmail", "gold", "copper" -> Tier.STONE;
+            case "leather", "turtle_scute", "armadillo_scute" -> Tier.WOOD;
+            default -> null;
+        };
+    }
+
+    /** Fallback for armor whose asset id is not a known material: read its attribute modifiers. */
+    private static Tier attributeTier(ItemStack stack, EquipmentSlot slot) {
+        double toughness = modifier(stack, Attributes.ARMOR_TOUGHNESS, slot);
+        if (toughness >= 3.0) {
+            return Tier.NETHERITE;
+        }
+        if (toughness >= 2.0) {
+            return Tier.DIAMOND;
+        }
+        double armor = modifier(stack, Attributes.ARMOR, slot);
+        if (armor <= 0.0) {
+            return null;
+        }
+        double ironDefense = switch (slot) {
+            case HEAD -> 2.0;
+            case CHEST -> 6.0;
+            case LEGS -> 5.0;
+            case FEET -> 2.0;
+            default -> Double.MAX_VALUE;
+        };
+        return armor >= ironDefense ? Tier.IRON : Tier.STONE;
     }
 
     /**

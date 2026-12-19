@@ -2,9 +2,19 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.execution.log.TaskLogEvent;
+import dev.friendai.foundation.diagnostics.LogEventData;
+import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.spatial.GoalPoint;
+import dev.friendai.server.execution.ExecutionCoordinator;
+import dev.friendai.server.execution.TaskEventSink;
+import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
+import dev.friendai.task.TaskStatus;
 import dev.friendai.world.movement.Navigator;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -212,6 +222,143 @@ public class NavigatorStateTests {
             h.assertTrue(navigator.routeTravelled() >= 5.0, "moved=" + navigator.routeTravelled());
             h.assertTrue(navigator.routeTelemetry().contains("moved="), navigator.routeTelemetry());
             h.assertTrue(navigator.routeTelemetry().contains("left=0.0"), navigator.routeTelemetry());
+        });
+    }
+
+    private static final class RouteLog implements TaskEventSink {
+        final List<TaskLogEvent> events = new ArrayList<>();
+        final List<String> debug = new ArrayList<>();
+
+        List<TaskLogEvent> routeDecisions() {
+            return events.stream()
+                    .filter(event -> event.event().equals(LogEvents.RESOURCE_DECISION)
+                            && "navigation_route".equals(event.facts().get("reason")))
+                    .toList();
+        }
+
+        @Override
+        public void onFinished(int id, String toolName, TaskStatus status, String summary) {}
+
+        @Override
+        public void onCancelled(int id, String toolName, String reason) {}
+
+        @Override
+        public void onDiagnostic(TaskLogEvent event) {
+            events.add(event);
+        }
+
+        @Override
+        public void onDebug(String text) {
+            debug.add(text);
+        }
+    }
+
+    private static final class RouteProbe implements Task {
+        private final Vec3 target;
+        private final boolean mayPlace;
+        Navigator navigator;
+
+        RouteProbe(Vec3 target, boolean mayPlace) {
+            this.target = target;
+            this.mayPlace = mayPlace;
+        }
+
+        @Override
+        public String type() {
+            return "go_to";
+        }
+
+        @Override
+        public void start(TaskContext c) {
+            navigator = new Navigator(c, mayPlace);
+            navigator.setGoal(new GoalPoint(target.x, target.y, target.z, 0.5, 0.5));
+        }
+
+        @Override
+        public TaskStatus tick(TaskContext c) {
+            return switch (navigator.tick(c)) {
+                case ARRIVED -> TaskStatus.SUCCESS;
+                case UNREACHABLE -> TaskStatus.FAILED;
+                default -> TaskStatus.RUNNING;
+            };
+        }
+
+        @Override
+        public void stop(TaskContext c) {
+            if (navigator != null) navigator.stop(c);
+        }
+
+        @Override
+        public String describe() {
+            return "route probe";
+        }
+
+        @Override
+        public String resultSummary() {
+            return "route probe";
+        }
+    }
+
+    private static ExecutionCoordinator runner(CompanionEntity c, RouteLog log) {
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 300, () -> false);
+        runner.setEventSink(log);
+        return runner;
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aCleanFirstFoundRouteStaysOutOfTheDecisionLog(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 300, 16);
+        CompanionEntity c = walker(h, 2, 301, 8);
+        Vec3 goal = h.absoluteVec(new Vec3(12.5, 301, 8.5));
+        RouteLog log = new RouteLog();
+        ExecutionCoordinator runner = runner(c, log);
+        RouteProbe probe = new RouteProbe(goal, false);
+        runner.start(probe, "follow");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(probe.navigator != null, "the route probe has not started");
+            h.assertTrue(
+                    probe.navigator.routeAttempts() >= 1,
+                    "wait for a finished search: " + probe.navigator.lastSearch());
+            h.assertTrue(
+                    "found".equals(probe.navigator.lastRouteOutcome()),
+                    "the route must be a clean FOUND: " + probe.navigator.lastSearch());
+            h.assertTrue(
+                    log.routeDecisions().isEmpty(),
+                    "a clean first-attempt FOUND route must not emit an INFO decision: " + log.routeDecisions());
+            h.assertTrue(
+                    log.debug.stream().anyMatch(line -> line.contains("path ") && line.contains("FOUND")),
+                    "the detailed debug line must still record the clean route: " + log.debug);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aNoPathRouteStillReportsItsDecisionAtInfo(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 230, 16);
+        CompanionEntity c = walker(h, 2, 231, 2);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                for (int y = 231; y <= 233; y++) {
+                    h.setBlock(new BlockPos(2 + dx, y, 2 + dz), Blocks.BEDROCK);
+                }
+            }
+        }
+        Vec3 goal = h.absoluteVec(new Vec3(12.5, 231, 12.5));
+        RouteLog log = new RouteLog();
+        ExecutionCoordinator runner = runner(c, log);
+        RouteProbe probe = new RouteProbe(goal, false);
+        runner.start(probe, "follow");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            List<TaskLogEvent> decisions = log.routeDecisions();
+            h.assertTrue(!decisions.isEmpty(), "a no-path route must still report its decision: " + log.events);
+            TaskLogEvent decision = decisions.getFirst();
+            Map<String, String> data = LogEventData.build(decision.context(), decision.facts());
+            h.assertTrue("no_path".equals(data.get("outcome")), "wrong outcome: " + data);
+            h.assertTrue("navigation_route".equals(data.get("reason")), "reason dropped by the record bound: " + data);
         });
     }
 

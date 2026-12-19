@@ -34,11 +34,11 @@ public final class VoiceTranscriptHandler {
             server.execute(() -> handle(context, text));
             return;
         }
-        if (text == null || text.isBlank()) {
-            // A blank line is never sent by the client; there is nothing to acknowledge.
+        String clean = VoiceTranscript.normalize(text);
+        if (clean.isEmpty()) {
+            // A blank line (or one made only of recognizer tokens) is never sent; there is nothing to acknowledge.
             return;
         }
-        String clean = VoiceTranscript.normalize(text);
         if (VoiceTranscript.wireBytes(clean) > VoiceTranscript.MAX_WIRE_BYTES) {
             acknowledge(context, SpeechAcknowledgement.Outcome.TOO_LONG);
             return;

@@ -503,17 +503,19 @@ public final class Navigator {
                 .append(", ")
                 .append(routeTelemetry());
         c.debug(line.toString());
-        long nowTick = c.level().getGameTime();
-        double left = path == null ? remainingDistance() : (path.steps().isEmpty() ? 0.0 : remainingDistance());
-        var routeFacts = routeMetrics.facts(goal == null ? "" : goal.label(), left, nowTick);
-        routeFacts.put("nodes", Integer.toString(search == null ? 0 : search.expanded()));
-        if (path != null) {
-            routeFacts.put("partial", Boolean.toString(path.partial()));
-            routeFacts.put("cost", Long.toString(Math.round(path.cost())));
-            routeFacts.put("breaks", Integer.toString(path.breaks()));
-            routeFacts.put("places", Integer.toString(path.places()));
+        if (!routeMetrics.cleanFound()) {
+            long nowTick = c.level().getGameTime();
+            double left = path == null ? remainingDistance() : (path.steps().isEmpty() ? 0.0 : remainingDistance());
+            var routeFacts = routeMetrics.facts(goal == null ? "" : goal.label(), left, nowTick);
+            routeFacts.put("nodes", Integer.toString(search == null ? 0 : search.expanded()));
+            if (path != null) {
+                routeFacts.put("partial", Boolean.toString(path.partial()));
+                routeFacts.put("cost", Long.toString(Math.round(path.cost())));
+                routeFacts.put("breaks", Integer.toString(path.breaks()));
+                routeFacts.put("places", Integer.toString(path.places()));
+            }
+            c.decision(dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION, "navigation_route", routeFacts);
         }
-        c.decision(dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION, "navigation_route", routeFacts);
         lastSearch = line.toString();
         search = null;
         if (result.status() == SearchResult.Status.FOUND

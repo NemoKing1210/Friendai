@@ -34,7 +34,7 @@ public final class TickStageTimer {
     public TickStageTimer(LongSupplier nanoClock) {
         this.nanoClock = nanoClock == null ? System::nanoTime : nanoClock;
         this.windowStartedNanos = this.nanoClock.getAsLong();
-        this.windowWorstWindowNanos = this.windowStartedNanos;
+        this.windowWorstWindowNanos = 0L;
     }
 
     private static final class Stats {
@@ -178,7 +178,7 @@ public final class TickStageTimer {
         windowStartedNanos = nanoClock.getAsLong();
         windowWorstStageNanos = 0L;
         windowWorstStage = "";
-        windowWorstWindowNanos = windowStartedNanos;
+        windowWorstWindowNanos = 0L;
     }
 
     /** Stable one-line summary bounded by the fixed stage set, for the structured server stream. */

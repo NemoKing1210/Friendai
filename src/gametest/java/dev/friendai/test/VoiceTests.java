@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 public class VoiceTests {
@@ -157,6 +158,34 @@ public class VoiceTests {
         h.runAfterDelay(20, () -> {
             h.assertTrue(recorder.requests.size() == 1, "requests: " + recorder.requests.size());
             h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void recognizerTokensAreStrippedBeforeTheBrainAndChatLine(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 78, 16);
+        var online = GameTestSupport.onlinePlayer(h, "voice-tokens", 2, 79, 2, true);
+        ServerPlayer owner = online.player();
+        var server = h.getLevel().getServer();
+        Recorder recorder = new Recorder();
+        GameTestSupport.runtime(server).sessions().setGatewayOverride(owner.getUUID(), recorder);
+        CompanionManager.get(server).summon(owner);
+        String cleaned = "Ну и ч ты за мной ходишь?";
+        TestMenuRequests.voice(owner, "Ну и ч<unk> ты за мной ходишь?");
+        String expected = "[" + owner.getName().getString() + " (owner), by voice]: " + cleaned;
+        List<Component> chat = new ArrayList<>();
+        h.succeedWhen(() -> {
+            chat.addAll(online.drainSystemMessages());
+            h.assertTrue(!recorder.requests.isEmpty(), "no LLM request yet");
+            List<Message> first = recorder.requests.get(0);
+            h.assertTrue(
+                    first.get(first.size() - 1).text().equals(expected),
+                    "message was " + first.get(first.size() - 1).text());
+            h.assertTrue(
+                    chat.stream()
+                            .anyMatch(line -> line.getString().contains(cleaned)
+                                    && !line.getString().contains("<unk>")),
+                    "the chat echo must show the cleaned voice line: " + chat);
         });
     }
 

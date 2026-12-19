@@ -32,4 +32,34 @@ class VoiceTranscriptTest {
                 VoiceTranscript.classify(" " + "a".repeat(VoiceTranscript.MAX_WIRE_BYTES) + " "),
                 "the trailing space is not part of the command");
     }
+
+    @Test
+    void recognizerSpecialTokensAreRemovedAndWhitespaceIsCollapsed() {
+        assertEquals("Ну и ч ты за мной ходишь?", VoiceTranscript.normalize("Ну и ч<unk> ты за мной ходишь?"));
+        assertEquals("hello", VoiceTranscript.normalize("<s> hello </s> <pad>"));
+        assertEquals("hello world", VoiceTranscript.normalize("hello<mask><|endoftext|>world"));
+        assertEquals("hello world", VoiceTranscript.normalize("hello <｜startoftranscript｜><UNK> world"));
+        assertEquals("hello world", VoiceTranscript.normalize("hello <0x0A> world"));
+        assertEquals("build a house", VoiceTranscript.normalize("  build \t a\n\n house  "));
+    }
+
+    @Test
+    void ordinaryPunctuationTextAndNonTokenAnglesStay() {
+        assertEquals(
+                "Привет, мир! Как дела? 1 < 2 and 3 > 2.",
+                VoiceTranscript.normalize("  Привет, мир! Как дела? 1 < 2 and 3 > 2.  "));
+        assertEquals("use <b> here", VoiceTranscript.normalize("use <b> here"));
+    }
+
+    @Test
+    void tokenOnlyTextIsEmptyAndTheWireLimitCountsTheCleanedLine() {
+        assertEquals("", VoiceTranscript.normalize("<unk>"));
+        assertEquals("", VoiceTranscript.normalize("<s> </s> <pad>"));
+        assertEquals(VoiceTranscript.Readiness.EMPTY, VoiceTranscript.classify("<unk> <pad>"));
+        String atLimit = "a".repeat(VoiceTranscript.MAX_WIRE_BYTES);
+        assertEquals(
+                VoiceTranscript.Readiness.READY,
+                VoiceTranscript.classify(atLimit + "<unk>"),
+                "removed tokens do not count against the wire limit");
+    }
 }

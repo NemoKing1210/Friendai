@@ -44,6 +44,41 @@ class RouteMetricsTest {
     }
 
     @Test
+    void onlyACleanFirstAttemptFoundIsRoutine() {
+        RouteMetrics clean = new RouteMetrics();
+        clean.reset(0.0, 0.0, 0L);
+        clean.attempt(SearchResult.Status.FOUND, false, 12, false);
+        assertTrue(clean.cleanFound());
+
+        RouteMetrics replanned = new RouteMetrics();
+        replanned.reset(0.0, 0.0, 0L);
+        replanned.replan();
+        replanned.attempt(SearchResult.Status.FOUND, false, 12, false);
+        assertTrue(!replanned.cleanFound(), "a route after a replan is not routine");
+
+        RouteMetrics second = new RouteMetrics();
+        second.reset(0.0, 0.0, 0L);
+        second.attempt(SearchResult.Status.FOUND, false, 12, false);
+        second.attempt(SearchResult.Status.FOUND, false, 12, false);
+        assertTrue(!second.cleanFound(), "a later attempt is not the first one");
+
+        RouteMetrics partial = new RouteMetrics();
+        partial.reset(0.0, 0.0, 0L);
+        partial.attempt(SearchResult.Status.FOUND, true, 12, false);
+        assertTrue(!partial.cleanFound(), "a partial route is not clean");
+
+        RouteMetrics probe = new RouteMetrics();
+        probe.reset(0.0, 0.0, 0L);
+        probe.attempt(SearchResult.Status.FOUND, false, 12, true);
+        assertTrue(!probe.cleanFound(), "a material probe is not a routine route");
+
+        RouteMetrics missing = new RouteMetrics();
+        missing.reset(0.0, 0.0, 0L);
+        missing.attempt(SearchResult.Status.NO_PATH, false, 12, false);
+        assertTrue(!missing.cleanFound(), "no path is a failure, not routine");
+    }
+
+    @Test
     void suspendedBudgetAndTrimmedReuseAreCountedSeparately() {
         RouteMetrics metrics = new RouteMetrics();
         metrics.reset(0.0, 0.0, 0L);
