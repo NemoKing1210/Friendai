@@ -883,7 +883,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin eligibility, offer kinds/targets, expiry, cooldown, two-missed pause and yes/no matching; a scripted/GameTest flow offers a chore, accepts "yes" and starts the bounded task, declines/timeouts with no queue change, suppresses offers in combat/danger/near owner limits, and keeps the offer owner-only; `LangFilesTest`, docs/settings-inventory/changelog/site updated; no per-tick allocation or model call spam (rule 12).
 
-- [ ] **552. Add a "bring more like the item in my hand" order.**
+- [x] **552. Add a "bring more like the item in my hand" order.**
 
   **Problem and observable result.** The owner can ask for an item by name/count through the model, but there is no direct order that samples the item and stack count in the owner's main hand, searches the companion's bag/containers/nearby ground and offers to craft the shortfall. After the change saying a short phrase such as "bring more like these" (or the model calls a small tool) captures the owner's held item/count at that moment, checks real carried/container stock, and either hands over the items by the normal drop/pickup path or asks before crafting/obtaining the missing amount. Works with the model and, if the local-order layer item 561 is approved, as a direct offline phrase. Inspired by AI-Companion's sample-order flow (`CompanionLocalCommands` "принеси ещё таких"/`CompanionWorkItems`).
 

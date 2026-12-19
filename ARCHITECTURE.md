@@ -749,6 +749,10 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/inventory/HeldItemOrder` samples the live owner main-hand item id and showed stack count (bounded by the
+  shown stack and 64), refuses an empty/stale hand or offline/out-of-range owner, plans carried/container/ground stock
+  in priority order and marks any shortfall as needing confirmation before crafting or obtaining.
+
 - `features/conversation/ActivityOfferPolicy` defines closed consent-gated small-chore offers (fetch water, carry to home
   chest, harvest ripe plot, scout traders, invite to fish), eligibility (idle, safe, owner near, no queued work,
   target in range and valid, 10-minute cooldown, pause after two missed offers), a 60-second expiry and owner-only
