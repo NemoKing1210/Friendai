@@ -1,6 +1,7 @@
 package dev.friendai.server.agent.social;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.survival.OwnerDeathLog;
 import dev.friendai.foundation.social.Happening;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
@@ -55,6 +56,25 @@ public final class HappeningFeed {
                     ? ""
                     : source.getEntity().getName().getString();
             if (victim instanceof ServerPlayer player) {
+                java.util.List<String> dropped = new java.util.ArrayList<>();
+                var inventory = player.getInventory();
+                for (int slot = 0;
+                        slot < inventory.getContainerSize() && dropped.size() < OwnerDeathLog.MAX_DROPS;
+                        slot++) {
+                    var stack = inventory.getItem(slot);
+                    if (!stack.isEmpty()) dropped.add(stack.getHoverName().getString() + " x" + stack.getCount());
+                }
+                OwnerDeathStore.get(level.getServer())
+                        .record(
+                                player.getUUID(),
+                                new OwnerDeathLog.Entry(
+                                        level.dimension().identifier().toString(),
+                                        player.getBlockX(),
+                                        player.getBlockY(),
+                                        player.getBlockZ(),
+                                        source.getLocalizedDeathMessage(player).getString(),
+                                        dropped,
+                                        System.currentTimeMillis()));
                 record(
                         runtime,
                         player.getUUID(),

@@ -749,6 +749,12 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/survival/OwnerDeathLog` bounds each owner's recent death places (10 newest, dimension/position/cause/time,
+  bounded masked drops) with recency selection, forget-by-index and same-dimension/portal/refused guidance; the server
+  `OwnerDeathStore` persists the list per owner as a versioned world-save `SavedData` (`owner_deaths`) and
+  `HappeningFeed.afterDeath` records the owner's death before vanilla moves them. Only the owner's store is read and
+  coordinates never enter routine logs or chat.
+
 - `features/navigation/WaterRoute` is the pure bounded four-neighbour water route search (launch/dock cells beside land,
   expansion budget, typed refusal reasons) and boat stock/retrieve accounting; `RideVehicleTask` resolves one route
   after boarding and drives the vanilla `AbstractBoat` through its input/paddle controls instead of moving the hull
