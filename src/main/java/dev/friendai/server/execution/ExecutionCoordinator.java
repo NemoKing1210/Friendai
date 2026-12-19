@@ -1664,10 +1664,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             boolean crashed) {
         loopMetrics().taskFinished(disposition, active.timing().snapshot());
         String result = summary == null ? active.task().resultSummary() : summary;
-        // The face answers what the work cost: a finished job pulses pleased, a failed one displeased. Danger and
-        // combat
-        // still win inside the model, and a cancellation is not an outcome, so it never colours the face.
-        companion.noteTaskOutcome(status == TaskStatus.SUCCESS);
+        // The face answers what the work cost: a finished job pulses pleased, a failed one displeased, unless the
+        // task is a quiet errand that opts out. Danger and combat still win inside the model, and a cancellation is
+        // not an outcome, so it never colours the face.
+        if (active.task().affectsMood()) {
+            companion.noteTaskOutcome(status == TaskStatus.SUCCESS);
+        }
         // One place per finished task: a thing the companion built, farmed or mined is worth remembering itself.
         if (status == TaskStatus.SUCCESS && events.hasSink()) {
             PlaceCandidate candidate = active.task().placeCandidate();

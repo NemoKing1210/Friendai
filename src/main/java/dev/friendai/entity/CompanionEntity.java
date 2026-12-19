@@ -12,6 +12,7 @@ import dev.friendai.features.crafting.Station;
 import dev.friendai.features.crafting.StationLease;
 import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.fire.minecraft.FireReflex;
+import dev.friendai.features.inventory.OwnerGiftRetries;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.survival.ExperienceModel;
 import dev.friendai.features.survival.minecraft.HungerWatcher;
@@ -158,6 +159,8 @@ public class CompanionEntity extends PathfinderMob {
             dev.friendai.features.inventory.DeliveredLedger.EMPTY;
     /** Exact owner pickups attributed to the drop entity a hand-over created; server-only, bounded. */
     private final Map<UUID, Integer> ownerPickedDrops = new java.util.LinkedHashMap<>();
+    /** Retry memory for owner gifts the companion could not collect; runtime-only and bounded. */
+    private final OwnerGiftRetries ownerGiftRetries = new OwnerGiftRetries();
     /** Latest owner pickup of a matching item that was not a recorded hand-over drop; suppresses baseline guesses. */
     private final Map<String, Long> ownerForeignPickupTicks = new java.util.LinkedHashMap<>();
 
@@ -1823,15 +1826,28 @@ public class CompanionEntity extends PathfinderMob {
         if (getTarget() != null || isSleeping() || combatController.state() != CombatController.State.IDLE) {
             return;
         }
+        if (!ownerGiftRetries.isEmpty()) {
+            ownerGiftRetries.prune(this::dropStillPresent);
+        }
         List<ItemEntity> gifts = CompanionPickup.ownerGifts(this, OWNER_PICKUP_RADIUS, ownerUuid);
         if (gifts.isEmpty()) {
             return;
         }
-        ItemEntity nearest = gifts.getFirst();
+        ItemEntity nearest = null;
         for (ItemEntity gift : gifts) {
-            if (gift.distanceToSqr(this) < nearest.distanceToSqr(this)) {
+            if (!ownerGiftRetries.mayAttempt(
+                    gift.getUUID(),
+                    CompanionPickup.giftSignature(gift),
+                    tickCount,
+                    inventory.canAddItem(gift.getItem()))) {
+                continue;
+            }
+            if (nearest == null || gift.distanceToSqr(this) < nearest.distanceToSqr(this)) {
                 nearest = gift;
             }
+        }
+        if (nearest == null) {
+            return;
         }
         executionCoordinator.start(
                 new dev.friendai.features.inventory.minecraft.task.CollectOwnerGiftTask(nearest.getUUID()),
@@ -1839,6 +1855,27 @@ public class CompanionEntity extends PathfinderMob {
                 null,
                 false,
                 ExecutionCoordinator.ORIGIN_AUTONOMY);
+    }
+
+    private boolean dropStillPresent(UUID dropId) {
+        Entity entity = level().getEntity(dropId);
+        return entity instanceof ItemEntity item && !item.isRemoved() && item.isAlive();
+    }
+
+    /**
+     * Remembers a failed owner-gift attempt so the idle scan waits before trying the same unchanged drop again. A
+     * failed pickup is a quiet errand and never pulses the mood.
+     */
+    public void noteOwnerGiftFailure(ItemEntity drop) {
+        if (drop == null || drop.isRemoved()) {
+            return;
+        }
+        ownerGiftRetries.failed(drop.getUUID(), CompanionPickup.giftSignature(drop), tickCount);
+    }
+
+    /** Forgets the retry bookkeeping of a drop whose errand ended cleanly or left the world. */
+    public void forgetOwnerGiftFailure(UUID dropId) {
+        ownerGiftRetries.forget(dropId);
     }
 
     /**

@@ -94,6 +94,14 @@ public interface Task {
         return true;
     }
 
+    /**
+     * Whether finishing or failing this task changes the companion's face. Quiet autonomous errands return false so
+     * a failed background attempt never pulses displeasure.
+     */
+    default boolean affectsMood() {
+        return true;
+    }
+
     /** Open-ended tasks (follow, stay) are exempt from the task timeout. */
     default boolean hasTimeout() {
         return true;

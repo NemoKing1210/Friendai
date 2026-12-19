@@ -47,6 +47,12 @@ public final class CompanionPickup {
         return player.getUUID().equals(owner) && companion.canCollect(item);
     }
 
+    /** Identifies the stack a drop carries, so a changed or merged stack counts as a fresh gift. */
+    public static String giftSignature(ItemEntity item) {
+        var stack = item.getItem();
+        return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString() + ":" + stack.getCount();
+    }
+
     /**
      * Moves one owner gift into the bag and records the gift only for what actually moved. Returns the number of items
      * that entered the inventory; the remainder stays on the ground.

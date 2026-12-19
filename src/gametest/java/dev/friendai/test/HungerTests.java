@@ -5,8 +5,11 @@ import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.queue.FailurePolicy;
 import dev.friendai.execution.queue.GuardAction;
 import dev.friendai.execution.queue.QueuedStep;
+import dev.friendai.features.inventory.OwnerGiftRetries;
+import dev.friendai.features.inventory.minecraft.task.CollectOwnerGiftTask;
 import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
+import dev.friendai.features.social.Mood;
 import dev.friendai.features.survival.minecraft.HungerWatcher;
 import dev.friendai.features.survival.minecraft.task.GetFoodTask;
 import dev.friendai.foundation.body.HungerModel;
@@ -392,6 +395,104 @@ public class HungerTests {
                             .sum();
             h.assertValueEqual(total, 64, "total apples in the world");
             h.succeed();
+        });
+    }
+
+    /**
+     * A gift thrown while the bag is full is attempted once, then left alone past the retry cooldown without turning
+     * the face displeased; once a slot is freed the companion picks it up.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void ownerGiftFullBagAttemptsOnceAndKeepsMoodCalm(GameTestHelper h) {
+        GameTestSupport.platform(h, 10);
+        ServerPlayer owner = GameTestSupport.liveMockPlayer(h);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        for (int i = 0; i < c.inventory().getContainerSize(); i++) {
+            c.inventory().setItem(i, new ItemStack(Items.STONE, 64));
+        }
+        ItemEntity apples =
+                new ItemEntity(h.getLevel(), c.getX() + 1.0, c.getY(), c.getZ(), new ItemStack(Items.APPLE, 64));
+        apples.setDeltaMovement(Vec3.ZERO);
+        apples.setThrower(owner);
+        apples.setNoPickUpDelay();
+        h.getLevel().addFreshEntity(apples);
+
+        long start = h.getTick();
+        int[] attempts = {0};
+        boolean[] collecting = {false};
+        boolean[] displeased = {false};
+        boolean[] checkedFull = {false};
+        h.succeedWhen(() -> {
+            boolean active = c.executionCoordinator()
+                    .current()
+                    .map(task -> task instanceof CollectOwnerGiftTask)
+                    .orElse(false);
+            if (active && !collecting[0]) attempts[0]++;
+            collecting[0] = active;
+            if (c.syncedMood() == Mood.DISPLEASED) displeased[0] = true;
+            if (!checkedFull[0] && h.getTick() - start >= OwnerGiftRetries.DEFAULT_COOLDOWN_TICKS + 50) {
+                h.assertValueEqual(1, attempts[0], "attempts while the bag is full and the cooldown passed");
+                h.assertFalse(displeased[0], "a full bag must not displease the companion");
+                h.assertFalse(apples.isRemoved(), "the gift left the world while the bag was full");
+                h.assertValueEqual(64, apples.getItem().getCount(), "apples left on the ground");
+                c.inventory().setItem(0, ItemStack.EMPTY);
+                checkedFull[0] = true;
+            }
+            if (checkedFull[0] && c.inventory().countItem(Items.APPLE) == 64) {
+                h.assertFalse(displeased[0], "picking up the gift must not displease the companion");
+                h.assertValueEqual(2, attempts[0], "one fresh attempt after room appeared");
+                h.assertTrue(apples.isRemoved(), "the collected apple entity is still there");
+            }
+            h.assertTrue(
+                    checkedFull[0] && c.inventory().countItem(Items.APPLE) == 64,
+                    "waiting for the freed slot to collect the gift");
+        });
+    }
+
+    /**
+     * A gift behind an unreachable wall keeps its drop after the first failed errand; the next attempt waits for the
+     * retry cooldown instead of starting every ten ticks, and the failed quiet errand never turns the face displeased.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void unreachableOwnerGiftRetriesAfterCooldownAndKeepsMoodCalm(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.liveMockPlayer(h);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        for (int x = 9; x <= 11; x++) {
+            for (int y = 1; y <= 4; y++) {
+                for (int z = 1; z <= 3; z++) {
+                    boolean shell = x == 9 || x == 11 || y == 1 || y == 4 || z == 1 || z == 3;
+                    h.setBlock(new BlockPos(x, y, z), shell ? Blocks.STONE : Blocks.AIR);
+                }
+            }
+        }
+        ItemEntity apple = dropOwned(h, owner, 10.5, 2, 2.5, new ItemStack(Items.APPLE, 2));
+        int[] attempts = {0};
+        long[] lastEnd = {-1};
+        boolean[] collecting = {false};
+        boolean[] displeased = {false};
+        h.succeedWhen(() -> {
+            boolean active = c.executionCoordinator()
+                    .current()
+                    .map(task -> task instanceof CollectOwnerGiftTask)
+                    .orElse(false);
+            long tick = h.getTick();
+            if (active && !collecting[0]) {
+                attempts[0]++;
+                if (lastEnd[0] >= 0) {
+                    h.assertTrue(
+                            tick - lastEnd[0] >= OwnerGiftRetries.DEFAULT_COOLDOWN_TICKS,
+                            "a failed gift was retried after " + (tick - lastEnd[0]) + " ticks, before the cooldown");
+                }
+            }
+            if (!active && collecting[0]) lastEnd[0] = tick;
+            collecting[0] = active;
+            if (c.syncedMood() == Mood.DISPLEASED) displeased[0] = true;
+            h.assertFalse(displeased[0], "failed gift pickup must not turn the face displeased");
+            h.assertFalse(apple.isRemoved(), "the unreachable gift left the world");
+            h.assertTrue(attempts[0] >= 2, "the gift was not retried after the cooldown");
         });
     }
 

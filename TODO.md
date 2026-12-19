@@ -254,7 +254,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A test pins the chosen gesture behavior (real gesture or removed option); an idle following companion reports `CALM` instead of `FOCUSED`.
 
-- [ ] **482. Stop the owner-gift retry and displeasure loop.**
+- [x] **482. Stop the owner-gift retry and displeasure loop.**
 
   **Evidence and entry points.** `CompanionEntity.collectOwnerThrows` runs every 10 ticks and starts `CollectOwnerGiftTask` whenever an owner drop is near and the body is idle (`CompanionEntity.java:634-636,1825-1851`). The task fails immediately with a full inventory or after `200` ticks when unreachable, leaving the drop in place (`src/main/java/dev/friendai/features/inventory/minecraft/task/CollectOwnerGiftTask.java:56-113`); `ExecutionCoordinator.completeActive` calls `noteTaskOutcome(false)` for the failed quiet errand (`ExecutionCoordinator.java:1641-1653`), pulsing `DISPLEASED`.
 

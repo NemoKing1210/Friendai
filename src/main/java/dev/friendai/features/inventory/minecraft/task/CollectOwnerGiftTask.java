@@ -47,6 +47,12 @@ public final class CollectOwnerGiftTask implements Task {
         return false;
     }
 
+    /** A quiet autonomous errand: failing to pick up a gift must not pulse displeasure. */
+    @Override
+    public boolean affectsMood() {
+        return false;
+    }
+
     @Override
     public void start(TaskContext c) {
         mover = new MoveHelper(1.0, REACH, false);
@@ -57,37 +63,40 @@ public final class CollectOwnerGiftTask implements Task {
         CompanionEntity companion = c.companion();
         ItemEntity drop = find(c);
         if (drop == null) {
+            companion.forgetOwnerGiftFailure(dropId);
             summary = "the owner's gift is gone";
             return TaskStatus.SUCCESS;
         }
         if (drop.hasPickUpDelay()) {
             // Standing at the drop is enough; the vanilla delay decides when it may enter the bag.
             if (atReach(companion, drop)) {
-                return waitForDelay(c);
+                return waitForDelay(c, drop);
             }
             return walk(c, drop);
         }
         if (atReach(companion, drop)) {
             int moved = companion.takeOwnerGift(drop);
             if (moved > 0) {
+                companion.forgetOwnerGiftFailure(dropId);
                 summary =
                         "picked up the owner's " + drop.getItem().getHoverName().getString();
                 return TaskStatus.SUCCESS;
             }
-            summary = "no room for the owner's " + drop.getItem().getHoverName().getString();
-            return TaskStatus.FAILED;
+            return fail(
+                    c,
+                    drop,
+                    "no room for the owner's " + drop.getItem().getHoverName().getString());
         }
         return walk(c, drop);
     }
 
-    private TaskStatus waitForDelay(TaskContext c) {
+    private TaskStatus waitForDelay(TaskContext c, ItemEntity drop) {
         if (mover != null) {
             mover.stop(c);
             mover = null;
         }
         if (++standingTicks > DELAY_WAIT_TICKS) {
-            summary = "the owner's gift never became collectable";
-            return TaskStatus.FAILED;
+            return fail(c, drop, "the owner's gift never became collectable");
         }
         return TaskStatus.RUNNING;
     }
@@ -95,8 +104,7 @@ public final class CollectOwnerGiftTask implements Task {
     private TaskStatus walk(TaskContext c, ItemEntity drop) {
         standingTicks = 0;
         if (++ticks > MAX_TICKS) {
-            summary = "couldn't reach the owner's gift";
-            return TaskStatus.FAILED;
+            return fail(c, drop, "couldn't reach the owner's gift");
         }
         if (mover == null) {
             mover = new MoveHelper(1.0, REACH, false);
@@ -104,13 +112,19 @@ public final class CollectOwnerGiftTask implements Task {
         MoveHelper.State state = mover.tick(c, drop.position());
         if (state == MoveHelper.State.ARRIVED) {
             if (++arrivalWait > ARRIVAL_WAIT_TICKS) {
-                summary = "couldn't reach the owner's gift";
-                return TaskStatus.FAILED;
+                return fail(c, drop, "couldn't reach the owner's gift");
             }
         } else {
             arrivalWait = 0;
         }
         return TaskStatus.RUNNING;
+    }
+
+    /** Reports an unmet pickup so the idle scan waits before trying the same unchanged drop again. */
+    private TaskStatus fail(TaskContext c, ItemEntity drop, String message) {
+        summary = message;
+        c.companion().noteOwnerGiftFailure(drop);
+        return TaskStatus.FAILED;
     }
 
     private @Nullable ItemEntity find(TaskContext c) {
