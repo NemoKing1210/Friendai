@@ -647,11 +647,29 @@ public final class SocialDirector {
                 return preferTaste(grounded, learned);
             }
         }
-        List<TopicCandidate> bank = new ArrayList<>();
+        List<TopicCandidate> own = new ArrayList<>(
+                dev.friendai.features.social.OwnTopics.candidates(dev.friendai.features.social.OwnTopics.fromFacts(
+                        runtime.memory().book(owner).facts(new Subject.Player(owner)))));
         for (TopicBank.Intent intent : TopicBank.intents()) {
-            bank.add(new TopicCandidate(intent.id(), intent.prompt(), true));
+            own.add(new TopicCandidate(intent.id(), intent.prompt(), true));
         }
-        List<TopicCandidate> neutral = TopicCandidates.allowed(bank, ring, language, allowQuestion);
+        // Own topics stay bounded and pass the same ring, safety and question filter as the shipped bank.
+        List<TopicCandidate> neutral = TopicCandidates.allowed(
+                dev.friendai.features.social.OwnTopics.allowed(
+                                own.stream().map(TopicCandidate::text).toList(), ring, language)
+                        .stream()
+                        .map(text -> new TopicCandidate("own:" + text.toLowerCase(java.util.Locale.ROOT), text, true))
+                        .toList(),
+                ring,
+                language,
+                allowQuestion);
+        if (neutral.isEmpty()) {
+            List<TopicCandidate> bank = new ArrayList<>();
+            for (TopicBank.Intent intent : TopicBank.intents()) {
+                bank.add(new TopicCandidate(intent.id(), intent.prompt(), true));
+            }
+            neutral = TopicCandidates.allowed(bank, ring, language, allowQuestion);
+        }
         return neutral.isEmpty() ? null : preferTaste(neutral, learned);
     }
 

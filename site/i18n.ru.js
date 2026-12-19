@@ -1,4 +1,5 @@
 "use strict";
+  "An opt-in bounded journal condenses recent conversation through the existing gateway into validated ordinary facts.": "Опциональный ограниченный журнал сокращает недавний разговор через существующий шлюз в проверенные обычные факты.",
 
 /* Russian translation of the capability map. Keys are the exact English strings used in app.js and index.html;
    anything missing here is shown in English. Tool ids (snake_case) are never translated. Keep in sync with app.js. */

@@ -98,6 +98,32 @@ public final class MemoryActions {
                 + fact.category().name() + ": " + fact.text();
     }
 
+    /** Stores one companion-authored topic fact after the same safety checks as an own topic proposal. */
+    public String rememberOwnTopic(String topic) {
+        if (topic == null || topic.isBlank() || !topic.strip().endsWith("?")) {
+            throw new IllegalArgumentException("own topic must be a question");
+        }
+        String clean = topic.strip().replaceAll("\\s+", " ");
+        if (clean.length() > 120
+                || clean.matches("(?i).*(password|api[\\s_-]?key|token|secret|sk-[a-z0-9_-]+|https?://|www\\.).*")
+                || clean.matches("(?i).*(\\b-?\\d{1,7}\\s*,\\s*-?\\d{1,7}\\b|\\b[xyz]\\s*=\\s*-?\\d+\\b).*")) {
+            throw new IllegalArgumentException("unsafe or invalid own topic");
+        }
+        autoCompactIfDue();
+        Fact fact = book.addFact(
+                Subject.player(owner), Category.NOTE, redactor.apply(clean), owner, "own-topic", now, limits);
+        return "Learned topic [" + fact.id() + "].";
+    }
+
+    /** Removes companion-authored topics; ordinary facts and traits are untouched. */
+    public int forgetOwnTopics() {
+        int removed = 0;
+        for (Fact fact : book.allFacts()) {
+            if ("own-topic".equals(fact.authorName()) && book.removeFact(fact.id())) removed++;
+        }
+        return removed;
+    }
+
     /** Removes every fact condensed from conversation; other owner-written, profile, goal and place data is untouched. */
     public int forgetConversationFacts() {
         int removed = 0;

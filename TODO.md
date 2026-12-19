@@ -773,7 +773,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure unit tests pin cadence, batch acknowledgement/retry, strict JSON validation, rejection/masking of secrets and oversized/invalid items, dedupe/weight integration and the memory-off gate; a scripted gateway test condenses a transcript into facts visible through the Memory tab and refuses a response containing a key/coordinate; a failed request leaves pending lines and a later retry succeeds; docs/persistence table/settings/translations/changelog/site updated and `LangFilesTest` passes.
 
-- [ ] **541. Let companion character traits and own topics adapt over time.**
+- [x] **541. Let companion character traits and own topics adapt over time.**
 
   **Problem and observable result.** Our personality is chosen from fixed `PersonaPresets` or owner-authored text, and `TopicBank` has a fixed set of eight subject intents; the companion does not learn a companion-specific voice or its own conversation topics from how the owner talks. After the change an opt-in (or memory-pass-driven) update can nudge bounded traits (for example humour, warmth, curiosity, energy, slang, teasing) one step at a time, soften traits the owner explicitly rejects immediately, and propose bounded own topics that pass the existing topic/safety filters; trait levels and topics appear in the prompt and can be reset in the menu. Inspired by AI-Companion's `CompanionPersonality` traits and `CompanionSoul` topics/taste.
 

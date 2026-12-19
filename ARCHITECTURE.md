@@ -749,6 +749,12 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/social/OwnTopics` bounds companion-authored conversation topics (safe question text, no private keys, URLs
+  or coordinate lists, deduped against the ring and banned filter) and feeds them into `SocialDirector.nextTopic`
+  beside the fixed `TopicBank`; own topics persist as ordinary `NOTE` facts authored `own-topic`, so the existing
+  reset path removes them without touching ordinary facts or traits. Traits already persist in the memory record's
+  per-companion `companionTraits` with bounded `Traits.step`/`drop`/`dropAll` transitions and a prompt `toneLine`.
+
 - `features/memory/ConversationExtraction` (with the transient per-owner `ConversationExtractionCoordinator` on the
   server) keeps a bounded pending journal of recent player/companion lines, condenses it through the existing main
   LLM gateway only when `memory.conversationExtraction` is enabled, validates strict JSON fact proposals (rejecting

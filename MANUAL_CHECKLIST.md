@@ -277,6 +277,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] `execute`, `function`, `schedule`, unknown roots, malformed commands, unregistered item/effect ids and non-owner targets are rejected without claiming success.
 - [ ] In dedicated-server testing, revoke operator permission or disconnect the owner between queueing and dispatch; the command is rejected and does not continue from a stale entity after teleport/removal.
 
+## Companion character traits and own topics
+
+- [ ] Let the companion drift a manner through normal interaction or a drifted companion from an older save: the tone clause appears in the prompt and the Memory tab shows the trait; reject that manner by voice or the self reset and confirm it drops to neutral at once and does not drift back on later interactions, while the other manners continue. Confirm a reset-all clears the manner and any companion-authored topics without touching ordinary remembered facts.
+
 ## Conversation memory extraction
 
 - [ ] With `memory.conversationExtraction` on and a real provider, hold a short conversation with the companion across enough owner lines to reach the cadence (12 player lines) or join a new session and speak once: the companion's background pass stores a few short facts visible in the Memory tab with conversation provenance, without a chat message from the pass. Forget one fact in the Memory tab and confirm it is gone; turn memory off and confirm no further extraction requests occur (no provider cost, pending journal untouched). Use a response containing an API key or coordinates against a scripted gateway in tests to confirm the response is refused and the batch is acknowledged/logged only when non-empty and unreadable; a failed/empty request leaves the lines pending for a later retry.

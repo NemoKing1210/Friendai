@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- The companion can now keep bounded own conversation topics alongside its drifting manner: only safe, deduplicated question topics reach the social topic rotation, they are stored as ordinary facts and a full manner reset clears them without touching other memories.
 - An opt-in conversation memory pass can now condense recent ordinary chat into validated long-term facts in the Memory tab, with sensitive keys masked and secrets, URLs and coordinates rejected; turning memory off stops it and failed requests keep the pending lines for a retry.
 - Build catalogue rows now list the generator shapes, saved blueprints and structure templates with their size and material summary, and ghost placement requests are bounded, expire after two minutes and are validated for the owner, dimension, range and world bounds before a confirm remembers the exact preview and starts the build.
 - A running build now has an in-world site board and material chest: the owner can pause or resume at the board, cancel with a second sneak-click inside a short window, and leave needed blocks in a 27-slot site chest that rejects unrelated items; when the build finishes or is cancelled the chest stays as a normal leftover chest.

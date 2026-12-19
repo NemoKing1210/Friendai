@@ -211,6 +211,12 @@ public final class SelfTools implements FeatureToolContributor {
                 : "";
         if (raw.isEmpty()) {
             companion.rejectManner(null);
+            var facts = self.book(owner).allFacts();
+            for (var fact : facts) {
+                if ("own-topic".equals(fact.authorName())) {
+                    self.book(owner).removeFact(fact.id());
+                }
+            }
             return ToolResult.ok("Manner reset to neutral. Speak plainly from now on.");
         }
         dev.friendai.foundation.social.Traits.Kind kind;
