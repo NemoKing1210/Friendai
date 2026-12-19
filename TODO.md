@@ -685,7 +685,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Codec tests still pass with one-copy decode measured/asserted; an idle Skills tab sends no frames for unchanged data; model installs do not block common-pool threads.
 
-- [ ] **531. Localize trade menu messages.**
+- [x] **531. Localize trade menu messages.**
 
   **Problem and observable result.** `TradeRequestHandler.orderAction` sends hard-coded English `Component.literal` strings for the barter preview, preview content and `"Trading action failed: " + invalid.getMessage()` (`src/main/java/dev/friendai/server/net/TradeRequestHandler.java:165,171,199`), exposing raw exception text in chat and missing every locale. Audit F58.
 

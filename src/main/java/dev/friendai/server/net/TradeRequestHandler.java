@@ -2,6 +2,7 @@ package dev.friendai.server.net;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.FriendaiMod;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
@@ -162,13 +163,12 @@ public final class TradeRequestHandler {
                         int max = args.has("max_ingots")
                                 ? args.get("max_ingots").getAsInt()
                                 : runtime.config().tasks.trading.barterDefaultIngots;
-                        player.sendSystemMessage(Component.literal(
-                                "Piglin barter gives random vanilla results; this order may spend up to " + max
-                                        + " gold ingots and guarantees no particular item."));
+                        player.sendSystemMessage(Component.translatable("friendai.menu.traders.barter_warning", max));
                         return;
                     }
                     var result = TradingTools.previewFromMenu(runtime.tradingAccess(), companion, caller, args);
-                    player.sendSystemMessage(Component.literal(result.content()));
+                    player.sendSystemMessage(
+                            Component.translatable("friendai.menu.traders.preview_result", result.content()));
                 } else if (request instanceof TradeRequest.Submit) {
                     caller = runtime.tradingAccess()
                             .tradeAuthorityFor(player.getUUID())
@@ -196,7 +196,8 @@ public final class TradeRequestHandler {
                                     "traders_menu");
                 }
             } catch (RuntimeException invalid) {
-                player.sendSystemMessage(Component.literal("Trading action failed: " + invalid.getMessage()));
+                FriendaiMod.LOGGER.warn("Trading menu action failed for {}", player.getUUID(), invalid);
+                player.sendSystemMessage(Component.translatable("friendai.menu.traders.action_failed"));
             }
         }
     }
