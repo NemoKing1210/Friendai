@@ -50,4 +50,15 @@ public record LogSettings(
     public static LogSettings off() {
         return new LogSettings(null, Set.of(), 8_388_608L, 52_428_800L, 7, 20, true);
     }
+
+    /** The user-facing configured detail level name, for headers and digests. */
+    public String levelName() {
+        if (level == null) return "off";
+        return switch (level) {
+            case DEBUG -> "detailed";
+            case INFO -> "normal";
+            case TRACE -> "trace";
+            default -> level.token();
+        };
+    }
 }

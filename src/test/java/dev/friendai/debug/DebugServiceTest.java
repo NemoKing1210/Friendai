@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.execution.log.TaskLogEvents;
 import dev.friendai.foundation.diagnostics.LogCategory;
+import dev.friendai.foundation.diagnostics.LogContext;
 import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.diagnostics.LogLevel;
@@ -127,6 +128,36 @@ class DebugServiceTest {
         DebugService service = new DebugService(text -> text, () -> 1L);
         service.logOf(OWNER).add(LogKind.USER, "legacy");
         assertFalse(service.logOf(OWNER).after(0, 10).isEmpty());
+    }
+
+    @Test
+    void aFailedTaskFinishIsAnErrorWithItsDisposition() {
+        Recall file = new Recall();
+        DebugService service = new DebugService(text -> text, () -> 1L, () -> settings(LogLevel.INFO), file);
+        LogContext context = new LogContext("trace", 0L, 0L, 0L, 0L, 4L, 0L, 0L, "", 0L);
+        long seq = service.emitTaskDiagnostic(
+                OWNER,
+                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                "s",
+                "stable-companion",
+                TaskLogEvents.finishEvent(context, "mine_blocks", "failed", 12L, Map.of()));
+        LogRecord failed =
+                file.records.stream().filter(r -> r.seq() == seq).findFirst().orElseThrow();
+        assertEquals(LogLevel.ERROR, failed.level());
+        assertEquals("failed", failed.data().get("disposition"));
+        assertEquals("stable-companion", failed.data().get("companionId"));
+
+        long timedOutSeq = service.emitTaskDiagnostic(
+                OWNER,
+                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                "s",
+                TaskLogEvents.finishEvent(context, "mine_blocks", "timed_out", 20L, Map.of()));
+        LogRecord timedOut = file.records.stream()
+                .filter(r -> r.seq() == timedOutSeq)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(LogLevel.ERROR, timedOut.level());
+        assertEquals("timed_out", timedOut.data().get("disposition"));
     }
 
     @Test

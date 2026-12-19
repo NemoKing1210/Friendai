@@ -8,6 +8,7 @@ import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.diagnostics.DebugLog;
 import dev.friendai.foundation.diagnostics.LogCategory;
 import dev.friendai.foundation.diagnostics.LogEventData;
+import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.diagnostics.LogPipeline;
@@ -113,6 +114,11 @@ public final class DebugService implements LogSink {
 
     /** Emits one task lifecycle diagnostic with its cause resolved inside the originating companion session. */
     public long emitTaskDiagnostic(UUID owner, UUID companion, String session, TaskLogEvent event) {
+        return emitTaskDiagnostic(owner, companion, session, "", event);
+    }
+
+    /** Emits one task lifecycle diagnostic carrying the bounded stable companion identity when known. */
+    public long emitTaskDiagnostic(UUID owner, UUID companion, String session, String companionId, TaskLogEvent event) {
         if (event == null) return 0L;
         TaskLogCorrelation correlation;
         long seq;
@@ -126,10 +132,21 @@ public final class DebugService implements LogSink {
             cause = 0L;
             data.put("unresolved", event.parent().name().toLowerCase(java.util.Locale.ROOT));
         }
+        String status = event.status() == null ? "" : event.status().strip().toLowerCase(java.util.Locale.ROOT);
+        if (LogEvents.TASK_FINISH.equals(event.event()) && !status.isEmpty()) {
+            data.putIfAbsent("disposition", status);
+        }
+        if (companionId != null && !companionId.isBlank()) {
+            data.putIfAbsent("companionId", companionId);
+        }
+        LogLevel level =
+                LogEvents.TASK_FINISH.equals(event.event()) && ("failed".equals(status) || "timed_out".equals(status))
+                        ? LogLevel.ERROR
+                        : LogLevel.INFO;
         seq = pipeline.emit(new LogRecord(
                 0L,
                 0L,
-                LogLevel.INFO,
+                level,
                 LogCategory.TASK,
                 LogKind.TASK,
                 event.event(),

@@ -706,7 +706,15 @@ public final class FreeTimeDriver {
         if (previous == null) {
             waitStates.put(key, new WaitState(reason, nowMillis, nowMillis));
             brains.logFreeTime(FreeTimeLogEvents.wait(
-                    owner, companion.getUUID(), brains.logSession(companion), plan, "start", reason, 0L, ""));
+                    owner,
+                    companion.getUUID(),
+                    brains.logSession(companion),
+                    plan,
+                    "start",
+                    reason,
+                    0L,
+                    "",
+                    companion.companionId().map(Object::toString).orElse("")));
         } else if (!previous.reason().equals(reason)) {
             long elapsed = Math.max(0L, nowMillis - previous.sinceMillis());
             companion.executionCoordinator().loopMetrics().waitCompleted(elapsed);
@@ -718,12 +726,21 @@ public final class FreeTimeDriver {
                     "change",
                     reason,
                     elapsed,
-                    previous.reason()));
+                    previous.reason(),
+                    companion.companionId().map(Object::toString).orElse("")));
             waitStates.put(key, new WaitState(reason, nowMillis, nowMillis));
         } else if (nowMillis - previous.lastSampleMillis() >= WAIT_SAMPLE_MILLIS) {
             long elapsed = Math.max(0L, nowMillis - previous.sinceMillis());
             brains.logFreeTime(FreeTimeLogEvents.wait(
-                    owner, companion.getUUID(), brains.logSession(companion), plan, "sample", reason, elapsed, ""));
+                    owner,
+                    companion.getUUID(),
+                    brains.logSession(companion),
+                    plan,
+                    "sample",
+                    reason,
+                    elapsed,
+                    "",
+                    companion.companionId().map(Object::toString).orElse("")));
             waitStates.put(key, new WaitState(reason, previous.sinceMillis(), nowMillis));
         }
     }
@@ -744,7 +761,8 @@ public final class FreeTimeDriver {
                 "released",
                 previous.reason(),
                 elapsed,
-                release == null ? "" : release));
+                release == null ? "" : release,
+                companion.companionId().map(Object::toString).orElse("")));
     }
 
     /** One owner's free time, once a second. */

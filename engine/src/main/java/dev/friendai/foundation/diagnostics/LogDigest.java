@@ -135,7 +135,15 @@ public final class LogDigest {
      */
     private static void appendOverview(StringBuilder text, List<LogRecord> ordered) {
         text.append("## Overview\n");
-        Map<UUID, int[]> bodies = new java.util.LinkedHashMap<>();
+        Map<UUID, String> identities = new java.util.HashMap<>();
+        for (LogRecord record : ordered) {
+            if (record.companion() == null) continue;
+            String stable = record.data().get("companionId");
+            if (stable != null && !stable.isBlank()) {
+                identities.putIfAbsent(record.companion(), stable);
+            }
+        }
+        Map<String, int[]> bodies = new java.util.LinkedHashMap<>();
         int successes = 0;
         int failures = 0;
         int partials = 0;
@@ -148,7 +156,9 @@ public final class LogDigest {
         Map<String, String> incidentText = new HashMap<>();
         for (LogRecord record : ordered) {
             if (record.companion() != null) {
-                int[] row = bodies.computeIfAbsent(record.companion(), ignored -> new int[5]);
+                String identity = identities.getOrDefault(
+                        record.companion(), record.companion().toString());
+                int[] row = bodies.computeIfAbsent(identity, ignored -> new int[5]);
                 row[0]++;
                 row[1] = (int) Math.max(row[1], record.seq());
                 if (LogEvents.TASK_START.equals(record.event())) row[2]++;
@@ -197,7 +207,7 @@ public final class LogDigest {
         }
         text.append("- companions: ").append(bodies.size()).append("\n");
         java.util.List<String> inactive = new java.util.ArrayList<>();
-        for (Map.Entry<UUID, int[]> row : bodies.entrySet()) {
+        for (Map.Entry<String, int[]> row : bodies.entrySet()) {
             text.append("  - ")
                     .append(row.getKey())
                     .append(": records=")
@@ -212,7 +222,7 @@ public final class LogDigest {
                     .append(row.getValue()[4])
                     .append('\n');
             if (row.getValue()[2] == 0 && row.getValue()[3] == 0 && row.getValue()[4] == 0) {
-                inactive.add(row.getKey().toString());
+                inactive.add(row.getKey());
             }
         }
         if (!inactive.isEmpty()) {
@@ -296,7 +306,17 @@ public final class LogDigest {
         String disposition = record.data().getOrDefault("disposition", "");
         if (disposition.isBlank()) disposition = record.data().getOrDefault("status", "");
         if (disposition.isBlank()) {
-            disposition = record.level() == LogLevel.INFO ? "success" : "failed";
+            // Older files carry the status only as the "tool: status" message suffix.
+            String message = record.message() == null ? "" : record.message().strip();
+            int colon = message.lastIndexOf(": ");
+            if (colon >= 0) {
+                String tail = message.substring(colon + 2).strip().toLowerCase(java.util.Locale.ROOT);
+                if (java.util.Set.of("success", "failed", "timed_out", "cancelled", "partial")
+                        .contains(tail)) {
+                    return tail;
+                }
+            }
+            disposition = record.level() == LogLevel.INFO ? "unknown" : "failed";
         }
         return disposition.toLowerCase(java.util.Locale.ROOT);
     }

@@ -1,6 +1,7 @@
 package dev.friendai.agent.coordination;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.foundation.companion.CompanionId;
@@ -31,6 +32,36 @@ class TeamLogEventsTest {
         assertEquals("1", outcome.data().get("remaining"));
         assertEquals("true", outcome.data().get("blocked"));
         assertTrue(outcome.message().contains("3/4 verified"));
+    }
+
+    @Test
+    void multiLineOutcomesNameTheirMeasuredItem() {
+        UUID owner = UUID.randomUUID();
+        UUID worker = UUID.randomUUID();
+        UUID assignment = UUID.randomUUID();
+        CompanionId id = CompanionId.create();
+
+        var pickaxe = TeamLogEvents.outcome(
+                owner,
+                worker,
+                "s",
+                "team-1",
+                assignment,
+                id,
+                13L,
+                "success",
+                1,
+                1,
+                0,
+                false,
+                "minecraft:stone_pickaxe");
+        var axe = TeamLogEvents.outcome(
+                owner, worker, "s", "team-1", assignment, id, 13L, "success", 1, 1, 0, false, "minecraft:stone_axe");
+
+        assertEquals("minecraft:stone_pickaxe", pickaxe.data().get("item"));
+        assertEquals("minecraft:stone_axe", axe.data().get("item"));
+        assertTrue(pickaxe.message().contains("minecraft:stone_pickaxe"));
+        assertNotEquals(pickaxe.message(), axe.message());
     }
 
     @Test

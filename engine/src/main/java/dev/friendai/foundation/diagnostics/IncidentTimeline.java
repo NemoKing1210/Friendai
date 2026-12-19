@@ -213,23 +213,40 @@ public final class IncidentTimeline {
 
     private void appendOutcomes(StringBuilder out, int budget) {
         out.append("## Outcomes\n");
-        boolean any = false;
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        Map<String, String> text = new LinkedHashMap<>();
         for (LogRecord record : records) {
             if (!LogEvents.OUTCOME_CHECK.equals(record.event())) continue;
+            String key = record.plan() + "|" + record.data().getOrDefault("verdict", "unknown") + "|"
+                    + record.data().getOrDefault("facts", "") + "|"
+                    + record.data().getOrDefault("unmet", "");
+            counts.merge(key, 1, Integer::sum);
+            text.putIfAbsent(key, outcomeLine(record));
+        }
+        if (counts.isEmpty()) {
+            out.append("none recorded\n");
+            return;
+        }
+        for (Map.Entry<String, Integer> entry : counts.entrySet()) {
             if (out.length() >= budget) return;
-            any = true;
-            out.append("plan ")
-                    .append(record.plan())
-                    .append(": ")
-                    .append(record.data().getOrDefault("verdict", "unknown"))
-                    .append(" (")
-                    .append(space(record.data().getOrDefault("facts", "")))
-                    .append(')');
-            String unmet = space(record.data().getOrDefault("unmet", ""));
-            if (!unmet.isEmpty()) out.append(" [not met: ").append(unmet).append(']');
+            out.append(text.get(entry.getKey()));
+            int count = entry.getValue();
+            if (count > 1) out.append(" ×").append(count);
             out.append('\n');
         }
-        if (!any) out.append("none recorded\n");
+    }
+
+    private static String outcomeLine(LogRecord record) {
+        StringBuilder line = new StringBuilder("plan ")
+                .append(record.plan())
+                .append(": ")
+                .append(record.data().getOrDefault("verdict", "unknown"))
+                .append(" (")
+                .append(space(record.data().getOrDefault("facts", "")))
+                .append(')');
+        String unmet = space(record.data().getOrDefault("unmet", ""));
+        if (!unmet.isEmpty()) line.append(" [not met: ").append(unmet).append(']');
+        return line.toString();
     }
 
     private static List<Execution> executionsOf(String group, List<LogRecord> ordered) {

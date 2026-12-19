@@ -172,6 +172,55 @@ class IncidentTimelineTest {
     }
 
     @Test
+    void aFailedTaskFinishAppearsInFailures() {
+        List<LogRecord> records = List.of(record(
+                5L,
+                LogLevel.ERROR,
+                LogEvents.TASK_FINISH,
+                "s1",
+                1L,
+                Map.of("disposition", "failed", "execution", "7"),
+                "build_structure: failed"));
+
+        String report =
+                IncidentTimeline.build(header(), records, Completeness.NONE).render(8_000);
+
+        assertTrue(report.contains("seq 5 task.finish build_structure: failed"), report);
+    }
+
+    @Test
+    void repeatedOutcomeChecksAreGroupedInTheTimeline() {
+        List<LogRecord> records = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            records.add(record(
+                    i,
+                    LogLevel.INFO,
+                    LogEvents.OUTCOME_CHECK,
+                    "s1",
+                    0L,
+                    Map.of("verdict", "unknown", "facts", ""),
+                    "outcome: unknown"));
+        }
+        records.add(record(
+                6L,
+                LogLevel.INFO,
+                LogEvents.OUTCOME_CHECK,
+                "s1",
+                0L,
+                Map.of("verdict", "met", "facts", ""),
+                "outcome: met"));
+
+        String report =
+                IncidentTimeline.build(header(), records, Completeness.NONE).render(8_000);
+
+        assertTrue(report.contains("plan 0: unknown () ×5"), report);
+        assertTrue(report.contains("plan 0: met ()"), report);
+        long outcomeLines =
+                report.lines().filter(line -> line.startsWith("plan 0:")).count();
+        assertEquals(2L, outcomeLines, report);
+    }
+
+    @Test
     void aCyclicCauseChainTerminates() {
         List<LogRecord> records = List.of(
                 record(1L, LogLevel.INFO, LogEvents.TASK_START, "s1", 2L, execution(7L, "t-1"), "a"),

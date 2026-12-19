@@ -701,6 +701,7 @@ public final class SocialDirector {
         Map<String, String> facts = loops.facts(System.currentTimeMillis());
         facts.put("partial", Boolean.toString(partial));
         facts.put("trigger", trigger == null ? "window" : trigger);
+        companion.companionId().ifPresent(id -> facts.put("companionId", id.toString()));
         String session = runtime.sessions().logSession(companion);
         runtime.sessions()
                 .debug()

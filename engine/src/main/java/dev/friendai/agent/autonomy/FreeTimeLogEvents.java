@@ -93,12 +93,26 @@ public final class FreeTimeLogEvents {
             String reason,
             long elapsedMs,
             String release) {
+        return wait(owner, companion, session, plan, phase, reason, elapsedMs, release, "");
+    }
+
+    public static LogRecord wait(
+            UUID owner,
+            UUID companion,
+            String session,
+            long plan,
+            String phase,
+            String reason,
+            long elapsedMs,
+            String release,
+            String companionId) {
         Map<String, String> data = new LinkedHashMap<>();
         data.put("plan", Long.toString(Math.max(0L, plan)));
         data.put("phase", text(phase));
         data.put("reason", text(reason));
         data.put("elapsedMs", Long.toString(Math.max(0L, elapsedMs)));
         if (release != null && !release.isBlank()) data.put("release", text(release));
+        if (companionId != null && !companionId.isBlank()) data.put("companionId", companionId);
         return record(
                 LogEvents.SHIFT_WAIT,
                 "released".equals(phase) ? LogLevel.INFO : LogLevel.DEBUG,

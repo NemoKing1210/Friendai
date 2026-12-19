@@ -97,6 +97,37 @@ public final class TeamLogEvents {
             int verified,
             int remaining,
             boolean blocked) {
+        return outcome(
+                owner,
+                worker,
+                session,
+                team,
+                assignmentId,
+                workerId,
+                job,
+                disposition,
+                requested,
+                verified,
+                remaining,
+                blocked,
+                "");
+    }
+
+    /** One measured line's outcome, naming its item so a multi-line job does not read as repeated records. */
+    public static LogRecord outcome(
+            UUID owner,
+            UUID worker,
+            String session,
+            String team,
+            UUID assignmentId,
+            CompanionId workerId,
+            long job,
+            String disposition,
+            int requested,
+            int verified,
+            int remaining,
+            boolean blocked,
+            String item) {
         Map<String, String> facts = new LinkedHashMap<>();
         facts.put("team", text(team));
         if (assignmentId != null) facts.put("assignment", assignmentId.toString());
@@ -108,6 +139,8 @@ public final class TeamLogEvents {
         facts.put("verified", Integer.toString(Math.max(0, verified)));
         facts.put("remaining", Integer.toString(Math.max(0, remaining)));
         facts.put("blocked", Boolean.toString(blocked));
+        String measured = text(item).strip();
+        if (!measured.isEmpty()) facts.put("item", measured);
         return record(
                 LogEvents.TEAM_OUTCOME,
                 blocked ? LogLevel.WARN : LogLevel.INFO,
@@ -118,7 +151,7 @@ public final class TeamLogEvents {
                 assignmentId,
                 job,
                 "team outcome: " + text(disposition) + ", " + verified + "/" + requested + " verified"
-                        + (blocked ? ", blocked" : ""),
+                        + (blocked ? ", blocked" : "") + (measured.isEmpty() ? "" : " for " + measured),
                 facts);
     }
 

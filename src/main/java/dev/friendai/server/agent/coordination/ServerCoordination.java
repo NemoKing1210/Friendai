@@ -1611,7 +1611,8 @@ public final class ServerCoordination {
                     outcome.requested(),
                     outcome.verified(),
                     outcome.remaining(),
-                    outcome.blocked()));
+                    outcome.blocked(),
+                    outcome.itemId()));
         }
         List<TeamAssignment.Outcome> recoveredFrom = run.recovering.remove(key);
         if (recoveredFrom != null) {

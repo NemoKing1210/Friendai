@@ -280,6 +280,89 @@ class LogDigestTest {
     }
 
     @Test
+    void aFailedFinishCountsAsFailureEvenWhenOnlyTheMessageCarriesTheStatus() {
+        UUID companion = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        LogRecord failed = new LogRecord(
+                1L,
+                1_700_000_000_001L,
+                LogLevel.INFO,
+                LogCategory.TASK,
+                LogKind.TASK,
+                LogEvents.TASK_FINISH,
+                OWNER,
+                companion,
+                "s",
+                0L,
+                0L,
+                0L,
+                0L,
+                "farm",
+                0L,
+                -1L,
+                "farm: failed",
+                Map.of(),
+                null);
+
+        String text = LogDigest.render(header(), List.of(failed), 100_000);
+
+        assertTrue(text.contains("failed task terminals: 1"), text);
+        assertTrue(text.contains("verified task successes: 0"), text);
+        assertTrue(text.contains("tasksFailed=1"), text);
+    }
+
+    @Test
+    void respawnedBodiesWithOneCompanionIdentityGroupTogether() {
+        UUID firstBody = UUID.fromString("00000000-0000-0000-0000-000000000011");
+        UUID secondBody = UUID.fromString("00000000-0000-0000-0000-000000000012");
+        LogRecord first = new LogRecord(
+                1L,
+                1_700_000_000_001L,
+                LogLevel.INFO,
+                LogCategory.TASK,
+                LogKind.TASK,
+                LogEvents.SHIFT_WAIT,
+                OWNER,
+                firstBody,
+                "s",
+                0L,
+                0L,
+                0L,
+                0L,
+                "",
+                0L,
+                -1L,
+                "waiting",
+                Map.of("companionId", "stable-1"),
+                null);
+        LogRecord second = new LogRecord(
+                2L,
+                1_700_000_000_002L,
+                LogLevel.INFO,
+                LogCategory.TASK,
+                LogKind.TASK,
+                LogEvents.EFFECTIVENESS_WINDOW,
+                OWNER,
+                secondBody,
+                "s",
+                0L,
+                0L,
+                0L,
+                0L,
+                "",
+                0L,
+                -1L,
+                "companion effectiveness",
+                Map.of("companionId", "stable-1"),
+                null);
+
+        String text = LogDigest.render(header(), List.of(first, second), 100_000);
+
+        assertTrue(text.contains("- companions: 1"), text);
+        assertTrue(text.contains("  - stable-1: "), text);
+        assertTrue(text.contains("- inactive companions (no task start or outcome): stable-1"), text);
+    }
+
+    @Test
     void overviewIdentifiesInactiveBodyPartialWorkAndLinkedIncidents() {
         UUID active = UUID.fromString("00000000-0000-0000-0000-000000000002");
         UUID idle = UUID.fromString("00000000-0000-0000-0000-000000000003");

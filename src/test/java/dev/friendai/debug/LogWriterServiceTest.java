@@ -166,6 +166,9 @@ class LogWriterServiceTest {
         List<String> lines = Files.readAllLines(files.get(0), StandardCharsets.UTF_8);
         assertEquals(3, lines.size());
         assertTrue(lines.get(0).contains("\"kind\":\"header\""));
+        assertTrue(
+                lines.get(0).contains("\"level\":\"normal\""),
+                "the header carries the configured detail level name: " + lines.get(0));
         assertTrue(lines.get(1).contains("\"message\":\"message 1\"")
                 || lines.get(1).contains("message 1"));
     }

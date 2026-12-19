@@ -488,7 +488,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         String logSession = body == null ? session(owner).logSession() : logSession(body);
         debug.pipeline()
                 .emit(DebugLogObserver.plannerRecord(
-                        owner, body == null ? null : body.getUUID(), logSession, logSession, 0L, 0L, attempt));
+                        owner,
+                        body == null ? null : body.getUUID(),
+                        logSession,
+                        logSession,
+                        0L,
+                        0L,
+                        attempt,
+                        body == null
+                                ? ""
+                                : body.companionId().map(Object::toString).orElse("")));
     }
 
     Supplier<PerceptionContext> perceptionContext() {
@@ -1505,8 +1514,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         }
         String logSession = Long.toString(System.currentTimeMillis(), 36);
         session.logSession(logSession);
-        DebugLogObserver debugObserver =
-                new DebugLogObserver(owner, companion.getUUID(), logSession, debug.pipeline(), logSession);
+        DebugLogObserver debugObserver = new DebugLogObserver(
+                owner,
+                companion.getUUID(),
+                logSession,
+                debug.pipeline(),
+                logSession,
+                companion.companionId().map(Object::toString).orElse(""));
         // One retrieval cache per companion session, owned there and subscribed to the memory book: a session belongs
         // to one owner, so a slot built for one principal can never be published into another one, and a fact edit
         // empties the affected vectors at the mutation instead of on that principal's next prompt.
@@ -2099,7 +2113,12 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         || dev.friendai.foundation.diagnostics.LogEvents.TASK_FINISH.equals(event.event())
                                 && "start_failed".equals(event.facts().get("reason")))
                     agent.cancelled(event.context().execution());
-                debug.emitTaskDiagnostic(owner, companion.getUUID(), logSession, event);
+                debug.emitTaskDiagnostic(
+                        owner,
+                        companion.getUUID(),
+                        logSession,
+                        companion.companionId().map(Object::toString).orElse(""),
+                        event);
             }
 
             @Override

@@ -29,6 +29,7 @@ public final class DebugLogObserver implements BrainObserver {
     private final String session;
     private final LogPipeline pipeline;
     private final String trace;
+    private final String companionId;
     private final java.util.function.LongSupplier nanoClock;
     private volatile ToolCallSnapshot lastToolCall;
     private long turn;
@@ -50,6 +51,7 @@ public final class DebugLogObserver implements BrainObserver {
         this.session = "";
         this.pipeline = null;
         this.trace = opaqueTrace();
+        this.companionId = "";
         this.nanoClock = System::nanoTime;
     }
 
@@ -59,7 +61,13 @@ public final class DebugLogObserver implements BrainObserver {
 
     /** {@code trace} is the opaque session token every record and invocation of this brain carries. */
     public DebugLogObserver(UUID owner, UUID companion, String session, LogPipeline pipeline, String trace) {
-        this(owner, companion, session, pipeline, trace, System::nanoTime);
+        this(owner, companion, session, pipeline, trace, "");
+    }
+
+    /** Carries the stable companion identity beside the movable body UUID so digests can group respawns. */
+    public DebugLogObserver(
+            UUID owner, UUID companion, String session, LogPipeline pipeline, String trace, String companionId) {
+        this(owner, companion, session, pipeline, trace, companionId, System::nanoTime);
     }
 
     /** Test seam: a monotonic clock whose value only orders events, never a wall date. */
@@ -70,12 +78,24 @@ public final class DebugLogObserver implements BrainObserver {
             LogPipeline pipeline,
             String trace,
             java.util.function.LongSupplier nanoClock) {
+        this(owner, companion, session, pipeline, trace, "", nanoClock);
+    }
+
+    private DebugLogObserver(
+            UUID owner,
+            UUID companion,
+            String session,
+            LogPipeline pipeline,
+            String trace,
+            String companionId,
+            java.util.function.LongSupplier nanoClock) {
         this.legacy = null;
         this.owner = owner;
         this.companion = companion;
         this.session = session == null ? "" : session;
         this.pipeline = pipeline;
         this.trace = trace == null || trace.isBlank() ? opaqueTrace() : trace;
+        this.companionId = companionId == null ? "" : companionId;
         this.nanoClock = nanoClock == null ? System::nanoTime : nanoClock;
     }
 
@@ -141,6 +161,18 @@ public final class DebugLogObserver implements BrainObserver {
      */
     public static LogRecord plannerRecord(
             UUID owner, UUID companion, String session, String trace, long turn, long cause, PlannerAttempt attempt) {
+        return plannerRecord(owner, companion, session, trace, turn, cause, attempt, "");
+    }
+
+    public static LogRecord plannerRecord(
+            UUID owner,
+            UUID companion,
+            String session,
+            String trace,
+            long turn,
+            long cause,
+            PlannerAttempt attempt,
+            String companionId) {
         Map<String, String> data = new java.util.LinkedHashMap<>();
         data.put("subject", attempt.subjectKind());
         if (attempt.subjectId() > 0) data.put("subjectId", Long.toString(attempt.subjectId()));
@@ -148,6 +180,7 @@ public final class DebugLogObserver implements BrainObserver {
         data.put("disposition", attempt.disposition());
         if (!attempt.failureCode().isEmpty()) data.put("failure", attempt.failureCode());
         attempt.facts().forEach(data::put);
+        if (companionId != null && !companionId.isBlank()) data.put("companionId", companionId);
         String traceToken = trace == null ? "" : trace;
         if (!traceToken.isEmpty()) {
             data = LogEventData.build(new LogContext(traceToken, turn, 0L, 0L, 0L, 0L, 0L, 0L, "", cause), data);
@@ -653,9 +686,10 @@ public final class DebugLogObserver implements BrainObserver {
             LogError error,
             long durationMs) {
         if (pipeline == null) return 0L;
-        Map<String, String> facts = data;
+        Map<String, String> facts = new java.util.LinkedHashMap<>(data);
+        if (!companionId.isEmpty()) facts.putIfAbsent("companionId", companionId);
         if (!trace.isEmpty()) {
-            facts = LogEventData.build(new LogContext(trace, turn, 0L, 0L, 0L, 0L, 0L, 0L, "", cause), data);
+            facts = LogEventData.build(new LogContext(trace, turn, 0L, 0L, 0L, 0L, 0L, 0L, "", cause), facts);
         }
         return pipeline.emit(new LogRecord(
                 0L,

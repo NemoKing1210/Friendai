@@ -86,6 +86,16 @@ class StructuredLogObserverTest {
     }
 
     @Test
+    void recordsCarryTheStableCompanionIdentityBesideTheBody() {
+        Recall sink = new Recall();
+        DebugLogObserver observer = new DebugLogObserver(
+                OWNER, COMPANION, "s1", pipeline(sink, LogLevel.INFO), "trace-1", "stable-companion");
+        observer.onTurnStart(1);
+
+        assertEquals("stable-companion", sink.records.getFirst().data().get("companionId"));
+    }
+
+    @Test
     void turnAndProviderDurationsComeFromTheMonotonicClock() {
         Recall sink = new Recall();
         long[] nanos = {1_000_000_000L};

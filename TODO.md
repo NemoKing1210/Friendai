@@ -60,7 +60,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A test where candidate 1's walk fails and candidate 2 is reachable mines candidate 2 instead of stopping at `broken=1`; an all-unreachable batch still stops with the typed unreachable reason and reports candidates left.
 
-- [ ] **458. Record failed task finishes with a failure disposition so digests and incidents count them.**
+- [x] **458. Record failed task finishes with a failure disposition so digests and incidents count them.**
 
   **Evidence and entry points.** In owner session `b06e26`, `task.finish` has 71 `info success`, 23 `info failed` and 1 `info timed_out`; seq 7606 (`establish_farm: failed`) and seq 9407 (`place_block: failed`) carry no `status`/`disposition` in `data`. The session digest `## Overview` says `tasksFailed=0` for every companion, `failed task terminals: 0`, `verified task successes: 95`; diagnose `incident.md` `## Failures` omits every `task.finish` failure (including seq 9215/9222). Code: `src/main/java/dev/friendai/debug/DebugService.java:129` hardcodes `LogLevel.INFO`, `:140-147` does not include `event.status()`; `TaskLogEvents.message` (`engine/src/main/java/dev/friendai/execution/log/TaskLogEvents.java:181-186`) only puts the status in the message; `engine/src/main/java/dev/friendai/foundation/diagnostics/LogDigest.java:293-301` falls back from a missing disposition to `level == INFO -> success` and `:155-165` counts it; `IncidentTimeline.java:163-171` lists only WARN/ERROR.
 
@@ -68,7 +68,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `LogDigestTest`/`IncidentTimelineTest` with a failed `task.finish` report `failed task terminals: 1`, a per-companion failure count, and a line in `## Failures`; error/warn queries include failed task finishes.
 
-- [ ] **459. Include the item identity in `team.outcome` so multi-line assignments are distinguishable.**
+- [x] **459. Include the item identity in `team.outcome` so multi-line assignments are distinguishable.**
 
   **Evidence and entry points.** Owner session `b06e26`: seq 2386-2389 emit four identical `team.outcome: success, 1/1 verified` records (same team/assignment/worker/job 13), seq 2397-2400 repeat for job 10, seq 2819-2822 are four identical WARN `failed, 0/1 verified, blocked`, seq 2828-2831 four identical successes for job 14. `TeamAssignment.receipts` (`engine/src/main/java/dev/friendai/agent/coordination/TeamAssignment.java:678-690`) creates one outcome per `TaskWorkResult.Line`; `TeamLogEvents.outcome` (`engine/src/main/java/dev/friendai/agent/coordination/TeamLogEvents.java:87-119`) has no item field; `ServerCoordination.java:1596-1613` emits one record per outcome. The digest repeated-blocker list reports `4× team outcome: failed, 0/1 verified, blocked` for one four-tool assignment.
 
@@ -84,7 +84,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A resolver/target unit test resolves `minecraft:wheat_seeds` to surface strategies; a local search finds a visible or remembered grass source instead of erroring.
 
-- [ ] **461. Correct diagnostic labeling: header level names, companion identity grouping and compact outcomes.**
+- [x] **461. Correct diagnostic labeling: header level names, companion identity grouping and compact outcomes.**
 
   **Evidence and entry points.** Server config `logging.level: detailed`, client config `logging.level: normal`; headers of boot `b06e26` and client `229d0a` say `level:"debug"` / `level:"info"` and digests print those tokens. `src/main/java/dev/friendai/debug/LogWriterService.java:707` writes `settings.level().token()`; `LogSettings.java:38-48` maps `detailed -> DEBUG` / `normal -> INFO`. Owner session digest `## Overview` says `companions: 8` with `inactive companions` `e3ab0389`, `cf99eef8` while `summary.txt` reports `roster: counted 5`: Ivoryvale's body UUID runs `01895119` (ends seq 4905) -> `e3ab0389` -> `cf99eef8` -> `f2f100c8` (seq 9288 attributes `f2f100c8` to Ivoryvale); `LogDigest.java:150-190` groups only by body UUID. `outcome.check` appears 238 times and `IncidentTimeline.java:214-230` prints every row, producing ~150 repeated `plan 0: unknown ()` / `plan 5: unknown ()` lines in `incident.md`.
 

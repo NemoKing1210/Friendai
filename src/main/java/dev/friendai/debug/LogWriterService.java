@@ -704,7 +704,7 @@ public final class LogWriterService implements LogSink, AutoCloseable {
                 minecraftVersion,
                 owner,
                 owner == null ? "" : ownerNames.apply(owner),
-                settings.level() == null ? "off" : settings.level().token(),
+                settings.levelName(),
                 categories,
                 startedMillis);
     }
