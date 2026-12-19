@@ -97,7 +97,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/inventory` | Delivered hand-over ledger and owner-gift retry policy | `DeliveredLedger`, `DeliveredLedgerSave`, `OwnerGiftRetries` |
 | `features/knowledge` | Resource knowledge, observations, containers, withdrawals, landmarks | `ResourceKnowledge`, `ResourceObservation`, `ContainerWithdrawals`, `Landmark`, `KnowledgeFile` |
 | `features/knowledge/search` | Resumable search session, ledger, target kinds and expedition policies | `SearchSession`, `SearchLedger`, `SearchPlanner`, `TargetKind`, `EscortPolicy`, `ExpeditionKitPolicy` |
-| `features/knowledge/travel` | Trail graph for remembered routes | `TrailGraph` |
+| `features/knowledge/travel` | Trail graph and bounded cave descent/stair policy | `TrailGraph`, `CaveTrail` |
 | `features/memory` | Memory book, facts, profiles, compaction, views and prompt rendering | `MemoryBook`, `Fact`, `MemoryCompactor`, `MemoryAudit`, `CompanionProfileRepository`, `MemoryPromptRenderer`, `MemoryView` |
 | `features/memory/retrieval` | Opt-in lexical retrieval index and cache | `MemoryRetrieval`, `RetrievalIndex`, `LexicalEmbedder`, `RetrievalCache` |
 | `features/memory/transcript` | Per-owner transcript format, policy, actions and observer | `TranscriptBook`, `TranscriptFile`, `TranscriptPolicy`, `TranscriptActions` |

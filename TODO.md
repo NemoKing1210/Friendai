@@ -813,7 +813,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests cover list cap/eviction, select by recency, forget, dimension refusal and redaction; GameTests record an owner death, answer a query with the right place, guide the owner to the spot and wait when the owner lags, refuse an unreachable/other-dimension death, and keep owner data inaccessible to a guest; client menu smoke test lists/forgets an entry; docs/persistence table/translations/changelog/site and `LangFilesTest` updated.
 
-- [ ] **545. Record a shared cave descent and guide the player out of caves.**
+- [x] **545. Record a shared cave descent and guide the player out of caves.**
 
   **Problem and observable result.** `TrailGraph` remembers executed routes for search and `CaveEntranceDetector` only proves a cave entrance for search budgets, but after descending together the companion cannot reliably lead the owner back to daylight: there is no "find the cave exit" task, no recording of the shared descent with junction cleanup, and no bounded emergency stair cut in natural ground when the way out is blocked. After the change the companion samples the owner's shared descent, collapses detours when revisiting a junction, leads the owner back along the trail (waiting when they lag), tries nearby openings or cuts a safe dry staircase in natural blocks only, and reports a typed refusal when no safe way exists. Inspired by AI-Companion's `CompanionCaveTrail`, `CompanionCaveExit`, `CompanionCaveStairs` and `CompanionCaveSense`.
 

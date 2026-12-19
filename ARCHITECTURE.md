@@ -749,6 +749,10 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/knowledge/travel/CaveTrail` samples a shared underground descent under a node cap, collapses detours on
+  revisiting a junction, routes back along the surviving trail and plans a dry natural-block staircase bounded by 32
+  steps with typed refusals for player-built blocks, fluids, missing headroom, unsafe drops and excessive distance.
+
 - `features/survival/OwnerDeathLog` bounds each owner's recent death places (10 newest, dimension/position/cause/time,
   bounded masked drops) with recency selection, forget-by-index and same-dimension/portal/refused guidance; the server
   `OwnerDeathStore` persists the list per owner as a versioned world-save `SavedData` (`owner_deaths`) and

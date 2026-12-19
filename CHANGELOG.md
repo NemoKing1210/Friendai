@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A shared cave descent can now be recorded with junction detour cleanup, bounded trail nodes and a safe dry natural-block staircase planner that reports typed refusals for player-built blocks, fluids, missing headroom and unsafe drops.
 - The server now keeps a bounded, owner-only list of the owner's recent death places (dimension, position, cause, time and a masked drop summary) in a versioned world-save record, with recency selection, forget support and same-dimension/portal guidance.
 - Boating now follows a bounded water-surface route with launch and dock cells beside land and drives the boat through real forward input and paddle controls instead of moving the hull directly; a landlocked target returns a clear no-water-route refusal.
 - A zero-download operating-system voice path can synthesize replies through installed Windows SAPI or macOS system voices with fixed commands, stdin-only text, neutralized markup, strict timeouts and exact-language voice selection that never substitutes another language.
