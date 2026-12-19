@@ -2171,13 +2171,53 @@ public final class CompanionBrain {
 
     private void rememberClarification(String spoken) {
         if (turnCaller == null || turnAudience == null) return;
-        String text = spoken == null ? "" : spoken.strip();
+        String text = trimWrappingQuotes(spoken == null ? "" : spoken);
         if (text.isEmpty()) return;
-        if (text.endsWith("?")) {
+        if (endsWithQuestionMark(text)) {
             pendingClarifications.remember(turnCaller.uuid(), turnAudience, text, scheduler.nowMillis());
         } else {
             pendingClarifications.clear(turnCaller.uuid(), turnAudience);
         }
+    }
+
+    /** Strips surrounding whitespace and quote marks so a question mark just inside a closing quote is seen. */
+    private static String trimWrappingQuotes(String text) {
+        int start = 0;
+        int end = text.length();
+        while (start < end && (Character.isWhitespace(text.charAt(start)) || isQuote(text.charAt(start)))) {
+            start++;
+        }
+        while (end > start && (Character.isWhitespace(text.charAt(end - 1)) || isQuote(text.charAt(end - 1)))) {
+            end--;
+        }
+        return text.substring(start, end);
+    }
+
+    private static boolean isQuote(char c) {
+        return c == '"'
+                || c == '\''
+                || c == '`'
+                || c == '\u201C'
+                || c == '\u201D'
+                || c == '\u2018'
+                || c == '\u2019'
+                || c == '\u00AB'
+                || c == '\u00BB'
+                || c == '\u2039'
+                || c == '\u203A'
+                || c == '\u300C'
+                || c == '\u300D'
+                || c == '\u300E'
+                || c == '\u300F'
+                || c == '\u300A'
+                || c == '\u300B'
+                || c == '\uFF02';
+    }
+
+    private static boolean endsWithQuestionMark(String text) {
+        if (text.isEmpty()) return false;
+        char last = text.charAt(text.length() - 1);
+        return last == '?' || last == '\uFF1F';
     }
 
     private boolean guardParity(String text) {
@@ -2488,6 +2528,11 @@ public final class CompanionBrain {
 
     /** Speaks a reply that the turn has grounded in admitted work or in a completed step. */
     private void deliverTurnReply(String spoken, String raw) {
+        if (!speaker.canDeliver()) {
+            // Nobody heard this line: keep it out of recent speech and the delivered transcript/social record.
+            observe(o -> o.onReplySuppressed("owner_away"));
+            return;
+        }
         deliverSpeech(spoken, raw);
         rememberSpoken(spoken);
         String heard = spoken;

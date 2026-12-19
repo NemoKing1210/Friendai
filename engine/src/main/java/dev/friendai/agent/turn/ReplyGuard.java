@@ -173,6 +173,14 @@ public final class ReplyGuard {
                     return Filtered.silent(Silence.INTERNAL);
                 }
             }
+            if (!coordinatesAllowed) {
+                // Structured triples only: a bare list of numbers or ordinary prose is never treated as a
+                // coordinate, while the shapes the model actually reports are stripped from speech and history.
+                text = PAREN_TRIPLE.matcher(text).replaceAll(" ");
+                text = CONTEXT_TRIPLE.matcher(text).replaceAll(" ");
+                text = LABEL_TRIPLE.matcher(text).replaceAll(" ");
+                text = XYZ_TRIPLE.matcher(text).replaceAll(" ");
+            }
 
             text = EMPTY_BRACKETS.matcher(text).replaceAll(" ");
             text = MULTI_SPACE.matcher(text).replaceAll(" ");

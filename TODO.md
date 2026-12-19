@@ -238,7 +238,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A memory-disabled prompt still carries the owner's interaction style and bond/mood line; a silent `GoalTick` with quiet mode emits no automatic chat fallback and does not repeat across nudges.
 
-- [ ] **480. Fix reply guard, repeat detection, clarification punctuation and unheard-reply recording.**
+- [x] **480. Fix reply guard, repeat detection, clarification punctuation and unheard-reply recording.**
 
   **Evidence and entry points.** `ReplyGuard` defines `PAREN_TRIPLE`, `CONTEXT_TRIPLE`, `XYZ_TRIPLE` and `LABEL_TRIPLE` but `filterDetailed` never uses them and `coordinatesAllowed` is unused (`engine/src/main/java/dev/friendai/agent/turn/ReplyGuard.java:19-33,123-176`); `ReplyGuardTest.java:58-93` asserts coordinates pass with `coordinatesAllowed=false`, while `ARCHITECTURE.md:280` promises no unasked coordinates. `SpeechRepeat.repeats` uses `shared >= 0.5 * now.size()` with no number distinction (`SpeechRepeat.java:273-284`), so `"three cutlets"` after `"three apples"` or `"12 stone"` after `"64 stone"` is silenced as a repeat. `rememberClarification` recognizes only ASCII `?` (`CompanionBrain.java:2124`), so a Chinese `？` is forgotten and clears pending questions. `OwnerPresentSpeaker` drops delivery while the owner is offline, but `deliverTurnReply` still calls `rememberSpoken`/`onReply`/marks delivered (`OwnerPresentSpeaker.java:21-47`, `CompanionBrain.java:2438-2444`).
 

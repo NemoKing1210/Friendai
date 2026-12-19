@@ -522,10 +522,10 @@ class CompanionBrainStreamTest {
                 .post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
 
         assertEquals(
-                "The hive is at 10 20 30.",
+                "The hive is.",
                 speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat),
-                "the model's coordinate answer is spoken once without language filtering");
-        assertTrue(speaker.said.stream().anyMatch(line -> line.contains("10 20 30")), speaker.said.toString());
+                "the unasked coordinates are stripped before the reply is streamed");
+        assertTrue(speaker.said.stream().noneMatch(line -> line.contains("10 20 30")), speaker.said.toString());
         assertTrue(speaker.streamed.getLast().last());
     }
 

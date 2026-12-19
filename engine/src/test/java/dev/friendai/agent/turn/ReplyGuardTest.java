@@ -56,18 +56,38 @@ class ReplyGuardTest {
     }
 
     @Test
-    void coordinatesAreNeverDecidedByAPhraseLookup() {
-        assertEquals("The hive is nearby (1279 68 358).", filter("The hive is nearby (1279 68 358).", false, null));
-        assertEquals("The hive is nearby at 1279 68 358.", filter("The hive is nearby at 1279 68 358.", false, null));
-        assertEquals("Улей рядом на 1279 68 358.", filter("Улей рядом на 1279 68 358.", false, null));
-        assertEquals(
-                "The hive is nearby x=1279 y=68 z=358.", filter("The hive is nearby x=1279 y=68 z=358.", false, null));
+    void parenthesisedCoordinatesAreStrippedWhenNotAsked() {
+        assertEquals("The hive is nearby.", filter("The hive is nearby (1279 68 358).", false, null));
+    }
+
+    @Test
+    void contextualCoordinatesAreStrippedWhenNotAsked() {
+        assertEquals("The hive is nearby.", filter("The hive is nearby at 1279 68 358.", false, null));
+        assertEquals("Улей рядом.", filter("Улей рядом на 1279 68 358.", false, null));
+        assertEquals("The hive is.", filter("The hive is at 1279 68 358.", false, null));
+    }
+
+    @Test
+    void xyzCoordinatesAreStrippedWhenNotAsked() {
+        assertEquals("The hive is nearby.", filter("The hive is nearby x=1279 y=68 z=358.", false, null));
     }
 
     @Test
     void coordinatesStayWhenThePlayerAsked() {
         assertEquals("The hive is at 1279 68 358.", filter("The hive is at 1279 68 358.", true, null));
+        assertEquals("The hive is nearby (1279 68 358).", filter("The hive is nearby (1279 68 358).", true, null));
+        assertEquals(
+                "The hive is nearby x=1279 y=68 z=358.", filter("The hive is nearby x=1279 y=68 z=358.", true, null));
         assertEquals("Coordinates: 1279 68 358.", filter("Coordinates: 1279 68 358.", true, null));
+    }
+
+    @Test
+    void labelledCoordinatesAreStrippedWhenNotAsked() {
+        assertEquals("Hive found.", filter("Hive found. Coordinates: 1279 68 358.", false, null));
+        assertEquals("Hive found.", filter("Hive found. Location is 1279 68 358.", false, null));
+        assertEquals("Found it.", filter("Found it. Your position is 1279 68 358.", false, null));
+        assertEquals("Улей рядом.", filter("Улей рядом. Координаты: 1279 68 358.", false, null));
+        assertNull(filter("Coordinates: 1279 68 358.", false, null));
     }
 
     @Test
@@ -76,11 +96,11 @@ class ReplyGuardTest {
     }
 
     @Test
-    void labelledCoordinatesPassThroughTheGuard() {
+    void labelledCoordinatesStayWhenThePlayerAsked() {
         assertEquals(
-                "Hive found. Coordinates: 1279 68 358.", filter("Hive found. Coordinates: 1279 68 358.", false, null));
+                "Hive found. Coordinates: 1279 68 358.", filter("Hive found. Coordinates: 1279 68 358.", true, null));
         assertEquals(
-                "Улей рядом. Координаты: 1279 68 358.", filter("Улей рядом. Координаты: 1279 68 358.", false, null));
+                "Улей рядом. Координаты: 1279 68 358.", filter("Улей рядом. Координаты: 1279 68 358.", true, null));
     }
 
     @Test
@@ -126,6 +146,18 @@ class ReplyGuardTest {
     }
 
     @Test
+    void changedObjectOrCountIsNotSuppressedAsARepeat() {
+        assertEquals(
+                "I gave you three cutlets.",
+                ReplyGuard.filter("I gave you three cutlets.", false, List.of("I gave you three apples."), TOOLS)
+                        .orElse(null));
+        assertEquals(
+                "I mined 12 stone.",
+                ReplyGuard.filter("I mined 12 stone.", false, List.of("I mined 64 stone."), TOOLS)
+                        .orElse(null));
+    }
+
+    @Test
     void nullLastSpokenNeverSuppresses() {
         assertEquals("Done.", filter("Done.", false, null));
     }
@@ -143,7 +175,8 @@ class ReplyGuardTest {
 
     @Test
     void cleanupLeavesNoDoubleSpacesOrDanglingPunctuation() {
-        assertEquals("The hive is nearby (1279 68 358).", filter("The hive is  nearby  (1279 68 358) .", false, null));
+        assertEquals("The hive is nearby.", filter("The hive is  nearby  (1279 68 358) .", false, null));
+        assertEquals("The hive is nearby (1279 68 358).", filter("The hive is  nearby  (1279 68 358) .", true, null));
     }
 
     @Test

@@ -1713,7 +1713,7 @@ everyone, `PRIVATE` the addressee alone, `NEARBY` the same dimension within `cha
 `AudienceOrigin.chatFor` (ordinary chat is public, only a private turn narrows it); speech and streamed sentences use
 `AudienceOrigin.speechFor` (a public reply is spoken nearby, a private one only to its speaker). The mod-composed plan
 acknowledgement follows the same chat rule, while a blocker naming the owner's goal or recovered work stays
-owner-only. It must not bypass `ReplyGuard`.
+owner-only. When `canDeliver()` is false (the owner is away), the brain reports the reply suppressed as `owner_away`, does not remember it as recent speech and does not record it in the transcript. It must not bypass `ReplyGuard`.
 
 | Hand-off | Invariant |
 | --- | --- |
@@ -1723,7 +1723,7 @@ owner-only. It must not bypass `ReplyGuard`.
 | tool → queue | authority is a principal re-resolved at activation, never a saved level |
 | task → event | settled once, after the coordinator's transition has flushed |
 | event → goal | a success needs world evidence; a cancellation is not a failure |
-| brain → speaker | silence when the owner is away; one audience per turn resolves the same recipients for chat and speech; no internal name or unasked coordinate is spoken |
+| brain → speaker | silence when the owner is away (the reply is reported suppressed as `owner_away` and not recorded as delivered); one audience per turn resolves the same recipients for chat and speech; no internal name or unasked coordinate is spoken |
 
 ### Task lifecycle
 

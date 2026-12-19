@@ -6,6 +6,15 @@ import java.util.UUID;
 
 /** How the companion talks to the player. */
 public interface Speaker {
+    /**
+     * Whether this speaker can deliver a reply to its intended listener right now. A speaker that drops lines
+     * silently (for example while the owner is away) returns false so the brain does not record an unheard reply
+     * as delivered or as recently spoken.
+     */
+    default boolean canDeliver() {
+        return true;
+    }
+
     /** LLM-written text, spoken as is. */
     void say(String text);
 

@@ -19,6 +19,11 @@ public final class OwnerPresentSpeaker implements Speaker {
     }
 
     @Override
+    public boolean canDeliver() {
+        return ownerOnline.getAsBoolean();
+    }
+
+    @Override
     public void say(String text) {
         if (ownerOnline.getAsBoolean()) {
             inner.say(text);

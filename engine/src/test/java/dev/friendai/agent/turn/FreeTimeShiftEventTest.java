@@ -261,10 +261,12 @@ class FreeTimeShiftEventTest {
         RecordingSpeaker inner = new RecordingSpeaker();
         boolean[] online = {false};
         Speaker quiet = new OwnerPresentSpeaker(inner, () -> online[0]);
+        assertFalse(quiet.canDeliver());
         quiet.say("hello", OWNER);
         quiet.say("plain");
         assertTrue(inner.said.isEmpty(), "nobody to talk to: " + inner.said);
         online[0] = true;
+        assertTrue(quiet.canDeliver());
         quiet.say("hello", OWNER);
         assertEquals(List.of("hello"), inner.said);
     }

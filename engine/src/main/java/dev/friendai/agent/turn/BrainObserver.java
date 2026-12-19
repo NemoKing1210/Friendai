@@ -45,7 +45,10 @@ public interface BrainObserver {
     /** A player-facing line delivered from a translation key rather than from model text. */
     default void onDirectLine(String translationKey) {}
 
-    /** A model reply this turn did not deliver, with a short English reason: policy, sentinel, tool_markup, empty or repeat. */
+    /**
+     * A model reply this turn did not deliver, with a short English reason: policy, sentinel, tool_markup, empty,
+     * repeat, truncated or owner_away.
+     */
     default void onReplySuppressed(String reason) {}
 
     default void onToolCall(ToolCall call) {}

@@ -2235,10 +2235,10 @@ class CompanionBrainTest {
     }
 
     @Test
-    void playerTurnKeepsCoordinatesWithoutLanguagePhrases() {
+    void playerTurnWithoutQuestionStripsCoordinates() {
         gateway.enqueue(text("The hive is nearby (1279 68 358)."));
         brain.post(said("hello"));
-        assertEquals(List.of("The hive is nearby (1279 68 358)."), speaker.said);
+        assertEquals(List.of("The hive is nearby."), speaker.said);
     }
 
     @Test
@@ -2247,14 +2247,14 @@ class CompanionBrainTest {
         brain.post(guest("where is the hive?"));
         gateway.enqueue(text("The hive is nearby (1279 68 358)."));
         brain.post(new BrainEvent.TaskFinished(1, "explore", true, "found the hive"));
-        assertEquals(List.of("I don't know.", "The hive is nearby (1279 68 358)."), speaker.said);
+        assertEquals(List.of("I don't know.", "The hive is nearby."), speaker.said);
     }
 
     @Test
     void eventTurnBeforeAnyPlayerMessageHasNoCoordinates() {
         gateway.enqueue(text("A hive appeared at 1279 68 358."));
         brain.post(new BrainEvent.WorldNotice("a hive appeared"));
-        assertEquals(List.of("A hive appeared at 1279 68 358."), speaker.said);
+        assertEquals(List.of("A hive appeared."), speaker.said);
     }
 
     @Test
@@ -2273,7 +2273,7 @@ class CompanionBrainTest {
         scheduler.advance(121_000);
         gateway.enqueue(text("The hive is at 1279 68 358."));
         brain.post(new BrainEvent.TaskFinished(1, "explore", true, "found the hive"));
-        assertEquals(List.of("ok", "The hive is at 1279 68 358."), speaker.said);
+        assertEquals(List.of("ok", "The hive is."), speaker.said);
     }
 
     @Test
@@ -2375,8 +2375,8 @@ class CompanionBrainTest {
                 .filter(m -> m.role() == Role.ASSISTANT)
                 .findFirst()
                 .orElseThrow();
-        assertEquals("The hive is nearby (1279 68 358).", assistant.text());
-        assertTrue(messages.stream().anyMatch(m -> m.text().contains("1279")));
+        assertEquals("The hive is nearby.", assistant.text());
+        assertFalse(messages.stream().anyMatch(m -> m.text().contains("1279")));
     }
 
     @Test
@@ -2397,5 +2397,60 @@ class CompanionBrainTest {
         gateway.enqueue(text("Calling run_plan now."));
         brain.post(said("go"));
         assertEquals(List.of("Calling now."), speaker.said);
+    }
+
+    @Test
+    void fullwidthQuestionMarkInQuotesRemembersTheQuestionForAShortFollowUp() {
+        gateway.enqueue(text("\"Which chest？\""));
+        brain.post(said("build a shelf"));
+        gateway.enqueue(text("The left one."));
+        brain.post(said("left"));
+        String followUp = lastUser(gateway.requests.get(1)).text();
+        assertTrue(followUp.contains("clarification context"), followUp);
+        assertTrue(followUp.contains("your earlier question was \"Which chest？\";"), followUp);
+
+        gateway.enqueue(text("Done."));
+        brain.post(said("ok"));
+        assertFalse(
+                lastUser(gateway.requests.get(2)).text().contains("clarification context"),
+                "the short follow-up consumed the question");
+    }
+
+    @Test
+    void offlineOwnerReplyIsNotRecordedAsDeliveredOrRemembered() {
+        RecordingSpeaker inner = new RecordingSpeaker();
+        boolean[] online = {false};
+        List<String> suppressed = new ArrayList<>();
+        List<String> replies = new ArrayList<>();
+        CompanionBrain quiet = new CompanionBrain(
+                () -> new Persona("Friendai", "friendly", "auto"),
+                () -> new BrainSettings(maxSteps, 30, cooldown, guestCooldown),
+                () -> gateway,
+                tools,
+                () -> perceptionText,
+                new OwnerPresentSpeaker(inner, () -> online[0]),
+                scheduler,
+                AccessResolver.of(OWNER, trusted::contains));
+        quiet.setObserver(new BrainObserver() {
+            @Override
+            public void onReply(dev.friendai.execution.tool.Caller caller, String text, Audience audience) {
+                replies.add(text);
+            }
+
+            @Override
+            public void onReplySuppressed(String reason) {
+                suppressed.add(reason);
+            }
+        });
+        gateway.enqueue(text("Done."));
+        quiet.post(new BrainEvent.TaskFinished(1, "mine_blocks", true, "done"));
+        assertTrue(inner.said.isEmpty(), "the owner is away, so nothing is spoken: " + inner.said);
+        assertTrue(replies.isEmpty(), "an unheard line is not reported as delivered: " + replies);
+        assertEquals(List.of("owner_away"), suppressed);
+
+        online[0] = true;
+        gateway.enqueue(text("Done."));
+        quiet.post(new BrainEvent.TaskFinished(2, "mine_blocks", true, "done"));
+        assertEquals(List.of("Done."), inner.said, "the unheard line was not remembered as recently spoken");
     }
 }
