@@ -749,6 +749,11 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/navigation/WaterRoute` is the pure bounded four-neighbour water route search (launch/dock cells beside land,
+  expansion budget, typed refusal reasons) and boat stock/retrieve accounting; `RideVehicleTask` resolves one route
+  after boarding and drives the vanilla `AbstractBoat` through its input/paddle controls instead of moving the hull
+  directly.
+
 - `features/speech/tts/OsVoice` is the zero-download operating-system speech path: fixed `powershell.exe`/SAPI or
   `/usr/bin/say` executables, text on stdin (never in arguments or through a shell), neutralized markup and control
   characters, a 500-character cap, a strict timeout, temp output deleted after reading, platform detection and voice

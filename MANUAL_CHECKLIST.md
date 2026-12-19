@@ -281,6 +281,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Let the companion drift a manner through normal interaction or a drifted companion from an older save: the tone clause appears in the prompt and the Memory tab shows the trait; reject that manner by voice or the self reset and confirm it drops to neutral at once and does not drift back on later interactions, while the other manners continue. Confirm a reset-all clears the manner and any companion-authored topics without touching ordinary remembered facts.
 
+## Boat handling and water routes
+
+- [ ] Ask the companion to take a boat to a riverside or island dock across open water: it boards a real nearby boat (or uses carried stock where supported), rows with visible paddles under normal vanilla physics, follows a route around land without clipping through the bank, slows and docks at a bank, and dismounts safely. Ask it to row to a completely landlocked target: it returns a clear refusal instead of pushing the boat into terrain. Stop-speaking/stop promptly stops paddling and the boat coasts to rest. Check a second player as passenger/helm where available: only the free-seat role boards, and the companion does not fight the owner's steering.
+
 ## Operating-system voices
 
 - [ ] On Windows (SAPI/OneCore) and macOS (`/usr/bin/say`), synthesize a reply in a language with an installed system voice: the reply plays through the normal output queue and stop-speaking/push-to-talk cuts it off. Leave the configured language without a matching installed voice: the companion stays silent, shows one hint for the session and falls back without crashing. Confirm no network request is made and no model download is triggered, and that a long or markup-heavy reply is capped and neutralized. These platform checks are manual because the test environment may not have the system voices installed.

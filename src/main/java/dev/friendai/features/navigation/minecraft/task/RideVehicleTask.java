@@ -1,6 +1,7 @@
 package dev.friendai.features.navigation.minecraft.task;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.navigation.WaterRoute;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -9,6 +10,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
@@ -52,6 +55,9 @@ public final class RideVehicleTask implements Task {
     private int ticks;
     private Vec3 lastPosition;
     private String summary = "";
+    private boolean boatRouteResolved;
+    private List<WaterRoute.Cell> boatRoute = List.of();
+    private int boatWaypoint;
 
     public RideVehicleTask(Vec3 destination, Kind kind) {
         this.destination = destination;
@@ -113,6 +119,16 @@ public final class RideVehicleTask implements Task {
             return terminal;
         }
         if (vehicle instanceof AbstractBoat boat) {
+            if (!boatRouteResolved) {
+                WaterRoute.Result result = resolveBoatRoute(c, boat);
+                boatRouteResolved = true;
+                if (result instanceof WaterRoute.Refused refused) {
+                    return fail("there is no water route to the destination ("
+                            + refused.reason().name().toLowerCase(Locale.ROOT) + ")");
+                }
+                boatRoute = ((WaterRoute.Found) result).path();
+                boatWaypoint = Math.min(1, Math.max(0, boatRoute.size() - 1));
+            }
             steerBoat(boat);
         } else if (vehicle instanceof AbstractMinecart cart) {
             steerCart(cart);
@@ -189,20 +205,62 @@ public final class RideVehicleTask implements Task {
         };
     }
 
+    private WaterRoute.Result resolveBoatRoute(TaskContext c, AbstractBoat boat) {
+        BlockPos boatPos = boat.blockPosition();
+        int baseY = boatPos.getY();
+        WaterRoute.Surface surface = new WaterRoute.Surface() {
+            @Override
+            public boolean water(int x, int z) {
+                return c.level().getFluidState(new BlockPos(x, baseY, z)).is(FluidTags.WATER)
+                        || c.level()
+                                .getFluidState(new BlockPos(x, baseY - 1, z))
+                                .is(FluidTags.WATER);
+            }
+
+            @Override
+            public boolean land(int x, int z) {
+                BlockPos bank = new BlockPos(x, baseY - 1, z);
+                var state = c.level().getBlockState(bank);
+                return !state.isAir() && !c.level().getFluidState(bank).is(FluidTags.WATER);
+            }
+        };
+        WaterRoute.Cell start = new WaterRoute.Cell(boatPos.getX(), boatPos.getZ());
+        WaterRoute.Cell goal = new WaterRoute.Cell((int) Math.floor(destination.x), (int) Math.floor(destination.z));
+        return WaterRoute.search(surface, start, goal, 1_200);
+    }
+
     private void steerBoat(AbstractBoat boat) {
-        double dx = destination.x - boat.getX();
-        double dz = destination.z - boat.getZ();
-        double length = Math.hypot(dx, dz);
-        if (length > 1.0e-4) {
+        double targetX = destination.x;
+        double targetZ = destination.z;
+        if (!boatRoute.isEmpty()) {
+            while (boatWaypoint + 1 < boatRoute.size()) {
+                WaterRoute.Cell cell = boatRoute.get(boatWaypoint);
+                double wx = cell.x() + 0.5;
+                double wz = cell.z() + 0.5;
+                if (Math.hypot(wx - boat.getX(), wz - boat.getZ()) < 1.2) {
+                    boatWaypoint++;
+                    continue;
+                }
+                targetX = wx;
+                targetZ = wz;
+                break;
+            }
+            if (boatWaypoint >= boatRoute.size() - 1 && boatWaypoint > 0) {
+                WaterRoute.Cell cell = boatRoute.get(boatRoute.size() - 1);
+                targetX = cell.x() + 0.5;
+                targetZ = cell.z() + 0.5;
+            }
+        }
+        double dx = targetX - boat.getX();
+        double dz = targetZ - boat.getZ();
+        if (Math.hypot(dx, dz) > 1.0e-4) {
             float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
             boat.setYRot(yaw);
             boat.setYHeadRot(yaw);
-            double step = Math.min(0.25, length);
-            boat.move(net.minecraft.world.entity.MoverType.SELF, new Vec3(dx / length * step, 0.0, dz / length * step));
         }
-        boat.setDeltaMovement(Vec3.ZERO);
-        boat.setPaddleState(true, true);
+        // Real player input: vanilla boat physics advances the hull, turns its heading and responds to water.
         boat.setInput(false, false, true, false);
+        boat.setPaddleState(true, true);
     }
 
     private void steerCart(AbstractMinecart cart) {
@@ -226,7 +284,6 @@ public final class RideVehicleTask implements Task {
         if (vehicle instanceof AbstractBoat boat) {
             boat.setPaddleState(false, false);
             boat.setInput(false, false, false, false);
-            boat.setDeltaMovement(Vec3.ZERO);
         }
         Vec3 exit = vehicle.getDismountLocationForPassenger(companion);
         companion.stopRiding();
@@ -263,7 +320,6 @@ public final class RideVehicleTask implements Task {
         if (entity instanceof AbstractBoat boat) {
             boat.setPaddleState(false, false);
             boat.setInput(false, false, false, false);
-            boat.setDeltaMovement(Vec3.ZERO);
         }
         boardMover.stop(c);
         if (c.companion().getVehicle() == entity && entity != null && failed)

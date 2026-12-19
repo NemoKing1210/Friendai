@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Boating now follows a bounded water-surface route with launch and dock cells beside land and drives the boat through real forward input and paddle controls instead of moving the hull directly; a landlocked target returns a clear no-water-route refusal.
 - A zero-download operating-system voice path can synthesize replies through installed Windows SAPI or macOS system voices with fixed commands, stdin-only text, neutralized markup, strict timeouts and exact-language voice selection that never substitutes another language.
 - The companion can now keep bounded own conversation topics alongside its drifting manner: only safe, deduplicated question topics reach the social topic rotation, they are stored as ordinary facts and a full manner reset clears them without touching other memories.
 - An opt-in conversation memory pass can now condense recent ordinary chat into validated long-term facts in the Memory tab, with sensitive keys masked and secrets, URLs and coordinates rejected; turning memory off stops it and failed requests keep the pending lines for a retry.
