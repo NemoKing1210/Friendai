@@ -653,7 +653,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** PTT works after disconnect with a pending release; a failing wake detector retries only after the cooldown and publishes one error; a full outbox shows a visible refusal from both origins; wake utterance bytes contain the trigger chunk once; all voice tests pass.
 
-- [ ] **527. Move voice release conversion and microphone test off the client thread.**
+- [x] **527. Move voice release conversion and microphone test off the client thread.**
 
   **Problem and observable result.** At PTT release, `PcmConverter.toFloat` runs on the client thread for up to 30–120 s of PCM, then `CloudStt.transcribe` runs `fromFloat`, `WavCodec.encode` and multipart assembly before any async HTTP (`PushToTalkHandler.java:354`, `CloudStt.java:28`, `SttClient.java:37`), causing a visible hitch. The settings microphone test (`VoiceSettingsCategory.java:738`) sleeps 3 s on the common ForkJoin pool, never awaits `capture.opened()` and only checks `pcm == null`; a failed open yields `byte[0]` and can send a billable 44-byte WAV or report empty recognition instead of `no_mic`. Audit F30, F55.
 

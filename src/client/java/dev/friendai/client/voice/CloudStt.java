@@ -26,7 +26,15 @@ final class CloudStt implements SpeechToText {
 
     @Override
     public CompletableFuture<String> transcribe(float[] samples16k, String language) {
-        byte[] pcm16k = PcmConverter.fromFloat(samples16k);
-        return client.transcribe(settings, WavCodec.encode(pcm16k, SAMPLE_RATE), pcm16k);
+        return CompletableFuture.supplyAsync(() -> PcmConverter.fromFloat(samples16k), SpeechWorker.executor())
+                .thenCompose(pcm16k -> transcribeClip(pcm16k, language));
+    }
+
+    @Override
+    public CompletableFuture<String> transcribeClip(byte[] pcm16k, String language) {
+        return CompletableFuture.supplyAsync(
+                        () -> client.transcribe(settings, WavCodec.encode(pcm16k, SAMPLE_RATE), pcm16k),
+                        SpeechWorker.executor())
+                .thenCompose(future -> future);
     }
 }

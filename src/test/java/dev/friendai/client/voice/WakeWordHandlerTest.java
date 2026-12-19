@@ -38,7 +38,7 @@ class WakeWordHandlerTest {
     private FakeStt stt;
     private ClientSessionId session;
     private ClientConfig config;
-    private final List<String> transcripts = new ArrayList<>();
+    private final List<String> transcripts = java.util.Collections.synchronizedList(new ArrayList<>());
     private WakeWordHandler handler;
 
     @BeforeEach
@@ -108,6 +108,7 @@ class WakeWordHandlerTest {
         speak();
 
         assertFalse(detector.hitNext);
+        await(() -> stt.calls == 1 && transcripts.size() == 1);
         assertEquals(1, stt.calls);
         assertEquals(List.of(TRANSCRIPT), transcripts);
         assertEquals(1, host.generation, "one capture generation is opened for the utterance");
@@ -124,6 +125,7 @@ class WakeWordHandlerTest {
 
         speak();
 
+        await(() -> offline.calls == 1 && transcripts.size() == 1);
         assertEquals(1, offline.calls);
         assertEquals(0, offline.streams, "a clip-only model is never opened as a streaming session");
         assertEquals(List.of(TRANSCRIPT), transcripts);
@@ -271,12 +273,13 @@ class WakeWordHandlerTest {
         stt.result = pending;
         handler.tick();
         speak();
-        assertEquals(1, stt.calls);
+        await(() -> stt.calls == 1);
 
         handler.onDisconnect(session);
         host.sessionCurrent = false;
         pending.complete(TRANSCRIPT);
 
+        await(() -> transcripts.size() == 1);
         assertEquals(List.of(TRANSCRIPT), transcripts, "the place is settled even when its connection is gone");
         assertEquals(VoiceState.Kind.IDLE, VoiceState.current().kind(), "a dead connection must not take the HUD");
     }
@@ -287,11 +290,13 @@ class WakeWordHandlerTest {
         stt.result = pending;
         handler.tick();
         speak();
+        await(() -> stt.calls == 1);
 
         // A push-to-talk press bumps the capture generation, so the wake turn no longer owns the HUD.
         host.nextGeneration();
         pending.complete(TRANSCRIPT);
 
+        await(() -> transcripts.size() == 1);
         assertEquals(List.of(TRANSCRIPT), transcripts, "a completed recording keeps the place it took when it ended");
         assertEquals(
                 VoiceState.Kind.TRANSCRIBING, VoiceState.current().kind(), "the newer capture keeps the indicator");
@@ -303,9 +308,11 @@ class WakeWordHandlerTest {
         stt.result = failing;
         handler.tick();
         speak();
+        await(() -> stt.calls == 1);
 
         failing.completeExceptionally(new IllegalStateException("recognizer failed"));
 
+        await(() -> transcripts.size() == 1);
         assertEquals(VoiceState.Kind.ERROR, VoiceState.current().kind());
         assertEquals(1, transcripts.size());
         assertNull(transcripts.get(0), "a failed recognition settles its place without text");
@@ -331,6 +338,7 @@ class WakeWordHandlerTest {
         handler.tick();
 
         assertTrue(capture.ticks > 0, "the source is ticked while it monitors");
+        await(() -> transcripts.size() == 1);
         assertEquals(List.of(TRANSCRIPT), transcripts);
     }
 
@@ -344,6 +352,19 @@ class WakeWordHandlerTest {
         assertEquals(List.of(), transcripts);
         handler.tick();
         assertEquals(1, capture.starts, "a closed handler never reopens the microphone");
+    }
+
+    private static void await(java.util.function.BooleanSupplier ready) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (!ready.getAsBoolean() && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(2);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+        assertTrue(ready.getAsBoolean(), "the asynchronous speech worker did not finish in time");
     }
 
     private static byte[] loud() {
@@ -457,10 +478,10 @@ class WakeWordHandlerTest {
 
     /** The recognizer seam: a scripted future, and the samples the handler handed over. */
     private static class FakeStt implements SpeechToText {
-        private CompletableFuture<String> result = CompletableFuture.completedFuture(TRANSCRIPT);
-        int calls;
-        private float[] lastSamples;
-        private String lastLanguage;
+        private volatile CompletableFuture<String> result = CompletableFuture.completedFuture(TRANSCRIPT);
+        volatile int calls;
+        private volatile float[] lastSamples;
+        private volatile String lastLanguage;
 
         @Override
         public boolean isReady() {

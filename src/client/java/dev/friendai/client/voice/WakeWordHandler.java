@@ -481,23 +481,25 @@ public final class WakeWordHandler {
 
     /** Streaming recognizers need their session for the whole clip; a clip-only one is called directly. */
     private CompletableFuture<String> transcribe(SpeechToText recognizer, byte[] pcm, String language) {
-        float[] samples = PcmConverter.toFloat(pcm);
         if (!(recognizer instanceof StreamingSpeechToText streaming) || !streaming.supportsStreaming()) {
-            return recognizer.transcribe(samples, language);
+            return recognizer.transcribeClip(pcm, language);
         }
-        StreamingSpeechToText.StreamingSession utterance;
-        try {
-            utterance = streaming.startStreaming(language, null);
-        } catch (RuntimeException failure) {
-            return CompletableFuture.failedFuture(failure);
-        }
-        try {
-            utterance.feed(samples);
-        } catch (RuntimeException overflow) {
-            utterance.cancel();
-            return CompletableFuture.failedFuture(overflow);
-        }
-        return utterance.finish();
+        return CompletableFuture.supplyAsync(() -> PcmConverter.toFloat(pcm), SpeechWorker.executor())
+                .thenCompose(samples -> {
+                    StreamingSpeechToText.StreamingSession utterance;
+                    try {
+                        utterance = streaming.startStreaming(language, null);
+                    } catch (RuntimeException failure) {
+                        return CompletableFuture.<String>failedFuture(failure);
+                    }
+                    try {
+                        utterance.feed(samples);
+                    } catch (RuntimeException overflow) {
+                        utterance.cancel();
+                        return CompletableFuture.<String>failedFuture(overflow);
+                    }
+                    return utterance.finish();
+                });
     }
 
     /** Puts the HUD back to listening when the wake word is still armed, and to idle when it is not. */

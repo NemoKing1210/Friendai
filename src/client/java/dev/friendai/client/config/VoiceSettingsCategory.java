@@ -18,10 +18,10 @@ import dev.friendai.client.tts.SpeechPlayback;
 import dev.friendai.client.tts.SpeechRuntime;
 import dev.friendai.client.voice.MicCapture;
 import dev.friendai.client.voice.SpeechToText;
+import dev.friendai.client.voice.SpeechWorker;
 import dev.friendai.client.voice.VoiceRuntime;
 import dev.friendai.common.Components;
 import dev.friendai.features.speech.CloudField;
-import dev.friendai.features.speech.PcmConverter;
 import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.VoicePreset;
@@ -55,7 +55,6 @@ import dev.isxander.yacl3.api.controller.StringControllerBuilder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -732,16 +731,32 @@ final class VoiceSettingsCategory {
         ClientSessionId sessionId = FriendaiClient.runtime().sessionId();
         int generation = VoiceRuntime.nextCaptureGeneration();
         MicCapture mic = VoiceRuntime.mic();
-        CompletableFuture.runAsync(() -> {
+        SpeechWorker.executor().execute(() -> {
             MicCapture.Capture capture = null;
             try {
                 capture = mic.start(stt.inputDevice, 5);
+            } catch (RuntimeException unavailable) {
+                reportMicTest(sessionId, generation, "friendai.voice.error.no_mic");
+                return;
+            }
+            if (capture == null) {
+                reportMicTest(sessionId, generation, "friendai.voice.error.no_mic");
+                return;
+            }
+            try {
+                // A device that failed to open completes exceptionally; report no_mic and send nothing.
+                capture.opened().get(5, TimeUnit.SECONDS);
                 Thread.sleep(3_000);
-                // This already runs on a worker, so it may wait for the device to close and hand over the clip.
-                byte[] pcm = capture == null ? null : mic.stop(capture).get(5, TimeUnit.SECONDS);
-                if (pcm == null || !VoiceRuntime.isCurrentOperation(sessionId, generation)) return;
+                // This already runs on the speech worker, so it may wait for the device to close and hand over the
+                // clip.
+                byte[] pcm = mic.stop(capture).get(5, TimeUnit.SECONDS);
+                if (!VoiceRuntime.isCurrentOperation(sessionId, generation)) return;
+                if (pcm == null || pcm.length < MIC_TEST_MIN_BYTES) {
+                    reportMicTest(sessionId, generation, "friendai.voice.error.empty");
+                    return;
+                }
                 recognizer
-                        .transcribe(PcmConverter.toFloat(pcm), stt.language)
+                        .transcribeClip(pcm, stt.language)
                         .whenComplete((text, error) -> Minecraft.getInstance().execute(() -> {
                             if (!VoiceRuntime.isCurrentOperation(sessionId, generation)) return;
                             toast(
@@ -750,12 +765,19 @@ final class VoiceSettingsCategory {
                                             : Component.translatable("friendai.config.voice.test_result", text));
                         }));
             } catch (Exception e) {
-                if (capture != null) mic.stop(capture);
-                Minecraft.getInstance().execute(() -> {
-                    if (VoiceRuntime.isCurrentOperation(sessionId, generation)) {
-                        toast(Components.of(UserMessage.of("friendai.voice.error.no_mic")));
-                    }
-                });
+                mic.stop(capture);
+                reportMicTest(sessionId, generation, "friendai.voice.error.no_mic");
+            }
+        });
+    }
+
+    /** Shortest clip worth sending in the settings test: 0.3 s at 16 kHz, 16-bit mono. */
+    private static final int MIC_TEST_MIN_BYTES = 9_600;
+
+    private static void reportMicTest(ClientSessionId sessionId, int generation, String key) {
+        Minecraft.getInstance().execute(() -> {
+            if (VoiceRuntime.isCurrentOperation(sessionId, generation)) {
+                toast(Components.of(UserMessage.of(key)));
             }
         });
     }

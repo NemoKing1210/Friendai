@@ -5,7 +5,6 @@ import dev.friendai.FriendaiMod;
 import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.tts.SpeechRuntime;
 import dev.friendai.client.ui.ClientKeys;
-import dev.friendai.features.speech.PcmConverter;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.diagnostics.LogLevel;
@@ -353,7 +352,7 @@ public final class PushToTalkHandler {
         release.recognitionStartedNanos = System.nanoTime();
         CompletableFuture<String> transcript = release.stream != null
                 ? release.stream.finish()
-                : release.recognizer.transcribe(PcmConverter.toFloat(release.pcm), language);
+                : release.recognizer.transcribeClip(release.pcm, language);
         transcript.whenComplete((text, error) -> mc.execute(() -> {
             logInput(release, error != null ? "failed" : text == null || text.isBlank() ? "empty" : "ok");
             boolean currentEpoch = VoiceRuntime.isCurrentInvalidation(release.session, release.invalidationEpoch);
