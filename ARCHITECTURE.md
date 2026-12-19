@@ -1501,8 +1501,9 @@ in the ordered `VoiceOutbox`, sends the oldest, and reports the server's correla
 disconnects.
 - `client/tts/` — `SpeechRuntime` (queues replies and drives session-bound synthesis and playback on an application
 worker; a stopped or superseded reply cancels its pending synthesis so the worker returns to the next one; the
-companion of the clip that starts playing is marked in `client/render/SpeakingIndicator` for the microphone badge and
-released when the whole reply has played), `SpeechBackend` (the playback contract: a blocking `play` under a
+companion of the clip that starts playing is marked in `client/render/SpeakingIndicator` for the microphone badge,
+shifting the mark away from any earlier speaker and fading it out when the queue drains, `PlaybackPresence` decides
+each tick that only a spatial reply depends on the companion body), `SpeechBackend` (the playback contract: a blocking `play` under a
 `PlaybackGate` permit), `SpeechOutput` (routes each clip to the backend `PlaybackBackends.choose` names, owns the one
 gate both backends play under, and falls back to the built-in line), `SpeechPlayback` (the built-in backend: writes to
 a `SourceDataLine`, applies the volume and the output device), `SpeechKeybind` (the **Stop speaking** key).
@@ -2346,8 +2347,8 @@ thread. `SpeechPlayback` plays the clip through the chosen device, opened with a
 without the device’s default delay; when **Voice comes from the companion** is on (`voice.tts.spatial`), it mixes the
 clip to stereo in 20 ms blocks and ramps each channel from the previous block’s gains to the `SpatialAudio` gains that
 `SpeechRuntime.tick` recomputes every client tick, so the pan and attenuation follow the player without steps or
-clicks, and a reply whose companion is not in the client’s level is dropped. With the setting off the clip plays
-centred at full volume. Synthesis is off by default; the settings live under `voice.tts` in the client config.
+clicks, and a spatial reply whose companion is not in the client’s level is dropped (`PlaybackPresence` decides each
+tick; a centred reply keeps playing without the body). With the setting off the clip plays centred at full volume. Synthesis is off by default; the settings live under `voice.tts` in the client config.
 `SpeechGate` drops a frame while recording or when it is addressed to another player and “speak for other players” is
 off. Push-to-talk and the **Stop speaking** keybind stop playback. Disconnect invalidates the session token, closes
 the microphone and playback, clears connection-scoped views, and makes late recognition/synthesis callbacks stale; the

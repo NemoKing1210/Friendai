@@ -117,8 +117,6 @@ public final class SpeechRuntime {
     }
 
     private static final Map<Long, PendingReply> deferredReplies = new HashMap<>();
-    /** Companions whose reply this client is playing, so each gets a microphone mark above its head. Guarded by LOCK. */
-    private static final java.util.Set<UUID> speakingCompanions = new java.util.HashSet<>();
 
     private SpeechRuntime() {}
 
@@ -228,7 +226,6 @@ public final class SpeechRuntime {
         synchronized (LOCK) {
             generation++;
             dropped = QUEUE.drain();
-            speakingCompanions.clear();
         }
         for (Chunk chunk : dropped) {
             logDroppedChunk(chunk, "queue_cleared", "queued");
@@ -278,7 +275,6 @@ public final class SpeechRuntime {
             sessionId = connectedSession;
             generation++;
             dropped = QUEUE.drain();
-            speakingCompanions.clear();
         }
         for (Chunk chunk : dropped) {
             logDroppedChunk(chunk, "session_changed", "queued");
@@ -536,31 +532,30 @@ public final class SpeechRuntime {
         if (minecraft.level == null || minecraft.player == null) {
             return;
         }
-        if (!(minecraft.level.getEntity(plan.companionId()) instanceof CompanionEntity source)
-                || source.isDeadOrDying()
-                || source.isRemoved()) {
-            stop();
-            return;
-        }
+        CompanionEntity source = null;
         if (plan.spatial()) {
-            mix = mixFor(minecraft.player, source, plan.range());
+            Entity entity = minecraft.level.getEntity(plan.companionId());
+            if (entity instanceof CompanionEntity body && !body.isDeadOrDying() && !body.isRemoved()) {
+                source = body;
+            }
+        }
+        switch (PlaybackPresence.tickAction(plan.spatial(), source != null)) {
+            case STOP -> stop();
+            case TRACK_SPATIAL -> mix = mixFor(minecraft.player, source, plan.range());
+            case KEEP_CENTRED -> {}
         }
     }
 
     /**
-     * Marks the companion whose clip just started playing, so the renderer can show a microphone over its head. The
-     * mark stays for the whole drain and is released when the last queued sentence has played.
+     * Marks the companion whose clip just started playing, so the renderer shows a microphone over its head. A
+     * different companion's mark fades out; the last mark is released once the queue has played out.
      */
     private static void markSpeaking(UUID companionId) {
         if (companionId == null) {
+            SpeakingIndicator.endAll();
             return;
         }
-        synchronized (LOCK) {
-            if (!speakingCompanions.add(companionId)) {
-                return;
-            }
-        }
-        SpeakingIndicator.begin(companionId);
+        SpeakingIndicator.switchTo(companionId);
     }
 
     private static void enqueue(List<String> chunks, Plan plan, ClientSessionId expectedSession) {
@@ -617,22 +612,16 @@ public final class SpeechRuntime {
             }
         } finally {
             boolean resubmit;
-            java.util.List<UUID> ended = java.util.List.of();
             synchronized (LOCK) {
                 resubmit = QUEUE.size() > 0;
                 if (!resubmit) {
                     draining = false;
-                    if (!speakingCompanions.isEmpty()) {
-                        ended = new java.util.ArrayList<>(speakingCompanions);
-                        speakingCompanions.clear();
-                    }
                 }
-            }
-            for (UUID companionId : ended) {
-                SpeakingIndicator.end(companionId);
             }
             if (resubmit) {
                 WORKER.execute(SpeechRuntime::drain);
+            } else {
+                SpeakingIndicator.endAll();
             }
         }
     }

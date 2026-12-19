@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.325.2-blue)
+![Version](https://img.shields.io/badge/version-0.325.3-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai icon" width="128" align="right">
@@ -195,7 +195,7 @@ The transcript is sent to the server as a chat message. Local recognition keeps 
 
 **Wake word (off by default).** In **Settings → Voice → Recognition**, enable the wake word and choose one of the bundled phrases. The client then keeps a small local KeywordSpotter armed and shows a listening indicator; only the post-wake utterance follows the configured local or cloud recognition route. The wake detector itself is local and the 5.5 MB model is downloaded once. Pre-wake audio stays in a short volatile ring (default 2 s, at most 5 s) and is never uploaded, written to disk or kept after the utterance. Disarming, opening a screen, disconnect, push-to-talk or the companion speaking stops monitoring; a cancelled or false-positive detection sends no turn.
 
-Both typed chat and push-to-talk only reach a companion in the same dimension within the server's hearing radius (32 blocks by default, `chat.hearingRadius`). Farther away the companion neither hears you nor answers, and says so instead of staying silent.
+Both typed chat and push-to-talk only reach a companion in the same dimension within the server's hearing radius (64 blocks by default, `chat.hearingRadius`). Farther away the companion neither hears you nor answers, and says so instead of staying silent.
 
 The reply follows the channel you used. Typed chat is public: the reply's chat line reaches every player, exactly like your own chat, while its spoken form is heard around the companion. Push-to-talk is private: the transcript line, the reply and its speech are sent only to you, so a nearby player hears none of it. A companion that starts a line on its own (a task report or a social opener) is ordinary chat and its voice carries nearby.
 

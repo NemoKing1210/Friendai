@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.325.2-blue)
+![Version](https://img.shields.io/badge/version-0.325.3-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Icône de Friendai" width="128" align="right">
@@ -138,7 +138,7 @@ Maintenez **V** pour parler. Ouvrez **Réglages → Voix → Reconnaissance** et
 
 La transcription est envoyée au serveur sous forme de message de chat. La reconnaissance locale garde l'audio sur votre machine ; un fournisseur cloud téléverse l'enregistrement, et uniquement tant que ce fournisseur est sélectionné.
 
-Le chat écrit comme l'appui pour parler n'atteignent un compagnon que dans la même dimension et dans le rayon d'audition du serveur (32 blocs par défaut, `chat.hearingRadius`). Plus loin, le compagnon ne vous entend pas et ne répond pas ; il le dit au lieu de rester silencieux.
+Le chat écrit comme l'appui pour parler n'atteignent un compagnon que dans la même dimension et dans le rayon d'audition du serveur (64 blocs par défaut, `chat.hearingRadius`). Plus loin, le compagnon ne vous entend pas et ne répond pas ; il le dit au lieu de rester silencieux.
 
 ### Sortie vocale
 

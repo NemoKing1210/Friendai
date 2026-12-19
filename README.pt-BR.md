@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.325.2-blue)
+![Version](https://img.shields.io/badge/version-0.325.3-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Ícone do Friendai" width="128" align="right">
@@ -138,7 +138,7 @@ Segure **V** para falar. Abra **Configurações → Voz → Reconhecimento** e e
 
 A transcrição é enviada ao servidor como mensagem de chat. O reconhecimento local mantém o áudio na sua máquina; um provedor na nuvem envia a gravação, e somente enquanto esse provedor estiver selecionado.
 
-Tanto o chat digitado quanto o push-to-talk só alcançam um companheiro na mesma dimensão dentro do raio de audição do servidor (32 blocos por padrão, `chat.hearingRadius`). Mais longe, o companheiro não te ouve nem responde, e diz isso em vez de ficar em silêncio.
+Tanto o chat digitado quanto o push-to-talk só alcançam um companheiro na mesma dimensão dentro do raio de audição do servidor (64 blocos por padrão, `chat.hearingRadius`). Mais longe, o companheiro não te ouve nem responde, e diz isso em vez de ficar em silêncio.
 
 ### Saída de voz
 

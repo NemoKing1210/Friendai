@@ -270,7 +270,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A configured Google language reaches the request and rotation stays within one language; a multi-sentence reply has no synthesis/device round trip between sentences and still stops promptly via `stop`.
 
-- [ ] **484. Fix voice presence details and hearing-radius documentation.**
+- [x] **484. Fix voice presence details and hearing-radius documentation.**
 
   **Evidence and entry points.** `SpeechRuntime.markSpeaking` adds every companion in the queue and releases them only when the whole queue drains (`src/client/java/dev/friendai/client/tts/SpeechRuntime.java:539-549,604-618`), so A's microphone badge stays lit while B speaks. `SpeechRuntime.tick` stops a plan when the companion entity is missing/dead even when `plan.spatial()` is false (`:516-529`, created at `:479-496,967-968`). All READMEs say the default hearing radius is 32 blocks (`README.md:198`, `README.*.md:141`) while `ServerConfig.java:168` defaults to 64 and clamps 4..64; `MANUAL_CHECKLIST.md:231` tests no reply at 40 blocks.
 

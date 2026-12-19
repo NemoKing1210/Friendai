@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.325.2-blue)
+![Version](https://img.shields.io/badge/version-0.325.3-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Icono de Friendai" width="128" align="right">
@@ -138,7 +138,7 @@ Mantén **V** para hablar. Abre **Ajustes → Voz → Reconocimiento** y elige d
 
 La transcripción se envía al servidor como un mensaje de chat. El reconocimiento local mantiene el audio en tu máquina; un proveedor en la nube sube la grabación, y solo mientras ese proveedor está seleccionado.
 
-Tanto el chat escrito como el pulsar para hablar solo llegan a un compañero en la misma dimensión dentro del radio de audición del servidor (32 bloques de forma predeterminada, `chat.hearingRadius`). A mayor distancia el compañero no te oye ni responde, y lo dice en lugar de quedarse en silencio.
+Tanto el chat escrito como el pulsar para hablar solo llegan a un compañero en la misma dimensión dentro del radio de audición del servidor (64 bloques de forma predeterminada, `chat.hearingRadius`). A mayor distancia el compañero no te oye ni responde, y lo dice en lugar de quedarse en silencio.
 
 ### Salida de voz
 

@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.325.2-blue)
+![Version](https://img.shields.io/badge/version-0.325.3-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Иконка Friendai" width="128" align="right">
@@ -138,7 +138,7 @@
 
 Транскрипт отправляется на сервер как сообщение в чате. Локальное распознавание оставляет звук на вашей машине; облачный провайдер загружает запись, и только пока выбран именно он.
 
-И чат, и push-to-talk доходят до компаньона только в том же измерении и в пределах радиуса слышимости сервера (по умолчанию 32 блока, `chat.hearingRadius`). Дальше компаньон вас не слышит и не отвечает, а говорит об этом вместо молчания.
+И чат, и push-to-talk доходят до компаньона только в том же измерении и в пределах радиуса слышимости сервера (по умолчанию 64 блока, `chat.hearingRadius`). Дальше компаньон вас не слышит и не отвечает, а говорит об этом вместо молчания.
 
 ### Озвучивание речи
 

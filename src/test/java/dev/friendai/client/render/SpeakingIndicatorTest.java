@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 class SpeakingIndicatorTest {
     private static final UUID COMPANION = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
+    private static final UUID OTHER = UUID.fromString("00000000-0000-0000-0000-0000000000bb");
 
     private final AtomicLong now = new AtomicLong();
 
@@ -73,6 +74,41 @@ class SpeakingIndicatorTest {
         SpeakingIndicator.begin(COMPANION);
 
         assertEquals(0.5F, SpeakingIndicator.alpha(COMPANION), 0.01F);
+    }
+
+    @Test
+    void anotherCompanionsClipEndsTheEarlierMark() {
+        SpeakingIndicator.begin(COMPANION);
+        now.set(SpeakingIndicator.FADE_IN_NANOS);
+
+        SpeakingIndicator.switchTo(OTHER);
+        now.addAndGet(SpeakingIndicator.FADE_OUT_NANOS);
+
+        assertEquals(0.0F, SpeakingIndicator.alpha(COMPANION), 0.001F, "the first companion's mark is gone");
+        assertEquals(1.0F, SpeakingIndicator.alpha(OTHER), 0.001F, "the speaking companion's mark is lit");
+    }
+
+    @Test
+    void anotherChunkOfTheSameCompanionKeepsTheMarkLit() {
+        SpeakingIndicator.begin(COMPANION);
+        now.set(SpeakingIndicator.FADE_IN_NANOS);
+
+        SpeakingIndicator.switchTo(COMPANION);
+
+        assertEquals(1.0F, SpeakingIndicator.alpha(COMPANION), 0.001F, "a sentence break does not blink the mark");
+    }
+
+    @Test
+    void endAllFadesEveryMarkWhenTheQueueDrains() {
+        SpeakingIndicator.begin(COMPANION);
+        SpeakingIndicator.begin(OTHER);
+        now.set(SpeakingIndicator.FADE_IN_NANOS);
+
+        SpeakingIndicator.endAll();
+        now.addAndGet(SpeakingIndicator.FADE_OUT_NANOS);
+
+        assertEquals(0.0F, SpeakingIndicator.alpha(COMPANION), 0.001F);
+        assertEquals(0.0F, SpeakingIndicator.alpha(OTHER), 0.001F);
     }
 
     @Test

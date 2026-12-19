@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.325.2-blue)
+![Version](https://img.shields.io/badge/version-0.325.3-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Іконка Friendai" width="128" align="right">
@@ -138,7 +138,7 @@ Fabric-мод із відкритим кодом, який додає до Minec
 
 Розпізнаний текст надсилається на сервер як повідомлення чату. Локальне розпізнавання залишає аудіо на вашій машині; хмарний провайдер завантажує запис, і лише поки цей провайдер вибрано.
 
-І набраний у чаті текст, і режим push-to-talk доходять до компаньйона лише в тому самому вимірі й у межах радіуса чутності сервера (типово 32 блоки, `chat.hearingRadius`). Далі він вас не чує й не відповідає, а каже про це замість того, щоб мовчати.
+І набраний у чаті текст, і режим push-to-talk доходять до компаньйона лише в тому самому вимірі й у межах радіуса чутності сервера (типово 64 блоки, `chat.hearingRadius`). Далі він вас не чує й не відповідає, а каже про це замість того, щоб мовчати.
 
 ### Синтез мовлення
 

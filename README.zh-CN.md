@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.325.2-blue)
+![Version](https://img.shields.io/badge/version-0.325.3-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai 图标" width="128" align="right">
@@ -138,7 +138,7 @@
 
 转写结果会作为聊天消息发送到服务器。本地识别会让音频留在你的机器上；云端服务商会上传录音，且仅在选择该服务商时才会上传。
 
-无论是文字聊天还是按键发言，都只能传达给同一维度内、位于服务器听觉半径（默认 32 格，`chat.hearingRadius`）之内的同伴。距离更远时，同伴既听不到你也不会回答，并且会明确告知你，而不是保持沉默。
+无论是文字聊天还是按键发言，都只能传达给同一维度内、位于服务器听觉半径（默认 64 格，`chat.hearingRadius`）之内的同伴。距离更远时，同伴既听不到你也不会回答，并且会明确告知你，而不是保持沉默。
 
 ### 语音输出
 

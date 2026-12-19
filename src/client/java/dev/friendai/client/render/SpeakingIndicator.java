@@ -6,9 +6,9 @@ import java.util.UUID;
 import java.util.function.LongSupplier;
 
 /**
- * Which companions are speaking on this client right now, keyed by entity UUID. {@code SpeechRuntime} marks a
- * companion when its reply starts playing here and releases it when the whole reply is over, so the renderer can draw
- * the microphone mark over exactly the companions this player can hear. A short fade in and out keeps a reply made of
+ * Which companion is speaking on this client right now, keyed by entity UUID. {@code SpeechRuntime} shifts the mark
+ * to the companion whose clip starts playing here and fades it out when the queue drains, so the renderer draws the
+ * microphone mark over exactly the companion this player can hear. A short fade in and out keeps a reply made of
  * several sentences from blinking between them.
  */
 public final class SpeakingIndicator {
@@ -42,18 +42,26 @@ public final class SpeakingIndicator {
             return;
         }
         synchronized (LOCK) {
+            beginLocked(companionId, clock.getAsLong());
+        }
+    }
+
+    /**
+     * Shifts the mark to the companion whose clip is starting: any other companion still marked starts fading out and
+     * this one fades in, while another chunk for the same companion keeps the mark lit without blinking.
+     */
+    public static void switchTo(UUID companionId) {
+        if (companionId == null) {
+            return;
+        }
+        synchronized (LOCK) {
             long now = clock.getAsLong();
-            Presence present = PRESENT.get(companionId);
-            if (present == null) {
-                PRESENT.put(companionId, new Presence(now));
-                return;
+            for (Map.Entry<UUID, Presence> entry : PRESENT.entrySet()) {
+                if (!entry.getKey().equals(companionId)) {
+                    endLocked(entry.getValue(), now);
+                }
             }
-            if (present.speaking) {
-                return;
-            }
-            // Speaking again while the mark still fades out returns it to full brightness instead of dipping to zero.
-            present.speaking = true;
-            present.startedAt = now - FADE_IN_NANOS;
+            beginLocked(companionId, now);
         }
     }
 
@@ -63,13 +71,39 @@ public final class SpeakingIndicator {
             return;
         }
         synchronized (LOCK) {
+            endLocked(PRESENT.get(companionId), clock.getAsLong());
+        }
+    }
+
+    /** Every reply is over here: all marked companions fade out from where they are. */
+    public static void endAll() {
+        synchronized (LOCK) {
             long now = clock.getAsLong();
-            Presence present = PRESENT.get(companionId);
-            if (present != null && present.speaking) {
-                present.silentAlpha = alphaAt(present, now);
-                present.speaking = false;
-                present.silentSince = now;
+            for (Presence present : PRESENT.values()) {
+                endLocked(present, now);
             }
+        }
+    }
+
+    private static void beginLocked(UUID companionId, long now) {
+        Presence present = PRESENT.get(companionId);
+        if (present == null) {
+            PRESENT.put(companionId, new Presence(now));
+            return;
+        }
+        if (present.speaking) {
+            return;
+        }
+        // Speaking again while the mark still fades out returns it to full brightness instead of dipping to zero.
+        present.speaking = true;
+        present.startedAt = now - FADE_IN_NANOS;
+    }
+
+    private static void endLocked(Presence present, long now) {
+        if (present != null && present.speaking) {
+            present.silentAlpha = alphaAt(present, now);
+            present.speaking = false;
+            present.silentSince = now;
         }
     }
 

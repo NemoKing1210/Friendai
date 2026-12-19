@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.325.2-blue)
+![Version](https://img.shields.io/badge/version-0.325.3-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai-Symbol" width="128" align="right">
@@ -138,7 +138,7 @@ Halte **V** gedrückt, um zu sprechen. Öffne **Einstellungen → Sprache → Er
 
 Das Transkript wird als Chatnachricht an den Server gesendet. Lokale Erkennung lässt das Audio auf deinem Rechner; ein Cloud-Anbieter lädt die Aufnahme hoch, und zwar nur, solange dieser Anbieter ausgewählt ist.
 
-Sowohl getippter Chat als auch Push-to-Talk erreichen einen Gefährten nur in derselben Dimension innerhalb des Hörradius des Servers (standardmäßig 32 Blöcke, `chat.hearingRadius`). Weiter entfernt hört der Gefährte dich weder noch antwortet er und sagt das, statt zu schweigen.
+Sowohl getippter Chat als auch Push-to-Talk erreichen einen Gefährten nur in derselben Dimension innerhalb des Hörradius des Servers (standardmäßig 64 Blöcke, `chat.hearingRadius`). Weiter entfernt hört der Gefährte dich weder noch antwortet er und sagt das, statt zu schweigen.
 
 ### Sprachausgabe
 
