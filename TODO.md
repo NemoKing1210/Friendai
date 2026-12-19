@@ -923,7 +923,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests pin room detection, door open/close decisions, inside/outside threat classification and exit conditions; a GameTest builds a room with a zombie outside and one inside, enters/closes/waits, defends the inside threat, ignores the outside one and exits on order or owner leaving; existing `PathingTests`/`CombatTests` stay green; docs/changelog/site and `MANUAL_CHECKLIST.md` updated.
 
-- [ ] **556. Add sleeping together with the owner and a portable/self-placed bed.**
+- [x] **556. Add sleeping together with the owner and a portable/self-placed bed.**
 
   **Problem and observable result.** Nightime auto-bed-rest searches for an existing bed (`CompanionEntity.tickAutomaticBedRest`, `SleepTask.findNearbyBeds`), but the companion never joins when the owner goes to sleep, and if no bed exists nearby it simply fails even when it carries a bed or three same-color wool plus planks. After the change, when the owner sleeps nearby at night the companion tries once to take a free bed; otherwise it takes a carried bed, or crafts a real bed from matching wool and planks, places it in a safe spot, sleeps, and wakes with the owner/morning while retrieving or leaving its own bed cleanly. Inspired by AI-Companion's `CompanionSleep` and `CompanionBeds`.
 
