@@ -242,7 +242,8 @@ public final class PerceptionBuilder {
                 c.getHealth() / Math.max(1.0F, c.getMaxHealth()),
                 (float) c.fallDistance,
                 SelfCareItems.effects(c),
-                SelfCareItems.stock(c.inventory()));
+                SelfCareItems.stock(c.inventory()),
+                RelativeDirection.facing(c.getYRot()));
     }
 
     private static Map<String, Integer> countBlocks(

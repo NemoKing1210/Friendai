@@ -37,6 +37,28 @@ public class PerceptionTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void selfAndLookAroundReportOwnFacing(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setYRot(-90.0F);
+        h.assertTrue(brief(c).toPromptText().contains("Facing: east"), brief(c).toPromptText());
+        var owner = GameTestSupport.mockPlayerAt(h, 4.5, 2, 2.5);
+        c.setOwner(owner.getUUID());
+        var tools = GameTestToolRegistry.create(c, () -> 32).bind(c);
+        var caller = new dev.friendai.execution.tool.Caller(
+                owner.getUUID(), "owner", dev.friendai.execution.tool.AccessLevel.OWNER);
+        var result = tools.execute(
+                new dev.friendai.agent.llm.model.ToolCall(
+                        "1", "look_around", new com.google.gson.JsonObject(), "{}", null),
+                caller);
+        h.assertTrue(!result.error(), result.content());
+        h.assertTrue(result.content().contains("Facing: east"), result.content());
+        c.setYRot(180.0F);
+        h.assertTrue(brief(c).toPromptText().contains("Facing: north"), brief(c).toPromptText());
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void selfReportsAWaterBlockAtItsFeet(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         h.setBlock(2, 2, 2, Blocks.WATER);

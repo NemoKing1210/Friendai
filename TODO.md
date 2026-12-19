@@ -92,7 +92,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Header/digest tests show `level: detailed`/`normal`, a digest test with two body UUIDs of one companion reports one companion, and an `IncidentTimelineTest` with repeated outcomes produces one grouped line per plan/verdict.
 
-- [ ] **462. Show the companion's own facing direction in perception.**
+- [x] **462. Show the companion's own facing direction in perception.**
 
   **Evidence and entry points.** `PerceptionBuilder.build` (`src/main/java/dev/friendai/server/agent/perception/PerceptionBuilder.java:96-139`) fills position, biome, time and self status but never reads the companion's yaw; `SelfStatus` and `PerceptionSnapshot.toPromptText()` (`engine/src/main/java/dev/friendai/agent/perception/SelfStatus.java:9-22`, `PerceptionSnapshot.java:179-255`) have no facing field. Only the owner's facing and relative direction are rendered (`OwnerFocusBuilder.java:71-76,201-208`); `RelativeDirection` (`engine/src/main/java/dev/friendai/foundation/spatial/RelativeDirection.java`) already maps bearing offsets to compass words.
 

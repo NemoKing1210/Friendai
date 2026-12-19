@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.friendai.features.combat.Threat;
 import dev.friendai.features.knowledge.Landmark;
 import dev.friendai.features.mining.tree.TreeSummary;
+import dev.friendai.features.survival.selfcare.SelfCareStock;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -349,6 +350,48 @@ class PerceptionSnapshotTest {
                 null,
                 List.of());
         assertFalse(snapshot.toPromptText().contains("Trees:"), snapshot.toPromptText());
+    }
+
+    @Test
+    void promptCarriesOwnFacingFromSelfStatus() {
+        SelfStatus self = new SelfStatus(
+                true,
+                false,
+                false,
+                false,
+                false,
+                true,
+                15,
+                "stone at 1 63 2",
+                4,
+                1.0F,
+                0.0F,
+                List.of(),
+                SelfCareStock.EMPTY,
+                "north-west");
+        PerceptionSnapshot snapshot = new PerceptionSnapshot(
+                "0 0 0",
+                "overworld",
+                20f,
+                20f,
+                20,
+                "day",
+                "plains",
+                "clear",
+                null,
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "Wearing: nothing; holding: nothing; combat: bodyguard/balanced",
+                "none",
+                null,
+                self,
+                null,
+                null,
+                List.of());
+        String text = snapshot.toPromptText();
+        assertTrue(text.contains("\nFacing: north-west\n"), text);
+        assertTrue(text.contains("Facing: north-west\nHealth: 20/20\n"), text);
     }
 
     @Test

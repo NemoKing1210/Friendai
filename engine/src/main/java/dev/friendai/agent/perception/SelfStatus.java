@@ -19,12 +19,17 @@ public record SelfStatus(
         float healthFraction,
         float fallDistance,
         List<SelfCareEffect> effects,
-        SelfCareStock stock) {
+        SelfCareStock stock,
+        String facing) {
 
     /** Headroom is reported up to this many blocks, then as "4+". */
     public static final int MAX_HEADROOM = 4;
 
-    /** A body with nothing to report: full health, no effects and no emergency stock. */
+    public SelfStatus {
+        facing = facing == null ? "" : facing;
+    }
+
+    /** A body with nothing to report: full health, no effects, no emergency stock and no facing. */
     public SelfStatus(
             boolean onGround,
             boolean inWater,
@@ -48,7 +53,40 @@ public record SelfStatus(
                 1.0F,
                 0.0F,
                 List.of(),
-                SelfCareStock.EMPTY);
+                SelfCareStock.EMPTY,
+                "");
+    }
+
+    /** Constructor retained for statuses created before the facing field was added. */
+    public SelfStatus(
+            boolean onGround,
+            boolean inWater,
+            boolean inLava,
+            boolean onFire,
+            boolean inWall,
+            boolean seesSky,
+            int lightLevel,
+            String underfoot,
+            int headroom,
+            float healthFraction,
+            float fallDistance,
+            List<SelfCareEffect> effects,
+            SelfCareStock stock) {
+        this(
+                onGround,
+                inWater,
+                inLava,
+                onFire,
+                inWall,
+                seesSky,
+                lightLevel,
+                underfoot,
+                headroom,
+                healthFraction,
+                fallDistance,
+                effects,
+                stock,
+                "");
     }
 
     public String toPromptText() {
@@ -85,6 +123,9 @@ public record SelfStatus(
             line.append("; falling ")
                     .append(String.format(Locale.ROOT, "%.1f", fallDistance))
                     .append(" blocks");
+        }
+        if (!facing.isEmpty()) {
+            line.append('\n').append("Facing: ").append(facing);
         }
         if (!effects.isEmpty()) {
             line.append('\n').append("Effects: ");

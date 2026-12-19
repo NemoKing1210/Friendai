@@ -1,16 +1,49 @@
 package dev.friendai.agent.perception;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.combat.Threat;
 import dev.friendai.features.knowledge.Landmark;
 import dev.friendai.features.survival.selfcare.EffectMark;
 import dev.friendai.features.survival.selfcare.SelfCareEffect;
 import dev.friendai.features.survival.selfcare.SelfCareStock;
+import dev.friendai.foundation.spatial.RelativeDirection;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class PerceptionTextTest {
+    @Test
+    void facingLinePinsAllEightCompassDirections() {
+        double[] yaws = {0, 45, 90, 135, 180, -135, -90, -45};
+        String[] expected = {"south", "south-west", "west", "north-west", "north", "north-east", "east", "south-east"};
+        for (int i = 0; i < yaws.length; i++) {
+            String facing = RelativeDirection.facing(yaws[i]);
+            assertEquals(expected[i], facing, "yaw " + yaws[i]);
+            SelfStatus self = new SelfStatus(
+                    true,
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    15,
+                    "stone at 1 63 2",
+                    4,
+                    1.0F,
+                    0.0F,
+                    List.of(),
+                    SelfCareStock.EMPTY,
+                    facing);
+            assertEquals(
+                    "Self: on the ground; light 15, open sky; underfoot: stone at 1 63 2; headroom 4+; health 100%\n"
+                            + "Facing: " + expected[i],
+                    self.toPromptText());
+        }
+        SelfStatus unknown = new SelfStatus(true, false, false, false, false, true, 15, "stone at 1 63 2", 4);
+        assertTrue(!unknown.toPromptText().contains("Facing:"), unknown.toPromptText());
+    }
+
     @Test
     void selfStatusLineIsCompact() {
         SelfStatus dry = new SelfStatus(true, false, false, false, false, true, 15, "stone at 1 63 2", 4);

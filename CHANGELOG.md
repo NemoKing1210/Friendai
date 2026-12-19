@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- The companion's perception now states which compass direction it is facing, so it can relate what it sees to the way it is looking.
 - Companions now clear the cell under a pillar before jumping: another companion is asked to step aside, an animal or other mob is gently pushed clear, and when a body cannot be moved the route is planned around that column instead of trying the same jump forever.
 - Failed task finishes are now recorded as errors with their outcome, so session summaries and incident reports count real failures instead of showing none.
 - Team outcome records name the measured item, so a multi-item assignment is distinguishable instead of reading as four duplicate records.
