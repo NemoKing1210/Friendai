@@ -257,6 +257,38 @@ class CompanionBrainTest {
     }
 
     @Test
+    void malformedArgumentsToRequestToolsBecomeAnErrorResult() {
+        routedToolbox(true);
+        gateway.enqueue(
+                calls("", new dev.friendai.agent.llm.model.ToolCall("r1", "request_tools", null, "{bad", null)));
+        gateway.enqueue(text("I could not unlock it."));
+        brain.post(said("where are you?"));
+
+        Message result = gateway.requests.get(1).messages().stream()
+                .filter(m -> m.role() == Role.TOOL && "r1".equals(m.toolCallId()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(result.text().contains("not valid JSON"), result.text());
+        assertFalse(result.text().contains("Tool groups:"), result.text());
+    }
+
+    @Test
+    void malformedArgumentsToRequestPlanBecomeAnErrorResult() {
+        routedToolbox(true);
+        gateway.enqueue(
+                calls("", new dev.friendai.agent.llm.model.ToolCall("p1", "request_plan", null, "[broken", null)));
+        gateway.enqueue(text("I did not start a plan."));
+        brain.post(said("make a plan for logs"));
+
+        Message result = gateway.requests.get(1).messages().stream()
+                .filter(m -> m.role() == Role.TOOL && "p1".equals(m.toolCallId()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(result.text().contains("not valid JSON"), result.text());
+        assertFalse(result.text().contains("Steps are being prepared"), result.text());
+    }
+
+    @Test
     void unlockedGroupsDoNotLeakIntoTheNextTurn() {
         routedToolbox(true);
         gateway.enqueue(calls("", requestTools("r1", "gathering")));

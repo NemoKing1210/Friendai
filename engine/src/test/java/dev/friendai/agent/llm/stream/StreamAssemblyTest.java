@@ -40,6 +40,30 @@ class StreamAssemblyTest {
     }
 
     @Test
+    void aMalformedNonStringArgumentsValueKeepsRawTextAndNoObject() {
+        StreamAssembly assembly = new StreamAssembly();
+        assembly.toolCall(0, "c1", "mine_blocks", "{\"count\":3}", true);
+        assembly.stop(StopReason.TOOL_USE);
+
+        var call = assembly.response().toolCalls().get(0);
+        assertTrue(call.arguments() == null, "malformed arguments parse to null");
+        assertEquals("{\"count\":3}", call.rawArguments(), "the raw text is kept for the error result");
+        assertFalse(call.id().isBlank());
+        assertEquals("c1", call.id());
+    }
+
+    @Test
+    void aBlankStreamedCallIdUsesTheNonStreamingUnmatchedId() {
+        StreamAssembly assembly = new StreamAssembly();
+        assembly.toolCall(0, " ", "stay", "{}");
+        assembly.stop(StopReason.TOOL_USE);
+
+        var call = assembly.response().toolCalls().get(0);
+        assertTrue(call.id().startsWith(dev.friendai.agent.llm.model.ToolCall.UNMATCHED_ID_PREFIX), call.id());
+        assertFalse(call.hasId(), "an unmatched id is refused before it can run");
+    }
+
+    @Test
     void aStopReasonIsTerminal() {
         StreamAssembly assembly = new StreamAssembly();
         assembly.text("done");

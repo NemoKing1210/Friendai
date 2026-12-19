@@ -136,6 +136,29 @@ class GeminiProtocolTest {
     }
 
     @Test
+    void aBlockedPromptFeedbackBecomesATypedProviderError() {
+        dev.friendai.agent.llm.model.LlmException error = org.junit.jupiter.api.Assertions.assertThrows(
+                dev.friendai.agent.llm.model.LlmException.class,
+                () -> protocol.fromWire(json("{\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}")));
+
+        assertEquals(dev.friendai.agent.llm.model.LlmErrorKind.SERVER, error.kind());
+        assertTrue(error.getMessage().contains("SAFETY"), error.getMessage());
+        assertEquals(
+                "friendai.error.llm.server",
+                dev.friendai.agent.turn.ErrorMessages.forUser(error).key());
+    }
+
+    @Test
+    void aSafetyFinishReasonBecomesATypedProviderError() {
+        dev.friendai.agent.llm.model.LlmException error = org.junit.jupiter.api.Assertions.assertThrows(
+                dev.friendai.agent.llm.model.LlmException.class, () -> protocol.fromWire(json("""
+                                {"candidates":[{"content":{"parts":[]},"finishReason":"RECITATION"}]}""")));
+
+        assertEquals(dev.friendai.agent.llm.model.LlmErrorKind.SERVER, error.kind());
+        assertTrue(error.getMessage().contains("RECITATION"), error.getMessage());
+    }
+
+    @Test
     void fromWireReadsTheCachedContentCounter() {
         LlmResponse r = protocol.fromWire(json("""
                 {"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],

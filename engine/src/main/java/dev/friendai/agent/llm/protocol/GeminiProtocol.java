@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.llm.JsonHttpTransport;
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -160,6 +162,11 @@ public final class GeminiProtocol implements LlmProtocol {
     }
 
     public LlmResponse fromWire(JsonObject o) {
+        JsonObject feedback = ProtocolSupport.obj(o, "promptFeedback");
+        String blockReason = feedback == null ? null : ProtocolSupport.str(feedback, "blockReason");
+        if (blockReason != null && !blockReason.isBlank()) {
+            throw new LlmException(LlmErrorKind.SERVER, "the provider blocked the reply: " + safeToken(blockReason));
+        }
         JsonArray candidates = ProtocolSupport.arr(o, "candidates");
         JsonObject candidate =
                 candidates.isEmpty() ? new JsonObject() : candidates.get(0).getAsJsonObject();
@@ -188,6 +195,10 @@ public final class GeminiProtocol implements LlmProtocol {
             }
         }
         String finish = ProtocolSupport.str(candidate, "finishReason");
+        if (blockedFinish(finish)) {
+            throw new LlmException(
+                    LlmErrorKind.SERVER, "the provider stopped before finishing the reply: " + safeToken(finish));
+        }
         StopReason stop;
         if ("MAX_TOKENS".equals(finish)) {
             stop = StopReason.MAX_TOKENS;
@@ -208,5 +219,25 @@ public final class GeminiProtocol implements LlmProtocol {
                         ProtocolSupport.intOr(usage, "candidatesTokenCount", 0),
                         ProtocolSupport.intOr(usage, "cachedContentTokenCount", 0),
                         0));
+    }
+
+    private static boolean blockedFinish(String finish) {
+        if (finish == null) return false;
+        return switch (finish) {
+            case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY" -> true;
+            default -> false;
+        };
+    }
+
+    /** A short reason token safe to log: letters, digits and {@code _-.} only; anything else reads as unknown. */
+    private static String safeToken(String value) {
+        if (value == null || value.isBlank()) return "unknown";
+        String token = value.strip();
+        if (token.length() > 48) token = token.substring(0, 48);
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '_' && c != '-' && c != '.') return "unknown";
+        }
+        return token;
     }
 }

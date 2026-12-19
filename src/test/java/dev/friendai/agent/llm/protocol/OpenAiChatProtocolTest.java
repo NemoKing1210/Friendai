@@ -209,6 +209,40 @@ class OpenAiChatProtocolTest {
     }
 
     @Test
+    void aStreamedNonStringArgumentsValueBecomesAMalformedCall() {
+        StreamAssembly assembly = new StreamAssembly();
+        protocol.onFrame(
+                new SseFrames.Frame(
+                        "message",
+                        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\","
+                                + "\"function\":{\"name\":\"mine_blocks\",\"arguments\":{\"count\":3}}}]}}]}"),
+                assembly);
+        protocol.onFrame(
+                new SseFrames.Frame("message", "{\"choices\":[{\"finish_reason\":\"tool_calls\"}]}"), assembly);
+
+        ToolCall call = assembly.response().toolCalls().get(0);
+        assertTrue(call.arguments() == null);
+        assertEquals("{\"count\":3}", call.rawArguments());
+    }
+
+    @Test
+    void aStreamedBlankIdUsesTheNonStreamingUnmatchedId() {
+        StreamAssembly assembly = new StreamAssembly();
+        protocol.onFrame(
+                new SseFrames.Frame(
+                        "message",
+                        "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"\","
+                                + "\"function\":{\"name\":\"stay\",\"arguments\":\"{}\"}}]}}]}"),
+                assembly);
+        protocol.onFrame(
+                new SseFrames.Frame("message", "{\"choices\":[{\"finish_reason\":\"tool_calls\"}]}"), assembly);
+
+        ToolCall call = assembly.response().toolCalls().get(0);
+        assertFalse(call.hasId());
+        assertTrue(call.id().startsWith(ToolCall.UNMATCHED_ID_PREFIX), call.id());
+    }
+
+    @Test
     void aDoneFrameMarksTheAssemblyTerminal() {
         StreamAssembly assembly = new StreamAssembly();
         protocol.onFrame(new SseFrames.Frame("message", "[DONE]"), assembly);

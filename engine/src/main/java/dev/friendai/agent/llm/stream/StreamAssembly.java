@@ -20,6 +20,7 @@ public final class StreamAssembly {
     private static final class Call {
         String id = "";
         String name = "";
+        boolean malformed;
         final StringBuilder arguments = new StringBuilder();
     }
 
@@ -51,6 +52,11 @@ public final class StreamAssembly {
     }
 
     public void toolCall(int index, String id, String name, String arguments) {
+        toolCall(index, id, name, arguments, false);
+    }
+
+    /** One tool-call fragment; a non-string provider arguments value marks the assembled call malformed. */
+    public void toolCall(int index, String id, String name, String arguments, boolean malformedArguments) {
         Call call = calls.computeIfAbsent(index, ignored -> new Call());
         if (id != null && !id.isBlank()) {
             call.id = id;
@@ -58,6 +64,10 @@ public final class StreamAssembly {
         }
         if (name != null && !name.isBlank()) {
             call.name = name;
+            started = true;
+        }
+        if (malformedArguments) {
+            call.malformed = true;
             started = true;
         }
         if (arguments != null && !arguments.isEmpty()) {
@@ -108,9 +118,9 @@ public final class StreamAssembly {
             Call call = entry.getValue();
             String raw = call.arguments.toString();
             tools.add(new ToolCall(
-                    call.id.isBlank() ? ProtocolSupport.callId(entry.getKey()) : call.id,
+                    call.id.isBlank() ? ProtocolSupport.unmatchedCallId(entry.getKey()) : call.id,
                     call.name.isBlank() ? ToolCall.UNNAMED : call.name,
-                    ProtocolSupport.parseArguments(raw),
+                    call.malformed ? null : ProtocolSupport.parseArguments(raw),
                     raw,
                     null));
         }

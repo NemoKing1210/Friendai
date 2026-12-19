@@ -581,7 +581,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** No chat system line is emitted on a completed reply with a guard-rewritten tail; no audio is spoken twice; a real aborted stream still reports its error; tests pass.
 
-- [ ] **518. Turn malformed arguments and blocked provider replies into typed errors.**
+- [x] **518. Turn malformed arguments and blocked provider replies into typed errors.**
 
   **Problem and observable result.** `request_tools`/`request_plan` in `CompanionBrain` (`CompanionBrain.java:2643,2704`) read `call.arguments()` without rejecting `null` and are invoked directly, bypassing `ToolRegistry.run`'s refusal; malformed JSON for these brain-level tools becomes a successful no-argument call (rule 6). `StreamAssembly` (`engine/src/main/java/dev/friendai/agent/llm/stream/StreamAssembly.java:110`) drops a non-string streamed `arguments` value (executes with `{}` instead of a malformed-args error result) and synthesizes `call_0` ids for blank ids instead of `unmatchedCallId`. `GeminiProtocol.fromWire` (`engine/src/main/java/dev/friendai/agent/llm/protocol/GeminiProtocol.java:162`) ignores `promptFeedback.blockReason` and safety/recitation finish reasons, ending blocked turns as a silent empty reply. Audit F10, F43, F44.
 

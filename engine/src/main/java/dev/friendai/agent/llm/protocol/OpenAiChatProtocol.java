@@ -90,11 +90,25 @@ public final class OpenAiChatProtocol implements LlmProtocol, StreamingProtocol 
                 for (JsonElement element : ProtocolSupport.arr(delta, "tool_calls")) {
                     JsonObject call = element.getAsJsonObject();
                     JsonObject function = ProtocolSupport.obj(call, "function");
+                    String arguments = null;
+                    boolean malformed = false;
+                    JsonElement rawArguments = function == null ? null : function.get("arguments");
+                    if (rawArguments != null && !rawArguments.isJsonNull()) {
+                        if (rawArguments.isJsonPrimitive()
+                                && rawArguments.getAsJsonPrimitive().isString()) {
+                            arguments = rawArguments.getAsString();
+                        } else {
+                            arguments = rawArguments.toString();
+                            if (arguments.length() > 4_096) arguments = arguments.substring(0, 4_096);
+                            malformed = true;
+                        }
+                    }
                     assembly.toolCall(
                             ProtocolSupport.intOr(call, "index", 0),
                             ProtocolSupport.str(call, "id"),
                             function == null ? null : ProtocolSupport.str(function, "name"),
-                            function == null ? null : ProtocolSupport.str(function, "arguments"));
+                            arguments,
+                            malformed);
                 }
             }
             String finish = ProtocolSupport.str(choice, "finish_reason");

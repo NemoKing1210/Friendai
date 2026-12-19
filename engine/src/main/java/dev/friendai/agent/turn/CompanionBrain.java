@@ -2955,6 +2955,11 @@ public final class CompanionBrain {
 
     /** Unlocks a tool group for the rest of the turn; an unknown group is an error listing the valid ones. */
     private ToolResult requestTools(ToolCall call) {
+        if (call.arguments() == null) {
+            return ToolResult.error(
+                    "request_tools arguments were not valid JSON, so no tool group was loaded. Call it again with a"
+                            + " JSON object such as {\"group\":\"gathering\"}.");
+        }
         String wanted = call.arguments() != null
                         && call.arguments().has("group")
                         && call.arguments().get("group").isJsonPrimitive()
@@ -3016,6 +3021,11 @@ public final class CompanionBrain {
      * the existing planner flow drafts and applies (or presents) the plan, then the model answers from its result.
      */
     private ToolResult requestPlan(ToolCall call) {
+        if (call.arguments() == null) {
+            return ToolResult.error(
+                    "request_plan arguments were not valid JSON, so no plan was requested. Call it again with a JSON"
+                            + " object or no arguments.");
+        }
         if (proposalTurn) {
             return ToolResult.error(
                     "This turn only presents a plan to the owner, so no work may start. Answer with the plan and wait.");

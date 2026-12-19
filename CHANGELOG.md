@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Malformed JSON arguments for request_tools or request_plan and non-string streamed tool arguments now become error tool results instead of running empty or default calls, blank streamed call ids are refused the same way as non-streamed ones, and a Gemini safety or prompt block now fails as a provider error instead of ending the turn silently.
 - A completed streamed reply whose tail the reply guard rewrote is now logged as a guard outcome rather than a stream interruption, so no cut-off notice appears after a reply that arrived in full, while a real transport abort still reports its stream error.
 - A complete streamed reply that ends in a number or coordinates is now spoken once instead of staying silent, and multi-line or multi-space replies no longer repeat sentences that were already spoken.
 - Searching the durable logs now returns the newest matching records even when a file holds more matches than one page and walks older pages correctly; at the normal log level prompt, player and tool-result text no longer reaches the companion menu log; log digests read within a bounded tail, and failed diagnostic bundles remove their temporary folder while stale ones are pruned.
