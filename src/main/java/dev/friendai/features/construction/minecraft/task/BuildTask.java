@@ -196,9 +196,12 @@ public final class BuildTask implements Task {
         }
 
         @Override
-        public void materialsReady() {
-            // Every material is in hand: clear the site first when it needs it, then the foundation or the plan.
-            phase = clearing.pending() ? Phase.CLEAR : (foundation.isEmpty() ? Phase.PLACE : Phase.FOUNDATION);
+        public void materialsReady(TaskContext context) {
+            // Every material is in hand. Gathering can dig under the footprint, so re-read the site before the
+            // first placement and refuse a changed site instead of discovering a missing support mid-build.
+            recheckingSite = true;
+            stagedSite = new Site.Staged(context.level(), placed, context.companion(), clearSite, ownedCells::contains);
+            phase = Phase.SITE;
         }
 
         @Override
@@ -224,6 +227,10 @@ public final class BuildTask implements Task {
     private int writtenScaffoldCount;
     /** The staged site pass; null outside the CHECK and SITE phases. */
     private Site.Staged stagedSite;
+    /** The report the first site pass produced, kept to detect terrain changed by gathering. */
+    private Site.SiteReport initialSite;
+    /** True while the SITE phase is re-reading a site after the material pass. */
+    private boolean recheckingSite;
     /** One parse per distinct state across this build's placement, support and ownership passes. */
     private Placement.StateCache parseCache;
     /** The cells still wrong when the site pass finished; the first checkpoint and the failure report reuse it. */
@@ -571,6 +578,12 @@ public final class BuildTask implements Task {
         }
         site = stagedSite.report();
         remainingSpecs = stagedSite.remaining();
+        if (recheckingSite) {
+            recheckingSite = false;
+            stagedSite = null;
+            return finishSiteRecheck(c);
+        }
+        initialSite = site;
         // The foundation is needed to know how much dirt or cobblestone the blueprint needs, even when the site
         // check found a problem; the problem itself is reported below, after the height check as before.
         String materialError = null;
@@ -608,6 +621,32 @@ public final class BuildTask implements Task {
     }
 
     /** The specs the world does not already hold; a resumed build only has to work on these. */
+    /** Ends the post-gather recheck: continue the plan when the site is unchanged, or fail with the new refusal. */
+    private TaskStatus finishSiteRecheck(TaskContext c) {
+        boolean changed = initialSite != null
+                && (!site.foundation().equals(initialSite.foundation())
+                        || !site.toClear().equals(initialSite.toClear())
+                        || !site.refusals().equals(initialSite.refusals()));
+        if (!changed) {
+            phase = clearing.pending() ? Phase.CLEAR : (foundation.isEmpty() ? Phase.PLACE : Phase.FOUNDATION);
+            return TaskStatus.RUNNING;
+        }
+        PlacementRefusal reason;
+        String problems;
+        if (!site.refusals().isEmpty()) {
+            reason = site.refusals().getFirst();
+            problems = String.join("; ", site.problems());
+        } else {
+            reason = new PlacementRefusal.SiteChanged(toPos(origin), "the ground under the build site moved", 0);
+            problems = "the ground under the build site moved";
+        }
+        this.refusal = reason;
+        this.lastRefusal = reason;
+        summary = "the site changed while gathering materials: " + problems + "; " + reason.remedy() + resumeHint(c)
+                + BuildReport.recoverySuffix(selfRecoveries);
+        return complete(c, TaskStatus.FAILED);
+    }
+
     private List<Placement.PlacedSpec> remaining(ServerLevel level) {
         List<Placement.PlacedSpec> remaining = new ArrayList<>(placed.specs().size());
         for (Placement.PlacedSpec spec : placed.specs()) {
@@ -2133,7 +2172,7 @@ public final class BuildTask implements Task {
 
     @Override
     public long progressStamp() {
-        return placedCount;
+        return placedCount * 1_000_000L + (phase == Phase.TAKE ? Math.max(0L, supply.progressStamp()) : 0L);
     }
 
     @Override

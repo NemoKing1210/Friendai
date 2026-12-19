@@ -22,6 +22,32 @@ class RecoveryAdvisorTest {
     }
 
     @Test
+    void aMissingSupportNeverTellsTheModelToPlaceAnUnsupportedCell() {
+        Diagnosis missing = advisor.diagnose(
+                "build_structure", "6 70 -44 needs a block at 6 65 -44 that the blueprint does not provide", Set.of());
+        assertEquals(FailureKind.UNREACHABLE, missing.kind());
+        assertFalse(
+                missing.remedies().stream().anyMatch(r -> r.contains("place the block at")),
+                missing.remedies().toString());
+        assertTrue(
+                missing.remedies().stream().anyMatch(r -> r.contains("different origin")),
+                missing.remedies().toString());
+
+        Diagnosis changed = advisor.diagnose(
+                "build_structure",
+                "the site changed while gathering materials: the ground under the build site moved; choose another "
+                        + "build site, or restore the ground and resume the build",
+                Set.of());
+        assertEquals("the build site changed", changed.detail());
+        assertTrue(
+                changed.remedies().contains("choose another build site"),
+                changed.remedies().toString());
+        assertFalse(
+                changed.remedies().stream().anyMatch(r -> r.contains("place the block at")),
+                changed.remedies().toString());
+    }
+
+    @Test
     void missingTreeScaffoldNamesBothSafeMaterialChoices() {
         Diagnosis d = advisor.diagnose(
                 "fell_tree",

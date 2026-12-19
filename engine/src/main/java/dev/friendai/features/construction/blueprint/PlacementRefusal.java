@@ -31,6 +31,7 @@ public sealed interface PlacementRefusal {
             case Protected r -> r.name().isBlank() ? "server protection" : "the place " + r.name();
             case NoFace r -> "nothing to click";
             case NoSupport r -> "missing support";
+            case SiteChanged r -> "site changed";
             case OutOfReach r -> "out of reach";
             case OutOfMaterial r -> "missing material";
             case Rejected r -> "placement refused";
@@ -175,7 +176,26 @@ public sealed interface PlacementRefusal {
         public String remedy() {
             return plannedButNotYet
                     ? "finish the block at " + coords(needed) + ", then retry"
-                    : "use a temporary support, or resume the build";
+                    : "fill the support from the side, or build at a different origin";
+        }
+    }
+
+    /** The ground or site changed after the preflight, such as by gathering materials under the footprint. */
+    record SiteChanged(Pos pos, String detail, int attempts) implements PlacementRefusal {
+        public SiteChanged {
+            attempts = clamp(attempts);
+            detail = detail == null ? "" : detail;
+        }
+
+        @Override
+        public String describe() {
+            return coords(pos) + " site changed while preparing the build" + (detail.isBlank() ? "" : ": " + detail)
+                    + attemptSuffix(attempts);
+        }
+
+        @Override
+        public String remedy() {
+            return "choose another build site, or restore the ground and resume the build";
         }
     }
 

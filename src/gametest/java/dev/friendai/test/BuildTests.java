@@ -1946,6 +1946,123 @@ public class BuildTests {
         });
     }
 
+    private static Task slowGather(int ticks, ItemStack produced, Runnable after) {
+        return new Task() {
+            private int ticked;
+            private long stamp;
+
+            @Override
+            public String type() {
+                return "obtain_item";
+            }
+
+            @Override
+            public void start(TaskContext context) {}
+
+            @Override
+            public TaskStatus tick(TaskContext context) {
+                if (++ticked >= ticks) {
+                    if (produced != null && !produced.isEmpty()) {
+                        context.companion().inventory().addItem(produced.copy());
+                    }
+                    if (after != null) after.run();
+                    return TaskStatus.SUCCESS;
+                }
+                stamp++;
+                return TaskStatus.RUNNING;
+            }
+
+            @Override
+            public void stop(TaskContext context) {}
+
+            @Override
+            public String describe() {
+                return "gathering materials";
+            }
+
+            @Override
+            public String resultSummary() {
+                return "gathered";
+            }
+
+            @Override
+            public long progressStamp() {
+                return stamp;
+            }
+        };
+    }
+
+    /**
+     * A gather child that advances its own progress for longer than the task's stall window must keep a build alive;
+     * the build's stale progress stamp made the watchdog kill the TAKE phase while it was actively gathering.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void gatherProgressKeepsTheBuildOutOfTheStallWatchdog(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Blueprint single = parse("""
+                {
+                  "palette": { "S": "minecraft:sponge" },
+                  "ops": [ { "op": "box", "from": [0,0,0], "to": [0,0,0], "block": "S" } ]
+                }
+                """);
+        BuildTask.ObtainFactory factory = (item, count) -> slowGather(90, new ItemStack(Items.SPONGE, 1), null);
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 2, () -> false);
+        runner.setEventSink(result);
+        BlockPos origin = h.absolutePos(new BlockPos(4, 2, 4));
+        runner.start(
+                new BuildTask(single, origin, Placement.rotationFor(Direction.SOUTH), true, true, factory),
+                "build_structure");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status != null, "the build is still running");
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS,
+                    "an actively gathering build was stopped: " + result.status + " " + result.summary);
+            h.assertTrue(h.getLevel().getBlockState(origin).is(Blocks.SPONGE), "the block was not placed");
+        });
+    }
+
+    /**
+     * Gathering that removes support under the footprint must not leave a build to discover a missing foundation
+     * later: the post-gather recheck refuses the changed site once with an actionable message.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void gatheringThatChangesTheSiteFailsOnceWithActionableReason(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 2, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 3, 2);
+        Blueprint single = parse("""
+                {
+                  "palette": { "S": "minecraft:sponge" },
+                  "ops": [ { "op": "box", "from": [0,0,0], "to": [0,0,0], "block": "S" } ]
+                }
+                """);
+        BlockPos origin = h.absolutePos(new BlockPos(4, 3, 4));
+        BlockPos support = origin.below();
+        BuildTask.ObtainFactory factory = (item, count) -> slowGather(
+                2,
+                new ItemStack(Items.SPONGE, 1),
+                () -> h.getLevel().setBlock(support, Blocks.AIR.defaultBlockState(), 3));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        runner.start(
+                new BuildTask(single, origin, Placement.rotationFor(Direction.SOUTH), true, true, factory),
+                "build_structure");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status != null, "the build is still running");
+            h.assertTrue(result.status == TaskStatus.FAILED, "changed site must fail: " + result.summary);
+            h.assertTrue(
+                    result.summary.contains("the site changed while gathering materials"),
+                    "the failure must name the changed site: " + result.summary);
+            h.assertTrue(
+                    result.summary.contains("choose another build site"),
+                    "the failure must say what to do instead of placing in the gap: " + result.summary);
+            h.assertTrue(h.getLevel().getBlockState(origin).isAir(), "nothing may be placed on the changed site");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2000)
     public void gatherFailureStopsEarly(GameTestHelper h) {
         GameTestSupport.platformAt(h, -40, 16);

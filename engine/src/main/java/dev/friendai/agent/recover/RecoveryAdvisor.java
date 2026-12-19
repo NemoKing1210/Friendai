@@ -92,11 +92,21 @@ public final class RecoveryAdvisor {
                     List.of("wait for {1} to move, then retry the build", "resume the build at its origin"),
                     false),
             new Rule(
+                    Pattern.compile(
+                            "site changed while preparing the build|the site changed while gathering materials"),
+                    FailureKind.UNREACHABLE,
+                    0,
+                    "the build site changed",
+                    List.of("choose another build site", "resume the build at its origin"),
+                    false),
+            new Rule(
                     Pattern.compile("needs a block at ([0-9 -]+)"),
                     FailureKind.UNREACHABLE,
                     1,
                     "missing support at ",
-                    List.of("place the block at {1}, then retry", "resume the build at its origin"),
+                    List.of(
+                            "fill the support from the side, or build at a different origin",
+                            "resume the build at its origin"),
                     false),
             new Rule(
                     Pattern.compile("has nothing to place .+ against"),

@@ -12,7 +12,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
 ## Items
 
-- [ ] **452. Count material-gathering progress during `build_structure` so the stall watchdog does not kill it.**
+- [x] **452. Count material-gathering progress during `build_structure` so the stall watchdog does not kill it.**
 
   **Evidence and entry points.** Owner session `b06e26` (2026-12-19), seq 8460: `task.start build_structure` (plan 6, job 20); during TAKE the obtain child mined 14 and 28 stone and crafted 32 planks and 3 doors (seq 8597, 8732, 8741, 8747), yet the build progress lines said `progress false` (seq 8528, 8594, 8636, 8668 ...) and seq 9215 ended `failed: no progress for 150s: build taking materials`, `durationMs=150044`, `activeTicks=3001`, with a stall snapshot at seq 9213. `src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java:2135` returns only `placedCount` from `progressStamp()`; TAKE delegates to `BuildMaterialSupply.tick` (`src/main/java/dev/friendai/features/construction/minecraft/task/BuildMaterialSupply.java:101-127`), which runs the obtain child without exposing its progress to `src/main/java/dev/friendai/server/execution/ActiveTaskController.java:243-260`.
 
@@ -20,7 +20,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A test with a slow obtain child that runs longer than `stallTicks` passes without the watchdog firing, while a TAKE that neither moves nor obtains materials still stalls.
 
-- [ ] **453. Recover `build_structure` when the site's support changes, and stop suggesting impossible support placements.**
+- [x] **453. Recover `build_structure` when the site's support changes, and stop suggesting impossible support placements.**
 
   **Evidence and entry points.** Owner session `b06e26`, seq 9218-9222: a resumed build (origin `33 70 -47`, floor y=70) failed in 2 active ticks with `33 70 -44 needs a block at 33 65 -44 that the blueprint does not provide; 34 70 -44 needs ...`; seq 9224 `queue.block`. During the earlier TAKE the companion quarried stone near the footprint (path points seq 8465 `32 65 -41`, 8580 `30 63 -43`, 8693 `34 64 -45`); at seq 9425 it stood at `35 66 -44` on `stone at 35 65 -44`. Recovery at seq 9229/9264/9382/9392 emitted `place_block` at `33 65 -44` (failed at seq 9331 and 9366 `nothing to place against at 33 65 -44`) and `minecraft:spruce_planks` at `33 67 -42` (failed seq 9407, 9467); the plan blocked at seq 9469 and stayed stopped through the session end (owner asked again at seq 9379). Site preflight is `src/main/java/dev/friendai/features/construction/minecraft/build/Site.java:32,188-199` (`MAX_FOUNDATION = 4`) and `src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java:557-601,1075-1110`; the hint `place the block at {1}, then retry` is `engine/src/main/java/dev/friendai/agent/recover/RecoveryAdvisor.java:93-101`.
 

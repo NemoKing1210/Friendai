@@ -22,6 +22,7 @@ class PlacementRefusalTest {
                 new PlacementRefusal.Protected(AT, "home", "house", 8, 4, -7, 1),
                 new PlacementRefusal.NoFace(AT, "minecraft:stone", "", 1),
                 new PlacementRefusal.NoSupport(AT, new Pos(4, 64, -7), true, 1),
+                new PlacementRefusal.SiteChanged(AT, "ground moved", 1),
                 new PlacementRefusal.OutOfReach(AT, "boxed in", 1),
                 new PlacementRefusal.OutOfMaterial(AT, "minecraft:cobblestone", "gather failed", 1),
                 new PlacementRefusal.Rejected(AT, "minecraft:stone", "minecraft:chest", 1),
@@ -59,6 +60,9 @@ class PlacementRefusalTest {
         assertTrue(new PlacementRefusal.NoSupport(AT, new Pos(4, 64, -7), true, 1)
                 .describe()
                 .contains("4 64 -7"));
+        assertTrue(new PlacementRefusal.SiteChanged(AT, "ground moved", 1)
+                .describe()
+                .contains("ground moved"));
         assertTrue(new PlacementRefusal.OutOfReach(AT, "boxed in", 1).describe().contains("boxed in"));
         assertTrue(new PlacementRefusal.OutOfMaterial(AT, "minecraft:cobblestone", "gather failed", 1)
                 .describe()

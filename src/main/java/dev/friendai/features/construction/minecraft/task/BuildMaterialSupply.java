@@ -42,8 +42,8 @@ final class BuildMaterialSupply {
 
         dev.friendai.foundation.spatial.Pos toPos(BlockPos pos);
 
-        /** Nothing is missing any more: the build may leave the TAKE phase. */
-        void materialsReady();
+        /** Nothing is missing any more: the build rechecks the site and may leave the TAKE phase. */
+        void materialsReady(TaskContext context);
 
         boolean gather();
 
@@ -126,7 +126,7 @@ final class BuildMaterialSupply {
         }
         Map<Item, Integer> missing = missing(c);
         if (missing.isEmpty()) {
-            host.materialsReady();
+            host.materialsReady(c);
             return TaskStatus.RUNNING;
         }
         for (Map.Entry<Item, Integer> entry : missing.entrySet()) {
@@ -160,6 +160,13 @@ final class BuildMaterialSupply {
             }
         }
         return host.fail(c, missingRefusal(missing), true);
+    }
+
+    /** How far the active obtain child says it has advanced, or zero between children. */
+    long progressStamp() {
+        if (gatherTask == null) return 0L;
+        long child = gatherTask.progressStamp();
+        return child == dev.friendai.task.ProgressWatch.UNKNOWN ? 0L : child;
     }
 
     Map<Item, Integer> missing(TaskContext c) {
