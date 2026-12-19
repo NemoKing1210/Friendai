@@ -1297,5 +1297,15 @@
   "friendai.menu.log.detail_head": "Ereignis: %s | Schweregrad: %s | Begleiter: %s | Plan: %s | Aufgabe: %s",
   "friendai.menu.log.parent": "Ursprung #%s (zum Springen klicken)",
   "friendai.menu.log.parent_missing": "Ursprung #%s nicht sichtbar",
-  "friendai.team.handed_off": "An den Koordinator der Gruppe weitergegeben; er verteilt die Arbeit."
+  "friendai.team.handed_off": "An den Koordinator der Gruppe weitergegeben; er verteilt die Arbeit.",
+  "friendai.settings.quick_start": "Schnellstart",
+  "friendai.settings.quick_start.provider": "Anbieter und Schlüssel wählen",
+  "friendai.settings.quick_start.provider.ready": "Ein Schlüssel für den aktiven Anbieter ist bereit.",
+  "friendai.settings.quick_start.provider.need": "Füge einen API-Schlüssel für den gewählten Anbieter hinzu.",
+  "friendai.settings.quick_start.openrouter": "OpenRouter (optional)",
+  "friendai.settings.quick_start.openrouter.body": "OpenRouter bietet einen Schlüssel für viele Modelle.",
+  "friendai.settings.quick_start.local": "Lokaler Server (optional)",
+  "friendai.settings.quick_start.local.body": "Starte einen lokalen Modellserver wie Ollama und richte die Basis-URL darauf ein.",
+  "friendai.settings.quick_start.voice": "Stimme (optional)",
+  "friendai.settings.quick_start.voice.body": "Spracheingabe und -ausgabe sind optional; richte sie ein, sobald der Chat funktioniert."
 }

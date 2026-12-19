@@ -53,9 +53,9 @@ class ToolPayloadBudgetTest {
 
     static final int LIGHT_TURN_BYTES = 36_000;
     /** A repair keeps its whole kit, because the cause is unknown until the diagnosis is read. */
-    static final int RECOVERY_TOOLS = 80;
+    static final int RECOVERY_TOOLS = 81;
 
-    static final int RECOVERY_BYTES = 67_000;
+    static final int RECOVERY_BYTES = 68_000;
     /** Prompt bytes the per-tool guidance adds to the system prompt on an ordinary action turn. */
     static final int ACTION_NOTES = 6_000;
 

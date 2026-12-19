@@ -1297,5 +1297,15 @@
   "friendai.menu.log.detail_head": "événement : %s | gravité : %s | compagnon : %s | plan : %s | tâche : %s",
   "friendai.menu.log.parent": "origine n°%s (cliquer pour y aller)",
   "friendai.menu.log.parent_missing": "origine n°%s absente de la vue",
-  "friendai.team.handed_off": "Transmis au coordinateur de l’équipe, qui répartira le travail."
+  "friendai.team.handed_off": "Transmis au coordinateur de l’équipe, qui répartira le travail.",
+  "friendai.settings.quick_start": "Démarrage rapide",
+  "friendai.settings.quick_start.provider": "Choisissez un fournisseur et une clé",
+  "friendai.settings.quick_start.provider.ready": "Une clé est prête pour le fournisseur actif.",
+  "friendai.settings.quick_start.provider.need": "Ajoutez une clé API pour le fournisseur choisi.",
+  "friendai.settings.quick_start.openrouter": "OpenRouter (facultatif)",
+  "friendai.settings.quick_start.openrouter.body": "OpenRouter propose une clé pour de nombreux modèles.",
+  "friendai.settings.quick_start.local": "Serveur local (facultatif)",
+  "friendai.settings.quick_start.local.body": "Lancez un serveur de modèles local comme Ollama et pointez l’URL de base vers lui.",
+  "friendai.settings.quick_start.voice": "Voix (facultatif)",
+  "friendai.settings.quick_start.voice.body": "La saisie et la synthèse vocales sont facultatives ; configurez-les une fois le chat opérationnel."
 }

@@ -1297,5 +1297,15 @@
   "friendai.menu.log.detail_head": "事件：%s | 级别：%s | 伙伴：%s | 计划：%s | 任务：%s",
   "friendai.menu.log.parent": "来源 #%s（点击跳转）",
   "friendai.menu.log.parent_missing": "来源 #%s 不在当前视图中",
-  "friendai.team.handed_off": "已交给队伍协调者，由其分配工作。"
+  "friendai.team.handed_off": "已交给队伍协调者，由其分配工作。",
+  "friendai.settings.quick_start": "快速开始",
+  "friendai.settings.quick_start.provider": "选择服务商和密钥",
+  "friendai.settings.quick_start.provider.ready": "当前服务商的密钥已就绪。",
+  "friendai.settings.quick_start.provider.need": "为你选择的服务商添加 API 密钥。",
+  "friendai.settings.quick_start.openrouter": "OpenRouter（可选）",
+  "friendai.settings.quick_start.openrouter.body": "OpenRouter 用一个密钥支持多种模型。",
+  "friendai.settings.quick_start.local": "本地服务器（可选）",
+  "friendai.settings.quick_start.local.body": "运行 Ollama 等本地模型服务器并将基础 URL 指向它。",
+  "friendai.settings.quick_start.voice": "语音（可选）",
+  "friendai.settings.quick_start.voice.body": "语音输入和合成是可选的；聊天可用后再配置。"
 }

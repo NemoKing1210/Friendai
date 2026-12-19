@@ -1297,5 +1297,15 @@
   "friendai.menu.log.detail_head": "подія: %s | важливість: %s | супутник: %s | план: %s | завдання: %s",
   "friendai.menu.log.parent": "джерело #%s (натисніть, щоб перейти)",
   "friendai.menu.log.parent_missing": "джерело #%s не видно",
-  "friendai.team.handed_off": "Передано координатору команди — він розподілить роботу."
+  "friendai.team.handed_off": "Передано координатору команди — він розподілить роботу.",
+  "friendai.settings.quick_start": "Швидкий старт",
+  "friendai.settings.quick_start.provider": "Виберіть провайдера та ключ",
+  "friendai.settings.quick_start.provider.ready": "Ключ для активного провайдера готовий.",
+  "friendai.settings.quick_start.provider.need": "Додайте API-ключ для вибраного провайдера.",
+  "friendai.settings.quick_start.openrouter": "OpenRouter (необов’язково)",
+  "friendai.settings.quick_start.openrouter.body": "OpenRouter дає один ключ для багатьох моделей.",
+  "friendai.settings.quick_start.local": "Локальний сервер (необов’язково)",
+  "friendai.settings.quick_start.local.body": "Запустіть локальний сервер моделей на кшталт Ollama і вкажіть його базову URL-адресу.",
+  "friendai.settings.quick_start.voice": "Голос (необов’язково)",
+  "friendai.settings.quick_start.voice.body": "Голосовий ввід і мовлення необов’язкові; налаштуйте їх після того, як запрацює чат."
 }
