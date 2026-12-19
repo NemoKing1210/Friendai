@@ -13,13 +13,23 @@ class CrewTextTest {
     @Test
     void theLeaderSeesTheCrewAndItsOwnRole() {
         assertEquals(
-                "Crew: you are the leader of your owner's companions (Ada, Bo). You may hand queued work to a"
-                        + " teammate with assign_task and send a short message with tell_teammate.",
+                "Crew: you are the leader of your owner's companions (Ada, Bo). When the owner's order has independent"
+                        + " parts and an idle teammate is nearby, split the work: hand each part to a different"
+                        + " teammate with assign_task and keep your own share, instead of doing everything yourself;"
+                        + " use tell_teammate and team_status.",
                 CrewText.line(true, "Ada", List.of("Ada", "Bo")));
         assertEquals(
-                "Crew: you are your owner's only companion and its leader. You may hand queued work to a teammate"
-                        + " with assign_task and send a short message with tell_teammate.",
+                "Crew: you are your owner's only companion and its leader. When the owner's order has independent"
+                        + " parts and an idle teammate is nearby, split the work: hand each part to a different"
+                        + " teammate with assign_task and keep your own share, instead of doing everything yourself;"
+                        + " use tell_teammate and team_status.",
                 CrewText.line(true, "Ada", List.of()));
+        assertEquals(
+                "Crew: you are the leader of your owner's companions (Ada, Bo). When the owner's order has independent"
+                        + " parts and an idle teammate is nearby, split the work: hand each part to a different"
+                        + " teammate with assign_task and keep your own share, instead of doing everything yourself;"
+                        + " use tell_teammate and team_status. Idle nearby: Bo.",
+                CrewText.line(true, "Ada", List.of("Ada", "Bo"), "", List.of("Bo")));
     }
 
     @Test

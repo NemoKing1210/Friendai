@@ -1,5 +1,6 @@
 package dev.friendai.server.agent;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -32,6 +33,7 @@ import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.history.TaskRecord;
+import dev.friendai.execution.queue.PlanDefinition;
 import dev.friendai.execution.queue.PlanNode;
 import dev.friendai.execution.queue.PlanRecord;
 import dev.friendai.execution.tool.AccessLevel;
@@ -87,6 +89,7 @@ import dev.friendai.server.execution.ExecutionCoordinator.RepairPlan;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.server.execution.persistence.TaskRestoreRegistry;
 import dev.friendai.server.execution.tools.QueueToolAccess;
+import dev.friendai.server.execution.tools.QueueTools;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
 import dev.friendai.server.execution.tools.TaskToolRuntime;
 import dev.friendai.server.instructions.SkillService;
@@ -1215,6 +1218,36 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
 
     @Override
+    public PlanDefinition splitLeaderPlan(CompanionEntity companion, Caller caller, PlanDefinition plan) {
+        var runtime =
+                dev.friendai.server.runtime.ServerRuntimeRegistry.find(server).orElse(null);
+        return runtime == null ? plan : runtime.coordination().splitLeaderPlan(companion, caller, plan);
+    }
+
+    /**
+     * Queues one already-divided teammate slice through the ordinary plan path, without linking an owner goal or
+     * running order admission a second time. The caller owns the returned plan id and its job refs.
+     */
+    public long queueCrewSlice(CompanionEntity worker, Caller caller, JsonArray steps) {
+        java.util.Set<Long> before = new java.util.HashSet<>();
+        for (PlanRecord plan : worker.executionCoordinator().queue().plans()) {
+            before.add(plan.id());
+        }
+        JsonObject args = new JsonObject();
+        args.add("steps", steps);
+        ToolResult result = QueueTools.addCrewSlicePlan(this, worker, caller, args, planTools);
+        if (result.error()) {
+            throw new IllegalStateException(result.content());
+        }
+        for (PlanRecord plan : worker.executionCoordinator().queue().plans()) {
+            if (!before.contains(plan.id())) {
+                return plan.id();
+            }
+        }
+        throw new IllegalStateException("the teammate plan did not enter the queue");
+    }
+
+    @Override
     public void linkPlan(CompanionEntity companion, long planId, Goal snapshot) {
         UUID owner = companion.ownerUuid();
         var board = goals.board(owner);
@@ -2049,6 +2082,15 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         || freeTime.onPlanEnded(owner, companion, planId, disposition, summary)) {
                     return;
                 }
+                boolean teamPlan = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                        .map(runtime -> runtime.coordination()
+                                .isTeamPlan(owner, companion.companionId().orElse(null), planId))
+                        .orElse(false);
+                if (teamPlan) {
+                    releaseEndedPlan(owner, planId, companion.companionId().orElse(null));
+                    retainReferencedGoals(companion);
+                    return;
+                }
                 // Facts and the replan charge are read while the goal still owns the plan; the plan's end then frees
                 // the goal before the model's recovery turn can ask to link the next one.
                 String extra = agent.extra(disposition, 0, planId, goal, summary, workResult);
@@ -2090,6 +2132,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         owner, companion.getUUID(), logSession, planId, jobId, toolName, reason, remaining));
                 if (session.replacedPlans().contains(planId)
                         || freeTime.onPlanEnded(owner, companion, planId, false, reason)) {
+                    return;
+                }
+                if (dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
+                        .map(runtime -> runtime.coordination()
+                                .isTeamPlan(owner, companion.companionId().orElse(null), planId))
+                        .orElse(false)) {
+                    retainReferencedGoals(companion);
                     return;
                 }
                 postFromSession(

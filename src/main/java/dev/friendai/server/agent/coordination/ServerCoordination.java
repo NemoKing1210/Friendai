@@ -1,5 +1,6 @@
 package dev.friendai.server.agent.coordination;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -13,6 +14,7 @@ import dev.friendai.agent.coordination.HandoffRequest;
 import dev.friendai.agent.coordination.HandoffRun;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.coordination.HelpRequestBook;
+import dev.friendai.agent.coordination.LeaderPlanSplit;
 import dev.friendai.agent.coordination.SiblingClaims;
 import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.coordination.TeamLogEvents;
@@ -25,6 +27,9 @@ import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.queue.Job;
 import dev.friendai.execution.queue.JobQueue;
+import dev.friendai.execution.queue.PlanDefinition;
+import dev.friendai.execution.queue.PlanNode;
+import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
@@ -56,6 +61,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -944,6 +950,166 @@ public final class ServerCoordination {
     }
 
     /**
+     * Divides a simple owner-delivery acquisition plan between the owner's leader and idle companions nearby before
+     * the leader's plan enters its queue. Each idle teammate receives an ordinary plan of its own (its share plus the
+     * owner hand-over), while the leader keeps its own share and retained stock. Any unsupported shape, busy leader or
+     * missing idle teammate returns the plan unchanged.
+     */
+    public PlanDefinition splitLeaderPlan(CompanionEntity leader, Caller caller, PlanDefinition plan) {
+        if (leader == null || caller == null || plan == null) return plan;
+        UUID owner = leader.ownerUuid();
+        if (owner == null || !owner.equals(caller.uuid()) || caller.access() != AccessLevel.OWNER) {
+            return plan;
+        }
+        CompanionId leaderId = leader.companionId().orElse(null);
+        if (leaderId == null || !isLiveBody(leader, leaderId)) return plan;
+        CompanionRoster roster = runtime.companions().roster().roster();
+        if (!leaderId.equals(roster.primaryId(owner).orElse(null))) return plan;
+        if (teamRuns.containsKey(owner)) return plan;
+        if (runtime.server().getPlayerList().getPlayer(owner) == null) return plan;
+
+        List<QueuedStep> origin = new ArrayList<>();
+        List<LeaderPlanSplit.Step> steps = new ArrayList<>();
+        for (PlanNode node : plan.nodes()) {
+            if (!(node instanceof PlanNode.Action action)) return plan;
+            QueuedStep step = action.step();
+            if (!step.guards().isEmpty() || !step.afterSteps().isEmpty()) return plan;
+            if (step.principal() != null && !step.principal().equals(owner)) return plan;
+            steps.add(new LeaderPlanSplit.Step(steps.size(), step.tool(), step.args()));
+            origin.add(step);
+        }
+        if (steps.isEmpty()) return plan;
+
+        int hearing = runtime.config().chat.hearingRadius;
+        List<IdleTeammate> teammates = new ArrayList<>();
+        for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
+            if (body == leader
+                    || !body.isAlive()
+                    || body.isRemoved()
+                    || body.level() != leader.level()
+                    || body.getTarget() != null) {
+                continue;
+            }
+            CompanionId id = body.companionId().orElse(null);
+            if (id == null || !CompanionSpeaker.canHearTeammate(leader, body, hearing)) continue;
+            ExecutionCoordinator runner = body.executionCoordinator();
+            if (runner.paused()
+                    || runner.suspended()
+                    || runner.stoppedByOrder()
+                    || !runner.holdReason().isEmpty()
+                    || runner.hasWork()
+                    || !runner.queue().jobs().isEmpty()
+                    || !runner.queue().plans().isEmpty()) {
+                continue;
+            }
+            long creation =
+                    roster.entry(id).map(CompanionRoster.Entry::creationOrder).orElse(Long.MAX_VALUE);
+            teammates.add(new IdleTeammate(body, id, body.distanceToSqr(leader), creation));
+        }
+        teammates.sort(
+                java.util.Comparator.comparingDouble(IdleTeammate::distance).thenComparingLong(IdleTeammate::creation));
+        int maxWorkers = Math.min(teammates.size(), TeamAssignment.MAX_WORKERS - 1);
+        if (maxWorkers < 1) return plan;
+        LeaderPlanSplit.Result split = LeaderPlanSplit.split(steps, maxWorkers);
+        if (!split.split() || split.workerSlices().size() > teammates.size()) return plan;
+        if (leader.executionCoordinator().queue().planCount() + 1
+                        > leader.executionCoordinator().queue().limits().maxPlans()
+                || leader.executionCoordinator().queue().jobCount()
+                                + split.leaderSteps().size()
+                        > leader.executionCoordinator().queue().limits().maxJobs()) {
+            return plan;
+        }
+
+        String team = teamToken();
+        List<QueuedTeammateSlice> queued = new ArrayList<>();
+        try {
+            for (int i = 0; i < split.workerSlices().size(); i++) {
+                LeaderPlanSplit.WorkerSlice slice = split.workerSlices().get(i);
+                IdleTeammate target = teammates.get(i);
+                JsonArray sliceSteps = new JsonArray();
+                for (LeaderPlanSplit.WorkerStep workerStep : slice.steps()) {
+                    QueuedStep from = origin.get(workerStep.originIndex());
+                    JsonObject stepJson = new JsonObject();
+                    stepJson.addProperty("tool", from.tool());
+                    stepJson.addProperty("args", workerStep.args().toString());
+                    sliceSteps.add(stepJson);
+                }
+                long planId = runtime.sessions().queueCrewSlice(target.body(), caller, sliceSteps);
+                List<Job> jobs = target.body().executionCoordinator().queue().jobsOfPlan(planId);
+                if (jobs.isEmpty()) throw new IllegalStateException("the teammate slice queued no jobs");
+                queued.add(new QueuedTeammateSlice(target, planId, List.copyOf(jobs)));
+            }
+        } catch (RuntimeException failed) {
+            for (QueuedTeammateSlice done : queued) {
+                done.target().body().executionCoordinator().cancelPlan(done.planId(), "leader split cancelled");
+            }
+            return plan;
+        }
+
+        TeamRun run = new TeamRun(owner, clock(), true, team, leaderId, TeamAssignment.Workload.UNSUPPORTED);
+        for (QueuedTeammateSlice slice : queued) {
+            CompanionEntity worker = slice.target().body();
+            for (Job job : slice.jobs()) {
+                worker.executionCoordinator().queue().tagTeam(job.id(), team);
+                JobKey key = new JobKey(slice.target().id(), job.id());
+                TeamAssignment.AssignmentRef ref = new TeamAssignment.AssignmentRef(
+                        UUID.randomUUID(), slice.target().id(), job.id());
+                run.refs.put(key, ref);
+                run.delegatedCalls.put(key, new DelegatedCall(job.tool(), job.args()));
+                run.slicePlans.put(key, slice.planId());
+                emitTeam(TeamLogEvents.assignment(
+                        owner,
+                        worker.getUUID(),
+                        sessionOf(owner),
+                        team,
+                        "admitted",
+                        ref.assignmentId(),
+                        slice.target().id(),
+                        job.id(),
+                        "delegated:" + job.tool(),
+                        "",
+                        0,
+                        0));
+            }
+        }
+        teamRuns.put(owner, run);
+        emitTeam(TeamLogEvents.objective(
+                owner,
+                leader.getUUID(),
+                sessionOf(owner),
+                team,
+                "leader-split",
+                "acquisition",
+                split.workerSlices().size(),
+                1 + queued.size()));
+
+        List<PlanNode> leaderNodes = new ArrayList<>();
+        for (LeaderPlanSplit.LeaderStep leaderStep : split.leaderSteps()) {
+            QueuedStep from = origin.get(leaderStep.originIndex());
+            QueuedStep updated = new QueuedStep(
+                    from.tool(),
+                    leaderStep.args(),
+                    from.priority(),
+                    from.guards(),
+                    from.onUnmet(),
+                    from.onFailure(),
+                    from.maxAttempts(),
+                    from.afterSteps(),
+                    from.principal(),
+                    from.creativeSensitive());
+            leaderNodes.add(new PlanNode.Action(updated));
+        }
+        if (leaderNodes.isEmpty()) {
+            teamRuns.remove(owner);
+            for (QueuedTeammateSlice slice : queued) {
+                slice.target().body().executionCoordinator().cancelPlan(slice.planId(), "leader split cancelled");
+            }
+            return plan;
+        }
+        return new PlanDefinition(leaderNodes);
+    }
+
+    /**
      * The leader hands one plannable task to one live sibling. The inner call runs through the target's own tool
      * registry and queue with the owner as principal; the returned job is grouped into the owner's in-memory team plan.
      * A refused call changes nothing.
@@ -1593,6 +1759,10 @@ public final class ServerCoordination {
         if (ref == null) {
             return disposition == TaskDisposition.SUCCESS && belongsToSavedTeam(owner, worker, jobId);
         }
+        Long slicePlan = run.slicePlans.remove(key);
+        if (disposition == TaskDisposition.SUCCESS && run.delegated) {
+            mirrorDeliveries(run, worker);
+        }
         List<TeamAssignment.Outcome> settled =
                 TeamAssignment.settled(ref, disposition, workResult.orElse(null), !run.delegated);
         for (TeamAssignment.Outcome outcome : settled) {
@@ -1622,7 +1792,12 @@ public final class ServerCoordination {
         creditTeamDeed(run, settled);
         creditExperience(run.owner, worker, jobId, disposition, settled);
         boolean unfinished = settled.stream().anyMatch(outcome -> outcome.blocked() || !outcome.complete());
-        if (unfinished && recover(run, key, settled)) {
+        if (unfinished && slicePlan != null) {
+            // A slice is one indivisible worker share (obtain, then hand over). Replaying one failed job on a sibling
+            // would leave the delivery behind, so the remaining slice steps are stopped and the slice's outcomes stay
+            // visibly blocked instead of holding the team plan open forever.
+            abandonSlice(run, worker, slicePlan);
+        } else if (unfinished && recover(run, key, settled)) {
             return true;
         }
         if (!run.unassignedTargets.isEmpty() && run.pending.isEmpty()) {
@@ -1633,6 +1808,63 @@ public final class ServerCoordination {
             finish(run);
         }
         return true;
+    }
+
+    /** Stops the other jobs of one failed slice and records their refs as blocked outcomes. */
+    private void abandonSlice(TeamRun run, CompanionId workerId, long planId) {
+        List<JobKey> remaining = new ArrayList<>();
+        for (var entry : run.slicePlans.entrySet()) {
+            if (entry.getKey().worker().equals(workerId) && entry.getValue() == planId) {
+                remaining.add(entry.getKey());
+            }
+        }
+        CompanionEntity worker = runtime.companions().findById(workerId).orElse(null);
+        for (JobKey key : remaining) {
+            TeamAssignment.AssignmentRef ref = run.refs.remove(key);
+            run.slicePlans.remove(key);
+            run.delegatedCalls.remove(key);
+            if (ref == null) continue;
+            if (worker != null) {
+                worker.executionCoordinator().cancelJob(key.jobId(), "teammate slice stopped after a failed step");
+            }
+            TeamAssignment.Outcome blocked = new TeamAssignment.Outcome(ref, "", 0, 0, true);
+            run.outcomes.add(blocked);
+            emitTeam(TeamLogEvents.outcome(
+                    run.owner,
+                    worker == null ? null : worker.getUUID(),
+                    sessionOf(run.owner),
+                    run.team,
+                    ref.assignmentId(),
+                    workerId,
+                    key.jobId(),
+                    "cancelled",
+                    0,
+                    0,
+                    0,
+                    true,
+                    ""));
+        }
+    }
+
+    /**
+     * A delegated worker's real owner hand-over is also the leader's delivery evidence: the same drop entity proves
+     * the owner received the item, whatever body carried it there. Existing drop ids are never copied twice, and the
+     * entry keeps its original tick so goal criteria still compare it against their own start.
+     */
+    private void mirrorDeliveries(TeamRun run, CompanionId workerId) {
+        if (run == null || run.speaker == null || workerId == null) return;
+        CompanionEntity leader = runtime.companions().findById(run.speaker).orElse(null);
+        CompanionEntity worker = runtime.companions().findById(workerId).orElse(null);
+        if (leader == null || worker == null || leader == worker) return;
+        Set<UUID> known = new HashSet<>();
+        for (var entry : leader.delivered().entries()) {
+            known.add(entry.drop());
+        }
+        for (var entry : worker.delivered().entries()) {
+            if (known.add(entry.drop())) {
+                leader.recordDelivery(entry);
+            }
+        }
     }
 
     /**
@@ -1877,6 +2109,17 @@ public final class ServerCoordination {
         return facts;
     }
 
+    /** Whether this body's plan is one slice of an active or just-finished delegated team plan. */
+    public boolean isTeamPlan(UUID owner, CompanionId worker, long planId) {
+        if (owner == null || worker == null || planId <= 0) return false;
+        return runtime.companions()
+                .findById(worker)
+                .filter(body -> owner.equals(body.ownerUuid()))
+                .map(body -> body.executionCoordinator().queue().jobsOfPlan(planId).stream()
+                        .anyMatch(job -> !job.team().isBlank() && owner.equals(job.principal())))
+                .orElse(false);
+    }
+
     private boolean belongsToSavedTeam(UUID owner, CompanionId worker, long jobId) {
         return runtime.companions()
                 .findById(worker)
@@ -2005,12 +2248,19 @@ public final class ServerCoordination {
             outcomes = result.outcomes();
             active = false;
         }
+        Set<CompanionId> activeWorkers = new LinkedHashSet<>();
+        if (run != null) {
+            for (JobKey key : run.refs.keySet()) {
+                activeWorkers.add(key.worker());
+            }
+        }
+        int workerCount = Math.max(report.workers(), activeWorkers.size());
         StringBuilder text = new StringBuilder();
         text.append(active ? "Active team plan" : "Last team plan")
                 .append(": ")
                 .append(active ? "in progress" : report.complete() ? "finished" : "some work remains")
                 .append("; ")
-                .append(report.workers())
+                .append(workerCount)
                 .append(" worker(s), ")
                 .append(report.verified())
                 .append('/')
@@ -2039,6 +2289,11 @@ public final class ServerCoordination {
                     .append(counts[0])
                     .append(counts[0] == counts[1] && counts[2] == 0 ? " ok" : counts[2] > 0 ? " blocked" : " partial")
                     .append(';');
+        }
+        for (CompanionId worker : activeWorkers) {
+            if (rows.containsKey(worker)) continue;
+            if (shown++ == MAX_STATUS_ROWS) break;
+            text.append(' ').append(nameOf(worker)).append(" working;");
         }
         return text.toString().strip();
     }
@@ -2616,6 +2871,10 @@ public final class ServerCoordination {
 
     private record PendingAssignment(TeamAssignment.Assignment assignment, String type) {}
 
+    private record IdleTeammate(CompanionEntity body, CompanionId id, double distance, long creation) {}
+
+    private record QueuedTeammateSlice(IdleTeammate target, long planId, List<Job> jobs) {}
+
     private record DelegatedCall(String tool, JsonObject arguments) {}
 
     private record JobKey(CompanionId worker, long jobId) {}
@@ -2648,6 +2907,9 @@ public final class ServerCoordination {
         private final Map<String, String> types = new LinkedHashMap<>();
         private final Map<JobKey, TeamAssignment.WorkTarget> targets = new LinkedHashMap<>();
         private final Map<JobKey, DelegatedCall> delegatedCalls = new LinkedHashMap<>();
+        /** Delegated plan slices, keyed by job, so a failed slice stops its remaining jobs. */
+        private final Map<JobKey, Long> slicePlans = new LinkedHashMap<>();
+
         private final Map<JobKey, List<TeamAssignment.Outcome>> recovering = new LinkedHashMap<>();
         private int recoveries;
 

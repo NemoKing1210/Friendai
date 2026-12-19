@@ -33,7 +33,16 @@ public final class CrewText {
      * never receives another body's team summary.
      */
     public static String line(boolean selfLeads, String leaderName, List<String> others, String teamSummary) {
-        String base = baseLine(selfLeads, leaderName, others);
+        return line(selfLeads, leaderName, others, teamSummary, List.of());
+    }
+
+    /**
+     * The crew line with the idle teammates that are near the leader in its own dimension, so the leader can hand
+     * out independent parts first. A member's line never lists idle siblings.
+     */
+    public static String line(
+            boolean selfLeads, String leaderName, List<String> others, String teamSummary, List<String> idleNearby) {
+        String base = baseLine(selfLeads, leaderName, others, idleNearby);
         if (!selfLeads) {
             return base;
         }
@@ -47,14 +56,20 @@ public final class CrewText {
         return base + " " + team;
     }
 
-    private static String baseLine(boolean selfLeads, String leaderName, List<String> others) {
+    private static String baseLine(boolean selfLeads, String leaderName, List<String> others, List<String> idleNearby) {
         List<String> names = bounded(others);
         if (selfLeads) {
-            return (names.isEmpty()
+            String line = (names.isEmpty()
                             ? "Crew: you are your owner's only companion and its leader."
                             : "Crew: you are the leader of your owner's companions (" + String.join(", ", names) + ").")
-                    + " You may hand queued work to a teammate with assign_task and send a short message with"
-                    + " tell_teammate.";
+                    + " When the owner's order has independent parts and an idle teammate is nearby, split the work:"
+                    + " hand each part to a different teammate with assign_task and keep your own share, instead of doing"
+                    + " everything yourself; use tell_teammate and team_status.";
+            List<String> idle = bounded(idleNearby);
+            if (!idle.isEmpty()) {
+                line += " Idle nearby: " + String.join(", ", idle) + ".";
+            }
+            return line;
         }
         String leader = clean(leaderName);
         if (!leader.isEmpty()) {

@@ -28,6 +28,16 @@ public interface QueueToolAccess {
     default void onPlanQueued(CompanionEntity companion) {}
 
     /**
+     * An owner order about to be queued on this companion, before it enters the queue. The runtime may divide a
+     * simple acquisition plan between the owner's leader and idle teammates and return the reduced leader plan; the
+     * default leaves every plan whole.
+     */
+    default dev.friendai.execution.queue.PlanDefinition splitLeaderPlan(
+            CompanionEntity companion, Caller caller, dev.friendai.execution.queue.PlanDefinition plan) {
+        return plan;
+    }
+
+    /**
      * The measurable owner order a fresh plan is admitted against: the goal's own order when the plan links one, the
      * line the owner just spoke otherwise, and the plan's objective when no player turn is live to carry one. Empty
      * when this plan answers no owner order at all.

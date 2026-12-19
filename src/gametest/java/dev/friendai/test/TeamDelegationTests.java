@@ -1,5 +1,6 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -27,9 +28,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 
 /** Crew talk, leader delegation, the team status view and a leader stop, isolated from the crew-order fixtures. */
 public class TeamDelegationTests {
@@ -1056,6 +1059,119 @@ public class TeamDelegationTests {
                     2,
                     "the donor kept the remainder");
         });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void leaderSplitsOwnerDeliveryOrderAcrossIdleTeammate(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-split-order", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(
+                second.created(),
+                "a second companion is admitted: " + second.reason().orElse("ok"));
+        CompanionEntity sibling = second.body().orElseThrow();
+        leader.inventory().setItem(0, new ItemStack(Items.BIRCH_LOG, 1));
+        sibling.inventory().setItem(0, new ItemStack(Items.JUNGLE_LOG, 1));
+
+        JsonArray items = new JsonArray();
+        for (String item : List.of("minecraft:birch_log", "minecraft:jungle_log")) {
+            JsonObject entry = new JsonObject();
+            entry.addProperty("item", item);
+            entry.addProperty("count", 1);
+            items.add(entry);
+        }
+        JsonObject batch = new JsonObject();
+        batch.add("items", items);
+        batch.addProperty("use_containers", false);
+        batch.addProperty("explore", false);
+        batch.addProperty("scope", "local");
+        JsonArray steps = new JsonArray();
+        steps.add(step("obtain_items", batch));
+        for (String item : List.of("minecraft:birch_log", "minecraft:jungle_log")) {
+            JsonObject give = new JsonObject();
+            give.addProperty("item", item);
+            give.addProperty("count", 1);
+            give.addProperty("strict", true);
+            steps.add(step("give_items", give));
+        }
+        JsonObject args = new JsonObject();
+        args.addProperty("goal", "two logs for the owner");
+        args.add("steps", steps);
+        java.util.Set<Long> leaderPlansBefore = new java.util.HashSet<>();
+        for (var plan : leader.executionCoordinator().queue().plans()) leaderPlansBefore.add(plan.id());
+
+        ToolResult queued = run(runtime, leader, "queue_add", args, owner);
+
+        h.assertFalse(queued.error(), "the leader queues the order: " + queued.content());
+        long leaderPlan = leader.executionCoordinator().queue().plans().stream()
+                .map(plan -> plan.id())
+                .filter(id -> !leaderPlansBefore.contains(id))
+                .findFirst()
+                .orElseThrow();
+        var leaderRecord =
+                leader.executionCoordinator().queue().plan(leaderPlan).orElseThrow();
+        h.assertValueEqual(
+                leaderRecord.definition().nodes().size(), 2, "the leader keeps only its own share and delivery");
+        List<Job> leaderJobs = leader.executionCoordinator().queue().jobsOfPlan(leaderPlan);
+        Job leaderObtain = leaderJobs.stream()
+                .filter(job -> "obtain_items".equals(job.tool()))
+                .findFirst()
+                .orElseThrow();
+        h.assertValueEqual(
+                leaderObtain.args().getAsJsonArray("items").size(), 1, "one owner share stayed with the leader");
+        h.assertValueEqual(
+                sibling.executionCoordinator().queue().plans().size(),
+                1,
+                "the idle teammate got an ordinary plan of its own");
+        long siblingPlan =
+                sibling.executionCoordinator().queue().plans().getFirst().id();
+        List<Job> siblingJobs = sibling.executionCoordinator().queue().jobsOfPlan(siblingPlan);
+        h.assertValueEqual(siblingJobs.size(), 2, "the teammate obtains its share and hands it to the owner");
+        h.assertTrue(
+                siblingJobs.stream().allMatch(job -> !job.team().isBlank()),
+                "the teammate jobs carry the shared team token");
+        String summary = runtime.coordination().teamSummary(owner.getUUID());
+        h.assertTrue(summary.contains("Active team plan"), "the leader sees the active team plan: " + summary);
+        h.assertTrue(summary.contains("Second working"), "the active worker is named: " + summary);
+
+        TaskTrace.of(h, leader.executionCoordinator(), leader).succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            sibling.executionCoordinator().tick();
+            for (ItemEntity drop :
+                    h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(owner.blockPosition()).inflate(32))) {
+                if (drop.getItem().is(Items.BIRCH_LOG) || drop.getItem().is(Items.JUNGLE_LOG)) {
+                    drop.setPickUpDelay(0);
+                    drop.playerTouch(owner);
+                }
+            }
+            boolean delivered = owner.getInventory().countItem(Items.BIRCH_LOG) == 1
+                    && owner.getInventory().countItem(Items.JUNGLE_LOG) == 1;
+            boolean settled = runtime.coordination()
+                    .teamReport(owner.getUUID())
+                    .map(report -> report.complete())
+                    .orElse(false);
+            boolean archived = leader.executionCoordinator().queue().plans().isEmpty()
+                    && sibling.executionCoordinator().queue().plans().isEmpty();
+            if (!delivered || !settled || !archived) return;
+            h.assertValueEqual(leader.inventory().countItem(Items.BIRCH_LOG), 0, "the leader handed its share over");
+            h.assertValueEqual(
+                    sibling.inventory().countItem(Items.JUNGLE_LOG), 0, "the teammate handed its share over");
+            h.assertTrue(
+                    leader.delivered().entries().stream()
+                            .anyMatch(entry -> entry.itemId().equals("minecraft:jungle_log") && entry.count() == 1),
+                    "the teammate delivery is mirrored into the leader's evidence");
+        });
+    }
+
+    private static JsonObject step(String tool, JsonObject args) {
+        JsonObject step = new JsonObject();
+        step.addProperty("tool", tool);
+        step.addProperty("args", args.toString());
+        return step;
     }
 
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1200)

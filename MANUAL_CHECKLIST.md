@@ -1090,6 +1090,9 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Ask the leader to hand one queued task to a named teammate: the job appears on that companion's queue, not the
       leader's, the leader's request and the teammate's answer appear in chat and are read aloud in your language,
       another nearby player sees the lines too, and the final receipts appear in the debug log and team status.
+- [ ] With an idle companion beside the leader, ask the leader to make several items for you (for example stone
+      tools): the leader divides the owner portions between itself and the idle companion automatically, both work at
+      once, the companion's share is handed to you, and team status shows both shares.
 - [ ] Send more than six teammate messages within a minute: the seventh is refused without a loop.
 - [ ] Stop the leader while a team plan is running: only the plan's jobs stop, and an unrelated job on the same
       companion keeps running.

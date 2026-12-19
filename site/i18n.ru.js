@@ -433,12 +433,12 @@ const RU = {
   "Rename the companion.": "Переименовать компаньона.",
   "Send one short crew message to a named teammate; it is crew talk, not an owner order.":
     "Отправить короткое сообщение названному напарнику; это разговор экипажа, а не приказ владельца.",
-  "As the leader, hand one queueable task to a named teammate's normal queue.":
-    "Как лидер, передать одну очередную задачу в обычную очередь названного напарника.",
+  "As the leader, hand one queueable task to a named teammate's normal queue; when idle teammates are nearby, split the independent parts of a multi-part order between them and keep your own share.":
+    "Как лидер, передать одну очередную задачу в обычную очередь названного напарника; если рядом есть свободные напарники, разделить независимые части многочастного заказа между ними, оставив свою долю себе.",
   "Show the crew, the active team plan and each worker's verified receipts.":
     "Показать экипаж, активный командный план и проверенные квитанции каждого работника.",
-  "A leader hands queueable tasks to named companions; each job carries a bounded token in the queue save, so a reload still groups and stops the plan. team_status reads it, and a leader or crew stop cancels only that plan's jobs.":
-    "Лидер передаёт очередные задачи названным компаньонам; каждое задание несёт ограниченный токен в сохранении очереди, поэтому после перезагрузки план всё ещё группируется и останавливается. team_status его читает, а стоп лидера или экипажа отменяет только задания этого плана.",
+  "A leader hands queueable tasks to named companions; when the leader queues a simple owner-delivery acquisition plan (obtain items plus give them to you), idle companions beside it take their own shares and hand their part to you, while the leader keeps its share and retained stock. Each job carries a bounded token in the queue save, so a reload still groups and stops the plan. team_status reads it, and a leader or crew stop cancels only that plan's jobs.":
+    "Лидер передаёт очередные задачи названным компаньонам; когда лидер ставит в очередь простой план добычи с передачей владельцу (добыть предметы и отдать их вам), свободные компаньоны рядом берут свои доли и отдают свою часть вам, а лидер оставляет свою долю и удерживаемый запас. Каждое задание несёт ограниченный токен в сохранении очереди, поэтому после перезагрузки план всё ещё группируется и останавливается. team_status его читает, а стоп лидера или экипажа отменяет только задания этого плана.",
   "Make one of the owner's companions the leader; omit the name to make the speaking companion the leader. The owner's crew and legacy owner commands resolve to it.":
     "Сделать одного из компаньонов владельца главным; без имени главным становится тот, кто слышит приказ. К нему обращаются приказы экипажу и старые команды владельца.",
   "The first created companion leads by default. /friendai leader <name>, the Make leader button, the set_leader tool or saying \"now you are the leader\" hands the role to another companion; the star moves in the strip and the choice is saved with the roster, so it survives a reload.":

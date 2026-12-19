@@ -9,6 +9,7 @@ import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.companion.CompanionRoster;
+import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.agent.perception.PerceptionBuilder;
 import dev.friendai.server.agent.perception.PerceptionContext;
 import java.util.ArrayList;
@@ -76,12 +77,38 @@ public final class CompanionPerception implements PerceptionSource {
         String crewStock = "";
         String baseAgenda = "";
         String strengths = "";
+        List<String> idleNearby = new ArrayList<>();
         try {
             var runtime = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
                     .orElse(null);
             if (runtime != null) {
                 if (self.equals(leader)) {
                     teamSummary = runtime.coordination().teamSummary(owner);
+                    int hearing = runtime.config().chat.hearingRadius;
+                    for (CompanionEntity body : manager.loadedForOwner(owner)) {
+                        if (body == companion
+                                || !body.isAlive()
+                                || body.isRemoved()
+                                || body.level() != companion.level()
+                                || body.getTarget() != null) {
+                            continue;
+                        }
+                        CompanionId otherId = body.companionId().orElse(null);
+                        if (otherId == null
+                                || otherId.equals(self)
+                                || !CompanionSpeaker.canHearTeammate(companion, body, hearing)) {
+                            continue;
+                        }
+                        var runner = body.executionCoordinator();
+                        if (!runner.hasWork()
+                                && !runner.paused()
+                                && !runner.suspended()
+                                && runner.holdReason().isEmpty()
+                                && runner.queue().jobs().isEmpty()
+                                && runner.queue().plans().isEmpty()) {
+                            idleNearby.add(body.getName().getString());
+                        }
+                    }
                 }
                 crewWork = runtime.coordination().crewWorkSummary(owner, self);
                 crewStock = runtime.coordination().crewStockSummary(owner, self);
@@ -95,8 +122,9 @@ public final class CompanionPerception implements PerceptionSource {
             crewStock = "";
             baseAgenda = "";
             strengths = "";
+            idleNearby = new ArrayList<>();
         }
-        String crew = CrewText.line(self.equals(leader), leaderName, others, teamSummary);
+        String crew = CrewText.line(self.equals(leader), leaderName, others, teamSummary, idleNearby);
         if (!crewWork.isBlank()) {
             crew = crew + " " + crewWork;
         }

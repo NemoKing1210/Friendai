@@ -394,6 +394,16 @@ public final class QueueTools implements FeatureToolContributor {
         return addPlan(access, c, caller, args, all, linkGoal, denied, recordStart, order, null);
     }
 
+    /** Queues one teammate slice as a flat plan: every step is a real job immediately, ready for team tracking. */
+    public static ToolResult addCrewSlicePlan(
+            QueueToolAccess access,
+            CompanionEntity c,
+            Caller caller,
+            JsonObject args,
+            Map<String, TaskToolDefinition> all) {
+        return addPlan(access, c, caller, args, all, false, java.util.Set.of(), null, null, null, true, true);
+    }
+
     /**
      * The same enqueue, running {@code onQueued} with the new plan id inside the enqueue's own prepare step, after the
      * goal link and before the plan's first job can start. A caller that owns durable state about the plan (the shift
@@ -431,6 +441,23 @@ public final class QueueTools implements FeatureToolContributor {
             dev.friendai.agent.goal.OrderIntent order,
             java.util.function.LongConsumer onQueued,
             boolean releaseStop) {
+        return addPlan(
+                access, c, caller, args, all, linkGoal, denied, recordStart, order, onQueued, releaseStop, false);
+    }
+
+    private static ToolResult addPlan(
+            QueueToolAccess access,
+            CompanionEntity c,
+            Caller caller,
+            JsonObject args,
+            Map<String, TaskToolDefinition> all,
+            boolean linkGoal,
+            java.util.Set<String> denied,
+            Runnable recordStart,
+            dev.friendai.agent.goal.OrderIntent order,
+            java.util.function.LongConsumer onQueued,
+            boolean releaseStop,
+            boolean forceFlat) {
         JsonArray input = args.getAsJsonArray("steps");
         String forbidden = findDeniedTool(input, denied);
         if (forbidden != null)
@@ -527,6 +554,16 @@ public final class QueueTools implements FeatureToolContributor {
             ToolResult refused = admitOrder(orderIntent.get(), orderCriteria, orderFacts, bound);
             if (refused.error()) return refused;
         }
+        if (!optimize
+                && allActions(bound.nodes())
+                && linkGoal
+                && freshOrder
+                && c != null
+                && caller != null
+                && caller.access() == AccessLevel.OWNER) {
+            PlanDefinition split = access.splitLeaderPlan(c, caller, bound);
+            if (split != null) bound = split;
+        }
         java.util.function.LongConsumer attach = planId -> {
             goalToAttach.ifPresent(chosen -> access.linkPlan(c, planId, chosen));
             if (onQueued != null) onQueued.accept(planId);
@@ -538,7 +575,7 @@ public final class QueueTools implements FeatureToolContributor {
         }
         long id;
         try {
-            if (optimize && allActions(bound.nodes())) {
+            if ((optimize || forceFlat) && allActions(bound.nodes())) {
                 List<QueuedStep> steps = flatActions(bound.nodes());
                 List<StepFactory> factories = steps.stream()
                         .map(step -> (StepFactory) ctx -> createTask(
@@ -555,8 +592,10 @@ public final class QueueTools implements FeatureToolContributor {
                                 factories,
                                 new PlanOptions(priority, policy, time, autoRepair),
                                 planId -> {
-                                    QueueOptimizer.apply(
-                                            c.executionCoordinator().queue(), planId, mergePolicy(all));
+                                    if (optimize) {
+                                        QueueOptimizer.apply(
+                                                c.executionCoordinator().queue(), planId, mergePolicy(all));
+                                    }
                                     registerFactories(
                                             access,
                                             c,
