@@ -749,6 +749,11 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/interaction/ChoreRules` covers the small world chores in pure policy: matching a carried sapling to felled
+  wood with a safe dirt/air/protection spot and four-sapling dark-oak rule, one-layer composter feeding and bone-meal
+  accounting, bounded bucket actions with reach/cost/protection/surface refusals, real egg counts and own-log
+  place/strip/rollback decisions.
+
 - `features/knowledge/TerrainReading` classifies and formats a bounded first-hit local reading (biome, surface,
   water ford, cave opening, underground/slope hint) from already-sampled values without scanning or loading chunks,
   and keeps capped remembered sightings with a vantage point, invalidation when the target is gone, nearest valid

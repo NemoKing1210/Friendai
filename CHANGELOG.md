@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- The small world chores now have bounded rules for sapling replanting, composter layers and bone meal, lava/fish/powder-snow/water bucket actions with reach and protection refusals, real egg collection, and stripping only the companion's own placed log with cancel rollback.
 - Local terrain readings now classify and format bounded first-hit biome, water, cave, descent and slope hints, and remembered cave or ore sightings keep capped vantage points with invalidation and found, disproved or unreachable escort outcomes.
 - A held-item sample order now captures the live owner main-hand item and shown stack count, refuses empty or stale hands and offline or distant owners, takes stock from carried items, containers and nearby ground before marking any shortfall for crafting confirmation.
 - A consent-gated chore offer policy now supports bounded water, home-chest, harvest, trader-scout and fishing offers with target validation, owner-only yes/no resolution, a one-minute expiry, cooldown and a pause after two ignored offers.

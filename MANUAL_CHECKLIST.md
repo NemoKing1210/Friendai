@@ -281,6 +281,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Let the companion drift a manner through normal interaction or a drifted companion from an older save: the tone clause appears in the prompt and the Memory tab shows the trait; reject that manner by voice or the self reset and confirm it drops to neutral at once and does not drift back on later interactions, while the other manners continue. Confirm a reset-all clears the manner and any companion-authored topics without touching ordinary remembered facts.
 
+## Small world chores
+
+- [ ] Felled-tree replanting consumes a matching carried sapling only on safe dirt/grass with air above and skips protected or build-site spots; feeding a composter layer by layer yields bone meal only with bag room; bucket actions fill lava, scoop fish or powder snow from a solid bank with reach/cost/protection refusals and never step into fluid; real laid eggs are collected within reach; stripping works only on a log the companion placed itself and returns the stripped item on cancel.
+
 ## Local terrain answers and remembered-sighting routes
 
 - [ ] Ask the companion to look around, find a ford, cave entrance or descent, or name the biome: the reply is a short bounded reading from already-sampled nearby facts with no hidden block scans. Ask it to show you an ore or cave it saw earlier: it leads to the remembered vantage point, waits for a lagging owner, refreshes visibility on arrival, and reports found, disproved after the block is gone, or unreachable.

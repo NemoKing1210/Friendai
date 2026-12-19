@@ -903,7 +903,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin terrain classification/format, sighting invalidation/caps and escort target selection; a GameTest with an ore/cave landmark guides an owner to the remembered viewpoint, waits when the owner lags, and refuses a removed/unreachable sighting; perception/survey tests confirm no hidden blocks or chunk loads are reported; terrain output stays bounded and cheap per call; docs/site/changelog updated.
 
-- [ ] **554. Add the missing small world chores (replant, compost, buckets, eggs, stripping).**
+- [x] **554. Add the missing small world chores (replant, compost, buckets, eggs, stripping).**
 
   **Problem and observable result.** The companion can farm/replant crops, milk, shear, harvest honey, fish and use a water bucket, but several ordinary player chores are missing: it leaves a felled tree's stump bare instead of replanting a carried sapling; has no composter order; its bucket only handles water (no lava, fish/mob or powder snow); and it cannot collect eggs or strip a log it placed itself. After the change each chore is a small bounded task/tool with real item costs, vanilla interaction and protection rules, reusing existing helpers rather than adding one subsystem per item. Inspired by AI-Companion's `CompanionReplant`, `CompanionComposting` and `CompanionChores`.
 
