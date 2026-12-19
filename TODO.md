@@ -709,7 +709,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A shard loop no longer starts a cold JVM per class and the largest shard balances; the build resolves fixed versions reproducibly; `verifyGametestShards` and CI config stay valid.
 
-- [ ] **534. Update persistence docs for transcript/memory versions and the knowledge file.**
+- [x] **534. Update persistence docs for transcript/memory versions and the knowledge file.**
 
   **Problem and observable result.** `ARCHITECTURE.md:2652` (uncommitted) says transcript format 2 and memory format 6 while `TranscriptFile.CURRENT_VERSION = 3` and `MemoryRecord.FORMAT_VERSION = 7` (`MemoryRecord` javadoc still says 5); it omits the format-7 `companionExperience` map and has no row for `<world>/friendai/knowledge/<owner-uuid>.json` (format 2). Audit F42.
 
