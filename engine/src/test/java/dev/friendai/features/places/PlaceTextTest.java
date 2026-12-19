@@ -90,7 +90,7 @@ class PlaceTextTest {
     }
 
     @Test
-    void plannerLinesCarryCoordinates() {
+    void plannerLinesCarryCoordinatesAndRelativeLocation() {
         Place home = place(3, "home", PlaceKind.HOUSE, new Pos(120, 64, -30));
         Place wheat = new Place(
                 4,
@@ -108,21 +108,42 @@ class PlaceTextTest {
                 0,
                 0,
                 "");
+        PlaceQuery.Result homeAt = new PlaceQuery.Result(home, 124.0, "west", 0, true);
+        PlaceQuery.Result wheatAt = new PlaceQuery.Result(wheat, 9.0, "south", 6, true);
         assertEquals(
-                "- home (house, minecraft:overworld) at 120 64 -30, r=8, y-1..+8\n"
-                        + "- пшеничная (farm/wheat, minecraft:overworld) at 0 70 9, r=4, y-1..+4",
-                PlaceText.planner(List.of(home, wheat), 40));
+                "- home (house, minecraft:overworld) at 120 64 -30, 124 blocks west, same level, r=8, y-1..+8\n"
+                        + "- пшеничная (farm/wheat, minecraft:overworld) at 0 70 9, 9 blocks south, 6 blocks above, r=4, y-1..+4",
+                PlaceText.planner(List.of(homeAt, wheatAt), 40));
+    }
+
+    @Test
+    void relativeLocationNamesSameLevelAboveAndBelow() {
+        Place home = place(3, "home", PlaceKind.HOUSE, new Pos(0, 64, 0));
+        assertEquals(
+                "12 blocks south, same level", PlaceText.relative(new PlaceQuery.Result(home, 12.0, "south", 0, true)));
+        assertEquals(
+                "12 blocks south, 4 blocks above",
+                PlaceText.relative(new PlaceQuery.Result(home, 12.0, "south", 4, true)));
+        assertEquals(
+                "12 blocks south, 1 block below",
+                PlaceText.relative(new PlaceQuery.Result(home, 12.0, "south", -1, true)));
+        assertEquals("same level", PlaceText.verticalText(0));
+        assertEquals("2 blocks above", PlaceText.verticalText(2));
+        assertEquals("2 blocks below", PlaceText.verticalText(-2));
     }
 
     @Test
     void plannerRendersAtMostThePlaceLimit() {
         Place home = place(3, "home", PlaceKind.HOUSE, new Pos(0, 64, 0));
         Place mine = place(7, "mine", PlaceKind.MINE, new Pos(40, 40, 0));
-        String one = PlaceText.planner(List.of(home, mine), 1);
-        assertEquals(PlaceText.planner(List.of(home), 1), one);
+        List<PlaceQuery.Result> results = List.of(
+                new PlaceQuery.Result(home, 0.0, "south", 0, true),
+                new PlaceQuery.Result(mine, 40.0, "east", -24, true));
+        String one = PlaceText.planner(results, 1);
+        assertEquals(PlaceText.planner(List.of(results.getFirst()), 1), one);
         assertFalse(one.endsWith("\n"));
-        assertEquals("", PlaceText.planner(List.of(home, mine), 0));
-        assertEquals(PlaceText.planner(List.of(home, mine), 40), PlaceText.planner(List.of(home, mine), 2));
+        assertEquals("", PlaceText.planner(results, 0));
+        assertEquals(PlaceText.planner(results, 40), PlaceText.planner(results, 2));
     }
 
     @Test
@@ -144,10 +165,10 @@ class PlaceTextTest {
                 2,
                 "spare tools");
         Place portal = place(4, "portal", PlaceKind.PORTAL, new Pos(40, 40, 0), NETHER);
-        List<PlaceQuery.Result> results =
-                List.of(new PlaceQuery.Result(home, 12.5, true), new PlaceQuery.Result(portal, 0.0, false));
+        List<PlaceQuery.Result> results = List.of(
+                new PlaceQuery.Result(home, 12.5, "south", 0, true), new PlaceQuery.Result(portal, 0.0, "", 0, false));
         assertEquals(
-                "- [3] home (house) at 0 64 0, minecraft:overworld, 13 blocks away, visited 2 times,"
+                "- [3] home (house) at 0 64 0, minecraft:overworld, 13 blocks away, south, same level, visited 2 times,"
                         + " note: spare tools\n"
                         + "- [4] portal (portal) at 40 40 0, minecraft:the_nether, another dimension",
                 PlaceText.summary(results, 10_000));
@@ -162,9 +183,10 @@ class PlaceTextTest {
     void summaryDropsLinesThatDoNotFit() {
         Place home = place(3, "home", PlaceKind.HOUSE, new Pos(0, 64, 0));
         Place mine = place(7, "mine", PlaceKind.MINE, new Pos(40, 40, 0));
-        List<PlaceQuery.Result> first = List.of(new PlaceQuery.Result(home, 3.0, true));
-        List<PlaceQuery.Result> both =
-                List.of(new PlaceQuery.Result(home, 3.0, true), new PlaceQuery.Result(mine, 40.0, true));
+        List<PlaceQuery.Result> first = List.of(new PlaceQuery.Result(home, 3.0, "south", 0, true));
+        List<PlaceQuery.Result> both = List.of(
+                new PlaceQuery.Result(home, 3.0, "south", 0, true),
+                new PlaceQuery.Result(mine, 40.0, "east", -24, true));
         int oneLine = PlaceText.summary(first, 10_000).length();
         assertEquals(PlaceText.summary(first, 10_000), PlaceText.summary(both, oneLine));
     }

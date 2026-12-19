@@ -48,25 +48,41 @@ public final class PlaceText {
 
     /**
      * Exact coordinates for the planner's knowledge section; no header, at most {@code limit} places, one
-     * {@code - name (...)} line each. A non-positive limit renders nothing.
+     * {@code - name (...)} line each with the relative compass side and vertical offset for same-dimension places. A
+     * non-positive limit renders nothing.
      */
-    public static String planner(List<Place> places, int limit) {
-        if (places == null || limit <= 0) {
+    public static String planner(List<PlaceQuery.Result> results, int limit) {
+        if (results == null || limit <= 0) {
             return "";
         }
         StringBuilder out = new StringBuilder();
         int rendered = 0;
-        for (Place place : places) {
-            if (place == null || rendered >= limit) {
+        for (PlaceQuery.Result result : results) {
+            if (result == null || rendered >= limit) {
                 break;
             }
             if (!out.isEmpty()) {
                 out.append('\n');
             }
-            out.append(plannerLine(place));
+            out.append(plannerLine(result));
             rendered++;
         }
         return out.toString();
+    }
+
+    /** {@code same level}, or {@code N blocks above/below} for a vertical offset in blocks. */
+    public static String verticalText(int delta) {
+        if (delta == 0) {
+            return "same level";
+        }
+        int amount = Math.abs(delta);
+        return amount + (amount == 1 ? " block " : " blocks ") + (delta > 0 ? "above" : "below");
+    }
+
+    /** The relative location of a same-dimension result: {@code 12 blocks south, 4 blocks above}. */
+    public static String relative(PlaceQuery.Result result) {
+        return Math.round(result.distance()) + " blocks " + result.compass() + ", "
+                + verticalText(result.verticalDelta());
     }
 
     /**
@@ -103,11 +119,30 @@ public final class PlaceText {
         return out.toString();
     }
 
-    private static String plannerLine(Place place) {
-        return "- " + place.name() + " (" + kindText(place) + ", " + place.dimension() + ") at "
-                + place.anchor().x() + ' ' + place.anchor().y() + ' '
-                + place.anchor().z()
-                + ", r=" + place.radius() + ", y-" + place.below() + "..+" + place.above();
+    private static String plannerLine(PlaceQuery.Result result) {
+        Place place = result.place();
+        StringBuilder out = new StringBuilder("- ")
+                .append(place.name())
+                .append(" (")
+                .append(kindText(place))
+                .append(", ")
+                .append(place.dimension())
+                .append(") at ")
+                .append(place.anchor().x())
+                .append(' ')
+                .append(place.anchor().y())
+                .append(' ')
+                .append(place.anchor().z());
+        if (result.sameDimension()) {
+            out.append(", ").append(relative(result));
+        }
+        return out.append(", r=")
+                .append(place.radius())
+                .append(", y-")
+                .append(place.below())
+                .append("..+")
+                .append(place.above())
+                .toString();
     }
 
     private static String summaryLine(PlaceQuery.Result result) {
@@ -129,6 +164,10 @@ public final class PlaceText {
                 .append(place.dimension());
         if (result.sameDimension()) {
             out.append(", ").append(Math.round(result.distance())).append(" blocks away");
+            if (!result.compass().isBlank()) {
+                out.append(", ").append(result.compass());
+            }
+            out.append(", ").append(verticalText(result.verticalDelta()));
         } else {
             out.append(", another dimension");
         }

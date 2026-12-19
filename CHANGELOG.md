@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- The companion now sees for every known place which compass side, distance and height offset it is from where it stands, in the prompt, the planner's place list and place search results.
 - The companion's perception now includes a short change-since-last-look line: health and food changes, new or gone threats, inventory and nearby block or entity differences, and how far it moved, cleared on death, dimension or owner changes and teleports.
 - The companion's perception now names nearby players with their relationship and distance, so it can tell its owner, trusted players, known guests and strangers apart while the player talking to it is not repeated.
 - The companion's perception now lists nearby dropped items by name and total count with the nearest distance, relative direction and whether pickup delay is still active instead of showing only a generic item count.

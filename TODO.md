@@ -156,7 +156,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure delta tests cover added/removed values and each reset condition; two consecutive builds for one companion show the delta once, the next unchanged build shows none, and prompt goldens are updated if fixtures are affected.
 
-- [ ] **470. Give the planner and place queries vertical offset and compass side for known places.**
+- [x] **470. Give the planner and place queries vertical offset and compass side for known places.**
 
   **Evidence and entry points.** `PlaceService.promptBlock` (`src/main/java/dev/friendai/features/places/minecraft/PlaceService.java:134-161`) already gives trusted prompts `<n> blocks <compass>` from horizontal distance, and `find_place` shows coordinates plus horizontal distance (`PlaceText.java:113-140`). The planner section renders only absolute coordinates and dimension (`PlaceText.planner`, `PlaceText.java:53-70,106-111`), the prompt omits vertical difference, and `PlaceQuery.Result` (`PlaceQuery.java:54-57`; built at `:95-99`) has no y delta or compass side.
 

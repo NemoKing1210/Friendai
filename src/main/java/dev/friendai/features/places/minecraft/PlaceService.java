@@ -9,7 +9,6 @@ import dev.friendai.foundation.places.PlaceLimits;
 import dev.friendai.foundation.places.PlaceNames;
 import dev.friendai.foundation.places.PlaceValues;
 import dev.friendai.foundation.spatial.Pos;
-import dev.friendai.foundation.spatial.RelativeDirection;
 import dev.friendai.task.PlaceLookup;
 import java.util.ArrayList;
 import java.util.List;
@@ -149,12 +148,7 @@ public final class PlaceService implements PlaceLookup {
         List<PlaceText.Line> lines = new ArrayList<>(results.size());
         for (PlaceQuery.Result result : results) {
             Place place = result.place();
-            String where = result.sameDimension()
-                    ? Math.round(result.distance()) + " blocks "
-                            + RelativeDirection.compass(
-                                    place.anchor().x() - origin.getX(),
-                                    place.anchor().z() - origin.getZ())
-                    : place.dimension();
+            String where = result.sameDimension() ? PlaceText.relative(result) : place.dimension();
             lines.add(new PlaceText.Line(place, where));
         }
         return PlaceText.prompt(lines, config.promptBudget());

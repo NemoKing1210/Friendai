@@ -4,6 +4,7 @@ import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceNames;
 import dev.friendai.foundation.spatial.Pos;
+import dev.friendai.foundation.spatial.RelativeDirection;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -50,11 +51,33 @@ public final class PlaceQuery {
         }
     }
 
-    /** One match: the place, its horizontal distance from the self position, and whether it is in the same world. */
-    public record Result(Place place, double distance, boolean sameDimension) {
+    /**
+     * One match: the place, its horizontal distance and compass side from the self position, its vertical offset in
+     * blocks (positive above, negative below) and whether it is in the same world.
+     */
+    public record Result(Place place, double distance, String compass, int verticalDelta, boolean sameDimension) {
         public Result {
             Objects.requireNonNull(place, "place");
+            compass = compass == null ? "" : compass;
         }
+    }
+
+    /** The relative view of one place from {@code self} in {@code selfDimension}; other dimensions carry no offset. */
+    public static Result relative(Place place, Pos self, String selfDimension) {
+        Objects.requireNonNull(place, "place");
+        Objects.requireNonNull(self, "self");
+        String selfDim = selfDimension == null ? "" : selfDimension.strip();
+        if (!place.dimension().equals(selfDim)) {
+            return new Result(place, 0.0, "", 0, false);
+        }
+        int dx = place.anchor().x() - self.x();
+        int dz = place.anchor().z() - self.z();
+        return new Result(
+                place,
+                Math.hypot(dx, dz),
+                RelativeDirection.compass(dx, dz),
+                place.anchor().y() - self.y(),
+                true);
     }
 
     /**
@@ -92,12 +115,8 @@ public final class PlaceQuery {
         List<Result> same = new ArrayList<>();
         List<Result> other = new ArrayList<>();
         for (Place place : matched) {
-            boolean sameDimension = place.dimension().equals(selfDim);
-            double distance = sameDimension
-                    ? Math.hypot(place.anchor().x() - self.x(), place.anchor().z() - self.z())
-                    : 0.0;
-            Result result = new Result(place, distance, sameDimension);
-            if (sameDimension) {
+            Result result = relative(place, self, selfDim);
+            if (result.sameDimension()) {
                 same.add(result);
             } else {
                 other.add(result);

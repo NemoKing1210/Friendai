@@ -25,8 +25,10 @@ import dev.friendai.execution.queue.PlanRecord;
 import dev.friendai.execution.queue.QueueText;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.features.places.PlaceQuery;
 import dev.friendai.features.places.PlaceText;
 import dev.friendai.foundation.places.Place;
+import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.agent.CompanionPerception;
 import dev.friendai.server.agent.CompanionSession;
@@ -290,8 +292,15 @@ public final class PlannerInputFactory {
         CompanionGuardFacts facts = new CompanionGuardFacts(companion);
         facts.refresh();
         String queue = QueueText.show(queue(), facts, null, 20, false);
-        List<Place> known =
-                settings.places.enabled && caller.access().allows(AccessLevel.TRUSTED) ? places.get() : List.of();
+        List<PlaceQuery.Result> known = List.of();
+        if (settings.places.enabled && caller.access().allows(AccessLevel.TRUSTED)) {
+            var at = companion.blockPosition();
+            Pos self = new Pos(at.getX(), at.getY(), at.getZ());
+            String dimension = companion.level().dimension().identifier().toString();
+            known = places.get().stream()
+                    .map(place -> PlaceQuery.relative(place, self, dimension))
+                    .toList();
+        }
         // A follow-up that points back at the conversation or at what the companion remembers needs both blocks; they
         // come from the session that already builds them for the reply prompt, so the planner can ground a reference
         // without ever seeing more than the model would.

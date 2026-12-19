@@ -658,7 +658,9 @@ the `excavate` definition beside `GatheringTools`.
 matching to filter placed blocks.
 - `features/places/minecraft/` — `PlaceService` is the server-thread adapter; `task/GoToTask`, `FollowTask` and
 `ApproachEntityTask` use the resource journey for targets beyond 64 blocks; `task/GoToPlaceTask` visits a remembered
-place, and `tool/PlaceTools` contributes named-place search and visit definitions. `world/targeting/NearResolver`
+place, and `tool/PlaceTools` contributes named-place search and visit definitions. Pure `PlaceQuery.Result` carries
+horizontal distance, compass side and vertical delta, and `PlaceText` renders the same-level, above and below
+wording for the prompt, planner and place search lines. `world/targeting/NearResolver`
 turns a tool's `near` and `x`/`y`/`z` arguments into a search origin and says whether the call named it: the companion
 unless the call names a player, a remembered place or a point, and every tool reads its answer instead of deciding a
 default of its own.

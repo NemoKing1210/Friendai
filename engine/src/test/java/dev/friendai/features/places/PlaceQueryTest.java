@@ -37,6 +37,23 @@ class PlaceQueryTest {
     }
 
     @Test
+    void sameLevelHigherAndLowerResultsCarryCompassAndVerticalOffset() {
+        Place same = place(1, "same", PlaceKind.HOUSE, new Pos(3, 64, 4));
+        Place higher = place(2, "higher", PlaceKind.HOUSE, new Pos(0, 70, -5));
+        Place lower = place(3, "lower", PlaceKind.HOUSE, new Pos(-5, 58, 0));
+        List<PlaceQuery.Result> results = find(registryWith(same, higher, lower), request(5, false), new Pos(0, 64, 0));
+        PlaceQuery.Result sameResult = byName(results, "same");
+        assertEquals("south-east", sameResult.compass());
+        assertEquals(0, sameResult.verticalDelta());
+        PlaceQuery.Result higherResult = byName(results, "higher");
+        assertEquals("north", higherResult.compass());
+        assertEquals(6, higherResult.verticalDelta());
+        PlaceQuery.Result lowerResult = byName(results, "lower");
+        assertEquals("west", lowerResult.compass());
+        assertEquals(-6, lowerResult.verticalDelta());
+    }
+
+    @Test
     void otherDimensionHasNoDistance() {
         Place nether = place(1, "portal", PlaceKind.PORTAL, new Pos(0, 64, 0), NETHER);
         PlaceQuery.Result result = PlaceQuery.find(
@@ -190,6 +207,13 @@ class PlaceQueryTest {
 
     private static List<Long> ids(List<PlaceQuery.Result> results) {
         return results.stream().map(result -> result.place().id()).toList();
+    }
+
+    private static PlaceQuery.Result byName(List<PlaceQuery.Result> results, String name) {
+        return results.stream()
+                .filter(result -> result.place().name().equals(name))
+                .findFirst()
+                .orElseThrow();
     }
 
     private static PlaceRegistry registryWith(Place... places) {

@@ -182,6 +182,35 @@ public class PlaceTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void promptBlockNamesCompassDistanceAndHeight(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        BlockPos anchor = h.absolutePos(new BlockPos(6, 5, 2));
+        placeService(companion)
+                .book(companion)
+                .remember(
+                        new PlaceValues(
+                                "tower",
+                                PlaceKind.HOUSE,
+                                "",
+                                companion.level().dimension().identifier().toString(),
+                                new Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                                4,
+                                Set.of(),
+                                PlaceSource.MANUAL,
+                                owner.getUUID(),
+                                ""),
+                        companion.level().getGameTime());
+        String prompt = placeService(companion)
+                .promptBlock(
+                        companion, new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.TRUSTED));
+        h.assertTrue(prompt.contains("4 blocks east, 3 blocks above"), prompt);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void place_tests_access(GameTestHelper h) {
         GameTestSupport.platform(h, 15);
         ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
