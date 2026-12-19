@@ -301,6 +301,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Ask the companion to look around, find a ford, cave entrance or descent, or name the biome: the reply is a short bounded reading from already-sampled nearby facts with no hidden block scans. Ask it to show you an ore or cave it saw earlier: it leads to the remembered vantage point, waits for a lagging owner, refreshes visibility on arrival, and reports found, disproved after the block is gone, or unreachable.
 
+## Sorting nearby chests
+
+- [ ] Put mixed stacks and partial stacks in several nearby ordinary chests or barrels and ask the companion to sort them: it moves real stacks between the sortable containers into the seven kind groups with partial stacks merged, skips protected/foreign or blocked containers, leaves no duplicated or lost items and returns carried leftovers on stop. Asking again after sorting moves nothing.
+
 ## Asking the owner for a missing item
 
 - [ ] Order a task whose bait or tool item is missing: the companion opens one bounded request and asks through the normal speech/chat path, then waits while the owner drops the named item for normal pickup; only the owning player's real supply of the right item counts, partial counts accumulate up to the request, and the task resumes when satisfied. `stop`, timeout, death, logout or dismissal clears the request, a guest or other player's drop cannot satisfy it, and late drops after a terminal request change nothing.

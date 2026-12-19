@@ -114,7 +114,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/speech/tts` | TTS protocols, queue/gates, voice catalog and voice-chat pacing | `SpeechQueue`, `SpeechGate`, `SpeechText`, `TtsProtocol`, `TtsPresets`, `VoiceModels`, `VoiceFrames`, `FramePacer` |
 | `features/speech/wake` | Wake-word state machine, capture session and model catalogue | `WakeWordPolicy`, `WakeCaptureSession`, `WakeModelCatalog` |
 | `features/survival/selfcare` | Self-care decisions, stock, effects and item marks | `SelfCarePlanner`, `SelfCareFacts`, `SelfCareStock`, `SelfCareEffect`, `SelfCareItem`, `AutoMealPolicy` |
-| `features/storage` | Storage query index, targets, keys and text | `StorageIndex`, `StorageTargets`, `StorageKey`, `ContainerRecord`, `StorageText` |
+| `features/storage` | Storage query index, targets, keys and text | `StorageIndex`, `StorageTargets`, `StorageKey`, `ContainerRecord`, `StorageText`, `ChestSortGroups` |
 | `features/survival` | Death record, experience, self-care decisions and stock | `ExperienceModel`, `DeathRecord`, `SelfCarePlanner`, `SelfCareFacts`, `SelfCareStock`, `SleepTogetherPolicy` |
 | `features/trading` | Trade/barter models, planning, authority, persistence shape and views | `TradePlanner`, `TradeBook`, `TradeAuthority`, `TradeFile`, `BarterOrder`, `TradingRuntimeSettings` |
 | `foundation/body` | Vanilla-like hunger and difficulty state | `HungerModel`, `Difficulty` |

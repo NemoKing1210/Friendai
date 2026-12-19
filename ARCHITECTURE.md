@@ -772,6 +772,10 @@ loop are kernel code in `world/food/`.
   and keeps capped remembered sightings with a vantage point, invalidation when the target is gone, nearest valid
   selection and found/disproved/unreachable escort outcomes.
 
+- `features/storage/ChestSortGroups` classifies items into seven stable sorting groups, plans deterministic moves
+  across a bounded set of sortable containers (skipping protected/foreign ones), accounts capacity/overflow and bag
+  leftovers returned on stop, and reports convergence so a repeated sort is a no-op.
+
 - `features/inventory/OwnerItemRequest` keeps one bounded pending companion/owner request for a named item and count
   with expiry/cancel states, accepts only real supplies from the owning player for the requested item (partial
   accounting capped at the requested count), and ignores guests, other companions, wrong items and late drops.

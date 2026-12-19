@@ -1009,7 +1009,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests pin request creation/expiry/cancel, item/count accounting, owner-only satisfaction, late/duplicate drops and timeout results; a GameTest orders taming with no bait, verifies the pending request, has the owner throw the bait, confirms normal pickup and task resume, and checks `stop`/timeout/owner logout clear the request with no item loss/duplication; a guest or other player throwing the item cannot satisfy it; `LangFilesTest`/docs/changelog/site and speech/audience rules remain valid.
 
-- [ ] **565. Add a "sort the nearby chests" order.**
+- [x] **565. Add a "sort the nearby chests" order.**
 
   **Problem and observable result.** Storage tools can store, take, check, deposit carried loot and move items between two named containers, but there is no order that reorganizes existing contents of nearby chests by kind: `DepositTask` only unloads the companion's bag into a remembered place (`DepositTask.java:42-100`), and no multi-container layout/sort exists. After the change the owner can ask the companion to sort ordinary chests (and barrels when the existing other-container option allows) near them: it plans a bounded category layout, moves real stacks/partial stacks between the containers to reach it, preserves protected or non-sortable containers, and returns leftovers from its bag when stopped. Inspired by AI-Companion's `CompanionSortGroups`/`CompanionSorting` (fixed seven groups and pure layout planner).
 
