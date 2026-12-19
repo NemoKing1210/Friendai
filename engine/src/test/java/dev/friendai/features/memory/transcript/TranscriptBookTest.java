@@ -156,6 +156,21 @@ class TranscriptBookTest {
     }
 
     @Test
+    void aBookAtTheValidatedMaximaEncodesWithinTheFileCap() {
+        TranscriptLimits limits = TranscriptLimits.fromConfig(2_000, 2_000, 90);
+        TranscriptBook book = new TranscriptBook(limits);
+        String worst = "\u0001".repeat(2_000);
+        for (int i = 0; i < 2_000; i++) {
+            book.add(ALEX, "Alex", Speaker.PLAYER, worst, i + 1L);
+        }
+        String json = TranscriptFile.encode(book).toJson();
+        long bytes = json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+
+        assertTrue(bytes <= limits.maxFileBytes(), "encoded " + bytes + " exceeds cap " + limits.maxFileBytes());
+        assertFalse(json.contains("\n"), "the transcript file is compact JSON");
+    }
+
+    @Test
     void aFutureFileVersionIsUnsupportedAndAnInvalidOneIsCorrupt() {
         String future = "{\"version\":99,\"nextId\":1,\"entries\":[]}";
         String invalid = "{\"version\":0,\"nextId\":1,\"entries\":[]}";

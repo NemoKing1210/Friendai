@@ -238,6 +238,32 @@ class TranscriptStoreTest {
     }
 
     @Test
+    void aFileWithOnlyExpiredEntriesIsRewrittenAfterLoad() throws IOException {
+        Path dir = temp.resolve("transcript");
+        UUID owner = UUID.randomUUID();
+        TranscriptLimits limits = new TranscriptLimits(10, 40, 5_000, 2L * 1024 * 1024);
+        AtomicLong clock = new AtomicLong(1_000);
+        try (TranscriptStore store = new TranscriptStore(dir, () -> limits, clock::get)) {
+            store.book(owner).add(owner, "Alex", Speaker.PLAYER, "expired", 1_000);
+            store.flushAll();
+        }
+        clock.set(9_000);
+        try (TranscriptStore store = new TranscriptStore(dir, () -> limits, clock::get)) {
+            assertTrue(store.book(owner).snapshot().isEmpty(), "the expired line is pruned at load");
+            assertTrue(store.dirty(owner), "the pruned book is scheduled for one rewrite");
+            store.flushAll();
+        }
+        String persisted = Files.readString(dir.resolve(owner + ".json"));
+        assertTrue(
+                persisted.replace(" ", "").contains("\"entries\":[]"),
+                "the next flush rewrote the pruned file without a new message: " + persisted);
+        try (TranscriptStore store = new TranscriptStore(dir, () -> limits, clock::get)) {
+            assertTrue(store.book(owner).snapshot().isEmpty());
+            assertFalse(store.dirty(owner), "the rewritten file needs no further write");
+        }
+    }
+
+    @Test
     void aFileLoadedAfterOfflineTimeDropsTheExpiredPartBeforeTheFirstRead() {
         Path dir = temp.resolve("transcript");
         UUID owner = UUID.randomUUID();

@@ -30,8 +30,7 @@ import java.util.UUID;
 public final class PlaceFile {
     public static final int CURRENT_VERSION = 2;
 
-    private static final Gson GSON =
-            new GsonBuilder().setPrettyPrinting().serializeNulls().create();
+    private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
     private int version;
     private long nextId;

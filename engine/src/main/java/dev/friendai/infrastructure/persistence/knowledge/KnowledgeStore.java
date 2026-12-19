@@ -17,8 +17,7 @@ import java.util.function.LongSupplier;
 public final class KnowledgeStore implements AutoCloseable {
     public static final long FLUSH_INTERVAL_MS = OwnerFileStore.FLUSH_INTERVAL_MS;
     public static final long MAX_FILE_BYTES = 8L * 1024 * 1024;
-    private static final Gson GSON =
-            new GsonBuilder().setPrettyPrinting().serializeNulls().create();
+    private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
     private final OwnerFileStore<ResourceKnowledge> store;
 

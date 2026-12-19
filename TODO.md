@@ -533,7 +533,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** The test keeps the original USER message and earlier tool exchange through the failure injection; normal whole-turn trimming and provider history invariants stay green.
 
-- [ ] **512. Store transcripts compactly with byte-accurate caps and persist load-time pruning.**
+- [x] **512. Store transcripts compactly with byte-accurate caps and persist load-time pruning.**
 
   **Problem and observable result.** `TranscriptFile` (and memory/knowledge/places/placed/skills) uses pretty-printed `serializeNulls` JSON; `OwnerFileStore.queueDirty` re-encodes the whole snapshot on the server thread every 5 s per dirty owner. `TranscriptLimits.fromConfig` (`engine/src/main/java/dev/friendai/features/memory/transcript/TranscriptLimits.java:27`) derives `maxFileBytes` from Java chars × (chars + 160), ignoring UTF-8 width and indentation; e.g. 1000×2000 Cyrillic chars needs ~4 MB of text, so the snapshot can exceed the cap and the store records `WRITE_FAILED` and stops persisting. `TranscriptFile.decode` prunes expired entries and bumps `revision`, which `OwnerFileStore.adopt` stores as the saved revision, so the pruned file is never rewritten until another message arrives. Audit F20, F33.
 

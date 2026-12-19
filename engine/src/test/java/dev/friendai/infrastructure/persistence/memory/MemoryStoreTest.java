@@ -171,9 +171,9 @@ class MemoryStoreTest {
 
         String json = Files.readString(file);
         assertTrue(
-                json.contains("\"formatVersion\": " + dev.friendai.features.memory.MemoryRecord.FORMAT_VERSION),
+                json.contains("\"formatVersion\":" + dev.friendai.features.memory.MemoryRecord.FORMAT_VERSION),
                 "the next write is the current format: " + json);
-        assertTrue(json.contains("\"retrieval\": {}"), "an old file gains an empty derived section: " + json);
+        assertTrue(json.contains("\"retrieval\":{}"), "an old file gains an empty derived section: " + json);
     }
 
     @Test
@@ -205,7 +205,7 @@ class MemoryStoreTest {
         reopened.close();
 
         String json = Files.readString(dir.resolve(A + ".json"));
-        assertTrue(json.contains("\"retrieval\": {}"), "a forgotten fact leaves no vectors behind: " + json);
+        assertTrue(json.contains("\"retrieval\":{}"), "a forgotten fact leaves no vectors behind: " + json);
         assertFalse(json.contains(LexicalEmbedder.ID), "the backend stamp went with the index");
     }
 

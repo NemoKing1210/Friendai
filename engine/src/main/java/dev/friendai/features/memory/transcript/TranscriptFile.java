@@ -19,8 +19,7 @@ import java.util.UUID;
 public final class TranscriptFile {
     public static final int CURRENT_VERSION = 4;
 
-    private static final Gson GSON =
-            new GsonBuilder().setPrettyPrinting().serializeNulls().create();
+    private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
     private int version = CURRENT_VERSION;
     public long nextId = 1;

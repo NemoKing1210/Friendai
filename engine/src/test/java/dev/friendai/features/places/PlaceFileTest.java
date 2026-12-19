@@ -61,8 +61,8 @@ class PlaceFileTest {
                         2),
                 3);
         String json = PlaceFile.encode(registry).toJson();
-        assertTrue(json.contains("\"below\": 16"), json);
-        assertTrue(json.contains("\"above\": 2"), json);
+        assertTrue(json.contains("\"below\":16"), json);
+        assertTrue(json.contains("\"above\":2"), json);
         Place copy = PlaceFile.decode(json, PlaceLimits.DEFAULTS).all().getFirst();
         assertEquals(16, copy.below());
         assertEquals(2, copy.above());
@@ -191,16 +191,16 @@ class PlaceFileTest {
         PlaceRegistry registry = new PlaceRegistry(PlaceLimits.DEFAULTS);
         registry.remember(values("home", PlaceKind.HOUSE, new Pos(1, 64, 2), Set.of("дом")), 7);
         String json = PlaceFile.encode(registry).toJson();
-        assertTrue(json.contains("\"version\": 2"));
-        assertTrue(json.contains("\"nextId\": 2"));
-        assertTrue(json.contains("\"places\": ["));
-        assertTrue(json.contains("\"kind\": \"HOUSE\""));
-        assertTrue(json.contains("\"source\": \"MANUAL\""));
-        assertTrue(json.contains("\"aliases\": ["));
-        assertTrue(json.contains("\"below\": 1"));
-        assertTrue(json.contains("\"above\": 8"));
-        assertTrue(json.contains("\"lastVisit\": 0"));
-        assertTrue(json.contains("\"created\": 7"));
+        assertTrue(json.contains("\"version\":2"));
+        assertTrue(json.contains("\"nextId\":2"));
+        assertTrue(json.contains("\"places\":["));
+        assertTrue(json.contains("\"kind\":\"HOUSE\""));
+        assertTrue(json.contains("\"source\":\"MANUAL\""));
+        assertTrue(json.contains("\"aliases\":["));
+        assertTrue(json.contains("\"below\":1"));
+        assertTrue(json.contains("\"above\":8"));
+        assertTrue(json.contains("\"lastVisit\":0"));
+        assertTrue(json.contains("\"created\":7"));
     }
 
     @Test

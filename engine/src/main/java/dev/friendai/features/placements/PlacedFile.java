@@ -21,8 +21,7 @@ public final class PlacedFile {
     public static final int SOURCE_MAX = 64;
 
     private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
-    private static final Gson GSON =
-            new GsonBuilder().setPrettyPrinting().serializeNulls().create();
+    private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
     private int version;
     private List<Record> entries;

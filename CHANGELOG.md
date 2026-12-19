@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Conversation transcripts and the other saved owner books are now written as compact JSON sized against the worst-case escaped text, so a transcript at the configured maximum no longer hits the file-size limit and stops saving, and a file pruned of expired lines on load is rewritten on the next save without waiting for a new message.
 - A long tool-using turn that receives a mid-turn failure update keeps your original order and its earlier tool history instead of losing them while the turn is still running.
 - A full memory book in the prompt is now trimmed row by row within its character limit and ranks below the working rules and speaker line, while automatic goal reminders and free-time turns retrieve relevant facts from their goal and event text instead of reporting that nothing is relevant.
 - A trusted player's prompt now shows only the world facts and their own facts, matching what retrieval and the memory overview already allowed, and older remembered facts are masked consistently in the continuation hint and the memory menu tab.

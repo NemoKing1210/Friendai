@@ -164,6 +164,11 @@ public final class TranscriptStore implements AutoCloseable {
         }
 
         @Override
+        public boolean rewriteAfterLoad(TranscriptBook book) {
+            return book.isDirty();
+        }
+
+        @Override
         public long maxBytes() {
             return limits.get().maxFileBytes();
         }

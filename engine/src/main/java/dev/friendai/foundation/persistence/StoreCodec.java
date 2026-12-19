@@ -62,6 +62,14 @@ public interface StoreCodec<T> {
     /** Monotonic revision; revisions already on disk are not written again. */
     long revision(T value);
 
+    /**
+     * Whether a value just loaded from disk already differs from the file (for example a book that pruned expired
+     * rows at decode time) and should be rewritten by the next flush even without a new mutation.
+     */
+    default boolean rewriteAfterLoad(T value) {
+        return false;
+    }
+
     /** Largest file size in bytes accepted before decoding. */
     long maxBytes();
 }

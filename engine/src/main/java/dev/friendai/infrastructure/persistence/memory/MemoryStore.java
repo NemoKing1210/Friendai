@@ -21,8 +21,7 @@ import java.util.function.LongSupplier;
 /** Lazy owner memory cache with asynchronous snapshots through the runtime writer. Server thread only. */
 public final class MemoryStore implements MemoryRepository, AutoCloseable {
     public static final long FLUSH_INTERVAL_MS = OwnerFileStore.FLUSH_INTERVAL_MS;
-    private static final Gson GSON =
-            new GsonBuilder().setPrettyPrinting().serializeNulls().create();
+    private static final Gson GSON = new GsonBuilder().serializeNulls().create();
     private final LongSupplier clock;
     private final OwnerFileStore<MemoryBook> store;
     private final Set<UUID> corruptionNotices = new HashSet<>();

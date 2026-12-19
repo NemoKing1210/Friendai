@@ -23,12 +23,25 @@ public record TranscriptLimits(int maxEntries, int maxTextChars, long retentionM
         }
     }
 
-    /** Builds the bounds from the config values; the file cap stays generous so a lowered cap cannot empty a file. */
+    /** Worst-case JSON-escaped UTF-8 bytes one stored character can take (control character becomes \\uXXXX). */
+    public static final int WORST_CHAR_BYTES = 6;
+
+    /** Bytes of per-entry framing: ids, timestamps, UUID, names, speaker, audience and companion fields. */
+    public static final int ENTRY_FRAMING_BYTES = 512;
+
+    /**
+     * Builds the bounds from the config values. The file cap is derived from the worst-case JSON-escaped UTF-8
+     * width of the configured entry and summary maxima, so a book at the validated limits always fits; the floor
+     * keeps a lowered cap from emptying an existing file.
+     */
     public static TranscriptLimits fromConfig(int maxEntries, int maxTextChars, int retentionDays) {
         int entries = Math.max(1, maxEntries);
         int chars = Math.max(1, maxTextChars);
-        long derived = (long) entries * (chars + 160);
-        long bytes = Math.min(8L * 1024 * 1024, Math.max(2L * 1024 * 1024, derived));
+        int summaryChars = new TranscriptLimits(entries, chars, 0, 1).maxSummaryChars();
+        long entryBytes = (long) entries * ((long) chars * WORST_CHAR_BYTES + ENTRY_FRAMING_BYTES);
+        long summaryBytes = (long) TranscriptBook.MAX_SUMMARIES * ((long) summaryChars * WORST_CHAR_BYTES + 256);
+        long derived = entryBytes + summaryBytes + 1_024;
+        long bytes = Math.max(2L * 1024 * 1024, derived);
         return new TranscriptLimits(entries, chars, Math.max(0, retentionDays) * 24L * 60 * 60 * 1000, bytes);
     }
 

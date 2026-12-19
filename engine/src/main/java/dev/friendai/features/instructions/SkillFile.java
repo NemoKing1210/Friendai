@@ -8,7 +8,7 @@ import java.util.function.UnaryOperator;
 
 /** Versioned disk format; decoding enforces the same limits as writing. */
 public final class SkillFile implements StoreCodec<SkillBook> {
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Gson GSON = new GsonBuilder().create();
     private final SkillLimits limits;
     private final UnaryOperator<String> redact;
     private final InstructionSkill.Scope scope;

@@ -422,7 +422,9 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     private T adopt(UUID owner, T value) {
         if (!values.containsKey(owner)) ownerOrder.add(owner);
         values.put(owner, value);
-        savedRevision.put(owner, codec.revision(value));
+        long revision = codec.revision(value);
+        // A load-time prune is already a difference from the file; marking revision-1 schedules one rewrite.
+        savedRevision.put(owner, codec.rewriteAfterLoad(value) ? revision - 1 : revision);
         return value;
     }
 
