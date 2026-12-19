@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.Predicate;
 
 /**
  * Assembled view of one incremental response. Text is kept in order; tool-call fragments are joined per provider index
@@ -23,7 +22,6 @@ public final class StreamAccumulator {
     private final TreeMap<Integer, Builder> calls = new TreeMap<>();
     private int inputTokens = -1;
     private int outputTokens = -1;
-    private int released;
     private boolean done;
     private boolean stopped;
 
@@ -95,52 +93,9 @@ public final class StreamAccumulator {
         return new LlmResponse(text.toString(), toolCalls, reason, usage);
     }
 
-    /**
-     * Releases complete sentences that the guard accepts. The unterminated tail stays buffered, so a guard never sees
-     * half a sentence. At the end of the stream the caller may call {@link #flushRemaining(Predicate)}.
-     */
-    public synchronized List<String> releaseSentences(Predicate<String> safe) {
-        if (stopped || done) {
-            return List.of();
-        }
-        List<String> releasedSentences = new ArrayList<>();
-        int boundary;
-        while ((boundary = nextBoundary(released)) >= 0) {
-            String sentence = text.substring(released, boundary + 1).strip();
-            released = boundary + 1;
-            if (!sentence.isEmpty() && (safe == null || safe.test(sentence))) {
-                releasedSentences.add(sentence);
-            }
-        }
-        return releasedSentences;
-    }
-
-    /** Offers the final unterminated sentence once at end of stream; afterwards nothing is released. */
-    public synchronized List<String> flushRemaining(Predicate<String> safe) {
-        if (stopped) {
-            return List.of();
-        }
-        String tail = text.substring(released).strip();
-        released = text.length();
-        if (tail.isEmpty() || (safe != null && !safe.test(tail))) {
-            return List.of();
-        }
-        return List.of(tail);
-    }
-
     /** Stops releasing text and tool calls; a late increment is dropped. */
     public synchronized void stop() {
         stopped = true;
-    }
-
-    private int nextBoundary(int from) {
-        for (int i = from; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == '.' || c == '!' || c == '?' || c == '\n') {
-                return i;
-            }
-        }
-        return -1;
     }
 
     private static final class Builder {

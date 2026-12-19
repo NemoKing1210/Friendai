@@ -597,7 +597,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A test with fake clock/HTTP proves stream+fallback stays within one budget and `Retry-After: 30` delays or skips retries instead of hammering; the settings mirror test fails on drift and passes when aligned.
 
-- [ ] **520. Implement streaming for every shipped protocol or remove the dead decoder stack.**
+- [x] **520. Implement streaming for every shipped protocol or remove the dead decoder stack.**
 
   **Problem and observable result.** Only `OpenAiChatProtocol` implements `StreamingProtocol` (`engine/src/main/java/dev/friendai/agent/llm/protocol/OpenAiChatProtocol.java:23`); all other protocols fall back to one non-streaming request (`LlmClient.java:158`), so the default `openai` preset (`gpt-*` → `openai_responses`) and Anthropic/Gemini/Ollama get no early streamed speech and full latency. Meanwhile `AnthropicStreamDecoder`, `GeminiStreamDecoder`, `OpenAiResponsesStreamDecoder`, `OllamaStreamDecoder`, `IncrementalSseDecoder` and `StreamAccumulator.releaseSentences/flushRemaining` exist and are exercised only by tests, duplicating production `StreamAssembly`/`onFrame` logic. Audit F13.
 

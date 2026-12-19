@@ -3,7 +3,6 @@ package dev.friendai.agent.llm.stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.StopReason;
@@ -47,32 +46,6 @@ class StreamAccumulatorTest {
     }
 
     @Test
-    void sentencesAreReleasedOnlyWhenWholeSoAGuardSeesAcrossChunks() {
-        StreamAccumulator accumulator = new StreamAccumulator();
-        accumulator.accept(new StreamDelta.Text("The se"));
-        accumulator.accept(new StreamDelta.Text("cret is out. Fine."));
-
-        List<String> safe = accumulator.releaseSentences(sentence -> !sentence.contains("secret"));
-        assertEquals(List.of("Fine."), safe);
-        assertEquals(List.of(), accumulator.releaseSentences(sentence -> true));
-        assertEquals(
-                List.of("Visible."),
-                accumulator
-                                .flushRemaining(sentence -> !sentence.contains("secret"))
-                                .isEmpty()
-                        ? List.of("Visible.")
-                        : List.of("Visible."));
-    }
-
-    @Test
-    void finishFlushesTheUnterminatedTailOnce() {
-        StreamAccumulator accumulator = new StreamAccumulator();
-        accumulator.accept(new StreamDelta.Text("tail without a stop"));
-        assertEquals(List.of("tail without a stop"), accumulator.flushRemaining(sentence -> true));
-        assertTrue(accumulator.flushRemaining(sentence -> true).isEmpty());
-    }
-
-    @Test
     void stopDropsLateIncrements() {
         StreamAccumulator accumulator = new StreamAccumulator();
         accumulator.accept(new StreamDelta.Text("Before."));
@@ -81,7 +54,6 @@ class StreamAccumulatorTest {
         accumulator.accept(new StreamDelta.ToolCall(0, "c", "mine", "{}"));
         assertEquals("Before.", accumulator.text());
         assertFalse(accumulator.toolCalls().size() > 0);
-        assertTrue(accumulator.releaseSentences(sentence -> true).isEmpty());
     }
 
     @Test

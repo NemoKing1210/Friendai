@@ -303,6 +303,21 @@ class ProviderStreamingTest {
     }
 
     @Test
+    void aProtocolWithoutStreamingUsesOneOrdinaryRequest() {
+        FakeJson json = new FakeJson();
+        FakeStream stream = new FakeStream();
+        LlmProfile profile = new LlmProfile("anthropic", "claude-x", "key", "http://127.0.0.1:1", null, 0.2, 256);
+        LlmClient client = new LlmClient(ProviderRegistry.withBuiltins(json), profile, stream);
+
+        CompletableFuture<LlmResponse> reply =
+                client.completeStreaming("system", List.of(Message.user("hi")), List.of(), delta -> {});
+
+        assertEquals(1, json.posted.size(), "the non-streaming protocol uses the ordinary request path");
+        assertFalse(json.posted.getFirst().toString().contains("\"stream\""));
+        reply.cancel(true);
+    }
+
+    @Test
     void aCancelledStreamSendsNoFallbackRequest() {
         FakeStream stream = new FakeStream();
         FakeJson json = new FakeJson();

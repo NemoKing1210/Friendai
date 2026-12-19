@@ -5,9 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.friendai.agent.llm.stream.IncrementalSseDecoder;
-import dev.friendai.agent.llm.stream.OpenAiChatStreamDecoder;
-import dev.friendai.agent.llm.stream.StreamDelta;
+import dev.friendai.agent.llm.stream.SseFrames;
 import dev.friendai.testutil.MockHttpServer;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,24 +34,21 @@ class HttpStreamingTransportTest {
                             chunks::add)
                     .get(5, TimeUnit.SECONDS);
 
-            IncrementalSseDecoder sse = new IncrementalSseDecoder();
-            OpenAiChatStreamDecoder decoder = new OpenAiChatStreamDecoder();
-            List<StreamDelta> deltas = new ArrayList<>();
+            SseFrames sse = new SseFrames();
+            List<String> payloads = new ArrayList<>();
             for (byte[] chunk : chunks) {
-                for (var event : sse.feed(chunk)) {
-                    deltas.addAll(decoder.accept(event));
+                for (SseFrames.Frame frame : sse.feed(chunk)) {
+                    payloads.add(frame.data());
                 }
             }
-            for (var event : sse.finish()) {
-                deltas.addAll(decoder.accept(event));
+            for (SseFrames.Frame frame : sse.finish()) {
+                payloads.add(frame.data());
             }
 
-            String text = deltas.stream()
-                    .filter(d -> d instanceof StreamDelta.Text)
-                    .map(d -> ((StreamDelta.Text) d).text())
-                    .reduce("", String::concat);
-            assertEquals("Hello", text);
-            assertTrue(deltas.stream().anyMatch(d -> d instanceof StreamDelta.Done));
+            assertEquals(3, payloads.size(), payloads.toString());
+            assertTrue(payloads.get(0).contains("\"Hel\""), payloads.toString());
+            assertTrue(payloads.get(1).contains("\"lo\""), payloads.toString());
+            assertEquals("[DONE]", payloads.get(2));
 
             var request = server.requests().getFirst();
             assertEquals("Bearer sk-secret", request.header("authorization"));
