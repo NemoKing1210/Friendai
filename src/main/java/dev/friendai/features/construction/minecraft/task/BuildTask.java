@@ -339,6 +339,8 @@ public final class BuildTask implements Task {
     private Set<BlockPos> siblingClaims = Set.of();
     /** How long a cell held by a sibling has waited before the build names the stall. */
     private int claimWaitTicks;
+    /** How long a cell waiting for another part's support has waited before the build names the stall. */
+    private int supportWaitTicks;
     /** Bounded attempts per cell, shared by stance, entity and support recovery. */
     private final Map<BlockPos, Integer> attempts = new HashMap<>();
     /** The stance chosen for the current column; kept while it still serves the next cell. */
@@ -1160,18 +1162,24 @@ public final class BuildTask implements Task {
             }
             return fail(c, new PlacementRefusal.SelfBody(toPos(pos), n), false);
         }
+        if (spot(c.level(), pos, spec.wanted()).isPresent()) {
+            // The obstacle moved or the neighbouring block arrived while this cell waited.
+            retryDeferredPass();
+            return TaskStatus.RUNNING;
+        }
         BlockPos needed = SupportNeeds.supportOf(spec.wanted(), pos);
         if (needed != null) {
+            if (waitsForOtherPart(needed)) {
+                return crewSupportWait(c, pos, "waiting for another part to place the support at " + coords(needed));
+            }
             return fail(
                     c,
                     new PlacementRefusal.NoSupport(
                             toPos(pos), toPos(needed), plannedCells.contains(needed), attempt(pos)),
                     false);
         }
-        if (spot(c.level(), pos, spec.wanted()).isPresent()) {
-            // The obstacle moved or the neighbouring block arrived while this cell waited.
-            retryDeferredPass();
-            return TaskStatus.RUNNING;
+        if (waitsForSiblingNeighbour(pos)) {
+            return crewSupportWait(c, pos, "waiting for another companion's part to give this block a face");
         }
         if (!c.companion().placement().ready()) {
             return TaskStatus.RUNNING;
@@ -1210,6 +1218,31 @@ public final class BuildTask implements Task {
                         refused.isEmpty() ? "" : "a temporary support at " + refused + " was refused",
                         attempt(pos)),
                 false);
+    }
+
+    /** Whether a planned support cell belongs to another part of the crew and is still claimed by a sibling. */
+    private boolean waitsForOtherPart(BlockPos cell) {
+        return plannedCells.contains(cell) && !specByPos.containsKey(cell) && siblingClaims.contains(cell);
+    }
+
+    /** Whether a face this block needs comes from a neighbour planned in another part a sibling still claims. */
+    private boolean waitsForSiblingNeighbour(BlockPos pos) {
+        for (Direction side : Direction.values()) {
+            if (waitsForOtherPart(pos.relative(side))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Retries a deferred cell while another part is being built; a bounded wait names the stall. */
+    private TaskStatus crewSupportWait(TaskContext c, BlockPos pos, String reason) {
+        if (++supportWaitTicks <= 2400) {
+            retryDeferredPass();
+            return TaskStatus.RUNNING;
+        }
+        supportWaitTicks = 0;
+        return fail(c, new PlacementRefusal.AttemptsExhausted(toPos(pos), reason, attempt(pos)), false);
     }
 
     /** Waits a bounded time for the sibling that holds a cell; the build itself keeps ticking. */
@@ -1602,6 +1635,7 @@ public final class BuildTask implements Task {
     }
 
     private void advance(TaskContext c) {
+        supportWaitTicks = 0;
         done++;
         int percent = total == 0 ? 100 : done * 100 / total;
         while (nextNotice <= PROGRESS_STEP * 3 && percent >= nextNotice) {

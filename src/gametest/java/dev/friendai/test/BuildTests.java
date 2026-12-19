@@ -3222,7 +3222,8 @@ public class BuildTests {
                   "palette": { "C": "minecraft:cobblestone" },
                   "ops": [
                     { "op": "box", "from": [0,0,0], "to": [2,0,2], "block": "C" },
-                    { "op": "walls", "from": [0,1,0], "to": [2,2,2], "block": "C" }
+                    { "op": "walls", "from": [0,1,0], "to": [2,2,2], "block": "C" },
+                    { "op": "box", "from": [0,3,0], "to": [2,3,2], "block": "C" }
                   ]
                 }
                 """);
@@ -3361,6 +3362,66 @@ public class BuildTests {
             h.assertTrue(SupportNeeds.supportOf(free, pos) == null, free + " needs no support");
         }
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 4000)
+    public void twoCompanionsBuildPartsOfOneHouse(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity floorBuilder = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        CompanionEntity wallBuilder = h.spawn(FriendaiEntities.COMPANION, 2, 2, 10);
+        floorBuilder.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        wallBuilder.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        Blueprint hut = parse("""
+                {
+                  "name": "crew_hut",
+                  "palette": { "C": "minecraft:cobblestone" },
+                  "ops": [
+                    { "op": "box", "from": [0,0,0], "to": [2,0,2], "block": "C" },
+                    { "op": "walls", "from": [0,1,0], "to": [2,2,2], "block": "C" },
+                    { "op": "box", "from": [0,3,0], "to": [2,3,2], "block": "C" }
+                  ]
+                }
+                """);
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BuildTask floor = new BuildTask(hut, origin, Rotation.NONE, true, false, Set.of(PartKind.FLOOR));
+        BuildTask walls = new BuildTask(hut, origin, Rotation.NONE, true, false, Set.of(PartKind.WALLS));
+        Result floorResult = new Result();
+        Result wallResult = new Result();
+        ExecutionCoordinator floorRunner = runner(floorBuilder, floorResult);
+        ExecutionCoordinator wallRunner = runner(wallBuilder, wallResult);
+        floorRunner.start(floor, "build_structure");
+        wallRunner.start(walls, "build_structure");
+        h.succeedWhen(() -> {
+            floorRunner.tick();
+            wallRunner.tick();
+            if (floorResult.status == null || wallResult.status == null) {
+                return;
+            }
+            h.assertTrue(
+                    floorResult.status == TaskStatus.SUCCESS,
+                    "floor crew status " + floorResult.status + ": " + floorResult.summary);
+            h.assertTrue(
+                    wallResult.status == TaskStatus.SUCCESS,
+                    "walls crew status " + wallResult.status + ": " + wallResult.summary);
+            for (int x = 0; x < 3; x++) {
+                for (int z = 0; z < 3; z++) {
+                    h.assertTrue(
+                            h.getBlockState(new BlockPos(5 + x, 2, 5 + z)).is(Blocks.COBBLESTONE),
+                            "missing floor at " + x + "," + z + ": " + h.getBlockState(new BlockPos(5 + x, 2, 5 + z)));
+                }
+            }
+            for (int relY = 1; relY <= 2; relY++) {
+                for (int x = 0; x < 3; x++) {
+                    for (int z = 0; z < 3; z++) {
+                        boolean shouldBeWall = x == 0 || x == 2 || z == 0 || z == 2;
+                        BlockPos cell = new BlockPos(5 + x, 2 + relY, 5 + z);
+                        h.assertTrue(
+                                h.getBlockState(cell).is(Blocks.COBBLESTONE) == shouldBeWall,
+                                "wall cell " + x + "," + (2 + relY) + "," + z + " was " + h.getBlockState(cell));
+                    }
+                }
+            }
+        });
     }
 
     @GameTest

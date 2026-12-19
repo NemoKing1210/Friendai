@@ -1407,6 +1407,70 @@ public class ToolTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void buildToolJoinsACrewPartAtAnActiveSite(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer ownerPlayer = GameTestSupport.onlinePlayer(h, "crew-build-owner", 2, 2, 2, true)
+                .player();
+        java.util.UUID owner = ownerPlayer.getUUID();
+        CompanionEntity first = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        CompanionEntity second = h.spawn(FriendaiEntities.COMPANION, 2, 2, 8);
+        for (CompanionEntity body : List.of(first, second)) {
+            body.setOwner(owner);
+            body.bindCompanionId(dev.friendai.foundation.companion.CompanionId.create());
+            dev.friendai.entity.CompanionManager.get(h.getLevel().getServer()).register(body);
+            body.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        }
+        String hut = """
+                {"name":"crew_hut_tool","palette":{"C":"minecraft:cobblestone"},"ops":[
+                  {"op":"box","from":[0,0,0],"to":[2,0,2],"block":"C"},
+                  {"op":"walls","from":[0,1,0],"to":[2,2,2],"block":"C"},
+                  {"op":"box","from":[0,3,0],"to":[2,3,2],"block":"C"}]}
+                """;
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        JsonObject floorArgs = blueprintArgs(hut, at);
+        com.google.gson.JsonArray floorParts = new com.google.gson.JsonArray();
+        floorParts.add("floor");
+        floorArgs.add("parts", floorParts);
+        ToolResult started = runArgs(tools(first), "build_structure", floorArgs);
+        h.assertTrue(!started.error() && started.content().startsWith("task #"), "first part: " + started.content());
+        BuildTask firstTask = (BuildTask) first.executionCoordinator().current().orElseThrow();
+        Blueprint blueprint = BlueprintResolver.resolve(floorArgs, h.getLevel(), owner)
+                .blueprint()
+                .orElseThrow();
+        BlueprintStore.forLevel(h.getLevel())
+                .saveInProgress(
+                        firstTask.buildId(),
+                        blueprint,
+                        at,
+                        net.minecraft.world.level.block.Rotation.NONE,
+                        true,
+                        false,
+                        List.of(),
+                        Set.of(PartKind.FLOOR),
+                        List.of(at),
+                        "",
+                        h.getLevel().dimension().identifier().toString());
+        JsonObject wallArgs = blueprintArgs(hut, at);
+        com.google.gson.JsonArray wallParts = new com.google.gson.JsonArray();
+        wallParts.add("walls");
+        wallArgs.add("parts", wallParts);
+        ToolResult joined = runArgs(tools(second), "build_structure", wallArgs);
+        h.assertTrue(!joined.error() && joined.content().startsWith("task #"), "crew join: " + joined.content());
+        BuildTask secondTask =
+                (BuildTask) second.executionCoordinator().current().orElseThrow();
+        h.assertTrue(
+                !secondTask.buildId().equals(firstTask.buildId()),
+                "the joining companion gets its own record instead of resuming the active one");
+        h.assertTrue(
+                secondTask.saveData().contains("walls"),
+                "the crew part keeps its requested parts: " + secondTask.saveData());
+        h.assertTrue(
+                secondTask.describe().contains("at " + at.getX() + " " + at.getY() + " " + at.getZ()),
+                "the crew part builds at the active site: " + secondTask.describe());
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void buildToolStartsTask(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

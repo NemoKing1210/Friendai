@@ -93,7 +93,12 @@ final class BuildTools {
             obtain_item instead of failing) and parts (floor, walls, roof, entrance, window; omit it to build
             everything). Calling it again for a half-built structure resumes that build; an option given then
             applies to the rest of the work, an omitted one keeps the saved value, and a facing the build already
-            used cannot be turned.
+            used cannot be turned. Without x/y/z the site is chosen in front of the owner and moved to a nearby
+            clear spot when blocked; preview and build choose the same site. Pass abandon=true (alone or with the
+            source/origin) to drop an unfinished record without touching placed blocks.
+            For a crew build, call build_structure for the same structure and site with different parts (floor,
+            walls, roof, entrance, window) from several companions: a companion already building that site takes the
+            new call as a crew part with its own cells, and each waits for faces another part provides.
             build_structure with use_preview=true builds exactly the last preview's site and options.
             Errors name the place and the reason, for example:
             palette: key "CC" must be one character, ops[1]: 'to' is below 'from', unknown block minecraft:oak_plank.
@@ -146,9 +151,35 @@ final class BuildTools {
                     Optional<BlueprintStore.InProgress> resumable =
                             store.findResumable(blueprint, c.ownerUuid(), dimension, requested, companionId);
                     if (resumable.isPresent()) {
+                        BlueprintStore.InProgress record = resumable.get();
+                        Set<PartKind> requestedParts = partsOption(a);
+                        if (requestedParts != null && !requestedParts.isEmpty()) {
+                            String active = activeBuildSibling(c, level, record.id());
+                            if (active != null && disjoint(requestedParts, record.parts())) {
+                                Rotation rotation = rotationOption(a);
+                                Rotation effective = rotation == null ? record.rotation() : rotation;
+                                if (effective != record.rotation()) {
+                                    throw new IllegalArgumentException("the build at " + coords(record.origin())
+                                            + " is already being built by " + active + " facing "
+                                            + Placement.facingFor(record.rotation())
+                                                    .getSerializedName()
+                                            + "; use the same facing to join it");
+                                }
+                                // A companion already works this site: join as a crew part with its own record,
+                                // its own cells and the same origin, instead of duplicating or resuming its task.
+                                return new BuildTask(
+                                        blueprint,
+                                        record.origin(),
+                                        record.rotation(),
+                                        clearSite(a),
+                                        gather(a),
+                                        obtainFactory,
+                                        requestedParts);
+                            }
+                        }
                         return resumed(
                                 c,
-                                resumable.get(),
+                                record,
                                 rotationOption(a),
                                 clearSiteOption(a),
                                 gatherOption(a),
@@ -485,11 +516,7 @@ final class BuildTools {
             BuildTask.ObtainFactory obtainFactory) {
         String id = record.id();
         if (companion != null && companion.level() instanceof ServerLevel level) {
-            String busy = new TaskContext(companion, level)
-                    .activeSiblingName(
-                            companion.ownerUuid(),
-                            task -> task instanceof BuildTask build && id.equals(build.buildId()))
-                    .orElse(null);
+            String busy = activeBuildSibling(companion, level, id);
             if (busy != null) {
                 throw new IllegalArgumentException(
                         "the unfinished build at " + coords(record.origin()) + " is already being built by " + busy);
@@ -511,6 +538,28 @@ final class BuildTools {
                 record.id(),
                 parts == null ? record.parts() : parts,
                 obtainFactory);
+    }
+
+    /** The name of a loaded sibling currently running the build record with this id, or null. */
+    private static String activeBuildSibling(CompanionEntity companion, ServerLevel level, String buildId) {
+        return new TaskContext(companion, level)
+                .activeSiblingName(
+                        companion.ownerUuid(),
+                        task -> task instanceof BuildTask build && buildId.equals(build.buildId()))
+                .orElse(null);
+    }
+
+    /** True when the requested parts share no role with the recorded ones, or the record builds everything. */
+    private static boolean disjoint(Set<PartKind> requested, Set<PartKind> recorded) {
+        if (recorded == null || recorded.isEmpty()) {
+            return true;
+        }
+        for (PartKind kind : requested) {
+            if (recorded.contains(kind)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean abandon(JsonObject args) {
