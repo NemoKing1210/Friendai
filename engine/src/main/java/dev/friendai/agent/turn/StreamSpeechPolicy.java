@@ -156,8 +156,8 @@ public final class StreamSpeechPolicy {
         if (raw.isBlank()) {
             return;
         }
-        String held = pending.toString().strip();
-        String trimmed = raw.strip();
+        String held = collapse(pending.toString());
+        String trimmed = collapse(raw);
         if (!held.isEmpty() && trimmed.startsWith(held)) {
             // the caller re-offered the buffered text: replace it instead of appending it twice
             pending.setLength(0);
@@ -190,14 +190,20 @@ public final class StreamSpeechPolicy {
         return last == '=' || last == '-';
     }
 
-    /** The text still owed to the player, with every released prefix removed. */
+    /** The text still owed to the player, with every released prefix removed; whitespace is compared collapsed. */
     private String fresh(String raw) {
-        String trimmed = raw.strip();
-        String said = spoken.toString().strip();
+        String trimmed = collapse(raw);
+        String said = collapse(spoken.toString());
         if (said.isEmpty() || !trimmed.startsWith(said)) {
             return trimmed;
         }
         return trimmed.substring(said.length()).strip();
+    }
+
+    private static String collapse(String text) {
+        return text == null
+                ? ""
+                : WHITESPACE.matcher(text.strip()).replaceAll(" ").strip();
     }
 
     private Decision speak(String candidate, boolean last) {
@@ -228,9 +234,12 @@ public final class StreamSpeechPolicy {
         return end == '.' || end == '!' || end == '?' || end == '。' || end == '！' || end == '？';
     }
 
-    /** At the end of the stream only text that would still be sanitized differently, or read as code, is refused. */
+    /**
+     * At the end of the stream the complete reply is known, so the mid-stream number-continuation guard no longer
+     * applies: only blank text or an unterminated fenced block is withheld.
+     */
     private static boolean safeFinal(String text) {
-        return !text.isBlank() && !endsInsideNumber(text) && !hasOpenFence(text);
+        return !text.isBlank() && !hasOpenFence(text);
     }
 
     /**

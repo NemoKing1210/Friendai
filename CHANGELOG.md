@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A complete streamed reply that ends in a number or coordinates is now spoken once instead of staying silent, and multi-line or multi-space replies no longer repeat sentences that were already spoken.
 - Searching the durable logs now returns the newest matching records even when a file holds more matches than one page and walks older pages correctly; at the normal log level prompt, player and tool-result text no longer reaches the companion menu log; log digests read within a bounded tail, and failed diagnostic bundles remove their temporary folder while stale ones are pruned.
 - A long-running server now keeps only a bounded set of recently used saved books in memory and reloads idle clean ones on demand, while saved owner files and their backups are flushed to disk before replacement so a crash is less likely to leave a half-written record.
 - Compacting memory now merges facts that differ only in punctuation or spacing, and expired observations or inferred preferences are safely dropped when a book nears its limit, while promises and facts the owner gave are kept unless the owner explicitly asks for compaction.

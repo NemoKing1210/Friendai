@@ -394,6 +394,20 @@ class CompanionBrainStreamTest {
     }
 
     @Test
+    void aFinalReplyEndingInANumberSpeaksExactlyOnce() {
+        StreamingGateway gateway = new StreamingGateway();
+        gateway.steps.add(
+                new Step(List.of(new StreamDelta.Text("I brought 64"), new StreamDelta.Done()), reply("I brought 64")));
+        RecordingSpeaker speaker = new RecordingSpeaker();
+
+        brain(gateway, new FakeToolExecutor(), speaker).post(said("how many did you bring?"));
+
+        assertEquals(1, speaker.streamed.size(), speaker.streamed.toString());
+        assertEquals("I brought 64", speaker.streamed.getFirst().text());
+        assertTrue(speaker.streamed.getFirst().last());
+    }
+
+    @Test
     void aGuardedFinalAnswerSpeaksOnceWhenNothingWasStreamedEarly() {
         StreamingGateway gateway = new StreamingGateway();
         gateway.steps.add(new Step(

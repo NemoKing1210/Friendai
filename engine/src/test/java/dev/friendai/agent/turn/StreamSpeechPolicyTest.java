@@ -179,6 +179,36 @@ class StreamSpeechPolicyTest {
     }
 
     @Test
+    void aFinalReplyEndingInANumberIsSpokenOnce() {
+        StreamSpeechPolicy digit = policy();
+        StreamSpeechPolicy.Speak end = spoken(digit.finish("I brought 64", true));
+        assertEquals("I brought 64", end.text());
+        assertTrue(end.last());
+        assertInstanceOf(StreamSpeechPolicy.Hold.class, digit.finish("I brought 64", true));
+
+        StreamSpeechPolicy coordinates = policy();
+        StreamSpeechPolicy.Speak at = spoken(coordinates.finish("It's at 127 64 300", true));
+        assertEquals("It's at 127 64 300", at.text());
+        assertTrue(at.last());
+    }
+
+    @Test
+    void multiLineAndMultiSpaceReoffersSpeakEachSentenceOnce() {
+        StreamSpeechPolicy policy = policy();
+        assertEquals(
+                "First sentence.", spoken(policy.offer("First sentence.", true)).text());
+
+        StreamSpeechPolicy.Speak second =
+                spoken(policy.offer("First sentence.  Second sentence.\nThird sentence.", true));
+        assertEquals("Second sentence. Third sentence.", second.text());
+
+        StreamSpeechPolicy.Speak last =
+                spoken(policy.finish("First sentence.  Second sentence.\nThird sentence.   Fourth sentence.", true));
+        assertEquals("Fourth sentence.", last.text());
+        assertTrue(last.last());
+    }
+
+    @Test
     void aFinalAnswerWhollySpokenEarlyEndsTheStreamWithoutRepeating() {
         StreamSpeechPolicy policy = policy();
         assertEquals("On my way.", spoken(policy.offer("On my way.", true)).text());

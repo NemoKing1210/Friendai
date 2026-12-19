@@ -565,7 +565,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A test with more than `limit + 1` matches in one file returns the newest records and walks `before` correctly; a normal-level request record contains no player/tool message text; digest memory stays bounded; a failed bundle write leaves no temp dir; tests pass.
 
-- [ ] **516. Fix streamed speech final-text and whitespace handling.**
+- [x] **516. Fix streamed speech final-text and whitespace handling.**
 
   **Problem and observable result.** `StreamSpeechPolicy.finishFinal` (`engine/src/main/java/dev/friendai/agent/turn/StreamSpeechPolicy.java:142`) returns `StopIncomplete` whenever `safeFinal` rejects the whole final reply, and `safeFinal` rejects any text ending in a digit or trailing `, ; + - space` (or open fence). On turns where no early sentence was spoken (`earlySequence == 0`; all non-CHAT and non-streaming turns), a complete guarded reply like "I brought 64" or "It's at 127 64 300" is never spoken. `speak()` normalizes whitespace into `spoken`, but `fresh()` (`:194`) compares `trimmed.startsWith(said)` on raw text, so a multi-line CHAT reply whose newline was flattened re-offers the whole text and duplicates already-spoken sentences. Audit F08, F09.
 
