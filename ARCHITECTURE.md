@@ -2695,8 +2695,11 @@ A source test checks that every store the graph builds is reported or documented
 an immutable detached snapshot plus its revision on the server thread. Codecs that implement `StoreCodec.capture`
 (knowledge, memory, transcripts, places, placements, companion profiles and descriptions, goals, free time, routines,
 social memory and terrain) defer JSON encoding to the bounded writer thread, which enforces `maxBytes` and then
-writes the UTF-8 bytes through the same atomic replacement path; `TradeStore` keeps its policy-owned inline encode
-and protected-record eviction. At most one snapshot per owner is pending;
+writes the UTF-8 bytes through the same atomic replacement path (the temporary file and backup copies are forced
+through a `FileChannel` before replacement/use); `TradeStore` keeps its policy-owned inline encode
+and protected-record eviction. A store keeps at most 64 resident owner books and evicts the least recently accessed
+clean, non-pending, non-read-only, non-failed book when another is loaded; dirty books are never evicted. At most one
+snapshot per owner is pending;
 a completion records only its own saved revision. A later server-thread flush captures any newer revision,
 and final close repeats that capture/wait cycle until settled, failed, or its 30-second bound expires.
 Normal `flushAll` and five-second debounce flushes never wait for disk. Queue rejection leaves records dirty

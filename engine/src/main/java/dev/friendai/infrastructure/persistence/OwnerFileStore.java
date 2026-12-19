@@ -32,6 +32,8 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     private static final long MAX_CAPTURE_BYTES_PER_FLUSH = 2L * 1024 * 1024;
     /** Bound on owners inspected (including clean, skipped and failed encodes) by one flush. */
     private static final int MAX_INSPECTED_PER_FLUSH = 64;
+    /** Most decoded owner books kept resident in one store; least recently accessed clean books are evicted. */
+    static final int MAX_LOADED_BOOKS = 64;
 
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/store");
 
@@ -85,8 +87,12 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     private final Duration closeTimeout;
     private final boolean waitOnClose;
     private final Map<UUID, T> values = new HashMap<>();
-    /** Load order of owners; only appended, so a bounded fair cursor can rotate without sorting or copying. */
+    /** Load order of owners, kept bounded by removing evicted clean books. */
     private final java.util.List<UUID> ownerOrder = new java.util.ArrayList<>();
+    /** Access sequence for idle (LRU) eviction; updated on every book access. */
+    private final Map<UUID, Long> lastAccess = new HashMap<>();
+
+    private long accessCounter;
 
     private int scanCursor;
     private final Map<UUID, Long> savedRevision = new HashMap<>();
@@ -265,7 +271,10 @@ public final class OwnerFileStore<T> implements AutoCloseable {
         if (readOnly.get(owner) == StoreReadOnlyReason.UNSUPPORTED && !policy.emptyOnUnsupportedVersion())
             throw new UnsupportedStoreVersionException();
         T value = values.get(owner);
-        if (value != null) return value;
+        if (value != null) {
+            touch(owner);
+            return value;
+        }
         if (closing || closed) throw new IllegalStateException("Store is closed.");
         Path target = file(owner);
         try {
@@ -425,7 +434,48 @@ public final class OwnerFileStore<T> implements AutoCloseable {
         long revision = codec.revision(value);
         // A load-time prune is already a difference from the file; marking revision-1 schedules one rewrite.
         savedRevision.put(owner, codec.rewriteAfterLoad(value) ? revision - 1 : revision);
+        touch(owner);
+        evictIdle(owner);
         return value;
+    }
+
+    private void touch(UUID owner) {
+        lastAccess.put(owner, ++accessCounter);
+    }
+
+    /**
+     * Bounds resident books by dropping the least recently accessed clean book. Dirty, pending, read-only and
+     * failed entries are never dropped, so eviction cannot lose unsaved data or a recovery status.
+     */
+    private void evictIdle(UUID keep) {
+        while (values.size() > MAX_LOADED_BOOKS) {
+            UUID victim = null;
+            long oldest = Long.MAX_VALUE;
+            for (UUID owner : values.keySet()) {
+                if (owner.equals(keep) || !evictable(owner)) continue;
+                long accessed = lastAccess.getOrDefault(owner, 0L);
+                if (victim == null || accessed < oldest) {
+                    victim = owner;
+                    oldest = accessed;
+                }
+            }
+            if (victim == null) return;
+            values.remove(victim);
+            ownerOrder.remove(victim);
+            lastAccess.remove(victim);
+            savedRevision.remove(victim);
+            failedRevision.remove(victim);
+            failures.remove(victim);
+        }
+    }
+
+    private boolean evictable(UUID owner) {
+        if (pending.contains(owner) || readOnly.containsKey(owner) || failures.containsKey(owner)) {
+            return false;
+        }
+        T value = values.get(owner);
+        if (value == null) return false;
+        return codec.revision(value) == savedRevision.getOrDefault(owner, 0L);
     }
 
     private void queueDirty() {

@@ -3,6 +3,8 @@ package dev.friendai.infrastructure.persistence;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -107,6 +109,67 @@ class OwnerFileStoreTest {
         public long maxBytes() {
             return 64;
         }
+    }
+
+    @Test
+    void theLeastRecentlyUsedCleanBookIsEvictedAndReloadedWithoutLoss() {
+        Path dir = temp.resolve("evict-clean");
+        UUID firstId = new UUID(100, 0);
+        try (OwnerFileStore<Counter> store = new OwnerFileStore<>(dir, COUNTER_CODEC, Runnable::run, () -> 0L, true)) {
+            Counter first = store.book(firstId);
+            first.increment();
+            store.flushAll();
+            for (int i = 1; i <= OwnerFileStore.MAX_LOADED_BOOKS; i++) {
+                Counter counter = store.book(new UUID(100, i));
+                counter.increment();
+                store.flushAll();
+            }
+
+            Counter reloaded = store.book(firstId);
+            assertNotSame(first, reloaded, "the clean least-recently-used book was dropped from memory");
+            assertEquals(1, reloaded.value(), "the reloaded book keeps its saved data");
+        }
+    }
+
+    @Test
+    void aDirtyBookIsNeverEvicted() {
+        Path dir = temp.resolve("evict-dirty");
+        UUID dirtyId = new UUID(200, 0);
+        try (OwnerFileStore<Counter> store = new OwnerFileStore<>(dir, COUNTER_CODEC, Runnable::run, () -> 0L, true)) {
+            Counter dirty = store.book(dirtyId);
+            dirty.increment();
+            for (int i = 1; i <= OwnerFileStore.MAX_LOADED_BOOKS + 4; i++) {
+                store.book(new UUID(200, i));
+            }
+            assertSame(dirty, store.book(dirtyId), "a dirty book is untouched by idle eviction");
+        }
+    }
+
+    @Test
+    void writeAndBackupForceData() throws IOException {
+        Path dir = temp.resolve("force");
+        Files.createDirectories(dir);
+        class CountingOperations extends OwnerFileOperations {
+            int forces;
+
+            @Override
+            void force(java.nio.channels.FileChannel channel) throws IOException {
+                forces++;
+                super.force(channel);
+            }
+        }
+        CountingOperations operations = new CountingOperations();
+        Path temporary = dir.resolve("value.tmp");
+        Files.writeString(temporary, "");
+        operations.write(temporary, "hello".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(1, operations.forces, "the temporary file was forced before replacement");
+        assertEquals("hello", Files.readString(temporary));
+        Path source = dir.resolve("source.json");
+        Files.writeString(source, "original");
+        Path backup = dir.resolve("source.json.bak");
+        operations.backup(source, backup);
+        assertEquals(2, operations.forces, "the backup copy was forced before use");
+        assertEquals("original", Files.readString(backup));
     }
 
     @Test

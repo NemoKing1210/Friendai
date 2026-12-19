@@ -5,6 +5,8 @@ import java.io.FilterReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -12,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -93,6 +96,18 @@ class OwnerFileOperations {
 
     void backup(Path source, Path backup) throws IOException {
         Files.copy(source, backup, StandardCopyOption.REPLACE_EXISTING);
+        forceFile(backup);
+    }
+
+    void forceFile(Path file) throws IOException {
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+            force(channel);
+        }
+    }
+
+    /** Durability seam: tests observe that data is forced before a rename or backup is trusted. */
+    void force(FileChannel channel) throws IOException {
+        channel.force(true);
     }
 
     Path temporary(Path target) throws IOException {
@@ -102,7 +117,14 @@ class OwnerFileOperations {
     }
 
     void write(Path temporary, byte[] bytes) throws IOException {
-        Files.write(temporary, bytes);
+        try (FileChannel channel =
+                FileChannel.open(temporary, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+            ByteBuffer buffer = ByteBuffer.wrap(bytes);
+            while (buffer.hasRemaining()) {
+                channel.write(buffer);
+            }
+            force(channel);
+        }
     }
 
     void move(Path source, Path target, boolean atomic) throws IOException {
@@ -159,6 +181,7 @@ class OwnerFileOperations {
     /** Copying rather than moving keeps recovery bytes available if restoration itself fails. */
     void restore(Path recovery, Path target) throws IOException {
         Files.copy(recovery, target, StandardCopyOption.REPLACE_EXISTING);
+        forceFile(target);
     }
 
     private void cleanupRecovery(Path recovery) {
