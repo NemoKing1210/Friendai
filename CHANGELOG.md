@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A companion now keeps a compact running summary of earlier exchanges and sizes both its live history and the restored conversation from the model's context window, so long-context models keep more of the conversation while a reload or death no longer cuts it to a few lines; a public reply after a private whisper still restores the public exchange.
 - Requests now size their token budget from the provider's real model family even for vendor-namespaced model ids, accept a per-profile context-window override in the server settings, count message framing and JSON punctuation conservatively, and the too-large refusal states the real token total against the limit.
 - Rotating or changing a model API key in a live server config now keeps the replaced key masked for a short grace period, so records queued before the save never write the old key into the server logs.
 - Clearing the transcript now forgets the live conversation and any pending clarification question of every companion belonging to the owner, not only the first one, so a companion no longer quotes deleted messages or treats a short reply as an answer to a cleared question.

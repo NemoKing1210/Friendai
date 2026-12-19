@@ -109,6 +109,37 @@ class ConversationMemoryTest {
     }
 
     @Test
+    void aTokenBudgetTrimsOldExchangesAndRecordsThemForTheSummary() {
+        ConversationMemory memory = new ConversationMemory(100, 100);
+        memory.add(Message.user("u".repeat(200)));
+        memory.add(Message.assistant("a".repeat(200), List.of()));
+        memory.add(Message.user("new order"));
+        memory.add(Message.assistant("new reply", List.of()));
+
+        List<Message> snap = memory.snapshot();
+        assertEquals(Role.USER, snap.getFirst().role());
+        assertEquals("new order", snap.getFirst().text(), "the old exchange was trimmed by the token budget");
+        List<Message> evicted = memory.drainEvicted();
+        assertTrue(evicted.stream().anyMatch(m -> m.text().equals("u".repeat(200))), "evicted user line recorded");
+        assertTrue(evicted.stream().anyMatch(m -> m.text().equals("a".repeat(200))), "evicted reply recorded");
+        assertTrue(memory.drainEvicted().isEmpty(), "draining clears the record");
+    }
+
+    @Test
+    void loweredLimitsShrinkExistingHistoryAtOnce() {
+        ConversationMemory memory = new ConversationMemory(10);
+        for (int i = 0; i < 4; i++) {
+            memory.add(Message.user("u" + i));
+            memory.add(Message.assistant("a" + i, List.of()));
+        }
+        memory.setLimits(4, 0);
+        List<Message> snap = memory.snapshot();
+        assertEquals(4, snap.size());
+        assertEquals("u2", snap.getFirst().text());
+        assertTrue(memory.drainEvicted().stream().anyMatch(m -> m.text().equals("u0")));
+    }
+
+    @Test
     void clearEmptiesMemory() {
         ConversationMemory memory = new ConversationMemory(10);
         memory.add(Message.user("hi"));

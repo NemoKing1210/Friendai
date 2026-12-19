@@ -12,26 +12,77 @@ import java.util.List;
  * temporarily exceed the limit.
  */
 public final class ConversationMemory {
-    private final int maxMessages;
+    /** At most this many evicted messages are kept for the next rolling summary update. */
+    private static final int MAX_EVICTED = 64;
+
+    private int maxMessages;
+    /** Input token cap; 0 means the message count alone bounds the history. */
+    private int tokenBudget;
+
     private final List<Message> messages = new ArrayList<>();
+    private final List<Message> evicted = new ArrayList<>();
 
     public ConversationMemory(int maxMessages) {
-        this.maxMessages = maxMessages;
+        this(maxMessages, 0);
+    }
+
+    public ConversationMemory(int maxMessages, int tokenBudget) {
+        this.maxMessages = Math.max(1, maxMessages);
+        this.tokenBudget = Math.max(0, tokenBudget);
     }
 
     public void add(Message m) {
         messages.add(m);
-        while (messages.size() > maxMessages) {
-            int nextTurn = nextUserIndexAfterHead();
-            if (nextTurn < 0) {
-                break;
-            }
-            messages.subList(0, nextTurn).clear();
-        }
+        trim();
         // History that never started with a USER message (it cannot be built through the brain) is repaired.
         while (!messages.isEmpty() && messages.get(0).role() != Role.USER && nextUserIndexAfterHead() > 0) {
             messages.remove(0);
         }
+    }
+
+    /** Applies newly loaded limits and immediately trims the stored history to them. */
+    public void setLimits(int maxMessages, int tokenBudget) {
+        this.maxMessages = Math.max(1, maxMessages);
+        this.tokenBudget = Math.max(0, tokenBudget);
+        trim();
+    }
+
+    private void trim() {
+        while (overLimit()) {
+            int nextTurn = nextUserIndexAfterHead();
+            if (nextTurn < 0) {
+                break;
+            }
+            recordEvicted(messages.subList(0, nextTurn));
+            messages.subList(0, nextTurn).clear();
+        }
+    }
+
+    private boolean overLimit() {
+        if (messages.size() > maxMessages) return true;
+        return tokenBudget > 0 && RequestBudget.estimateHistoryTokens(messages) > tokenBudget;
+    }
+
+    private void recordEvicted(List<Message> dropped) {
+        for (Message message : dropped) {
+            evicted.add(message);
+        }
+        while (evicted.size() > MAX_EVICTED) {
+            evicted.remove(0);
+        }
+    }
+
+    /** Messages dropped by trimming since the last drain, oldest first; the caller merges them into a summary. */
+    public List<Message> drainEvicted() {
+        if (evicted.isEmpty()) return List.of();
+        List<Message> copy = List.copyOf(evicted);
+        evicted.clear();
+        return copy;
+    }
+
+    /** Drops recorded evictions without summarizing them (used after seeding from a restored summary). */
+    public void clearEvicted() {
+        evicted.clear();
     }
 
     /**
@@ -72,6 +123,7 @@ public final class ConversationMemory {
      */
     public void seed(List<Message> initial) {
         messages.clear();
+        evicted.clear();
         if (initial == null) {
             return;
         }
@@ -80,9 +132,11 @@ public final class ConversationMemory {
                 add(message);
             }
         }
+        evicted.clear();
     }
 
     public void clear() {
         messages.clear();
+        evicted.clear();
     }
 }

@@ -82,10 +82,7 @@ public final class RequestBudget {
             int contextTokens,
             int outputTokens,
             Predicate<String> essentialTool) {
-        int context = contextTokens > 0 ? contextTokens : ContextWindows.FALLBACK_TOKENS;
-        int reserve = outputTokens > 0 ? outputTokens : ContextWindows.FALLBACK_OUTPUT_TOKENS;
-        reserve = Math.min(reserve, Math.max(MIN_INPUT_TOKENS, context / 2));
-        int budget = Math.max(MIN_INPUT_TOKENS, context - reserve);
+        int budget = inputBudget(contextTokens, outputTokens);
 
         String prompt = system == null ? "" : system;
         List<Message> keptHistory = history == null ? List.of() : history;
@@ -115,6 +112,19 @@ public final class RequestBudget {
             return new Refusal(total, budget);
         }
         return new Fitted(prompt, keptHistory, keptTools, total, budget);
+    }
+
+    /** The input tokens a request may use for its context after reserving the model's reply allowance. */
+    public static int inputBudget(int contextTokens, int outputTokens) {
+        int context = contextTokens > 0 ? contextTokens : ContextWindows.FALLBACK_TOKENS;
+        int reserve = outputTokens > 0 ? outputTokens : ContextWindows.FALLBACK_OUTPUT_TOKENS;
+        reserve = Math.min(reserve, Math.max(MIN_INPUT_TOKENS, context / 2));
+        return Math.max(MIN_INPUT_TOKENS, context - reserve);
+    }
+
+    /** The tokens of a list of history messages, using the same estimate as a request. */
+    public static int estimateHistoryTokens(List<Message> history) {
+        return estimateHistory(history);
     }
 
     /** Drops the oldest whole exchanges, keeping the last one whatever its size. */

@@ -39,4 +39,9 @@ public record TranscriptLimits(int maxEntries, int maxTextChars, long retentionM
     public long cutoff(long now) {
         return retentionMillis > 0 ? now - retentionMillis : Long.MIN_VALUE;
     }
+
+    /** Longest stored rolling summary text for these limits, bounded independently of a single transcript line. */
+    public int maxSummaryChars() {
+        return Math.min(2_000, Math.max(200, maxTextChars() * 2));
+    }
 }

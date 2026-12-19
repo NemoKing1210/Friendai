@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.conversation.Audience;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -86,6 +87,50 @@ class TranscriptBookTest {
                 book.snapshot().stream().map(TranscriptEntry::text).toList());
         assertEquals(1, book.clearAll());
         assertTrue(book.snapshot().isEmpty());
+    }
+
+    @Test
+    void summariesRoundTripInTheCurrentFormatAndClearWithTheTranscript() {
+        TranscriptBook book = new TranscriptBook(LIMITS);
+        book.add(ALEX, "Alex", Speaker.PLAYER, "hi", 1_000);
+        book.setSummary(ALEX, Audience.PUBLIC, null, "Player: mine stone\nCompanion: on it", 1_000);
+        assertEquals(
+                Optional.of("Player: mine stone Companion: on it"),
+                book.summary(ALEX, Audience.PUBLIC, null),
+                "text is whitespace-normalized like lines");
+        String json = TranscriptFile.encode(book).toJson();
+        assertTrue(json.contains("\"summaries\""), json);
+
+        TranscriptBook loaded = TranscriptFile.decode(json, LIMITS, 2_000);
+        assertEquals(Optional.of("Player: mine stone Companion: on it"), loaded.summary(ALEX, Audience.PUBLIC, null));
+
+        loaded.clearAll();
+        assertTrue(loaded.summary(ALEX, Audience.PUBLIC, null).isEmpty());
+        assertTrue(loaded.snapshot().isEmpty());
+    }
+
+    @Test
+    void privateRowsDoNotStarveThePublicAudienceQuery() {
+        TranscriptBook book = new TranscriptBook(new TranscriptLimits(20, 40, 10_000, 64 * 1024));
+        book.add(ALEX, "Alex", Speaker.PLAYER, "public line", 1_000, Audience.PUBLIC);
+        for (int i = 0; i < 6; i++) {
+            book.add(ALEX, "Alex", Speaker.PLAYER, "private " + i, 2_000 + i, Audience.PRIVATE);
+        }
+        List<TranscriptEntry> publicRows = book.query(ALEX, 0, 0, 1, true, null, false);
+        assertEquals(1, publicRows.size(), "the public row is found despite newer private rows");
+        assertEquals("public line", publicRows.getFirst().text());
+        List<TranscriptEntry> allRows = book.query(ALEX, 0, 0, 1, true, null, true);
+        assertEquals("private 5", allRows.getFirst().text());
+    }
+
+    @Test
+    void clearingOnePrincipalDropsOnlyItsSummary() {
+        TranscriptBook book = new TranscriptBook(LIMITS);
+        book.setSummary(ALEX, Audience.PUBLIC, null, "alex summary", 1_000);
+        book.setSummary(GUS, Audience.PUBLIC, null, "gus summary", 1_000);
+        book.clearPlayer(ALEX);
+        assertTrue(book.summary(ALEX, Audience.PUBLIC, null).isEmpty());
+        assertEquals(Optional.of("gus summary"), book.summary(GUS, Audience.PUBLIC, null));
     }
 
     @Test

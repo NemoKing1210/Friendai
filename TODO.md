@@ -501,7 +501,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `ContextWindowsTest` covers namespaced ids and an override; a near-budget JSON-heavy request still fits or is refused locally before a paid round trip; all locale files keep matching placeholders and `LangFilesTest` passes.
 
-- [ ] **508. Add rolling conversation summary and token-budgeted history and restore.**
+- [x] **508. Add rolling conversation summary and token-budgeted history and restore.**
 
   **Problem and observable result.** History is capped by a fixed message count (default 30) and `RequestBudget` drops the oldest whole exchanges with no summary, while a recreated brain restores only `RecentConversationSource.BUDGET_MESSAGES = 8` messages (`engine/src/main/java/dev/friendai/agent/turn/RecentConversationSource.java:24`) regardless of the model's window. Long-context models stop at 30 messages; a reload/death shrinks continuity to four exchanges; agreements from earlier exchanges vanish unless the model calls `recent_chat`. `historyMessages` is read once at brain construction (`CompanionBrain.java:362`) and ignores live config reload. Restoring also queries only the newest 8 transcript rows before audience filtering (`CompanionSessions.java:1532`), so newer private rows can starve the public seed. Audit F28, F29, F32.
 

@@ -126,7 +126,7 @@ public final class CompanionBrain {
     private final BrainScheduler scheduler;
     private final AccessResolver access;
     private final MemorySource memorySource;
-    private final int historyMessages;
+
     /**
      * The server-wide model-request allowance this brain shares with its siblings. A turn takes one slot before its
      * first request and gives it back when the turn ends, so several bodies of one owner cannot start a burst of
@@ -149,6 +149,7 @@ public final class CompanionBrain {
     private boolean recoveryTurn;
 
     private ConversationMemory memory;
+    private PrincipalHistory activeHistory;
     private UUID activePrincipal;
     /** Whether the running turn's conversation is the principal's private one rather than the broadcast one. */
     private boolean activePrivateConversation;
@@ -383,8 +384,7 @@ public final class CompanionBrain {
         this.memorySource = memorySource;
         this.catalog = Objects.requireNonNull(catalog);
         this.turnCaller = new Caller(access.owner(), "", AccessLevel.OWNER);
-        this.historyMessages = settings.get().historyMessages();
-        this.memory = new ConversationMemory(historyMessages);
+        this.memory = new ConversationMemory(historyMessageLimit(), 0);
     }
 
     /** A principal and the privacy class of the conversation: a private turn never reads or writes the broadcast one. */
@@ -401,10 +401,13 @@ public final class CompanionBrain {
     private static final class PrincipalHistory {
         private final ConversationMemory memory;
         private AccessLevel access;
+        /** Brief body of the rolling summary restored into this conversation, without the context marker. */
+        private String summary = "";
 
-        private PrincipalHistory(ConversationMemory memory, AccessLevel access) {
+        private PrincipalHistory(ConversationMemory memory, AccessLevel access, String summary) {
             this.memory = memory;
             this.access = access;
+            this.summary = summary == null ? "" : summary;
         }
     }
 
@@ -878,12 +881,16 @@ public final class CompanionBrain {
         if (thinking) {
             // The in-flight turn keeps its active history valid until its reply and tool calls settle.
             for (PrincipalHistory history : histories.values()) {
-                if (history.memory != memory) history.memory.clear();
+                if (history.memory != memory) {
+                    history.memory.clear();
+                    history.summary = "";
+                }
             }
             clearConversationOnTurnEnd = true;
         } else {
             for (PrincipalHistory history : histories.values()) {
                 history.memory.clear();
+                history.summary = "";
             }
             memory.clear();
             pendingClarifications.clearAll();
@@ -1113,18 +1120,49 @@ public final class CompanionBrain {
         PrincipalHistory history = histories.get(key);
         if (history == null) {
             evictHistorySlot(key);
-            ConversationMemory fresh = new ConversationMemory(historyMessages);
-            seedRecentConversation(fresh, principal, level, key.privateTurn());
-            history = new PrincipalHistory(fresh, level);
+            ConversationMemory fresh = new ConversationMemory(historyMessageLimit(), historyTokenBudget());
+            String restoredSummary = seedRecentConversation(fresh, principal, level, key.privateTurn());
+            history = new PrincipalHistory(fresh, level, restoredSummary);
             histories.put(key, history);
         } else if (history.access != level) {
             // A trust change must not carry text or tool output across the authorization boundary.
             history.memory.clear();
+            history.summary = "";
             history.access = level;
+        } else {
+            // Re-apply limits on each turn so a live config reload changes the cap for an existing brain.
+            history.memory.setLimits(historyMessageLimit(), historyTokenBudget());
         }
         memory = history.memory;
+        activeHistory = history;
         activePrincipal = principal;
         activePrivateConversation = key.privateTurn();
+    }
+
+    private int historyMessageLimit() {
+        return Math.max(1, settings.get().historyMessages());
+    }
+
+    /** Input budget of the active model, or 0 when the gateway cannot state a context size. */
+    private int historyTokenBudget() {
+        try {
+            LlmGateway active = gateway.get();
+            if (active == null || active.contextTokens() <= 0) return 0;
+            return RequestBudget.inputBudget(active.contextTokens(), active.maxOutputTokens());
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** History with the rolling summary as a leading context-only USER line when one exists. */
+    private List<Message> historyWithSummary() {
+        List<Message> recent = memory.snapshot();
+        String summary = activeHistory == null ? "" : activeHistory.summary;
+        if (summary == null || summary.isBlank()) return recent;
+        List<Message> out = new ArrayList<>(recent.size() + 1);
+        out.add(ConversationSummary.message(summary));
+        out.addAll(recent);
+        return out;
     }
 
     /**
@@ -1134,43 +1172,48 @@ public final class CompanionBrain {
      * start at a player line. A guest's conversation is never restored, a failing source costs only the continuity,
      * and a source that returns anything else is ignored line by line.
      */
-    private void seedRecentConversation(
+    private String seedRecentConversation(
             ConversationMemory fresh, UUID principal, AccessLevel level, boolean privateTurn) {
         if (level == AccessLevel.GUEST) {
-            return;
+            return "";
+        }
+        Caller caller = new Caller(principal, "", level);
+        Audience audience = privateTurn ? Audience.PRIVATE : Audience.PUBLIC;
+        String summary = "";
+        try {
+            summary = recentConversation.summary(caller, audience);
+        } catch (RuntimeException e) {
+            LOGGER.debug("Conversation summary unavailable", e);
         }
         List<Message> recent;
         try {
-            recent = recentConversation.recent(
-                    new Caller(principal, "", level),
-                    RecentConversationSource.BUDGET_MESSAGES,
-                    privateTurn ? Audience.PRIVATE : Audience.PUBLIC);
+            recent = recentConversation.recent(caller, historyMessageLimit(), audience, historyTokenBudget());
         } catch (RuntimeException e) {
             LOGGER.debug("Recent conversation unavailable", e);
-            return;
+            return summary == null ? "" : summary;
         }
-        if (recent == null || recent.isEmpty()) {
-            return;
-        }
-        List<Message> delivered = new ArrayList<>(recent.size());
-        for (Message message : recent) {
-            if (message == null || message.text().isBlank()) {
-                continue;
+        if (recent != null && !recent.isEmpty()) {
+            List<Message> delivered = new ArrayList<>(recent.size());
+            for (Message message : recent) {
+                if (message == null || message.text().isBlank()) {
+                    continue;
+                }
+                if (message.role() == Role.USER) {
+                    delivered.add(Message.user(message.text()));
+                } else if (message.role() == Role.ASSISTANT
+                        && message.toolCalls().isEmpty()) {
+                    delivered.add(Message.assistant(message.text(), List.of()));
+                }
             }
-            if (message.role() == Role.USER) {
-                delivered.add(Message.user(message.text()));
-            } else if (message.role() == Role.ASSISTANT && message.toolCalls().isEmpty()) {
-                delivered.add(Message.assistant(message.text(), List.of()));
+            int start = 0;
+            while (start < delivered.size() && delivered.get(start).role() != Role.USER) {
+                start++;
+            }
+            if (start < delivered.size()) {
+                fresh.seed(delivered.subList(start, delivered.size()));
             }
         }
-        int start = 0;
-        while (start < delivered.size() && delivered.get(start).role() != Role.USER) {
-            start++;
-        }
-        if (start == delivered.size()) {
-            return;
-        }
-        fresh.seed(delivered.subList(start, delivered.size()));
+        return summary == null ? "" : summary;
     }
 
     /** Drops the least recently used guest conversation; the owner and the active turn are never evicted. */
@@ -1343,7 +1386,8 @@ public final class CompanionBrain {
             beginHistory(new ConversationKey(principal, !turnAudience.broadcast()), level);
         } else {
             // Crew talk never inherits the owner's conversation, memory retrieval or authorization.
-            memory = new ConversationMemory(historyMessages);
+            memory = new ConversationMemory(historyMessageLimit(), historyTokenBudget());
+            activeHistory = null;
             activePrincipal = principal;
             activePrivateConversation = true;
         }
@@ -2074,7 +2118,7 @@ public final class CompanionBrain {
             // must never overflow the provider and fail after a paid round trip.
             RequestBudget.Fit fitted = RequestBudget.fit(
                     system.text(),
-                    memory.snapshot(),
+                    historyWithSummary(),
                     sent,
                     active.contextTokens(),
                     active.maxOutputTokens(),
@@ -3118,6 +3162,26 @@ public final class CompanionBrain {
         endTurn();
     }
 
+    /**
+     * Merges the messages trimmed out of the live history into this principal's rolling transcript summary. Only
+     * delivered text enters it; the transcript source redacts it and stores nothing replayable.
+     */
+    private void persistRollingSummary() {
+        if (activeHistory == null || turnCaller == null || turnAudience == null) return;
+        List<Message> evicted = memory.drainEvicted();
+        if (evicted.isEmpty()) return;
+        String merged = ConversationSummary.merge(activeHistory.summary, evicted);
+        if (merged.isBlank() || merged.equals(activeHistory.summary)) return;
+        activeHistory.summary = merged;
+        Audience audience = turnAudience.broadcast() ? Audience.PUBLIC : Audience.PRIVATE;
+        try {
+            String stored = recentConversation.rememberSummary(turnCaller, audience, merged);
+            if (stored != null && !stored.isBlank()) activeHistory.summary = stored;
+        } catch (RuntimeException e) {
+            LOGGER.debug("Conversation summary could not be stored", e);
+        }
+    }
+
     private void endTurn() {
         if (streamedTurn && earlySequence > 0) {
             closeStreamQuietly();
@@ -3128,14 +3192,19 @@ public final class CompanionBrain {
         turnPhase = TurnPhase.IDLE;
         releaseRequestSlot();
         releaseAnnouncedActivation();
+        if (!clearConversationOnTurnEnd) {
+            persistRollingSummary();
+        }
         if (clearConversationOnTurnEnd) {
             clearConversationOnTurnEnd = false;
             for (PrincipalHistory history : histories.values()) {
                 history.memory.clear();
+                history.summary = "";
             }
             memory.clear();
             pendingClarifications.clearAll();
         }
+        activeHistory = null;
         streamInFlight = false;
         requestFuture = null;
         hasFinishedTurn = true;

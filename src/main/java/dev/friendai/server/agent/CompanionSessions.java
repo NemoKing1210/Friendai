@@ -1612,6 +1612,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
      */
     private List<Message> recentConversation(
             UUID owner, Caller caller, int limit, boolean privateTurn, CompanionId companion) {
+        return recentConversation(owner, caller, limit, privateTurn, companion, 0);
+    }
+
+    private List<Message> recentConversation(
+            UUID owner, Caller caller, int limit, boolean privateTurn, CompanionId companion, int tokenBudget) {
         if (caller == null || caller.uuid() == null || config == null || limit < 1) {
             return List.of();
         }
@@ -1621,8 +1626,42 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         TranscriptLimits limits = config.memory.transcriptLimits();
         long now = System.currentTimeMillis();
         long since = limits.retentionMillis() > 0 ? now - limits.retentionMillis() : 0L;
-        List<TranscriptEntry> rows = transcripts.book(owner).query(caller.uuid(), since, 0, limit, true, companion);
-        return RecentConversation.messages(rows, limit, privateTurn);
+        // The audience filter runs inside the query before the row limit, so newer private rows cannot starve
+        // a public restore seed.
+        List<TranscriptEntry> rows =
+                transcripts.book(owner).query(caller.uuid(), since, 0, limit, true, companion, privateTurn);
+        return RecentConversation.messages(rows, limit, privateTurn, tokenBudget);
+    }
+
+    private String recentSummary(UUID owner, Caller caller, Audience audience, CompanionId companion) {
+        if (caller == null || caller.uuid() == null || config == null || audience == null) {
+            return "";
+        }
+        if (!TranscriptPolicy.canRead(owner, caller, caller.uuid())) {
+            return "";
+        }
+        return transcripts
+                .book(owner)
+                .summary(caller.uuid(), audience, companion)
+                .map(text -> gateways.redactor().apply(text))
+                .orElse("");
+    }
+
+    private String rememberSummary(
+            UUID owner, Caller caller, Audience audience, CompanionId companion, String summary) {
+        if (caller == null || caller.uuid() == null || summary == null || summary.isBlank()) {
+            return summary;
+        }
+        String redacted = gateways.redactor().apply(summary);
+        transcripts
+                .book(owner)
+                .setSummary(
+                        caller.uuid(),
+                        audience == null ? Audience.PUBLIC : audience,
+                        companion,
+                        redacted,
+                        System.currentTimeMillis());
+        return redacted;
     }
 
     /** The memory block, the continuity block and the tone line, each only when it has text. */
@@ -1773,6 +1812,29 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         limit,
                         !audience.broadcast(),
                         companion.companionId().orElse(null));
+            }
+
+            @Override
+            public List<Message> recent(Caller principal, int limit, Audience audience, int tokenBudget) {
+                return recentConversation(
+                        owner,
+                        principal,
+                        limit,
+                        !audience.broadcast(),
+                        companion.companionId().orElse(null),
+                        tokenBudget);
+            }
+
+            @Override
+            public String summary(Caller principal, Audience audience) {
+                return recentSummary(
+                        owner, principal, audience, companion.companionId().orElse(null));
+            }
+
+            @Override
+            public String rememberSummary(Caller principal, Audience audience, String summary) {
+                return CompanionSessions.this.rememberSummary(
+                        owner, principal, audience, companion.companionId().orElse(null), summary);
             }
         });
         // The planner grounds a follow-up in the same delivered lines and the same visible facts the reply prompt

@@ -35,6 +35,27 @@ public interface RecentConversationSource {
         return recent(principal, maxMessages);
     }
 
+    /**
+     * The newest visible messages within both the row cap and the model's history token budget, oldest first.
+     * Sources that cannot budget by tokens keep the row-cap behaviour.
+     */
+    default List<Message> recent(Caller principal, int maxMessages, Audience audience, int tokenBudget) {
+        return recent(principal, maxMessages, audience);
+    }
+
+    /** The stored rolling summary for this principal, audience and conversation, or empty. */
+    default String summary(Caller principal, Audience audience) {
+        return "";
+    }
+
+    /**
+     * Replaces the stored rolling summary for this principal, audience and conversation and returns the text the
+     * caller should keep in memory (redacted by the source). A source that cannot store returns the input.
+     */
+    default String rememberSummary(Caller principal, Audience audience, String summary) {
+        return summary;
+    }
+
     /** No continuity: a fresh companion starts where the conversation starts. */
     RecentConversationSource NONE = (principal, maxMessages) -> List.of();
 }

@@ -17,7 +17,7 @@ import java.util.UUID;
  * it untouched and read-only). The newest entries win when the file exceeds the count cap.
  */
 public final class TranscriptFile {
-    public static final int CURRENT_VERSION = 3;
+    public static final int CURRENT_VERSION = 4;
 
     private static final Gson GSON =
             new GsonBuilder().setPrettyPrinting().serializeNulls().create();
@@ -25,6 +25,7 @@ public final class TranscriptFile {
     private int version = CURRENT_VERSION;
     public long nextId = 1;
     public List<Record> entries = new ArrayList<>();
+    public List<SummaryRecord> summaries = new ArrayList<>();
 
     private TranscriptFile() {}
 
@@ -44,6 +45,16 @@ public final class TranscriptFile {
             record.companion =
                     entry.companion() == null ? null : entry.companion().toString();
             file.entries.add(record);
+        }
+        for (TranscriptSummary summary : book.summaries()) {
+            SummaryRecord record = new SummaryRecord();
+            record.playerUuid = summary.playerUuid().toString();
+            record.audience = summary.audience().name();
+            record.companion =
+                    summary.companion() == null ? null : summary.companion().toString();
+            record.text = summary.text();
+            record.atMillis = summary.atMillis();
+            file.summaries.add(record);
         }
         return file;
     }
@@ -92,8 +103,35 @@ public final class TranscriptFile {
             }
         }
         book.restoreNextId(Math.max(file.nextId, maxId + 1));
+        if (file.version >= 4 && file.summaries != null) {
+            for (SummaryRecord record : file.summaries) {
+                TranscriptSummary summary = summary(record, limits);
+                if (summary != null) book.restoreSummary(summary, now);
+            }
+        }
         book.prune(now);
         return book;
+    }
+
+    private static TranscriptSummary summary(SummaryRecord record, TranscriptLimits limits) {
+        if (record == null) return null;
+        UUID uuid;
+        try {
+            uuid = UUID.fromString(record.playerUuid == null ? "" : record.playerUuid);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        Audience audience;
+        try {
+            audience = Audience.valueOf(record.audience == null ? "" : record.audience);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        String text = record.text == null ? "" : record.text.strip();
+        if (text.isEmpty()) return null;
+        int max = limits.maxSummaryChars();
+        if (text.length() > max) text = text.substring(0, Math.max(0, max - 1)) + "…";
+        return new TranscriptSummary(uuid, audience, companion(record.companion), text, record.atMillis);
     }
 
     /**
@@ -156,6 +194,15 @@ public final class TranscriptFile {
         } catch (RuntimeException unknown) {
             return null;
         }
+    }
+
+    /** One stored rolling summary; field names and order mirror the file format. */
+    public static final class SummaryRecord {
+        public String playerUuid;
+        public String audience;
+        public String companion;
+        public String text;
+        public long atMillis;
     }
 
     /** One stored line; field names and order mirror the file format. */
