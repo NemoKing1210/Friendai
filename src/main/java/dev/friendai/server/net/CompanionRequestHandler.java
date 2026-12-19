@@ -466,8 +466,9 @@ public final class CompanionRequestHandler {
             MenuStatus status =
                     TranscriptMenuActions.clear(runtime.transcripts().book(owner));
             // The cleared transcript was the only storage the live conversation could have been restored from, so
-            // the context it backed is dropped too; otherwise the model would keep quoting what the owner deleted.
-            runtime.sessions().brainOf(owner).ifPresent(brain -> brain.clearConversationHistory());
+            // every companion's live context and pending clarification is dropped too; otherwise the model would
+            // keep quoting what the owner deleted.
+            runtime.sessions().clearConversationHistory(owner);
             return status;
         }
         return null;

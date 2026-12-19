@@ -1004,6 +1004,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         }
     }
 
+    /** Drops every companion's live conversation after the owner cleared the transcript; owner-wide. */
+    public void clearConversationHistory(UUID owner) {
+        for (CompanionSession session : sessions.of(owner)) {
+            if (session.brain() != null) session.brain().clearConversationHistory();
+        }
+    }
+
     /** Cancels every in-flight turn of the owner's companions; owner-wide, so revocation and logout reach all. */
     public void cancel(UUID owner) {
         lookahead.invalidate(owner);

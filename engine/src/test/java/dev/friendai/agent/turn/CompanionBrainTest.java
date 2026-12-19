@@ -2589,6 +2589,36 @@ class CompanionBrainTest {
     }
 
     @Test
+    void clearingAnIdleConversationDropsAPendingClarification() {
+        gateway.enqueue(text("Which chest?"));
+        brain.post(said("build a shelf"));
+        brain.clearConversationHistory();
+        gateway.enqueue(text("Done."));
+        brain.post(said("left"));
+
+        String followUp = lastUser(gateway.requests.get(1)).text();
+        assertFalse(followUp.contains("clarification context"), followUp);
+        assertFalse(followUp.contains("Which chest?"), followUp);
+    }
+
+    @Test
+    void clearingDuringATurnDropsAPendingClarificationWhenTheTurnEnds() {
+        gateway.enqueue(text("Which chest?"));
+        brain.post(said("build a shelf"));
+        CompletableFuture<dev.friendai.agent.llm.model.LlmResponse> pending = gateway.enqueuePending();
+        brain.post(new BrainEvent.WorldNotice("the sun set"));
+        assertTrue(brain.isThinking());
+        brain.clearConversationHistory();
+        pending.complete(text("noted"));
+
+        gateway.enqueue(text("Done."));
+        brain.post(said("left"));
+        String followUp = lastUser(gateway.requests.get(2)).text();
+        assertFalse(followUp.contains("clarification context"), followUp);
+        assertFalse(followUp.contains("Which chest?"), followUp);
+    }
+
+    @Test
     void offlineOwnerReplyIsNotRecordedAsDeliveredOrRemembered() {
         RecordingSpeaker inner = new RecordingSpeaker();
         boolean[] online = {false};

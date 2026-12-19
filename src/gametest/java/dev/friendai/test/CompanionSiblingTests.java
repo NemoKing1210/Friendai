@@ -1272,6 +1272,50 @@ public class CompanionSiblingTests {
         });
     }
 
+    /** Clearing the transcript forgets both siblings' live histories and pending clarification questions. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void clearingTheTranscriptForgetsBothSiblingConversations(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 66);
+        Script firstScript = new Script("Which chest?");
+        Script secondScript = new Script("Which chest?");
+        RecordingSpeaker firstHeard = new RecordingSpeaker();
+        RecordingSpeaker secondHeard = new RecordingSpeaker();
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> firstHeard);
+        sessions.setSpeakerWrapper(pair.secondId(), real -> secondHeard);
+
+        ChatRouter.onChat(runtime(h), pair.owner(), pair.first().getName().getString() + " open the chest");
+        ChatRouter.onChat(runtime(h), pair.owner(), pair.second().getName().getString() + " open the chest");
+
+        h.runAfterDelay(20, () -> {
+            h.assertTrue(!firstScript.requests.isEmpty(), "the first companion never answered");
+            h.assertTrue(!secondScript.requests.isEmpty(), "the second companion never answered");
+            TestMenuRequests.handle(
+                    pair.owner(), TestMenuRequests.menuRequest(TestMenuRequests.Action.TRANSCRIPT_CLEAR));
+            firstScript.requests.clear();
+            secondScript.requests.clear();
+            ChatRouter.onChat(runtime(h), pair.owner(), pair.first().getName().getString() + " left");
+            ChatRouter.onChat(runtime(h), pair.owner(), pair.second().getName().getString() + " left");
+            h.succeedWhen(() -> {
+                for (Script script : List.of(firstScript, secondScript)) {
+                    List<Message> request = script.requests.isEmpty() ? List.of() : script.requests.getFirst();
+                    h.assertTrue(
+                            request.stream().anyMatch(message -> message.text().contains("left")),
+                            "a companion did not answer the follow-up: " + request);
+                    for (Message message : request) {
+                        h.assertTrue(
+                                !message.text().contains("clarification context")
+                                        && !message.text().contains("Which chest?"),
+                                "the cleared question survived in the request: " + message.text());
+                    }
+                    h.assertValueEqual(request.size(), 1, "the cleared history survives: " + request);
+                }
+            });
+        });
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     /**

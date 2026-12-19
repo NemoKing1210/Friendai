@@ -477,7 +477,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** The regression test passes, a text-only clear still applies immediately, and the existing `CompanionBrainHistoryTest` cases stay green.
 
-- [~] **505. Clear every companion's live context and pending clarification on transcript clear.**
+- [x] **505. Clear every companion's live context and pending clarification on transcript clear.**
 
   **Problem and observable result.** `TranscriptClear` empties the owner-wide transcript but calls `brain.clearConversationHistory()` only on `CompanionSessions.brainOf(owner)` (`src/main/java/dev/friendai/server/net/CompanionRequestHandler.java:470`), which returns the primary companion's brain (`CompanionSessions.java:611`); sibling companions keep up to 30 messages per principal and can still quote the deleted exchange. Also, when the brain is idle, `clearConversationHistory` leaves `pendingClarifications` intact until the next `endTurn` (`CompanionBrain.java:806`), so the next short reply still gets the cleared question injected as clarification context. Audit F04, F31.
 
