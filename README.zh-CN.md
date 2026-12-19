@@ -30,6 +30,11 @@
 - [下载与发布](#download-and-releases)
 - [构建](#building)
 - [参与贡献](#contributing)
+- [设置界面](#设置界面)
+- [日志](#日志)
+- [日程](#日程)
+- [传送门旅行](#传送门旅行)
+- [记忆检索](#记忆检索)
 
 ## 它能做什么
 
@@ -71,11 +76,46 @@
 
 ## 配置升级
 
-受支持的旧版配置文件会自动升级：服务端结构版本 3–15 升级到 16，客户端结构版本 1–3 升级到 4。服务商配置档、API 密钥、模型、设备和显式设置都会保留；新增字段会获得经过校验的默认值。被改名的设置会被显式转换。未知的扩展字段会在升级和之后的保存中保留下来，包括重新排序过的路由规则。如果多个被编辑过的数组条目都携带额外字段、其身份变得无法确定，则会拒绝保存，而不是去猜测这些字段属于哪一条目；请在游戏/服务器停止时直接编辑该文件。
+受支持的旧版配置文件会自动升级：服务端结构版本 3–25 升级到 25，客户端结构版本 1–11 升级到 11。服务商配置档、API 密钥、模型、设备和显式设置都会保留；新增字段会获得经过校验的默认值。被改名的设置会被显式转换。未知的扩展字段会在升级和之后的保存中保留下来，包括重新排序过的路由规则。如果多个被编辑过的数组条目都携带额外字段、其身份变得无法确定，则会拒绝保存，而不是去猜测这些字段属于哪一条目；请在游戏/服务器停止时直接编辑该文件。
 
 在替换之前，模组会校验结果，并把原始字节原样保存为文件旁边的 `<filename>.v<old-version>.<unique-id>.bak`。备份不会因另一次升级而被覆盖。写入采用原子替换；配置文件大小限制为 8 MiB。如果升级、备份或替换失败，原文件会保持完好并变为只读，同时在内存中使用默认值。解决问题后，重新打开服务器设置界面或重启游戏/服务器即可重试。
 
 未知的、无版本号的以及未来版本的格式绝不会被猜测或降级。请使用与之匹配的模组版本，或保留备份后自行决定替换文件。要还原升级备份，请先停止游戏/服务器，并使用能够识别该备份结构版本的模组版本。备份与原文件包含相同的凭据；请像保护配置文件一样保护它们。主人记录和世界存档各自使用独立的持久化规则。
+
+## 设置界面
+
+安装 [Mod Menu](https://modrinth.com/mod/modmenu) 和 [YACL](https://modrinth.com/mod/yacl) 后，**Mod Menu → Friendai** 会打开设置界面。两者都是可选的：没有它们模组仍可运行，所有设置都来自 `config/friendai-server.json` 和 `config/friendai-client.json`，你可以手动编辑并用 `/friendai reload` 或重启来应用。
+
+界面分为多个标签页：Provider、Companion、Chat、Planning、Tasks、World、Logs、Trading、Resources、Free time、Memory、Mining、Display 和 Voice，最前面是 **Search and profiles** 标签页。不能编辑服务端设置的客户端不会看到服务端标签页，而是只看到一个写着“这些设置由服务端配置。”的 Server 标签页。
+
+界面可只用键盘操作：Tab 和 Shift+Tab 依次经过搜索框、Basic/Advanced 开关、标签栏和每个选项，Enter 激活当前控件。布局已在八种界面语言和最大 GUI 缩放下检查；如果提示框在很小的窗口中会被截断，相同文本也位于 `architecture/settings-inventory.md`。
+
+大多数选项都有包含默认值和允许范围的提示。Reset 将一个选项恢复为默认值；Cancel 和 Undo 放弃整次编辑。`architecture/settings-inventory.md` 列出每个字段的默认值、限制、界面键以及是否有提示。
+
+**Search and profiles** 标签页包含搜索框、Basic/Advanced 开关以及配置档和导入/导出控件，因此清除过滤始终只需一次点击。搜索会按当前界面语言把每个设置标签页缩小到标签、提示或键包含你所输入全部单词的选项，忽略大小写和重音；Basic 隐藏密钥、URL、预算、半径和内部参数，Advanced 显示全部。共有三种重置，且在按下 Save 之前都只修改草稿：行上的重置按钮恢复单个选项，标签页顶部的 **Reset this category** 恢复该标签页的全部设置，第一个设置标签页顶部的 **Reset everything** 恢复界面上的全部设置。
+
+## 日志
+
+服务端会为同伴做过的事写入持久日志：每行一个 JSON 对象，包含级别、类别、序列 id 以及指向引发它的记录的 `cause` 链接，从而可以把故障追溯到导致它的那一轮对话。每个世界都有自己的目录树，`<world>/friendai/logs/` 下的 `server/<date>/` 和 `owners/<uuid>/<date>/`，因此两个存档不会混合，一个世界里的同伴也无法搜索另一个世界的日志。客户端自身的记录位于 `<gameDir>/logs/friendai/client/`，旁边的 `index.jsonl` 记录每次游戏会话所属的世界。客户端目录树只接收语音诊断（`speech.stream`、`speech.play`、`speech.drop`、`speech.error`）的流和时长元数据，绝不包含说出的话语或服务商密钥。每棵目录树中都有可读的 `.md` 摘要和 `README.md`。
+
+世界目录树位于存档内：启动器使用的文件夹下是 `saves/<world>/friendai/logs`，专用服务器上是 `<server directory>/<level-name>/friendai/logs`。共享根目录 `<gameDir>/logs/friendai` 保存客户端记录和世界索引。官方启动器在 Windows 上的游戏目录是 `%APPDATA%\.minecraft`，macOS 上是 `~/Library/Application Support/minecraft`；按实例隔离的启动器会把它放在实例内部，例如 `%APPDATA%\ModrinthApp\profiles\<profile>` 或 `%APPDATA%\PrismLauncher\instances\<instance>`。**Open log folder** 和 `/friendai logs path` 会打印准确的世界路径，当整合包使用自定义目录时，这是可靠的答案。
+
+在 Windows 上，可用 PowerShell 在 Modrinth 配置中查找最近的所有者会话摘要（替换 `<profile>` 和 `<uuid>`；如果配置名称含空格，请给路径加引号）：
+
+```powershell
+$ownerLogs = Join-Path $env:APPDATA 'ModrinthApp\profiles\<profile>\saves\<world>\friendai\logs\owners\<uuid>'
+Get-ChildItem $ownerLogs -Recurse -File -Include *.md,*.jsonl |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 10 FullName, LastWriteTime, Length
+Get-Content (Get-ChildItem $ownerLogs -Recurse -File -Filter *.md |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName)
+```
+
+`.md` 文件是可读摘要；原始记录请使用对应的 `.jsonl`。当启动器使用非默认游戏目录时，`/friendai logs path` 和 **Copy log path** 是权威来源，它们指向当前世界的目录树，而不是共享根目录。
+
+**Logs** 设置类别（或 `friendai-server.json` 中的 `logging`）选择详细程度：`off` 不向磁盘写入内容，`normal`（默认）记录元数据，`detailed` 在脱敏后加入提示、回复和工具结果正文，`trace` 加入每步细节。它还控制类别、单文件与总大小上限、保留天数以及是否写入摘要。已配置的密钥在写入前都会替换为 `***`。
+
+在游戏中，**Open log folder** 和 **Copy log path** 位于 Logs 类别以及同伴菜单的 Log 标签页中，旁边还有实时视图的 **Pause**。单人游戏中按钮打开当前世界的文件夹；在菜单或专用服务器上则打开客户端自己的目录树，因为这台机器从不保存服务端文件。`/friendai logs path` 为操作员打印世界路径，`/friendai logs level <off|normal|detailed|trace>` 实时更改级别，`/friendai logs prune` 立即应用保留策略，`/friendai logs export` 写入 `/friendai diagnose` 包并在摘要中包含日志路径。同伴自己也可以在故障后使用 `logs_search`（仅所有者）搜索持久日志文件。
 
 ## 创造模式
 
@@ -106,6 +146,7 @@
 | `openai_compat` | 任何兼容 OpenAI 的端点（LM Studio、vLLM 等） | 必须提供 `baseUrl` |
 | `ollama` | Ollama（原生 API） | 无需 API 密钥 |
 | `opencode_zen` | OpenCode Zen | 按模型名称路由 |
+| `opencode_go` | OpenCode Go | 按模型名称路由 |
 | `command_code` | Command Code | 按模型名称路由 |
 
 通过引用环境变量，可以让 API 密钥不出现在文件里：
@@ -182,6 +223,19 @@
 | `plannerRetries` | `2` | 向规划器的总发送次数（1–4）。被拒绝的计划不会重新发送；单次发送内的传输故障仍由 HTTP 层重试。 |
 | `plannerTimeoutSec` | `400` | 整个规划器会话的总时限，含重试（5–600）。规划器有独立的 HTTP 预算，因此可以比 `brain.requestTimeoutSec` 更长。 |
 
+## 日程
+
+在聊天中请求一个时间表，例如“每天早上喂牛并砍十根原木”。同伴会为每个所有者记录一个日程：名称、游戏时间阶段（`morning`、`day`、`evening`、`night`）或以游戏分钟计的间隔，以及由现有工具组成的一到八个步骤。`list_routines` 显示下次到期时间和上次结果；`cancel_routine` 删除日程。
+
+- 到期工作以你的权限进入普通队列。它绝不会排在所有者的命令之前，正在进行的空闲时间班次会在安全边界停止——除了安全反射（生存、避难、饥饿），后者保持不动。
+- 服务器关闭期间错过的窗口会被跳过而绝不补发，因此长时间不在也不会堆积待办。`/time` 跳转只会把下次到期 tick 向前移动。每次发生都恰好推进日程一次，因此结束的早晨会留下明天早晨仍待执行——它绝不会被跳过。
+- 日程及其上次结果保存在 `<world>/friendai/routines/`。在将计划加入队列和保存日程之间发生崩溃时，下次启动会修复：重新找到它排入的计划，只记录一次结果，并把该次运行计入上限。只有确实消失的计划才报告为 `interrupted`，且绝不重复。
+- 关闭自主性会停止新的派发；已经入队的工作可以完成。`list_routines` 和菜单中的 **Routine** 行显示下次到期时间和上次结果。
+
+## 传送门旅行
+
+`travel_through_portal` 会带领同伴穿过已点亮的下界传送门。如果 16 格内没有已点亮的传送门，且目的地是主世界或下界，它会先用携带的材料建造并点亮一个 4×5 的黑曜石框架，然后进入其中。旅途绝不会传送同伴：进入传送门方块会让原版游戏应用自己的维度规则和落点搜索。出发前，出发传送门会保存为 `return portal` 地点（种类 `portal`）；你自己命名的地点绝不会被覆盖，被移除或改名的锚点不会悄悄重建，旅途会退回最近的传送门。末地无法通过下界传送门建造，会返回类型化拒绝。
+
 ## 交易
 
 主人可以让同伴去寻找已加载的村民、流浪商人和成年猪灵，查看原版报价，查询记住的价格，并预览明确的消费上限。市场记录按主人保存在 `<world>/friendai/trading/` 下；报价和位置各自独立过期，每次购买都会重新核对商人的实时报价。订单使用同伴自身的声望和物品栏，绝不会刷新库存或用强制手段改变职业。
@@ -189,6 +243,10 @@
 商人订单需要按物品设置上限和保留量。队列重试共享原始主人回合的范围，且不能提高其限制；未完成的购买在重启后不会被重放。只有当同一个主人回合已经提供了明确的交易预算和支付指纹时，`obtain_item` 才会考虑商人。它只规划与组件无关的产出；涉及具体组件的交易使用 `trade_item`。
 
 `barter` 工具使用真实的成年猪灵和原版金锭交互。它的产出是随机的，因此同伴只报告归属于该次尝试的掉落物；如果一块已被接受的金锭没有观测到结果，它会停下而不是再次支付。默认每个订单最多使用八块金锭。交易控制在“商人”标签页中仅主人可见可操作。服务端默认值位于 `config/friendai-server.json` 中的 `tasks.trading` 下；`enabled` 可以关闭所有交易工具和界面操作。
+
+## 记忆检索
+
+记忆检索是 `config/friendai-server.json` 中 `memory.retrieval` 下的可选设置，默认关闭。`lexical` 选择与你的消息共享词语的事实，按调用者可见性过滤并在评分前脱敏，范围受 `retrievalTopK` 和 `retrievalMaxChars` 限制；它是词语匹配，不是语义模型，并且完全在服务端运行，不需要服务商或下载。缺失或过期的派生索引会从所有者的记忆文件重建；忘记或替换事实会立即使其无法被检索，而普通的受限记忆块仍是后备方案。
 
 ## 语言
 
@@ -211,9 +269,9 @@
 （`sha256sum -c friendai-<version>.jar.sha256`，macOS 上使用 `shasum -a 256 -c`），然后把 jar 放到客户端
 和服务端的 `mods/` 目录中。发布说明就是该版本对应的 `CHANGELOG.md` 章节。
 
-只有维护者可以创建标签。推送 `vX.Y.Z` 会启动发布工作流，它会拒绝与
-`mod_version` 不匹配的标签、不在 `main` 上的提交，以及 CI 运行未通过的提交；随后它会执行完整构建并
-发布经过验证的 jar。试运行和本地检查请参阅 `CONTRIBUTING.md`。
+当 `main` 上的 `mod_version` 发生变化时，绿色的 `CI gate` 会触发发布工作流。它会从该次 CI 运行中取出已验证的 jar，
+为经过测试的提交打上 `vX.Y.Z` 标签，并发布带有该版本说明的版本。
+试运行和本地检查请参阅 `CONTRIBUTING.md`。
 
 ## 参与贡献
 

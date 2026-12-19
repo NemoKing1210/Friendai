@@ -12,7 +12,17 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 | `gemini` | | | [ ] |
 | `ollama` | | | [ ] |
 | `opencode_zen` | | | [ ] |
+| `opencode_go` | | | [ ] |
 | `command_code` | | | [ ] |
+| `openrouter` | | | [ ] |
+| `deepseek` | | | [ ] |
+| `groq` | | | [ ] |
+| `mistral` | | | [ ] |
+| `xai` | | | [ ] |
+| `together` | | | [ ] |
+| `fireworks` | | | [ ] |
+| `cerebras` | | | [ ] |
+| `github_models` | | | [ ] |
 
 ## End to end with a real provider
 
@@ -151,7 +161,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Open the screen in both UI languages: no tab, label, tooltip or button clips at GUI scale 4.
 
   `./gradlew runClientGameTest` checks every settings field and the companion menu in all eight languages at GUI scale 4, keyboard navigation, integrated-server operator permission changes, and a loopback dedicated connection with scripted audio, skin transfer and a voice reconnect. `./gradlew runClientGameTest -Dfriendai.gametest.noOptionalMods=true` checks the negotiated menu with YACL and Mod Menu disabled. CI runs both modes using a virtual display. `UiContrastTest` measures the menu colour pairs. A person still checks screen-reader announcements, native speech, physical audio devices and the LAN connection.
-- [ ] Visit every tab: Provider, Companion, Chat, Planning, Tasks, World, Trading, Resources, Free time, Memory, Mining and Voice each open and keep their values.
+- [ ] Visit every tab: Search and profiles, Provider, Companion, Chat, Planning, Tasks, World, Logs, Trading, Resources, Free time, Memory, Mining, Display and Voice each open and keep their values.
 - [ ] In Planning under Advanced, **Planner mode** offers `auto`, `off` and `always`; pick `always`, save, reopen and confirm it is kept, then switch back to `auto`. **Planner retries** accepts 1–4 and is labelled as total send attempts. The automated client test does not open these two rows.
 - [ ] Trigger a validation error.
 - [ ] Reset one option and undo it.

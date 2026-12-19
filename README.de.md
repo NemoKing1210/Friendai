@@ -30,6 +30,11 @@ Ein Open-Source-Fabric-Mod, der Minecraft einen KI-Gefährten hinzufügt. Sprich
 - [Download und Releases](#download-und-releases)
 - [Selbst kompilieren](#selbst-kompilieren)
 - [Mitwirken](#mitwirken)
+- [Einstellungsbildschirm](#einstellungsbildschirm)
+- [Protokolle](#protokolle)
+- [Zeitpläne](#zeitpläne)
+- [Portalreisen](#portalreisen)
+- [Speicherabruf](#speicherabruf)
 
 ## Was er kann
 
@@ -71,11 +76,46 @@ Der Gefährte hält die Chunks um sich herum geladen, arbeitet also weiter, wenn
 
 ## Konfigurations-Upgrades
 
-Unterstützte ältere Konfigurationsdateien werden automatisch aktualisiert: Server-Schemas von 3–15 auf 16 und Client-Schemas von 1–3 auf 4. Anbieterprofile, API-Schlüssel, Modelle, Geräte und ausdrücklich gesetzte Einstellungen bleiben erhalten; neue Felder bekommen geprüfte Standardwerte. Umbenannte Einstellungen werden ausdrücklich umgewandelt. Unbekannte Erweiterungsfelder überstehen Upgrades und spätere Speicherungen, auch bei neu geordneten Routing-Regeln. Tragen mehrere bearbeitete Array-Einträge zusätzliche Felder und wird dadurch ihre Identität mehrdeutig, wird das Speichern abgelehnt, statt zu raten, welchem Eintrag diese Felder gehören; bearbeite diese Datei direkt, während Spiel bzw. Server gestoppt sind.
+Unterstützte ältere Konfigurationsdateien werden automatisch aktualisiert: Server-Schemas von 3–25 auf 25 und Client-Schemas von 1–11 auf 11. Anbieterprofile, API-Schlüssel, Modelle, Geräte und ausdrücklich gesetzte Einstellungen bleiben erhalten; neue Felder bekommen geprüfte Standardwerte. Umbenannte Einstellungen werden ausdrücklich umgewandelt. Unbekannte Erweiterungsfelder überstehen Upgrades und spätere Speicherungen, auch bei neu geordneten Routing-Regeln. Tragen mehrere bearbeitete Array-Einträge zusätzliche Felder und wird dadurch ihre Identität mehrdeutig, wird das Speichern abgelehnt, statt zu raten, welchem Eintrag diese Felder gehören; bearbeite diese Datei direkt, während Spiel bzw. Server gestoppt sind.
 
 Vor dem Ersetzen prüft der Mod das Ergebnis und speichert die exakten ursprünglichen Bytes neben der Datei als `<filename>.v<old-version>.<unique-id>.bak`. Backups werden nie von einem weiteren Upgrade überschrieben. Schreibvorgänge erfolgen durch atomares Ersetzen; Konfigurationsdateien sind auf 8 MiB begrenzt. Schlägt ein Upgrade, ein Backup oder ein Ersetzen fehl, bleibt das Original unversehrt und schreibgeschützt, während im Speicher Standardwerte verwendet werden. Behebe das Problem und öffne den Server-Einstellungsbildschirm erneut oder starte Spiel bzw. Server neu, um es noch einmal zu versuchen.
 
 Unbekannte, versionslose und zukünftige Formate werden weder geraten noch herabgestuft. Verwende die passende Mod-Version oder behalte ein Backup und ersetze die Datei bewusst. Um ein Upgrade-Backup wiederherzustellen, stoppe zuerst Spiel bzw. Server und verwende eine Mod-Version, die das Schema dieses Backups versteht. Backups enthalten dieselben Zugangsdaten wie das Original; schütze sie so, wie du die Konfiguration schützt. Besitzerdatensätze und Weltstände folgen ihren eigenen Persistenzregeln.
+
+## Einstellungsbildschirm
+
+Sind [Mod Menu](https://modrinth.com/mod/modmenu) und [YACL](https://modrinth.com/mod/yacl) installiert, öffnet **Mod Menu → Friendai** den Einstellungsbildschirm. Beide sind optional: Ohne sie läuft der Mod genauso, und alle Einstellungen kommen aus `config/friendai-server.json` und `config/friendai-client.json`, die du von Hand bearbeitest und mit `/friendai reload` oder einem Neustart anwendest.
+
+Der Bildschirm ist in Tabs geteilt: Provider, Companion, Chat, Planning, Tasks, World, Logs, Trading, Resources, Free time, Memory, Mining, Display und Voice, mit dem Tab **Search and profiles** an erster Stelle. Ein Client, der die Servereinstellungen nicht bearbeiten darf, bekommt statt der Server-Tabs einen einzelnen Server-Tab mit dem Text „Diese Einstellungen werden auf dem Server konfiguriert.“.
+
+Der Bildschirm lässt sich nur mit der Tastatur bedienen: Tab und Shift+Tab wandern durch Suchfeld, Basic/Advanced-Schalter, Tab-Leiste und jeden Eintrag, und Enter aktiviert das fokussierte Bedienelement. Die Layouts werden in allen acht Sprachen bei größtem GUI-Maßstab geprüft; wird ein Tooltip in einem sehr kleinen Fenster abgeschnitten, steht derselbe Text in `architecture/settings-inventory.md`.
+
+Die meisten Optionen haben einen Tooltip mit Standardwert und zulässigem Bereich. Reset setzt eine Option auf ihren Standard zurück; Cancel und Undo verwerfen die gesamte Änderung. `architecture/settings-inventory.md` listet jedes Feld mit Standardwert, Grenze, Bildschirm-Schlüssel und ob es einen Tooltip hat.
+
+Der Tab **Search and profiles** enthält das Suchfeld, den Basic/Advanced-Schalter sowie Profil- und Import-/Export-Steuerelemente, sodass ein Filter immer mit einem Klick geleert ist. Die Suche grenzt jeden Einstellungs-Tab auf die Optionen ein, deren Label, Tooltip oder Schlüssel alle eingegebenen Wörter enthält, in der verwendeten Oberflächensprache, ohne Groß-/Kleinschreibung und Akzente; Basic blendet Schlüssel, URLs, Budgets, Radien und Interna aus, Advanced zeigt alles. Es gibt drei Zurücksetzungen, und jede ändert nur den Entwurf bis zum Drücken von Save: die Reset-Schaltfläche einer Zeile setzt eine Option zurück, **Reset this category** oben im Tab setzt alle Einstellungen des Tabs zurück, und **Reset everything** oben im ersten Einstellungs-Tab setzt alle Einstellungen des Bildschirms zurück.
+
+## Protokolle
+
+Der Server führt ein dauerhaftes Protokoll darüber, was der Gefährte getan hat: ein JSON-Objekt pro Zeile mit Stufe, Kategorie, laufender id und einem `cause`-Link zu dem Datensatz, der es ausgelöst hat, sodass ein Fehler bis zu dem Zug zurückverfolgt werden kann, der ihn verursacht hat. Jede Welt hat ihr eigenes Baumverzeichnis, `server/<date>/` und `owners/<uuid>/<date>/` unter `<world>/friendai/logs/`, sodass zwei Spielstände sich nicht vermischen und der Gefährte in einer Welt nicht in einer anderen suchen kann. Die eigenen Datensätze des Clients bleiben in `<gameDir>/logs/friendai/client/`, neben einer `index.jsonl`, die die Welt jeder Spielsitzung nennt. Der Client-Baum erhält Sprachdiagnosen (`speech.stream`, `speech.play`, `speech.drop`, `speech.error`) nur mit Metadaten zu Stream und Dauer, nie gesprochenen Text oder Provider-Schlüssel. Ein lesbarer `.md`-Auszug und eine `README.md` liegen in jedem Baum.
+
+Der Baum der Welt liegt im Spielstand: `saves/<world>/friendai/logs` im Ordner des Launchers und `<server directory>/<level-name>/friendai/logs` auf einem dedizierten Server. Die gemeinsame Wurzel `<gameDir>/logs/friendai` enthält Client-Datensätze und Weltindex. Beim offiziellen Launcher ist das Spielverzeichnis `%APPDATA%\.minecraft` unter Windows und `~/Library/Application Support/minecraft` unter macOS; Launcher mit eigenen Instanzen halten es in der Instanz, etwa `%APPDATA%\ModrinthApp\profiles\<profile>` oder `%APPDATA%\PrismLauncher\instances\<instance>`. **Open log folder** und `/friendai logs path` geben den genauen Weltpfad aus, was die verlässliche Antwort ist, wenn ein Modpack ein eigenes Verzeichnis nutzt.
+
+Unter Windows findest du aktuelle Auszüge von Owner-Sitzungen in einem Modrinth-Profil mit PowerShell (ersetze `<profile>` und `<uuid>`; setze den Pfad in Anführungszeichen, wenn der Profilname Leerzeichen enthält):
+
+```powershell
+$ownerLogs = Join-Path $env:APPDATA 'ModrinthApp\profiles\<profile>\saves\<world>\friendai\logs\owners\<uuid>'
+Get-ChildItem $ownerLogs -Recurse -File -Include *.md,*.jsonl |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 10 FullName, LastWriteTime, Length
+Get-Content (Get-ChildItem $ownerLogs -Recurse -File -Filter *.md |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName)
+```
+
+Die `.md`-Datei ist ein lesbarer Auszug; nutze die passende `.jsonl` für Rohdatensätze. `/friendai logs path` und **Copy log path** sind maßgeblich, wenn ein Launcher ein abweichendes Spielverzeichnis nutzt, und beide zeigen auf den Baum der aktuellen Welt statt auf die gemeinsame Wurzel.
+
+Die Einstellungskategorie **Logs** (oder `logging` in `friendai-server.json`) wählt den Detailgrad: `off` schreibt nichts auf die Festplatte, `normal` (Standard) schreibt Metadaten, `detailed` ergänzt nach der Schwärzung Rümpfe von Prompts, Antworten und Tool-Ergebnissen, und `trace` ergänzt Details pro Schritt. Sie steuert außerdem Kategorien, Größenlimits pro Datei und insgesamt, Aufbewahrungstage und ob Auszüge geschrieben werden. Konfigurierte Geheimnisse werden vor dem Schreiben durch `***` ersetzt.
+
+Im Spiel liegen **Open log folder** und **Copy log path** in der Kategorie Logs und im Log-Tab des Gefährtenmenüs, zusammen mit **Pause** für die Live-Ansicht. In Einzelspieler öffnen die Schaltflächen den Ordner der aktuellen Welt; im Menü oder auf einem dedizierten Server öffnen sie den eigenen Baum des Clients, weil diese Maschine die Serverdateien nie enthält. `/friendai logs path` gibt den Weltpfad für den Operator aus, `/friendai logs level <off|normal|detailed|trace>` ändert ihn live, `/friendai logs prune` wendet die Aufbewahrung sofort an, und `/friendai logs export` schreibt das `/friendai diagnose`-Paket mit dem Logpfad in der Übersicht. Der Gefährte selbst kann die dauerhaften Dateien nach einem Fehler mit `logs_search` (nur Owner) durchsuchen.
 
 ## Kreativmodus
 
@@ -106,6 +146,7 @@ Das nur dem Besitzer vorbehaltene Werkzeug `execute_command` akzeptiert eine beg
 | `openai_compat` | Jeder OpenAI-kompatible Endpunkt (LM Studio, vLLM, …) | `baseUrl` ist erforderlich |
 | `ollama` | Ollama (native API) | kein API-Schlüssel |
 | `opencode_zen` | OpenCode Zen | routet nach Modellname |
+| `opencode_go` | OpenCode Go | routet nach Modellname |
 | `command_code` | Command Code | routet nach Modellname |
 
 Halte API-Schlüssel aus der Datei heraus, indem du auf eine Umgebungsvariable verweist:
@@ -182,6 +223,19 @@ Eine komplexe Anfrage, eine ausdrückliche Plananfrage, ein gestörter Plan, ein
 | `plannerRetries` | `2` | Gesamtzahl der Planer-Sendeversuche (1–4). Ein abgelehnter Plan wird nicht erneut gesendet; ein Transportfehler innerhalb eines Versuchs wird weiterhin von der HTTP-Schicht wiederholt. |
 | `plannerTimeoutSec` | `400` | Ein Zeitlimit für die gesamte Planer-Beratung, Wiederholungen eingeschlossen (5–600). Der Planer hat sein eigenes HTTP-Budget und darf daher länger laufen als `brain.requestTimeoutSec`. |
 
+## Zeitpläne
+
+Bitte im Chat um einen Zeitplan, etwa „jeden Morgen die Kühe füttern und zehn Stämme abbauen“. Der Gefährte speichert einen Zeitplan pro Owner: einen Namen, eine Spielzeitphase (`morning`, `day`, `evening`, `night`) oder ein Intervall in Spielminuten sowie ein bis acht Schritte aus vorhandenen Tools. `list_routines` zeigt die nächste fällige Zeit und das letzte Ergebnis; `cancel_routine` entfernt ihn.
+
+- Fällige Arbeit gelangt mit deiner Befugnis in die normale Warteschlange. Sie geht nie vor einer Owner-Anweisung, und eine laufende Freizeitschicht wird an ihrer sicheren Grenze angehalten — außer einem Sicherheitsreflex (Überleben, Unterkunft, Hunger), der unangetastet bleibt.
+- Ein Fenster, das verpasst wurde, während der Server aus war, wird übersprungen und nie nachgeholt, damit lange Abwesenheit keine Rückstaus aufbaut. Ein `/time`-Sprung verschiebt nur den nächsten fälligen Tick nach vorn. Jedes Auftreten rückt den Zeitplan genau einmal weiter, sodass ein beendeter Morgen den morgigen Morgen fällig lässt — er wird nie übersprungen.
+- Der Zeitplan und sein letztes Ergebnis werden unter `<world>/friendai/routines/` gespeichert. Ein Absturz zwischen dem Einreihen des Plans und dem Speichern des Zeitplans wird beim nächsten Start repariert: der eingereihte Plan wird wiedergefunden, sein Ergebnis einmal erfasst, und der Lauf zählt zum Limit. Nur ein wirklich verschwundener Plan wird als `interrupted` gemeldet und nie wiederholt.
+- Das Ausschalten der Autonomie stoppt neue Auslösungen; bereits eingereihte Arbeit darf zu Ende laufen. `list_routines` und die Zeile **Routine** im Menü zeigen die nächste fällige Zeit und das letzte Ergebnis.
+
+## Portalreisen
+
+`travel_through_portal` führt den Gefährten durch ein beleuchtetes Netherportal. Gibt es innerhalb von 16 Blöcken kein beleuchtetes Portal und das Ziel ist die Oberwelt oder der Nether, baut er zuerst aus mitgeführtem Material einen 4×5-Rahmen aus Obsidian und entzündet ihn, dann betritt er ihn. Die Reise teleportiert den Gefährten nie: Das Betreten des Portals lässt Vanilla seine eigenen Dimensionsregeln und die Landungssuche anwenden. Vor dem Aufbruch wird das Quellportal als Ort `return portal` (Art `portal`) gespeichert; ein von dir benannter Ort wird nie überschrieben, ein entfernter oder umbenannter Anker nicht stillschweigend neu angelegt, und die Reise fällt auf das nächste Portal zurück. Das Ende lässt sich nicht über ein Netherportal bauen und ist eine typisierte Ablehnung.
+
 ## Handel
 
 Der Besitzer kann den Gefährten bitten, geladene Dorfbewohner, wandernde Händler und erwachsene Piglins zu finden, die genauen Vanilla-Angebote zu prüfen, sich erinnerte Preise abzufragen und ausdrückliche Ausgabengrenzen anzuzeigen. Marktnotizen werden pro Besitzer unter `<world>/friendai/trading/` gespeichert; Angebote und Standorte laufen unabhängig voneinander ab, und jeder Kauf prüft das aktuelle Händlerangebot erneut. Bestellungen nutzen den eigenen Ruf und das eigene Inventar des Gefährten und füllen den Vorrat nie auf noch ändern sie Berufe mit Gewalt.
@@ -189,6 +243,10 @@ Der Besitzer kann den Gefährten bitten, geladene Dorfbewohner, wandernde Händl
 Händlerbestellungen verlangen Obergrenzen und Reserven pro Gegenstand. Wiederholungen aus der Warteschlange teilen den Geltungsbereich der ursprünglichen Besitzer-Runde und können deren Grenzen nicht erhöhen; ausstehende Käufe werden nach einem Neustart nicht wiederholt. `obtain_item` berücksichtigt einen Händler nur, wenn dieselbe Besitzer-Runde bereits ein ausdrückliches Handelsbudget und einen Zahlungs-Fingerabdruck geliefert hat. Es plant nur komponentenneutrale Ergebnisse; exakte Tauschvorgänge mit Komponenten verwenden `trade_item`.
 
 Das Werkzeug `barter` nutzt einen echten erwachsenen Piglin und die Vanilla-Gold-Interaktion. Seine Ergebnisse sind zufällig, deshalb meldet der Gefährte nur Drops, die diesem Versuch zugeordnet sind, und hört auf, statt erneut zu zahlen, wenn ein angenommener Barren kein beobachtetes Ergebnis hat. Standardmäßig sind höchstens acht Goldbarren pro Bestellung erlaubt. Die Handelssteuerung ist besitzerprivat im Tab Händler. Server-Standardwerte stehen unter `tasks.trading` in `config/friendai-server.json`; `enabled` kann alle Handelswerkzeuge und UI-Aktionen abschalten.
+
+## Speicherabruf
+
+Der Speicherabruf ist eine optionale, standardmäßig ausgeschaltete Einstellung unter `memory.retrieval` in `config/friendai-server.json`. `lexical` wählt die Fakten aus, die Wörter mit deiner Nachricht teilen, gefiltert nach Sichtbarkeit des Aufrufers und vor der Bewertung geschwärzt, innerhalb von `retrievalTopK` und `retrievalMaxChars`; es ist ein Wortabgleich, kein semantisches Modell, und läuft vollständig auf dem Server ohne Provider oder Download. Ein fehlender oder veralteter abgeleiteter Index wird aus der Speicherdatei des Owners neu aufgebaut; ein vergessener oder ersetzter Fakt ist sofort nicht mehr abrufbar, und der gewöhnliche begrenzte Speicherblock bleibt der Rückfall.
 
 ## Sprachen
 
@@ -212,9 +270,9 @@ genau ein Mod-Jar, `friendai-<version>.jar`, und `friendai-<version>.jar.sha256`
 (`sha256sum -c friendai-<version>.jar.sha256` oder `shasum -a 256 -c` unter macOS) und lege das Jar in `mods/` auf dem Client
 und auf dem Server ab. Die Versionshinweise sind der Abschnitt in `CHANGELOG.md` für diese Version.
 
-Nur der Maintainer erstellt ein Tag. Das Pushen von `vX.Y.Z` startet den Release-Workflow; er lehnt ein Tag ab, das nicht zu
-`mod_version` passt, einen Commit, der nicht auf `main` liegt, oder einen Commit, dessen CI-Lauf nicht grün ist, führt dann den
-vollständigen Build aus und veröffentlicht das geprüfte Jar. Den Probelauf und die lokalen Prüfungen findest du in `CONTRIBUTING.md`.
+Wenn sich `mod_version` auf `main` ändert, löst ein grünes `CI gate` den Release-Workflow aus. Er übernimmt das geprüfte Jar
+aus diesem CI-Lauf, markiert den getesteten Commit mit `vX.Y.Z` und veröffentlicht die Version mit den Versionshinweisen.
+Den Probelauf und die lokalen Prüfungen findest du in `CONTRIBUTING.md`.
 
 ## Mitwirken
 

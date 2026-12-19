@@ -717,7 +717,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `scripts/check-docs.sh` passes and every version stated in `ARCHITECTURE.md` matches the codec constant.
 
-- [ ] **535. Refresh README schema ranges, localized READMEs and provider tables.**
+- [x] **535. Refresh README schema ranges, localized READMEs and provider tables.**
 
   **Problem and observable result.** `README.md:88` says server schemas 3–21→22 and client 1–9→10 while `ConfigStores` migrates 3→24 and 1→11; localized READMEs still say 3–15→16 / 1–3→4, lack Logs/Routines/Memory retrieval sections and the current release flow (`README.ru.md:215`). The README provider table omits `opencode_go` (`ProviderRegistry.java:83`) and `MANUAL_CHECKLIST.md:9` lists only 7 of 17 presets plus misses Logs/Display tabs. Audit F69, F70.
 

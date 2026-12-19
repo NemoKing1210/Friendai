@@ -30,6 +30,11 @@ Un mod de Fabric de código abierto que añade un compañero con IA a Minecraft.
 - [Descarga y versiones](#descarga-y-versiones)
 - [Compilación](#compilación)
 - [Contribuir](#contribuir)
+- [Pantalla de ajustes](#pantalla-de-ajustes)
+- [Registros](#registros)
+- [Rutinas](#rutinas)
+- [Viaje por portal](#viaje-por-portal)
+- [Recuperación de memoria](#recuperación-de-memoria)
 
 ## Qué puede hacer
 
@@ -71,11 +76,46 @@ El compañero mantiene cargados los chunks a su alrededor, así que sigue trabaj
 
 ## Actualizaciones de la configuración
 
-Los archivos de configuración antiguos compatibles se actualizan automáticamente: los esquemas del servidor de 3–15 a 16 y los esquemas del cliente de 1–3 a 4. Se conservan los perfiles de proveedor, las claves de API, los modelos, los dispositivos y los ajustes explícitos; los campos nuevos reciben valores predeterminados validados. Los ajustes renombrados se convierten de forma explícita. Los campos de extensión desconocidos sobreviven a las actualizaciones y a los guardados posteriores, incluidas las reglas de enrutamiento reordenadas. Si varias entradas de array editadas llevan campos adicionales y su identidad se vuelve ambigua, se rechaza el guardado en lugar de adivinar a qué entrada pertenecen esos campos; edita ese archivo directamente con el juego o el servidor detenido.
+Los archivos de configuración antiguos compatibles se actualizan automáticamente: los esquemas del servidor de 3–25 a 25 y los esquemas del cliente de 1–11 a 11. Se conservan los perfiles de proveedor, las claves de API, los modelos, los dispositivos y los ajustes explícitos; los campos nuevos reciben valores predeterminados validados. Los ajustes renombrados se convierten de forma explícita. Los campos de extensión desconocidos sobreviven a las actualizaciones y a los guardados posteriores, incluidas las reglas de enrutamiento reordenadas. Si varias entradas de array editadas llevan campos adicionales y su identidad se vuelve ambigua, se rechaza el guardado en lugar de adivinar a qué entrada pertenecen esos campos; edita ese archivo directamente con el juego o el servidor detenido.
 
 Antes de reemplazar, el mod valida el resultado y guarda los bytes originales exactos junto al archivo como `<filename>.v<old-version>.<unique-id>.bak`. Ninguna actualización sobrescribe las copias de seguridad. Las escrituras usan reemplazo atómico; los archivos de configuración están limitados a 8 MiB. Si falla una actualización, una copia de seguridad o un reemplazo, el original queda intacto y de solo lectura mientras se usan los valores predeterminados en memoria. Corrige el problema y vuelve a abrir la pantalla de ajustes del servidor o reinicia el juego o el servidor para reintentar.
 
 Los formatos desconocidos, sin versión y futuros nunca se adivinan ni se degradan. Usa la versión del mod correspondiente, o guarda una copia de seguridad y reemplaza el archivo deliberadamente. Para restaurar una copia de una actualización, detén antes el juego o el servidor y usa una versión del mod que entienda el esquema de esa copia. Las copias contienen las mismas credenciales que el original; protégelas como proteges la configuración. Los registros de propietario y las partidas guardadas usan sus propias reglas de persistencia.
+
+## Pantalla de ajustes
+
+Con [Mod Menu](https://modrinth.com/mod/modmenu) y [YACL](https://modrinth.com/mod/yacl) instalados, **Mod Menu → Friendai** abre la pantalla de ajustes. Ambos son opcionales: sin ellos el mod funciona igual, y todos los ajustes se leen de `config/friendai-server.json` y `config/friendai-client.json`, que editas a mano y aplicas con `/friendai reload` o reiniciando.
+
+La pantalla se divide en pestañas: Provider, Companion, Chat, Planning, Tasks, World, Logs, Trading, Resources, Free time, Memory, Mining, Display y Voice, con la pestaña **Search and profiles** primera. Un cliente que no puede editar los ajustes del servidor recibe una sola pestaña Server con el texto «Estos ajustes se configuran en el servidor.» en lugar de las pestañas del servidor.
+
+La pantalla se maneja solo con teclado: Tab y Shift+Tab recorren el campo de búsqueda, el interruptor Basic/Advanced, la barra de pestañas y cada opción, y Enter activa el control enfocado. Los diseños se comprueban en los ocho idiomas de la interfaz al mayor tamaño de GUI; si un tooltip se corta en una ventana muy pequeña, el mismo texto está en `architecture/settings-inventory.md`.
+
+La mayoría de las opciones llevan un tooltip con el valor predeterminado y el rango admitido. Reset devuelve una opción a su valor predeterminado; Cancel y Undo descartan toda la edición. `architecture/settings-inventory.md` lista cada campo con su valor predeterminado, límite, clave de pantalla y si tiene tooltip.
+
+La pestaña **Search and profiles** contiene el campo de búsqueda, el interruptor Basic/Advanced y los controles de perfiles e importación/exportación, así que limpiar un filtro siempre está a un clic. La búsqueda reduce cada pestaña de ajustes a las opciones cuya etiqueta, tooltip o clave contiene todas las palabras escritas, en el idioma de interfaz que uses, sin distinguir mayúsculas ni acentos; Basic oculta claves, URLs, presupuestos, radios e internos, y Advanced lo muestra todo. Hay tres restablecimientos, y cada uno solo cambia el borrador hasta pulsar Save: el botón de restablecer de una fila devuelve esa opción, **Reset this category** en la parte superior de una pestaña devuelve todos los ajustes de esa pestaña, y **Reset everything** en la parte superior de la primera pestaña de ajustes devuelve todos los ajustes de la pantalla.
+
+## Registros
+
+El servidor escribe un registro duradero de lo que hizo el compañero: un objeto JSON por línea con nivel, categoría, id de secuencia y un enlace `cause` al registro que lo inició, para que un fallo se pueda seguir hasta el turno que lo causó. Cada mundo conserva su propio árbol, `server/<date>/` y `owners/<uuid>/<date>/` bajo `<world>/friendai/logs/`, así dos partidas nunca se mezclan y el compañero de un mundo no puede buscar en otro. Los registros propios del cliente quedan en `<gameDir>/logs/friendai/client/`, junto a un `index.jsonl` que nombra el mundo de cada sesión de juego. El árbol del cliente recibe diagnósticos de voz (`speech.stream`, `speech.play`, `speech.drop`, `speech.error`) solo con metadatos de flujo y duración, nunca texto hablado ni claves de proveedor. En cada árbol hay un resumen legible `.md` y un `README.md`.
+
+El árbol del mundo está dentro de la partida: `saves/<world>/friendai/logs` en la carpeta que usa el lanzador, y `<server directory>/<level-name>/friendai/logs` en un servidor dedicado. La raíz compartida `<gameDir>/logs/friendai` guarda los registros del cliente y el índice de mundos. Con el lanzador oficial la carpeta del juego es `%APPDATA%\.minecraft` en Windows y `~/Library/Application Support/minecraft` en macOS; los lanzadores por instancia la mantienen dentro de la instancia, por ejemplo `%APPDATA%\ModrinthApp\profiles\<profile>` o `%APPDATA%\PrismLauncher\instances\<instance>`. **Open log folder** y `/friendai logs path` imprimen la ruta exacta del mundo, que es la respuesta fiable cuando un modpack usa un directorio personalizado.
+
+En Windows, encuentra los resúmenes recientes de sesiones del propietario en un perfil de Modrinth con PowerShell (sustituye `<profile>` y `<uuid>`; mantén la ruta entre comillas si el nombre del perfil tiene espacios):
+
+```powershell
+$ownerLogs = Join-Path $env:APPDATA 'ModrinthApp\profiles\<profile>\saves\<world>\friendai\logs\owners\<uuid>'
+Get-ChildItem $ownerLogs -Recurse -File -Include *.md,*.jsonl |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 10 FullName, LastWriteTime, Length
+Get-Content (Get-ChildItem $ownerLogs -Recurse -File -Filter *.md |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName)
+```
+
+El archivo `.md` es un resumen legible; usa su `.jsonl` correspondiente para los registros crudos. `/friendai logs path` y **Copy log path** son autoritativos cuando un lanzador usa un directorio de juego no predeterminado, y ambos apuntan al árbol del mundo actual en lugar de a la raíz compartida.
+
+La categoría de ajustes **Logs** (o `logging` en `friendai-server.json`) elige el nivel de detalle: `off` no escribe nada a disco, `normal` (predeterminado) registra metadatos, `detailed` añade cuerpos de prompt, respuesta y resultado de herramientas tras la redacción, y `trace` añade detalle por paso. También controla las categorías, los límites de tamaño por archivo y totales, los días de retención y si se escriben resúmenes. Los secretos configurados se sustituyen por `***` antes de escribirse.
+
+Dentro del juego, **Open log folder** y **Copy log path** están en la categoría Logs y en la pestaña Log del menú del compañero, junto con **Pause** para la vista en vivo. En un jugador los botones abren la carpeta del mundo actual; en el menú o en un servidor dedicado abren el árbol propio del cliente, porque esta máquina nunca tiene los archivos del servidor. `/friendai logs path` imprime la ruta del mundo para el operador, `/friendai logs level <off|normal|detailed|trace>` lo cambia en vivo, `/friendai logs prune` aplica la retención ahora, y `/friendai logs export` escribe el paquete de `/friendai diagnose` con la ruta de los logs en su resumen. El propio compañero puede buscar en los archivos duraderos con `logs_search` (solo propietario) tras un fallo.
 
 ## Modo creativo
 
@@ -106,6 +146,7 @@ Abre **Mod Menu → Friendai → Provider**, o edita `config/friendai-server.jso
 | `openai_compat` | Cualquier endpoint compatible con OpenAI (LM Studio, vLLM, …) | `baseUrl` es obligatorio |
 | `ollama` | Ollama (API nativa) | sin clave de API |
 | `opencode_zen` | OpenCode Zen | enruta por nombre de modelo |
+| `opencode_go` | OpenCode Go | enruta por nombre de modelo |
 | `command_code` | Command Code | enruta por nombre de modelo |
 
 Mantén las claves de API fuera del archivo haciendo referencia a una variable de entorno:
@@ -182,6 +223,19 @@ Una solicitud compleja, una petición explícita de plan, un plan con problemas,
 | `plannerRetries` | `2` | Envíos totales al planificador (1–4). Un plan rechazado no se reenvía; un fallo de transporte dentro de un envío lo sigue reintentando la capa HTTP. |
 | `plannerTimeoutSec` | `400` | Un plazo para toda la consulta al planificador, reintentos incluidos (5–600). El planificador tiene su propio presupuesto HTTP, así que puede durar más que `brain.requestTimeoutSec`. |
 
+## Rutinas
+
+Pide un horario en el chat, por ejemplo «cada mañana alimenta a las vacas y tala diez troncos». El compañero guarda una rutina por propietario: un nombre, una fase de tiempo del juego (`morning`, `day`, `evening`, `night`) o un intervalo en minutos de juego, y de uno a ocho pasos hechos con herramientas existentes. `list_routines` muestra la próxima hora de vencimiento y el último resultado; `cancel_routine` la borra.
+
+- El trabajo vencido entra en la cola ordinaria con tu autoridad. Nunca pasa delante de una orden del propietario, y un turno de tiempo libre en marcha se detiene en su límite seguro — salvo un reflejo de seguridad (supervivencia, refugio, hambre), que se deja intacto.
+- Una ventana perdida mientras el servidor estaba apagado se salta y nunca se repite, para que una ausencia larga no acumule atrasos. Un salto de `/time` solo mueve el siguiente tick vencido hacia adelante. Cada ocurrencia avanza el horario exactamente una vez, así que una mañana terminada deja la mañana de mañana pendiente — nunca se salta.
+- La rutina y su último resultado se guardan en `<world>/friendai/routines/`. Un fallo entre encolar el plan y guardar la rutina se repara en el siguiente inicio: el plan encolado se encuentra de nuevo, su resultado se registra una vez, y la ejecución cuenta para el límite. Solo un plan realmente desaparecido se informa como `interrupted`, y nunca se repite.
+- Desactivar la autonomía detiene nuevos despachos; el trabajo ya encolado puede terminar. `list_routines` y la fila **Routine** del menú muestran la próxima hora de vencimiento y el último resultado.
+
+## Viaje por portal
+
+`travel_through_portal` lleva al compañero a través de un portal del Nether encendido. Si no hay un portal encendido a 16 bloques y el destino es el Overworld o el Nether, primero construye y enciende un marco de obsidiana 4×5 con materiales llevados, y luego entra. El viaje nunca teletransporta al compañero: al entrar en el bloque de portal deja que el juego base aplique sus propias reglas de dimensión y búsqueda de aterrizaje. Antes de partir, el portal de origen se guarda como el lugar `return portal` (tipo `portal`); un lugar que nombraste tú nunca se sobrescribe, un ancla eliminada o renombrada no se recrea en silencio, y el viaje cae al portal más cercano. El End no se puede construir mediante un portal del Nether y es un rechazo tipado.
+
 ## Comercio
 
 El propietario puede pedir al compañero que encuentre aldeanos cargados, comerciantes errantes y piglins adultos, que inspeccione las ofertas exactas del juego base, consulte precios recordados y previsualice límites de gasto explícitos. Las notas de mercado se guardan por propietario en `<world>/friendai/trading/`; las cotizaciones y las ubicaciones caducan de forma independiente, y cada compra vuelve a comprobar la oferta real del comerciante. Los pedidos usan la reputación y el inventario propios del compañero y nunca reabastecen el stock ni cambian profesiones por la fuerza.
@@ -189,6 +243,10 @@ El propietario puede pedir al compañero que encuentre aldeanos cargados, comerc
 Los pedidos a comerciantes requieren límites y reservas por objeto. Los reintentos en cola comparten el alcance del turno original del propietario y no pueden aumentar sus límites; las compras pendientes no se repiten tras un reinicio. `obtain_item` solo considera a un comerciante cuando ese mismo turno del propietario ya indicó un presupuesto comercial explícito y una huella de pago. Solo planifica resultados neutros en componentes; los intercambios con componentes exactos usan `trade_item`.
 
 La herramienta `barter` usa un piglin adulto real y la interacción con oro del juego base. Sus resultados son aleatorios, así que el compañero solo informa de los drops atribuidos a ese intento y se detiene en lugar de pagar otra vez si un lingote aceptado no tiene resultado observado. De forma predeterminada usa como máximo ocho lingotes de oro por pedido. Los controles de comercio son privados del propietario en la pestaña Comerciantes. Los valores predeterminados del servidor están en `tasks.trading` de `config/friendai-server.json`; `enabled` puede desactivar todas las herramientas de comercio y las acciones de la interfaz.
+
+## Recuperación de memoria
+
+La recuperación de memoria es un ajuste opcional, desactivado por defecto, en `memory.retrieval` de `config/friendai-server.json`. `lexical` selecciona los hechos que comparten palabras con tu mensaje, filtrados por visibilidad del llamante y redactados antes de puntuar, dentro de `retrievalTopK` y `retrievalMaxChars`; es una coincidencia de palabras, no un modelo semántico, y se ejecuta por completo en el servidor sin proveedor ni descargas. Un índice derivado ausente o desactualizado se reconstruye desde el archivo de memoria del propietario; olvidar o sustituir un hecho lo vuelve irrecuperable de inmediato, y el bloque de memoria acotado ordinario sigue siendo el respaldo.
 
 ## Idiomas
 
@@ -212,9 +270,9 @@ exactamente un jar del mod, `friendai-<version>.jar`, y `friendai-<version>.jar.
 de verificación (`sha256sum -c friendai-<version>.jar.sha256`, o `shasum -a 256 -c` en macOS) y coloca el jar en `mods/`
 tanto en el cliente como en el servidor. Las notas de la versión son la sección correspondiente de `CHANGELOG.md`.
 
-Solo el mantenedor crea una etiqueta. Subir `vX.Y.Z` inicia el flujo de publicación, que rechaza una etiqueta que no coincida
-con `mod_version`, un commit que no esté en `main` o un commit cuya ejecución de CI no esté en verde; después ejecuta la
-compilación completa y publica el jar verificado. Consulta `CONTRIBUTING.md` para el ensayo y las comprobaciones locales.
+Cuando `mod_version` cambia en `main`, un `CI gate` en verde inicia el flujo de publicación. Toma el jar verificado de esa
+ejecución de CI, etiqueta el commit probado con `vX.Y.Z` y publica la versión con las notas correspondientes.
+Consulta `CONTRIBUTING.md` para el ensayo y las comprobaciones locales.
 
 ## Contribuir
 
