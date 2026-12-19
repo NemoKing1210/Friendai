@@ -1402,6 +1402,31 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aQuietGoalNudgeNeverSpeaksTheBlockedFallback() {
+        var chatter = new java.util.concurrent.atomic.AtomicBoolean(false);
+        brain.setAllowRoutineSpeech(chatter::get);
+        gateway.enqueue(text("[silent]"));
+        brain.post(new BrainEvent.GoalTick("stone tools", List.of("stone pickaxe")));
+        assertEquals(1, gateway.requests.size(), "the nudge still reached the model");
+        assertTrue(speaker.messages.isEmpty(), "quiet routine speech must not emit the blocked-goal line");
+        assertTrue(speaker.said.isEmpty(), "no model line was spoken either");
+    }
+
+    @Test
+    void theIdleGoalFallbackIsRememberedAcrossNudges() {
+        gateway.enqueue(text("[silent]"));
+        brain.post(new BrainEvent.GoalTick("stone tools", List.of("stone pickaxe")));
+        assertEquals(List.of(UserMessage.of("friendai.companion.goal_blocked")), speaker.messages);
+        gateway.enqueue(text("[silent]"));
+        brain.post(new BrainEvent.GoalTick("stone tools", List.of("stone pickaxe")));
+        assertEquals(2, gateway.requests.size(), "the second nudge reached the model");
+        assertEquals(
+                List.of(UserMessage.of("friendai.companion.goal_blocked")),
+                speaker.messages,
+                "the remembered fallback must not repeat on the next nudge");
+    }
+
+    @Test
     void aCancelDuringTheCooldownDoesNotCancelTheDeliveredTurn() {
         cooldown = 500;
         List<String> ends = new ArrayList<>();
@@ -1917,6 +1942,16 @@ class CompanionBrainTest {
         assertTrue(gateway.requests.get(0).system().contains("MEM:guest"));
         brain.post(said("hi"));
         assertTrue(gateway.requests.get(1).system().contains("MEM:owner"));
+    }
+
+    @Test
+    void socialPromptSourceReachesThePromptWithoutAMemoryBlock() {
+        brain.setSocialPromptSource(caller -> "TONE:" + caller.access().label());
+        gateway.enqueue(text("ok"));
+        brain.post(said("hi"));
+        String system = gateway.requests.get(0).system();
+        assertTrue(system.contains("TONE:owner"), system);
+        assertFalse(system.contains("Facts marked \"from\""), system);
     }
 
     /** A memory source that records the query it was given, so a test can see what retrieval would search for. */

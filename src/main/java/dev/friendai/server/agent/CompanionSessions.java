@@ -1638,19 +1638,21 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                             config.memory.compactAtPercent,
                                             gateways.redactor());
                         }
-                        String continuity = continuity(owner, session, caller);
-                        String social = InteractionStyle.appendTo(
-                                config.companion.interactionStyle,
-                                dev.friendai.features.social.BondPrompt.line(
-                                        companion.bondTier(),
-                                        companion.syncedMood(),
-                                        companion.bondReasons(),
-                                        companion.traits(),
-                                        caller.access() == AccessLevel.OWNER && owner.equals(caller.uuid())));
-                        return joinBlocks(memoryText, continuity, social);
+                        return memoryText;
                     }
                 },
                 toolCatalog);
+        // Tone, bond/mood and continuity are not memory facts: they stay in the prompt when memory is switched off.
+        brain.setSocialPromptSource(caller -> joinBlocks(
+                continuity(owner, session, caller),
+                InteractionStyle.appendTo(
+                        config.companion.interactionStyle,
+                        dev.friendai.features.social.BondPrompt.line(
+                                companion.bondTier(),
+                                companion.syncedMood(),
+                                companion.bondReasons(),
+                                companion.traits(),
+                                caller.access() == AccessLevel.OWNER && owner.equals(caller.uuid())))));
         brain.setMannerSource(() -> companion.traits().toneLine());
         brain.setTeammateBondSource(partner -> {
             var self = companion.companionId().orElse(null);

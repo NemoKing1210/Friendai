@@ -187,6 +187,31 @@ class PromptBuilderTest {
     }
 
     @Test
+    void socialBlockRendersWithoutMemoryOrItsRules() {
+        String prompt = PromptBuilder.systemPrompt(
+                        new Persona("F", "d", "auto"),
+                        "p",
+                        new Caller(ID, "Steve", AccessLevel.OWNER),
+                        "",
+                        "How you feel right now: you are pleased.",
+                        TurnKind.PLAYER,
+                        dev.friendai.agent.route.TurnMode.CHAT,
+                        dev.friendai.agent.goal.GoalView.EMPTY,
+                        0,
+                        List.of(),
+                        "",
+                        "",
+                        "",
+                        "",
+                        List.of(),
+                        a -> {})
+                .text();
+        assertTrue(prompt.contains("How you feel right now: you are pleased."), prompt);
+        assertFalse(prompt.contains("Facts marked \"from\""), prompt);
+        assertTrue(prompt.indexOf("How you feel right now") < prompt.indexOf("Current state:"), prompt);
+    }
+
+    @Test
     void explainsNewPerceptionLines() {
         String s = system(new Persona("F", "d", "auto"), "Position: 0 0 0");
         assertTrue(s.contains("Self line"), s);

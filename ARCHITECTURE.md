@@ -2040,8 +2040,9 @@ still records its bond deed through `noteGift`).
 The bond is owner-private and never an accessor. `BondLedger` counts only deeds — shared work, a gift past its
 previous peak, a rescue, and an owner hit within the daily cap — with one point of decay per elapsed game day;
 `BondRules` holds the windows that decide whether a deed counts, `BondState` is its save shape, and
-`BondPrompt.line` renders at most 160 characters of tier, mood and newest reason into the prompt's memory block for
-the owner only. `MemoryBook.bond`/`putBond` persist it inside the memory record (format 2), so it survives death,
+`BondPrompt.line` renders at most 160 characters of tier, mood and newest reason into the prompt's dedicated
+tone/continuity section (`DefaultSections.social`) for the owner only, independently of `memory.enabled`; its
+continuity block keeps its own memory guard for remembered preferences. `MemoryBook.bond`/`putBond` persist it inside the memory record (format 2), so it survives death,
 respawn and a restart, and `/friendai social status` shows the same three reasons to the owner.
 
 ### Speaking first

@@ -230,7 +230,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `SpeechCueTest`/`BannedTopicsTest` cover the substring traps and `"hi!"`; a rejection fact's age matches its creation time; an older seventh happening is announced after the newest six; docs and Javadoc state format 7.
 
-- [ ] **479. Keep persona tone under disabled memory and honor quiet mode in fallbacks.**
+- [x] **479. Keep persona tone under disabled memory and honor quiet mode in fallbacks.**
 
   **Evidence and entry points.** `CompanionSessions.MemorySource.describe` returns `""` when `!config.memory.enabled` before computing continuity and the `InteractionStyle`/`BondPrompt` social block (`src/main/java/dev/friendai/server/agent/CompanionSessions.java:1561-1597`). `CompanionBrain.answerIdleGoal` emits `friendai.companion.goal_blocked` whenever the model is silent on a `GoalTick` without `canSpeakThisTurn()` or `rememberSpoken`/a stable dedupe key (`engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:2709-2719`), so `set_companion_chatter enabled=false` still produces chat and the line can repeat.
 

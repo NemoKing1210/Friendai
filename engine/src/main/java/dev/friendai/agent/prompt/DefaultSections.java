@@ -30,9 +30,9 @@ public final class DefaultSections {
     private DefaultSections() {}
 
     /**
-     * Identity, speech, rules, role, memory, mission, places and state. The sections whose text repeats every turn
-     * come first, so a provider can cache that prefix; everything the turn changes follows it. Priorities decide what a
-     * tight budget cuts first.
+     * Identity, speech, rules, role, tone, memory, mission, places and state. The sections whose text repeats every
+     * turn come first, so a provider can cache that prefix; everything the turn changes follows it. Priorities decide
+     * what a tight budget cuts first.
      */
     public static List<PromptSection> all() {
         return List.of(
@@ -45,6 +45,7 @@ public final class DefaultSections {
                 toolHints(),
                 trading(),
                 speaker(),
+                social(),
                 memory(),
                 mission(),
                 placed(),
@@ -69,6 +70,7 @@ public final class DefaultSections {
                 toolHints(),
                 trading(),
                 speaker(),
+                social(),
                 memory(),
                 mission(),
                 placed(),
@@ -283,6 +285,14 @@ public final class DefaultSections {
     /** Who is talking right now; it changes between speakers, so it stays out of the cached prefix. */
     static PromptSection speaker() {
         return of("speaker", 55, ctx -> "- " + speakerLine(ctx.caller()));
+    }
+
+    /**
+     * The companion's tone, bond/mood line and continuity for this caller. It is independent of the memory block so
+     * disabling memory never drops the owner's interaction style or the shared-history background.
+     */
+    static PromptSection social() {
+        return of("social", 62, ctx -> ctx.socialBlock());
     }
 
     static PromptSection memory() {

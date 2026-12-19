@@ -17,7 +17,36 @@ public record TurnContext(
         String places,
         String placedBlock,
         String tradingSummary,
-        List<PromptSection> instructionSections) {
+        List<PromptSection> instructionSections,
+        String socialBlock) {
+    /** The full prompt context without the separate tone/continuity block. */
+    public TurnContext(
+            Persona persona,
+            String perception,
+            Caller caller,
+            String memoryBlock,
+            TurnKind turn,
+            String mission,
+            List<String> toolHints,
+            String places,
+            String placedBlock,
+            String tradingSummary,
+            List<PromptSection> instructionSections) {
+        this(
+                persona,
+                perception,
+                caller,
+                memoryBlock,
+                turn,
+                mission,
+                toolHints,
+                places,
+                placedBlock,
+                tradingSummary,
+                instructionSections,
+                "");
+    }
+
     public TurnContext(
             Persona persona,
             String perception,
@@ -28,7 +57,19 @@ public record TurnContext(
             List<String> toolHints,
             String places,
             String tradingSummary) {
-        this(persona, perception, caller, memoryBlock, turn, mission, toolHints, places, "", tradingSummary, List.of());
+        this(
+                persona,
+                perception,
+                caller,
+                memoryBlock,
+                turn,
+                mission,
+                toolHints,
+                places,
+                "",
+                tradingSummary,
+                List.of(),
+                "");
     }
 
     public TurnContext(
@@ -53,7 +94,8 @@ public record TurnContext(
                 places,
                 placedBlock,
                 tradingSummary,
-                List.of());
+                List.of(),
+                "");
     }
 
     public TurnContext(
@@ -64,7 +106,7 @@ public record TurnContext(
             TurnKind turn,
             String mission,
             List<String> toolHints) {
-        this(persona, perception, caller, memoryBlock, turn, mission, toolHints, "", "", "");
+        this(persona, perception, caller, memoryBlock, turn, mission, toolHints, "", "", "", List.of(), "");
     }
 
     public TurnContext(
@@ -76,7 +118,7 @@ public record TurnContext(
             String mission,
             List<String> toolHints,
             String places) {
-        this(persona, perception, caller, memoryBlock, turn, mission, toolHints, places, "", "");
+        this(persona, perception, caller, memoryBlock, turn, mission, toolHints, places, "", "", List.of(), "");
     }
 
     public TurnContext {
@@ -87,5 +129,6 @@ public record TurnContext(
         places = places == null ? "" : places;
         placedBlock = placedBlock == null ? "" : placedBlock;
         tradingSummary = tradingSummary == null ? "" : tradingSummary;
+        socialBlock = socialBlock == null ? "" : socialBlock;
     }
 }

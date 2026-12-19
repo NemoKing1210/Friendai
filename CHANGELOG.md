@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Turning memory off no longer drops your chosen companion tone, its bond and mood, or your recent shared history from its replies, and a companion asked to stop routine chatter no longer repeats the stuck-goal message.
 - When you throw an item to your companion, it no longer keeps retrying an unreachable drop or walking back to a full bag, and a failed pickup no longer makes it look displeased; the drop waits for a short pause and is tried again once there is room or the stack changes.
 - Idle gestures now actually play small nods and head shakes when enabled, and a companion following you idles with a calm face instead of looking focused.
 - Companions now fight like a skilled player: they move and strafe between swings, back out when outnumbered, kite with a bow and while healing, raise a shield for draws and creeper blasts, eat a golden apple or drink a healing potion while out of reach, choose Smite against the undead or an axe against a shielded target, and keep ordinary combat scans off the per-tick path.

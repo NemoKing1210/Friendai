@@ -11,10 +11,12 @@ import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.agent.turn.Speaker;
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.features.memory.Category;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.memory.Subject;
+import dev.friendai.features.social.InteractionStyle;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.agent.chat.ChatRouter;
@@ -192,6 +194,38 @@ public class MemoryTests {
             h.assertFalse(
                     system.contains("Keeps diamonds under the bed"),
                     "an unselected fact reached the prompt: " + system);
+        });
+    }
+
+    @GameTest(maxTicks = 200, environment = "friendai-gametest:memory_off_prompt")
+    public void memoryDisabledStillCarriesToneAndContinuity(GameTestHelper h) {
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        ServerConfig config = state.config();
+        config.memory.enabled = false;
+        config.companion.interactionStyle = InteractionStyle.EXPRESSIVE.configValue();
+        state.applyConfig(config);
+        h.assertTrue(
+                state.goals()
+                        .board(owner.getUUID())
+                        .set("build a barn", List.of(), false, 0L)
+                        .ok(),
+                "the goal should be recorded");
+        CompanionEntity companion = CompanionManager.get(server).summon(owner);
+        companion.noteSharedWork();
+
+        Script script = new Script().text("Right away.");
+        state.sessions().setGatewayOverride(owner.getUUID(), script);
+        state.sessions().sendMessage(owner.getUUID(), owner.getName().getString(), "How are you?");
+        h.succeedWhen(() -> {
+            h.assertTrue(script.requests.size() >= 1, "requests so far: " + script.requests.size());
+            String system = script.requests.get(script.requests.size() - 1).system();
+            h.assertTrue(system.contains(InteractionStyle.EXPRESSIVE.clause()), "style clause missing: " + system);
+            h.assertTrue(system.contains("How you feel right now:"), "bond/mood line missing: " + system);
+            h.assertTrue(system.contains("shared work"), "bond reason missing: " + system);
+            h.assertTrue(system.contains("the active project: build a barn"), "continuity missing: " + system);
+            h.assertFalse(system.contains("Facts marked \"from\""), "memory rules should stay off: " + system);
         });
     }
 

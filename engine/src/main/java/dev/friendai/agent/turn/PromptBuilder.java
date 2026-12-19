@@ -270,6 +270,48 @@ public final class PromptBuilder {
             String tradingSummary,
             List<dev.friendai.agent.prompt.PromptSection> instructions,
             java.util.function.Consumer<PromptAssembler.Assembly> diagnostics) {
+        return systemPrompt(
+                p,
+                perception,
+                caller,
+                memoryBlock,
+                "",
+                turn,
+                mode,
+                goal,
+                budget,
+                toolHints,
+                places,
+                placedBlock,
+                plannerNote,
+                tradingSummary,
+                instructions,
+                diagnostics);
+    }
+
+    /**
+     * The same prompt with a separate tone/continuity block. It renders in its own section rather than the memory
+     * block, so a disabled memory never removes it and its text never inherits the memory-facts rules.
+     *
+     * @param socialBlock the companion's tone, bond/mood line and continuity block, or {@code ""}
+     */
+    public static SystemPrompt systemPrompt(
+            Persona p,
+            String perception,
+            Caller caller,
+            String memoryBlock,
+            String socialBlock,
+            TurnKind turn,
+            TurnMode mode,
+            GoalView goal,
+            int budget,
+            List<String> toolHints,
+            String places,
+            String placedBlock,
+            String plannerNote,
+            String tradingSummary,
+            List<dev.friendai.agent.prompt.PromptSection> instructions,
+            java.util.function.Consumer<PromptAssembler.Assembly> diagnostics) {
         var result = (mode == null ? PromptAssembler.defaults(budget) : PromptAssembler.forMode(mode, budget))
                 .assembleDetailed(new TurnContext(
                         p,
@@ -282,7 +324,8 @@ public final class PromptBuilder {
                         places,
                         placedBlock,
                         tradingSummary,
-                        instructions));
+                        instructions,
+                        socialBlock));
         diagnostics.accept(result);
         return result.system();
     }

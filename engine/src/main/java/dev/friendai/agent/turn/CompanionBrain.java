@@ -184,6 +184,8 @@ public final class CompanionBrain {
 
     private Supplier<AgentSettings> agentSettings = () -> AgentSettings.DEFAULTS;
     private BiFunction<Caller, String, String> tradingPromptSource = (caller, text) -> "";
+    /** The companion's tone, bond/mood line and continuity for the current caller, independent of memory. */
+    private java.util.function.Function<Caller, String> socialPromptSource = caller -> "";
 
     private final Deque<BrainEvent> queue = new ArrayDeque<>();
     private final Map<UUID, Long> lastAcceptedGuestMessage = new HashMap<>();
@@ -703,6 +705,11 @@ public final class CompanionBrain {
         this.allowRoutineSpeech = Objects.requireNonNull(allowRoutineSpeech);
     }
 
+    /** Supplies the companion's tone, bond/mood line and continuity block for the current caller. */
+    public void setSocialPromptSource(java.util.function.Function<Caller, String> source) {
+        this.socialPromptSource = source == null ? caller -> "" : source;
+    }
+
     public void setGoalSource(GoalSource goalSource) {
         this.goalSource = java.util.Objects.requireNonNull(goalSource);
     }
@@ -861,6 +868,7 @@ public final class CompanionBrain {
                 perception.describe(turnCaller, turnReferent),
                 turnCaller,
                 memorySource.describe(turnCaller, turnMemoryQuery),
+                safeSocialPrompt(turnCaller),
                 turnKind,
                 decision.mode(),
                 goalSource.view(turnCaller),
@@ -954,6 +962,16 @@ public final class CompanionBrain {
             return tradingPromptSource.apply(turnCaller, String.join("\n", turnPlayerTexts));
         } catch (RuntimeException e) {
             LOGGER.debug("Trading prompt summary unavailable", e);
+            return "";
+        }
+    }
+
+    private String safeSocialPrompt(Caller caller) {
+        try {
+            String text = socialPromptSource.apply(caller);
+            return text == null ? "" : text;
+        } catch (RuntimeException e) {
+            LOGGER.debug("Social prompt context unavailable", e);
             return "";
         }
     }
@@ -2737,19 +2755,22 @@ public final class CompanionBrain {
     /**
      * A turn opened by the queue-idle goal nudge exists to repair the plan or to say what blocks it. When the
      * model answers silently the owner sees a companion that stands still and says nothing, so the blocked
-     * line comes from the mod instead. A line the owner has just heard is enough, though: a template on top of
-     * it would only repeat the situation as a status report.
+     * line comes from the mod instead, unless speech is not allowed this turn (quiet routine speech) or a line
+     * the owner has just heard is enough: a template on top of it would only repeat the situation as a status
+     * report. The delivered line is remembered so later nudges stay quiet within the speech window.
      */
     private void answerIdleGoal(String spoken) {
-        if (spoken != null || !(turnEvent instanceof BrainEvent.GoalTick)) {
+        if (spoken != null || !(turnEvent instanceof BrainEvent.GoalTick) || !canSpeakThisTurn()) {
             return;
         }
         if (!recentSpeech().isEmpty()) {
             return;
         }
         // The blocker belongs to the owner's work; never hand it to another player's screen.
-        speakSafely("blocked goal", () -> speaker.say(UserMessage.of("friendai.companion.goal_blocked")));
-        observe(o -> o.onDirectLine("friendai.companion.goal_blocked"));
+        UserMessage line = UserMessage.of("friendai.companion.goal_blocked");
+        speakSafely("blocked goal", () -> speaker.say(line));
+        observe(o -> o.onDirectLine(line.key()));
+        rememberSpoken(line.key());
         turnReplyDelivered = true;
     }
 
