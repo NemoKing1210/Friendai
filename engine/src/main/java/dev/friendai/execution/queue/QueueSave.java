@@ -227,7 +227,7 @@ public final class QueueSave {
                         a.get("finished").getAsLong()));
             }
             int argumentChars =
-                    jobs.stream().mapToInt(j -> j.args().toString().length()).sum();
+                    jobs.stream().mapToInt(j -> j.argsJson().length()).sum();
             // Work admitted under a larger configuration must still load after the owner lowers a bound: the capacity
             // check uses the widest limits a save can come from, and the live queue applies the current settings
             // right after restore. Only the history bound is enforced as written, with live references exempt.
@@ -289,7 +289,7 @@ public final class QueueSave {
                     || plans.size() > loadLimits.maxPlans()
                     || unreferencedArchives > loadLimits.maxArchives()
                     || argumentChars > loadLimits.maxQueueArgsChars()
-                    || jobs.stream().anyMatch(j -> j.args().toString().length() > loadLimits.maxArgsChars()))
+                    || jobs.stream().anyMatch(j -> j.argsJson().length() > loadLimits.maxArgsChars()))
                 return Optional.empty();
             if (holds.size() > JobQueue.MAX_HOLDS) return Optional.empty();
             // Which jobs carry a live activation. A save written before a body could keep several names one under

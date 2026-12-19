@@ -366,4 +366,14 @@ public record Job(
     public JsonObject args() {
         return args.deepCopy();
     }
+
+    /** Trusted read-only view of the stored arguments; callers must never mutate it. */
+    public JsonObject argsView() {
+        return args;
+    }
+
+    /** Serialized stored arguments without copying them first. */
+    public String argsJson() {
+        return args.toString();
+    }
 }

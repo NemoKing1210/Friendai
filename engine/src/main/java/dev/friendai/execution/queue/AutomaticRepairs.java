@@ -1,6 +1,7 @@
 package dev.friendai.execution.queue;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,8 +27,8 @@ public final class AutomaticRepairs {
      * mistaken for a remedy.
      */
     public static List<Repair> of(JobQueue queue) {
-        if (queue == null) return List.of();
-        List<Job> jobs = queue.jobs();
+        if (queue == null || !queue.hasLinkedJobs()) return List.of();
+        Collection<Job> jobs = queue.jobsView();
         List<Repair> found = new ArrayList<>();
         for (Job remedy : jobs) {
             if (remedy.planId() != 0

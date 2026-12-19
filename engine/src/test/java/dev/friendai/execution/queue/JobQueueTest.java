@@ -1,6 +1,7 @@
 package dev.friendai.execution.queue;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +13,36 @@ import org.junit.jupiter.api.Test;
 class JobQueueTest {
     private static QueuedStep step(String tool) {
         return new QueuedStep(tool, new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of());
+    }
+
+    @Test
+    void constructorArgumentsAreCopiedOnceAndViewsAreLive() {
+        JsonObject args = new JsonObject();
+        args.addProperty("x", 1);
+        QueuedStep step =
+                new QueuedStep("mine_blocks", args, null, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of());
+        args.addProperty("x", 2);
+        assertEquals(1, step.args().get("x").getAsInt(), "QueuedStep keeps its constructor copy");
+        JsonObject copy = step.args();
+        copy.addProperty("x", 3);
+        assertEquals(1, step.args().get("x").getAsInt(), "an accessor copy cannot mutate the stored step");
+
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long planId = queue.addPlan("constructor copy", List.of(step), PlanOptions.DEFAULT)
+                .planId();
+        Job job = queue.jobsOfPlan(planId).getFirst();
+        args.addProperty("x", 4);
+        assertEquals(1, job.args().get("x").getAsInt(), "Job keeps its own constructor copy");
+        assertTrue(queue.jobsView().contains(job), "the live jobs view sees the stored job");
+        assertEquals(job.argsJson(), job.args().toString());
+    }
+
+    @Test
+    void anIdleQueueHasNoRepairLinksAndNextExpiredPlanDoesNotAllocateAList() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        assertFalse(queue.hasLinkedJobs());
+        assertEquals(0L, queue.nextExpiredPlan());
+        assertEquals(List.of(), AutomaticRepairs.of(queue));
     }
 
     @Test

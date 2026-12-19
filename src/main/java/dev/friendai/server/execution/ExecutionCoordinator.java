@@ -2233,7 +2233,8 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     private void expireDeadlines() {
-        for (long id : queueDriver.expiredPlans()) {
+        long id;
+        while ((id = queueDriver.nextExpiredPlan()) > 0) {
             ActiveTask a = activeTask();
             ActiveTask frozen = frozenTask();
             StopRequest deadline = new StopRequest("ran out of time");
@@ -2523,7 +2524,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
      */
     private void reconcileRepairs() {
         // The link is read from the queue itself, so a queue restored from a save keeps it even though only the
-        // holds were persisted; the engine derives the same pairs the live tracking holds.
+        // holds were persisted; the engine derives the same pairs the live tracking holds. An idle queue with no
+        // dependency edges and no tracked repairs does no scanning or allocation at all.
+        if (repairs.isEmpty() && !queueDriver.queue().hasLinkedJobs()) return;
         java.util.List<dev.friendai.execution.queue.AutomaticRepairs.Repair> live =
                 dev.friendai.execution.queue.AutomaticRepairs.of(queueDriver.queue());
         if (live.isEmpty() && repairs.isEmpty()) return;

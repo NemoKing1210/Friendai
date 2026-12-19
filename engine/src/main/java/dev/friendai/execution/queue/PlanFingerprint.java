@@ -43,7 +43,7 @@ public final class PlanFingerprint {
                         .append('|')
                         .append(job.principal())
                         .append('|')
-                        .append(job.args())
+                        .append(job.argsJson())
                         .append('|')
                         .append(job.after())
                         .append('\n'));

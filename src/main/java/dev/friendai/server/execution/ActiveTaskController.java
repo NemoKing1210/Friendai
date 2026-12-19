@@ -550,14 +550,8 @@ public final class ActiveTaskController {
         ActiveTask active = current;
         if (active == null || phase == null) return false;
         TaskProgress event = active.progressThrottle()
-                .observe(
-                        active.id(),
-                        active.toolName(),
-                        phase,
-                        percent,
-                        detail,
-                        stamp,
-                        activeTicks - active.startActiveTick());
+                .observe(active.id(), active.toolName(), phase, percent, detail, stamp, (int)
+                        Math.min(Integer.MAX_VALUE, active.timing().activeTicks()));
         if (event == null) return false;
         diagnostics.accept(TaskLogEvents.phaseEvent(
                 active.logContext(), active.toolName(), event.phase(), event.percent(), reason, event.detail()));
@@ -565,7 +559,7 @@ public final class ActiveTaskController {
     }
 
     private void reportRunningState(ActiveTask active, long stamp, int waitingTicks, int waitingLimitTicks) {
-        int localTick = activeTicks - active.startActiveTick();
+        int localTick = (int) Math.min(Integer.MAX_VALUE, active.timing().activeTicks());
         boolean waiting = waitingTicks >= 0;
         TaskPhase phase = waiting ? TaskPhase.WAITING : TaskPhase.PROGRESS;
         String label = waiting ? TaskSampleReason.WAITING.wire() : TaskSampleReason.RUNNING.wire();

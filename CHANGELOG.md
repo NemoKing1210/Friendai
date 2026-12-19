@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- The server tick now does less work for idle queues and queue edits by avoiding job and plan copies and repeated argument serialization, and a task restored after a reload reports its progress ticks consistently in diagnostics.
 - A queued plan whose task factory is missing now stays visibly waiting for your decision instead of letting the idle follow start over it, and a multi-step plan reports its active step's progress and timeout so a stalled step is noticed.
 - A task that was paused while another task ran is no longer falsely flagged as stalled when it resumes, and when more than eight tasks try to wait their turn the oldest is properly stopped and queued again instead of staying running forever.
 - A block-count check interrupted by an unloaded chunk no longer counts the same block once per survey pass, so a guard that needs two matching blocks is no longer satisfied by one block seen twice.

@@ -3,6 +3,7 @@ package dev.friendai.execution.queue;
 import com.google.gson.JsonObject;
 import dev.friendai.foundation.diagnostics.LogContext;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -37,6 +38,12 @@ public final class JobQueue {
     private final LinkedHashMap<Long, PlanRecord> plans = new LinkedHashMap<>();
     private final List<PlanArchive> archives = new ArrayList<>();
     private final Map<HoldKey, QueueHold> holds = new LinkedHashMap<>();
+    /** Jobs whose dependency list is non-empty: no link means no automatic repair candidate can exist. */
+    private int linkedJobs;
+
+    private final java.util.Collection<Job> jobsView = java.util.Collections.unmodifiableCollection(jobs.values());
+    private final java.util.Collection<PlanRecord> plansView =
+            java.util.Collections.unmodifiableCollection(plans.values());
     /** Most local pauses/deferrals one queue may hold; each is tiny but the map is bounded. */
     public static final int MAX_HOLDS = 256;
     /** Most reload ambiguities kept for the owner's notice; each is one bounded line. */
@@ -67,7 +74,7 @@ public final class JobQueue {
         queue.clock = Math.max(0, clock);
         queue.travelledDistance = Math.max(0, travelledDistance);
         for (PlanRecord plan : savedPlans) queue.plans.put(plan.id(), plan);
-        for (Job job : savedJobs) queue.jobs.put(job.id(), job);
+        for (Job job : savedJobs) queue.putJob(job.id(), job);
         queue.archives.addAll(savedArchives);
         if (savedHolds != null) queue.holds.putAll(savedHolds);
         queue.nextJob = Math.max(
@@ -192,6 +199,37 @@ public final class JobQueue {
 
     public List<Job> jobs() {
         return List.copyOf(jobs.values());
+    }
+
+    /** Read-only live view of the jobs; no copy is made and callers must not modify it. */
+    public Collection<Job> jobsView() {
+        return jobsView;
+    }
+
+    /** Read-only live view of the plans; no copy is made. */
+    public Collection<PlanRecord> plansView() {
+        return plansView;
+    }
+
+    /** True when at least one job carries a dependency edge, the prerequisite of an automatic repair. */
+    public boolean hasLinkedJobs() {
+        return linkedJobs > 0;
+    }
+
+    private void putJob(long id, Job next) {
+        Job previous = jobs.put(id, next);
+        trackLink(previous, next);
+    }
+
+    private void removeJob(long id) {
+        Job previous = jobs.remove(id);
+        trackLink(previous, null);
+    }
+
+    private void trackLink(Job previous, Job next) {
+        if (previous != null && !previous.after().isEmpty()) linkedJobs--;
+        if (next != null && !next.after().isEmpty()) linkedJobs++;
+        if (linkedJobs < 0) linkedJobs = 0;
     }
 
     public List<Job> jobsOfPlan(long id) {
@@ -324,7 +362,7 @@ public final class JobQueue {
                 id,
                 0,
                 step.tool(),
-                step.args(),
+                step.argsView(),
                 step.priority() == null ? 0 : step.priority(),
                 step.priority() != null,
                 nextOrder,
@@ -343,7 +381,7 @@ public final class JobQueue {
                 clock,
                 travelledDistance);
         nextOrder += 100;
-        jobs.put(id, job);
+        putJob(id, job);
         return job;
     }
 
@@ -370,7 +408,7 @@ public final class JobQueue {
                 id,
                 0,
                 step.tool(),
-                step.args(),
+                step.argsView(),
                 step.priority() == null ? target.priority() : step.priority(),
                 step.priority() != null,
                 nextOrder,
@@ -389,16 +427,16 @@ public final class JobQueue {
                 clock,
                 travelledDistance);
         nextOrder += 100;
-        jobs.put(id, remedy);
+        putJob(id, remedy);
         List<Long> deps = new ArrayList<>(target.after());
         deps.add(id);
-        jobs.put(
+        putJob(
                 beforeId,
                 new Job(
                         target.id(),
                         target.planId(),
                         target.tool(),
-                        target.args(),
+                        target.argsView(),
                         target.priority(),
                         target.priorityExplicit(),
                         target.order(),
@@ -436,7 +474,7 @@ public final class JobQueue {
                 id,
                 planId,
                 step.tool(),
-                step.args(),
+                step.argsView(),
                 step.priority() == null ? plan.priority() : step.priority(),
                 step.priority() != null,
                 nextOrder,
@@ -455,7 +493,7 @@ public final class JobQueue {
                 clock,
                 travelledDistance);
         nextOrder += 100;
-        jobs.put(id, job);
+        putJob(id, job);
         return job;
     }
 
@@ -467,7 +505,7 @@ public final class JobQueue {
         Job job = jobs.get(id);
         if (job == null || context == null || context == LogContext.NONE) return job;
         Job stamped = job.withDiagnostic(context);
-        jobs.put(id, stamped);
+        putJob(id, stamped);
         return stamped;
     }
 
@@ -515,7 +553,7 @@ public final class JobQueue {
                 id,
                 planId,
                 step.tool(),
-                step.args(),
+                step.argsView(),
                 step.priority() == null ? options.priority() : step.priority(),
                 step.priority() != null,
                 nextOrder,
@@ -534,15 +572,13 @@ public final class JobQueue {
                 clock,
                 travelledDistance);
         nextOrder += 100;
-        jobs.put(id, job);
+        putJob(id, job);
     }
 
     private Result insertionRefusal(QueuedStep step) {
-        int used = jobs.values().stream()
-                .mapToInt(j -> j.args().toString().length())
-                .sum();
+        int used = jobs.values().stream().mapToInt(j -> j.argsJson().length()).sum();
         String refusal =
-                limits.extraRowRefusal(jobs.size(), used, step.args().toString().length());
+                limits.extraRowRefusal(jobs.size(), used, step.argsJson().length());
         return refusal == null ? Result.ok("fits") : Result.error(refusal);
     }
 
@@ -557,10 +593,10 @@ public final class JobQueue {
     private void validateBudget(List<QueuedStep> add, long excludedJob) {
         int total = jobs.values().stream()
                 .filter(j -> j.id() != excludedJob)
-                .mapToInt(j -> j.args().toString().length())
+                .mapToInt(j -> j.argsJson().length())
                 .sum();
         for (QueuedStep s : add) {
-            int size = s.args().toString().length();
+            int size = s.argsJson().length();
             if (size > limits.maxArgsChars()) throw new IllegalArgumentException("arguments are too large");
             total += size;
         }
@@ -568,13 +604,13 @@ public final class JobQueue {
     }
 
     private void replace(Job old, JobState state, String result, int attempts, long retryAt) {
-        jobs.put(
+        putJob(
                 old.id(),
                 new Job(
                         old.id(),
                         old.planId(),
                         old.tool(),
-                        old.args(),
+                        old.argsView(),
                         old.priority(),
                         old.priorityExplicit(),
                         old.order(),
@@ -681,20 +717,20 @@ public final class JobQueue {
     public Result tagTeam(long id, String team) {
         Job job = jobs.get(id);
         if (job == null) return Result.error("unknown job #" + id);
-        jobs.put(id, job.withTeam(team));
+        putJob(id, job.withTeam(team));
         return Result.ok("tagged #" + id);
     }
 
     public Result setPriority(long id, int priority) {
         Job job = jobs.get(id);
         if (job == null) return Result.error("unknown job #" + id);
-        jobs.put(
+        putJob(
                 id,
                 new Job(
                         job.id(),
                         job.planId(),
                         job.tool(),
-                        job.args(),
+                        job.argsView(),
                         priority,
                         true,
                         job.order(),
@@ -733,13 +769,13 @@ public final class JobQueue {
                         plan.autoRepair()));
         for (Job job : jobsOfPlan(planId))
             if (job.state() == JobState.PENDING && !job.priorityExplicit())
-                jobs.put(
+                putJob(
                         job.id(),
                         new Job(
                                 job.id(),
                                 job.planId(),
                                 job.tool(),
-                                job.args(),
+                                job.argsView(),
                                 priority,
                                 false,
                                 job.order(),
@@ -774,11 +810,11 @@ public final class JobQueue {
             return Result.error("arguments are too large");
         int total = jobs.values().stream()
                         .filter(j -> j.id() != id)
-                        .mapToInt(j -> j.args().toString().length())
+                        .mapToInt(j -> j.argsJson().length())
                         .sum()
                 + args.toString().length();
         if (total > limits.maxQueueArgsChars()) return Result.error("queue arguments are too large");
-        jobs.put(
+        putJob(
                 id,
                 new Job(
                         job.id(),
@@ -851,11 +887,11 @@ public final class JobQueue {
                 || first.order() >= second.order()
                 || !(second.after().isEmpty() || second.after().equals(List.of(firstId))))
             return Result.error("jobs cannot merge");
-        jobs.put(
+        putJob(
                 firstId,
                 copy(
                         first,
-                        args == null ? first.args() : args,
+                        args == null ? first.argsView() : args,
                         first.priority(),
                         first.priorityExplicit(),
                         first.order(),
@@ -863,7 +899,7 @@ public final class JobQueue {
                         first.after(),
                         first.result(),
                         first.retryAtTick()));
-        jobs.remove(secondId);
+        removeJob(secondId);
         dropJobHold(secondId);
         repointDependents(secondId, firstId, List.of());
         return Result.ok("merged #" + firstId + " and #" + secondId);
@@ -899,11 +935,11 @@ public final class JobQueue {
             Job job = jobs.get(ids.get(i));
             List<Long> deps = new ArrayList<>(i == 0 ? old.after() : job.after());
             if (i > 0 && !deps.contains(ids.get(i - 1))) deps.add(ids.get(i - 1));
-            jobs.put(
+            putJob(
                     job.id(),
                     copy(
                             job,
-                            job.args(),
+                            job.argsView(),
                             job.priority(),
                             job.priorityExplicit(),
                             job.order(),
@@ -919,7 +955,7 @@ public final class JobQueue {
             if (id == oldId) order.addAll(ids);
             else order.add(id);
         }
-        jobs.remove(oldId);
+        removeJob(oldId);
         dropJobHold(oldId);
         applyOrder(order);
         return Result.ok("replaced #" + oldId + " with " + ids.size() + " jobs ("
@@ -991,11 +1027,11 @@ public final class JobQueue {
                 long target = dep == from ? to : dep;
                 if (!deps.contains(target)) deps.add(target);
             }
-            jobs.put(
+            putJob(
                     job.id(),
                     copy(
                             job,
-                            job.args(),
+                            job.argsView(),
                             job.priority(),
                             job.priorityExplicit(),
                             job.order(),
@@ -1017,11 +1053,11 @@ public final class JobQueue {
         long order = 100;
         for (long id : sequence) {
             Job job = jobs.get(id);
-            jobs.put(
+            putJob(
                     id,
                     copy(
                             job,
-                            job.args(),
+                            job.argsView(),
                             job.priority(),
                             job.priorityExplicit(),
                             order,
@@ -1112,15 +1148,15 @@ public final class JobQueue {
             return Result.ok("#" + id + " stays queued as the blocker of #"
                     + dependents.getFirst().id());
         dropJobHold(id);
-        jobs.remove(id);
+        removeJob(id);
         for (Job dependent : dependents) {
             List<Long> deps = new ArrayList<>(dependent.after());
             deps.remove(id);
-            jobs.put(
+            putJob(
                     dependent.id(),
                     copy(
                             dependent,
-                            dependent.args(),
+                            dependent.argsView(),
                             dependent.priority(),
                             dependent.priorityExplicit(),
                             dependent.order(),
@@ -1143,6 +1179,7 @@ public final class JobQueue {
         if (jc == 0 && pc == 0) return Result.ok("queue is already empty");
         plans.clear();
         jobs.clear();
+        linkedJobs = 0;
         holds.clear();
         holdNotices.clear();
         return Result.ok(
@@ -1185,6 +1222,14 @@ public final class JobQueue {
                 .toList();
     }
 
+    /** The first expired plan id, or 0; scans the live plan values without allocating a list. */
+    public long nextExpiredPlan() {
+        for (PlanRecord plan : plans.values()) {
+            if (plan.deadlineTick() > 0 && plan.deadlineTick() <= clock) return plan.id();
+        }
+        return 0L;
+    }
+
     public void archivePlan(long id) {
         PlanRecord p = plans.get(id);
         if (p == null) return;
@@ -1218,6 +1263,7 @@ public final class JobQueue {
             if (job.planId() == 0 && terminal(job) && !referenced.contains(job.id())) {
                 dropJobHold(job.id());
                 iterator.remove();
+                if (!job.after().isEmpty()) linkedJobs = Math.max(0, linkedJobs - 1);
             }
         }
     }

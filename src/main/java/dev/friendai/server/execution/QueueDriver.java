@@ -103,6 +103,10 @@ public final class QueueDriver {
         return queue.expiredPlans();
     }
 
+    long nextExpiredPlan() {
+        return queue.nextExpiredPlan();
+    }
+
     void markAwaitingDecision(long id) {
         awaitingDecision.add(id);
     }

@@ -50,6 +50,11 @@ public final class ExecutionTiming {
         return new Snapshot(Math.max(0L, wall), activeTicks, heldTicks, Math.max(0L, tickNanos));
     }
 
+    /** The number of task ticks counted by this activation, in the same frame as its snapshot. */
+    public long activeTicks() {
+        return activeTicks;
+    }
+
     /** The monotonic elapsed interval in milliseconds, safe against a wall-clock rollback. */
     public long elapsedMs() {
         return Math.max(0L, (clock.nanoTime() - startedNanos) / 1_000_000L);

@@ -637,7 +637,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** The flat plan stays in awaiting-decision (no `FollowTask` start) until the owner decides; a stalled child inside `SequenceTask` triggers the runner stall/timeout as defined; existing execution tests pass.
 
-- [ ] **525. Remove per-tick execution allocations, double JSON copies and align diagnostic tick frames.**
+- [x] **525. Remove per-tick execution allocations, double JSON copies and align diagnostic tick frames.**
 
   **Problem and observable result.** Every companion tick `reconcileRepairs()` builds `AutomaticRepairs.of(queue)` which copies the job list and scans all jobs for each plan-less job (O(n²) `after().contains` up to 128 jobs) before the empty early-out; `expiredPlans()` streams/allocates a list every tick and `plans()` is copied (`src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:1584`). `Job`/`QueuedStep` deep-copy `args` in the constructor and again in the `args()` accessor (`engine/src/main/java/dev/friendai/execution/queue/Job.java:365`), and hot loops (`validateBudget`, `PlanFingerprint`, `composeMaterialReserve`, save encoding) pay it repeatedly. For restored activations, `TaskDiagnosticEpisode.sample` uses a tick frame offset by restored elapsed ticks while `terminalFacts` uses a fresh `ExecutionTiming` frame (`ActiveTaskController.java:554`), reporting incoherent values. Audit F50, F51, F52.
 

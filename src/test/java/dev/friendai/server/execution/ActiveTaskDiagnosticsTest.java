@@ -267,6 +267,48 @@ class ActiveTaskDiagnosticsTest {
     }
 
     @Test
+    void restoredActivationDiagnosticsUseTheSameTickFrameAsTerminalFacts() {
+        controller.setDiagnostics(events::add);
+        FakeTask task = new FakeTask() {
+            int ticked;
+
+            @Override
+            public TaskStatus tick(TaskContext c) {
+                ticked++;
+                if (ticked == 2) stamp = 2;
+                if (ticked == 3) stamp = 3;
+                return ticked >= 3 ? TaskStatus.SUCCESS : TaskStatus.RUNNING;
+            }
+        };
+        controller.start(
+                task,
+                new TaskStartContext(
+                        "work",
+                        null,
+                        null,
+                        true,
+                        false,
+                        false,
+                        1,
+                        9,
+                        3,
+                        false,
+                        ServerSettings.DEFAULTS,
+                        context,
+                        null,
+                        "test"),
+                900,
+                60);
+        ticks(3);
+
+        var finish = events.getLast();
+        assertEquals("task.finish", finish.event());
+        assertEquals("3", finish.facts().get("activeTicks"), "the fresh activation-timing frame");
+        assertEquals("2", finish.facts().get("firstProgressTicks"), "the same frame, without the restored offset");
+        assertEquals("1", finish.facts().get("longestNoProgressTicks"));
+    }
+
+    @Test
     void terminalFactsCarryTheFirstProgressAndTheLongestGap() {
         FakeTask task = new FakeTask() {
             int ticked;

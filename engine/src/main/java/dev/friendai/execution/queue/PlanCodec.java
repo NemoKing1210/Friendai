@@ -150,7 +150,7 @@ public final class PlanCodec {
             QueuedStep step = action.step();
             JsonObject result = new JsonObject();
             result.addProperty("tool", step.tool());
-            result.addProperty("args", step.args().toString());
+            result.addProperty("args", step.argsJson());
             if (step.principal() != null)
                 result.addProperty("principal", step.principal().toString());
             if (!step.creativeSensitive()) result.addProperty("creative_sensitive", false);
