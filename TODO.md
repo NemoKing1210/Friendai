@@ -341,7 +341,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** The new unit test fails on the old initializer and passes after the fix; a boot log shows `worstTickMs` in the same order of magnitude as `windowMs` and `worstStageMs`.
 
-- [ ] **491. Queue free-time BUILD fallback stock in ≤64-block steps and record the queue refusal reason.**
+- [x] **491. Queue free-time BUILD fallback stock in ≤64-block steps and record the queue refusal reason.**
 
   **Evidence and entry points.** Owner session `session-024833-57e486.jsonl` seq 1305-1306 (Maple, session `be670041`): `shift.start` need `BUILD` with goal `there is no home here; build a small house with build_structure (generator house)…`, then 1 ms later `shift.end failed: the queue refused the free-time plan` with `diagnosisKind=""` (seq 1307 releases `fallback build`). `ReflexPlans.SHELTER_BLOCKS = 80` and `buildSteps` requests `count = Math.max(1, SHELTER_BLOCKS - carried)` (`engine/src/main/java/dev/friendai/agent/autonomy/ReflexPlans.java:13,126-137`), above `obtain_item`'s schema maximum 64 (`src/main/java/dev/friendai/features/acquisition/minecraft/tool/ObtainTools.java:67`); `FreeTimePlanGate.reviewSteps` checks only acquisition feasibility, so `beginShift` logs the start before `QueueTools.addPlan` rejects the count in `QueueParser`/`ArgValidator` (`ArgValidator.java:179-182`). The refusal text is written only at DEBUG (`FriendaiMod.LOGGER.debug("Free-time plan refused: {}", …)`, `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:1348`), absent from `latest.log` and the durable record, while `ReflexQueue.java:112-146` writes the generic shift end.
 

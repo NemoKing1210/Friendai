@@ -50,7 +50,7 @@ final class ShiftPlanRequester {
      * runs before the enqueue commits, so the shift's durable start is written before the plan's first task starts.
      */
     interface Queuer {
-        Optional<Long> queueJson(
+        FreeTimeQueueResult queueJson(
                 UUID owner,
                 CompanionEntity companion,
                 String goal,
@@ -59,7 +59,7 @@ final class ShiftPlanRequester {
                 Map<String, TaskToolDefinition> tools,
                 Runnable recordStart);
 
-        Optional<Long> queueSteps(
+        FreeTimeQueueResult queueSteps(
                 UUID owner,
                 CompanionEntity companion,
                 String goal,
@@ -321,8 +321,8 @@ final class ShiftPlanRequester {
                         }
                         steps = gate.steps();
                     }
-                    Optional<Long> plan = steps == null
-                            ? Optional.empty()
+                    FreeTimeQueueResult queued = steps == null
+                            ? null
                             : queuer.queueJson(
                                     owner,
                                     companion,
@@ -331,21 +331,31 @@ final class ShiftPlanRequester {
                                     minutes,
                                     planTools,
                                     () -> recordShiftStart(owner, companion));
-                    if (plan.isEmpty()) {
+                    if (queued == null || !queued.isQueued()) {
+                        String queueRefusal = queued == null ? "" : queued.refusal();
                         long now = FreeTimeDriver.now();
                         Throwable ownerError = error;
                         if (ownerError == null && proposal != null) {
                             ownerError = new PlannerException(new PlanFailure(
-                                    PlanFailure.Code.STEPS_INVALID, "the proposed plan was refused by the queue", 1));
+                                    PlanFailure.Code.STEPS_INVALID,
+                                    queueRefusal.isBlank()
+                                            ? "the proposed plan was refused by the queue"
+                                            : "the proposed plan was refused by the queue: " + queueRefusal,
+                                    1));
                         }
                         Throwable cause = PlanFailure.unwrap(error);
                         String reason = cause instanceof PlannerException failure
                                 ? "planner failed: " + failure.failure().code()
-                                : "planner could not produce a usable plan";
+                                : queueRefusal.isBlank()
+                                        ? "planner could not produce a usable plan"
+                                        : "the queue refused the plan: " + queueRefusal;
                         brains.plannerDebug(
                                 owner,
                                 error == null && proposal != null
-                                        ? "planner disposition=queue refused: the proposed plan was refused by the queue"
+                                        ? "planner disposition=queue refused: "
+                                                + (queueRefusal.isBlank()
+                                                        ? "the proposed plan was refused by the queue"
+                                                        : queueRefusal)
                                         : "planner disposition=given up");
                         String code = cause instanceof PlannerException failure
                                 ? failure.failure().code().name()
@@ -358,10 +368,11 @@ final class ShiftPlanRequester {
                         Optional<List<ReflexStep>> template = ownerWish
                                 ? fallbacks.forWish(state.shiftFor(body), f)
                                 : fallbacks.forNeed(state.shiftFor(body), f);
+                        String fallbackRefusal = "";
                         if (template.isPresent()
                                 && refusal.check(companion, false, template.get())
                                         .isEmpty()) {
-                            Optional<Long> fallback = queuer.queueSteps(
+                            FreeTimeQueueResult fallback = queuer.queueSteps(
                                     owner,
                                     companion,
                                     state.shiftFor(body).goal(),
@@ -369,17 +380,27 @@ final class ShiftPlanRequester {
                                     minutes,
                                     taskTools,
                                     () -> recordShiftStart(owner, companion));
-                            if (fallback.isPresent()) {
+                            if (fallback.isQueued()) {
                                 facts.invalidate(owner);
                                 budgets.apply(owner, body).failed();
                                 brains.plannerDebug(owner, "planner disposition=queued fallback");
                                 logPlanner(
-                                        owner, companion, subject, "fallback", "template", durationMs, fallback.get());
+                                        owner,
+                                        companion,
+                                        subject,
+                                        "fallback",
+                                        "template",
+                                        durationMs,
+                                        fallback.planId().get());
                                 return;
                             }
+                            fallbackRefusal = fallback.refusal();
                         }
                         // The need did not fail, the planner could not draft work for it: only the director backs off.
                         Shift shift = state.shiftFor(body);
+                        String endReason = fallbackRefusal.isBlank()
+                                ? reason
+                                : "the queue refused the fallback: " + fallbackRefusal;
                         // One line, not two: when the owner asked for this shift they get the specific failure reason
                         // instead of the generic end report, which would say the same thing twice.
                         end.finish(
@@ -387,7 +408,7 @@ final class ShiftPlanRequester {
                                 companion,
                                 shift,
                                 false,
-                                "no plan: " + reason,
+                                "no plan: " + endReason,
                                 ShiftStopWhen.WORK_CONFLICTS,
                                 now,
                                 !ownerWish);
@@ -398,9 +419,19 @@ final class ShiftPlanRequester {
                         logPlanner(owner, companion, subject, "fallback", "none", durationMs, 0L);
                         return;
                     }
-                    logPlanner(owner, companion, subject, "delivered", "", durationMs, plan.get());
+                    logPlanner(
+                            owner,
+                            companion,
+                            subject,
+                            "delivered",
+                            "",
+                            durationMs,
+                            queued.planId().get());
                     facts.invalidate(owner);
-                    brains.plannerDebug(owner, "planner disposition=queued plan #" + plan.get());
+                    brains.plannerDebug(
+                            owner,
+                            "planner disposition=queued plan #"
+                                    + queued.planId().get());
                 }));
     }
 
@@ -442,9 +473,10 @@ final class ShiftPlanRequester {
         AutonomyFacts f = facts.build(companion, owner, now, placeService);
         Optional<List<ReflexStep>> template =
                 ownerWish ? fallbacks.forWish(state.shiftFor(body), f) : fallbacks.forNeed(state.shiftFor(body), f);
+        String fallbackRefusal = "";
         if (template.isPresent()
                 && refusal.check(companion, false, template.get()).isEmpty()) {
-            Optional<Long> fallback = queuer.queueSteps(
+            FreeTimeQueueResult fallback = queuer.queueSteps(
                     owner,
                     companion,
                     state.shiftFor(body).goal(),
@@ -452,14 +484,23 @@ final class ShiftPlanRequester {
                     minutes,
                     taskTools,
                     () -> recordShiftStart(owner, companion));
-            if (fallback.isPresent()) {
+            if (fallback.isQueued()) {
                 facts.invalidate(owner);
                 budgets.apply(owner, body).failed();
                 brains.plannerDebug(owner, "planner disposition=queued fallback");
-                logPlanner(owner, companion, subject, "fallback", "template", 0L, fallback.get());
+                logPlanner(
+                        owner,
+                        companion,
+                        subject,
+                        "fallback",
+                        "template",
+                        0L,
+                        fallback.planId().get());
                 return;
             }
+            fallbackRefusal = fallback.refusal();
         }
+        String endReason = fallbackRefusal.isBlank() ? reason : "the queue refused the template: " + fallbackRefusal;
         // The owner asked for this work and cannot be given it: one line says so, and the end report stays quiet
         // so the same thing is not said twice. A need the director chose is the director's disappointment alone.
         end.finish(
@@ -467,7 +508,7 @@ final class ShiftPlanRequester {
                 companion,
                 state.shiftFor(body),
                 false,
-                "no plan: " + reason,
+                "no plan: " + endReason,
                 ShiftStopWhen.WORK_CONFLICTS,
                 now,
                 !ownerWish);

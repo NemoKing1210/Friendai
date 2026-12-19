@@ -181,7 +181,7 @@ public final class FreeTimeDriver {
                     }
 
                     @Override
-                    public Optional<Long> queue(
+                    public FreeTimeQueueResult queue(
                             UUID owner,
                             CompanionEntity companion,
                             String goal,
@@ -264,7 +264,7 @@ public final class FreeTimeDriver {
                         ShiftOutcome.retryAt(nowMillis, config.get().autonomy.toSettings())),
                 new ShiftPlanRequester.Queuer() {
                     @Override
-                    public Optional<Long> queueJson(
+                    public FreeTimeQueueResult queueJson(
                             UUID owner,
                             CompanionEntity companion,
                             String goal,
@@ -276,7 +276,7 @@ public final class FreeTimeDriver {
                     }
 
                     @Override
-                    public Optional<Long> queueSteps(
+                    public FreeTimeQueueResult queueSteps(
                             UUID owner,
                             CompanionEntity companion,
                             String goal,
@@ -1260,7 +1260,7 @@ public final class FreeTimeDriver {
         release(companion, shift, "interrupted by free time");
     }
 
-    private boolean queueTemplate(
+    boolean queueTemplate(
             UUID owner,
             CompanionEntity companion,
             Need need,
@@ -1284,8 +1284,8 @@ public final class FreeTimeDriver {
         return reflexQueue.firstTemplate(owner, companion, f, s, nowMillis, ownerGoalActive);
     }
 
-    /** Queues a free-time plan with the owner's authority; empty when the plan was refused. */
-    Optional<Long> queue(
+    /** Queues a free-time plan with the owner's authority; carries the refusal text when the plan was refused. */
+    FreeTimeQueueResult queue(
             UUID owner,
             CompanionEntity companion,
             String goal,
@@ -1304,7 +1304,7 @@ public final class FreeTimeDriver {
     }
 
     /** As above, with the full normalized plan tree in the {@code queue_add} wire shape. */
-    Optional<Long> queue(
+    FreeTimeQueueResult queue(
             UUID owner,
             CompanionEntity companion,
             String goal,
@@ -1345,10 +1345,11 @@ public final class FreeTimeDriver {
                 false);
         Matcher matcher = PLAN_ID.matcher(result.content());
         if (result.error() || !matcher.find()) {
-            FriendaiMod.LOGGER.debug("Free-time plan refused: {}", result.content());
-            return Optional.empty();
+            String refusal = result.content() == null ? "" : result.content();
+            FriendaiMod.LOGGER.debug("Free-time plan refused: {}", refusal);
+            return FreeTimeQueueResult.refused(refusal);
         }
-        return Optional.of(Long.parseLong(matcher.group(1)));
+        return FreeTimeQueueResult.queued(Long.parseLong(matcher.group(1)));
     }
 
     private static String planGoal(String goal) {

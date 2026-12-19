@@ -1947,6 +1947,81 @@ public class BuildTests {
         });
     }
 
+    /**
+     * A gather child is sent the total amount needed, not only the shortfall: ObtainTask succeeds once the bag holds
+     * the total it was given, so a partially carried material must count its carried part in the request.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2000)
+    public void gatherObtainsRemainingPartialStock(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 4));
+        equal(4, Materials.carried(companion).getOrDefault(Items.COBBLESTONE, 0), "carried cobblestone");
+        Blueprint wall = generator("{\"type\":\"wall\",\"length\":4,\"height\":3,\"block\":\"minecraft:cobblestone\"}");
+        BlockPos origin = h.absolutePos(new BlockPos(4, 2, 6));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        java.util.concurrent.atomic.AtomicInteger requested = new java.util.concurrent.atomic.AtomicInteger();
+        BuildTask.ObtainFactory factory = (item, count) -> {
+            requested.set(count);
+            return new Task() {
+                private int missing;
+                private boolean added;
+
+                @Override
+                public String type() {
+                    return "obtain_item";
+                }
+
+                @Override
+                public void start(TaskContext context) {
+                    var wanted = BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(item));
+                    missing =
+                            Math.max(0, count - context.companion().inventory().countItem(wanted));
+                }
+
+                @Override
+                public TaskStatus tick(TaskContext context) {
+                    if (!added) {
+                        added = true;
+                        var wanted = BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(item));
+                        if (missing > 0) context.companion().inventory().addItem(new ItemStack(wanted, missing));
+                    }
+                    return TaskStatus.SUCCESS;
+                }
+
+                @Override
+                public void stop(TaskContext context) {}
+
+                @Override
+                public String describe() {
+                    return "gathering materials";
+                }
+
+                @Override
+                public String resultSummary() {
+                    return "gathered";
+                }
+            };
+        };
+        runner.start(
+                new BuildTask(wall, origin, Placement.rotationFor(Direction.SOUTH), true, true, factory),
+                "build_structure");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status != null, "still running");
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + ": " + result.summary);
+            equal(12, requested.get(), "the obtain target includes the carried stock");
+            for (int x = 4; x <= 7; x++) {
+                for (int y = 2; y <= 4; y++) {
+                    h.assertTrue(
+                            h.getBlockState(new BlockPos(x, y, 6)).is(Blocks.COBBLESTONE),
+                            "missing wall at " + x + "," + y + ",6");
+                }
+            }
+        });
+    }
+
     private static Task slowGather(int ticks, ItemStack produced, Runnable after) {
         return new Task() {
             private int ticked;

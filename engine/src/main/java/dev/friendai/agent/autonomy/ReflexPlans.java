@@ -11,6 +11,8 @@ import java.util.Optional;
 public final class ReflexPlans {
     // A 5x5 floor and roof, plus two layers of perimeter walls with a two-block doorway.
     static final int SHELTER_BLOCKS = 80;
+    /** The largest count one queued obtain_item request accepts. */
+    static final int MAX_OBTAIN_COUNT = 64;
     /** Scaffold dirt to gather before a felling, enough for an ordinary tall trunk in a pinch. */
     static final int FELL_SCAFFOLD_BLOCKS = 8;
 
@@ -107,6 +109,10 @@ public final class ReflexPlans {
 
     /** A simple house built from one material; BuildTask remembers it as a home. */
     static ReflexStep buildShelterStep(String material) {
+        return buildShelterStep(material, false);
+    }
+
+    private static ReflexStep buildShelterStep(String material, boolean gather) {
         JsonObject args = new JsonObject();
         args.addProperty("blueprint", """
                 {"name":"shelter","palette":{"B":"%s","A":"minecraft:air"},"ops":[
@@ -116,12 +122,14 @@ public final class ReflexPlans {
                   {"op":"box","from":[0,3,0],"to":[4,3,4],"block":"B"}
                 ]}
                 """.formatted(material));
+        if (gather) args.addProperty("gather", true);
         return new ReflexStep("build_structure", args);
     }
 
     /**
      * A shelter when the bag can already pay for it; otherwise gather the missing material first, choosing cobblestone
-     * with a pickaxe and oak planks by hand. The build follows the material step so a spent budget still makes progress.
+     * with a pickaxe and oak planks by hand. One queued obtain stays within the schema's 64-item maximum, and the build
+     * gathers whatever stock remains past that chunk so a spent budget still leaves progress in the bag.
      */
     private static Optional<List<ReflexStep>> buildSteps(AutonomyFacts f) {
         Optional<String> material = shelterMaterial(f);
@@ -131,10 +139,16 @@ public final class ReflexPlans {
         boolean cobble = f.pickaxe().ordinal() >= Tier.WOOD.ordinal();
         String chosen = cobble ? "minecraft:cobblestone" : f.self().plankBlock();
         int carried = cobble ? f.self().cobblestone() : f.self().planks();
-        JsonObject args = new JsonObject();
-        args.addProperty("item", chosen);
-        args.addProperty("count", Math.max(1, SHELTER_BLOCKS - carried));
-        return Optional.of(List.of(new ReflexStep("obtain_item", args), buildShelterStep(chosen)));
+        int chunkTarget = Math.min(SHELTER_BLOCKS, MAX_OBTAIN_COUNT);
+        List<ReflexStep> steps = new ArrayList<>();
+        if (carried < chunkTarget) {
+            JsonObject args = new JsonObject();
+            args.addProperty("item", chosen);
+            args.addProperty("count", chunkTarget);
+            steps.add(new ReflexStep("obtain_item", args));
+        }
+        steps.add(buildShelterStep(chosen, true));
+        return Optional.of(List.copyOf(steps));
     }
 
     /** A chest brought to the home place, or placed beside the companion when no home is known yet. */

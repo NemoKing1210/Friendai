@@ -345,7 +345,9 @@ plan; there is no second scheduler.
     owner goal and the quiet period after the owner speaks come first), `ShiftBudget` (director shifts per hour online
     and offline, doubling backoff), `IdleStartPolicy`, `DefaultActivityPolicy` (the idle fallback follows the owner
     only when the follow mode is on and free time is not the companion's own business), `IdleWatchdog`, `ReflexPlans`
-    (hunger, sleep, unload, shelter, farm creation, collect and the spent-budget fallbacks), `WishPlans` (the plan for
+    (hunger, sleep, unload, shelter, farm creation, collect and the spent-budget fallbacks; the BUILD fallback caps
+    its queued `obtain_item` target at 64 and marks the `build_structure` step `gather:true` so the build gathers the
+    remaining stock), `WishPlans` (the plan for
     an owner wish the planner never drafted: the wish is read with the same intent vocabulary `TurnRouter` uses, a
     fixed template is offered only when it answers the groups the wish names — a wish to build, gather, farm, travel
     home, eat or obtain gear — every step is checked against the tool map it would be queued against and against
@@ -1117,7 +1119,8 @@ through the server registration API, including the read-only `find_stored_item` 
 - `task/builtin/` no longer contains gameplay skill tasks; feature adapters live in their `features/*/minecraft/task/`
 packages.
 - `features/construction/minecraft/` — `task/BuildTask` (with `BuildSiteClearing` for its CLEAR phase,
-`BuildMaterialSupply` for its TAKE phase and `BuildReport` for its result sentences), `ClearAreaTask`,
+`BuildMaterialSupply` for its TAKE phase (it requests the needed total including carried stock from its obtain
+child, matching `ObtainTask`'s total-inventory target) and `BuildReport` for its result sentences), `ClearAreaTask`,
 `LightAreaTask`, `PlaceBlockTask`, `SpecialStructureTask`; `build/` owns blueprint persistence, material resolution,
 scaffold and placement helpers. `ConstructionTools` registers placement, site preparation, blueprint and
 special-structure skills.
@@ -1306,7 +1309,9 @@ menus and server adapters. Feature services live with their feature; server-faci
   `CompanionId`), `GoalOutcomeRecorder` (the goal-checkability and shortest-fact bookkeeping behind one goal's
   outcome), `OwnerSkillTools` (the skill surface), `PlannerFacade` (the planner consultation of one owner),
   `AgentIdleTick` (the idle and free-time tick), `ShiftPlanRequester`/`ShiftReporter`/`ReflexQueue` (a free-time
-  shift's planner request and dispositions (the queue's duplicate guard reads `PlanDefinition.executableActions`, so a
+  shift's planner request and dispositions (`FreeTimeQueueResult` carries the enqueued plan id or the queue's
+  refusal text; `ReflexQueue` records the refusal in the shift summary and `shift.end` with diagnosis `QUEUE_REFUSED`,
+  and `ShiftPlanRequester` includes it in its `no plan:` shift end; the queue's duplicate guard reads `PlanDefinition.executableActions`, so a
   walk or a build hidden in a conditional arm or a repeat body is refused like a top-level one), its report lines, and
   its reflex templates; a shift that is the owner's own wish may only be answered by a plan for those words —
   `Fallbacks.forWish` reads the wish's groups through `WishPlans` and the shift ends with one translated line when

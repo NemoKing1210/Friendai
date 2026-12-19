@@ -3039,4 +3039,91 @@ public class FreeTimeTests {
             crew.first().executionCoordinator().cancelPlan(plan, "test over");
         });
     }
+
+    /** The BUILD fallback with no home and partial stock queues schema-valid obtain steps and stays active. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void buildFallbackQueuesStockWithinTheObtainLimit(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        for (int x = 8; x <= 10; x++) {
+            for (int y = 2; y <= 3; y++) {
+                for (int z = 8; z <= 10; z++) h.setBlock(x, y, z, Blocks.STONE);
+            }
+        }
+        c.inventory().addItem(new ItemStack(Items.STONE_PICKAXE));
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 10));
+        var driver = driver(h);
+        long now = System.currentTimeMillis();
+        var budget = driver.budget(owner, c.companionId().orElseThrow());
+        for (int i = 0; i < 6; i++) budget.record(now);
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        h.succeedWhen(() -> {
+            FreeTimeTickTestAccess.tick(driver, c, now + 1_000);
+            var state = driver.state(owner);
+            h.assertTrue(state.shift() != null, "the BUILD fallback stays active: " + state.history());
+            long planId = state.shift().planId();
+            h.assertTrue(planId != 0, "the fallback plan is linked: " + state);
+            var plan = c.executionCoordinator().queue().plan(planId).orElseThrow();
+            h.assertTrue(plan.definition() != null, "the queued plan keeps its definition");
+            boolean build = false;
+            for (var node : plan.definition().nodes()) {
+                if (!(node instanceof dev.friendai.execution.queue.PlanNode.Action action)) continue;
+                var step = action.step();
+                if ("obtain_item".equals(step.tool())) {
+                    int count = step.args().get("count").getAsInt();
+                    h.assertTrue(count >= 1 && count <= 64, "obtain count within the schema limit: " + count);
+                    h.assertValueEqual(step.args().get("item").getAsString(), "minecraft:cobblestone", "obtained item");
+                }
+                if ("build_structure".equals(step.tool())) {
+                    h.assertTrue(step.args().get("gather").getAsBoolean(), "the fallback build gathers the remainder");
+                    build = true;
+                }
+            }
+            h.assertTrue(
+                    build, "the fallback builds a shelter: " + plan.definition().nodes());
+            driver.stop(owner, "test over");
+        });
+    }
+
+    /** A template the queue refuses records the queue's refusal text in the durable shift end. */
+    @GameTest(maxTicks = 200)
+    public void refusedTemplateRecordsTheQueueReasonInTheShiftEnd(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var driver = driver(h);
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long now = System.currentTimeMillis() + 1_000;
+        var step = new dev.friendai.agent.autonomy.ReflexStep("give_items", new com.google.gson.JsonObject());
+        h.assertTrue(
+                !FreeTimeTickTestAccess.queueTemplate(driver, c, List.of(step), now),
+                "the queue refuses the denied template");
+        var state = driver.state(owner);
+        h.assertTrue(state.shift() == null, "the refused shift ends: " + state);
+        h.assertTrue(!state.history().isEmpty(), "the refusal is recorded in history");
+        h.assertTrue(
+                state.history().getFirst().summary().contains("give_items is not allowed in free time"),
+                "the history names the queue refusal: "
+                        + state.history().getFirst().summary());
+        h.succeedWhen(() -> {
+            var records = durableRecords(h, runtime, runtime.sessions().logRootFor(owner));
+            var end = records.stream()
+                    .filter(record -> LogEvents.SHIFT_END.equals(record.event()))
+                    .filter(record -> record.data()
+                            .getOrDefault("summary", "")
+                            .contains("give_items is not allowed in free time"))
+                    .findFirst();
+            h.assertTrue(end.isPresent(), "shift.end carries the queue refusal reason: " + records);
+            h.assertTrue(
+                    end.get()
+                            .data()
+                            .getOrDefault("diagnosisDetail", "")
+                            .contains("give_items is not allowed in free time"),
+                    "diagnosisDetail carries the refusal reason: " + end.get().data());
+            h.assertValueEqual("QUEUE_REFUSED", end.get().data().get("diagnosisKind"), "diagnosisKind");
+            driver.stop(owner, "test over");
+        });
+    }
 }

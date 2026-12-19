@@ -38,7 +38,7 @@ final class ReflexQueue {
     interface Host {
         Optional<String> refusalToStart(CompanionEntity companion, boolean ownerGoalActive, List<ReflexStep> steps);
 
-        Optional<Long> queue(
+        FreeTimeQueueResult queue(
                 UUID owner,
                 CompanionEntity companion,
                 String goal,
@@ -127,10 +127,14 @@ final class ReflexQueue {
                 0L,
                 need.kind().name(),
                 need.text()));
-        Optional<Long> plan =
+        FreeTimeQueueResult queued =
                 host.queue(owner, companion, "free time: " + need.text(), steps.get(), minutes, taskTools, () -> {});
-        if (plan.isEmpty()) {
-            service.stop(owner, "the queue refused the free-time plan", nowMillis, ShiftStopWhen.WORK_CONFLICTS);
+        if (!queued.isQueued()) {
+            String detail = queued.refusal();
+            String summary = detail.isBlank()
+                    ? "the queue refused the free-time plan"
+                    : "the queue refused the free-time plan: " + detail;
+            service.stop(owner, summary, nowMillis, ShiftStopWhen.WORK_CONFLICTS);
             service.cooldown(
                     owner,
                     companion.companionId().orElse(null),
@@ -143,9 +147,9 @@ final class ReflexQueue {
                     0L,
                     false,
                     ShiftStopWhen.WORK_CONFLICTS.name(),
-                    "the queue refused the free-time plan",
-                    "",
-                    ""));
+                    summary,
+                    detail.isBlank() ? "" : "QUEUE_REFUSED",
+                    detail));
             return false;
         }
         host.factsInvalidated(owner);

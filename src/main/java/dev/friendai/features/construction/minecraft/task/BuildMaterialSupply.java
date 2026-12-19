@@ -148,12 +148,15 @@ final class BuildMaterialSupply {
             return TaskStatus.RUNNING;
         }
         if (host.gather()) {
+            Map<Item, Integer> carried = Materials.carried(c.companion());
             for (Map.Entry<Item, Integer> entry : missing.entrySet()) {
                 if (!gathered.add(entry.getKey())) {
                     continue;
                 }
                 gatherItem = entry.getKey();
-                gatherCount = entry.getValue();
+                // ObtainTask succeeds once the bag holds its total, so ask for the needed amount including the
+                // part already carried; the child gathers only the shortfall.
+                gatherCount = entry.getValue() + carried.getOrDefault(gatherItem, 0);
                 gatherTask = host.obtainFactory().create(host.itemId(gatherItem), gatherCount);
                 gatherTask.start(c);
                 return TaskStatus.RUNNING;

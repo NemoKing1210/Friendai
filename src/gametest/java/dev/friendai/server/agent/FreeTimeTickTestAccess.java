@@ -1,8 +1,14 @@
 package dev.friendai.server.agent;
 
+import dev.friendai.agent.autonomy.AutonomySettings;
+import dev.friendai.agent.autonomy.Executor;
+import dev.friendai.agent.autonomy.Need;
+import dev.friendai.agent.autonomy.NeedKind;
+import dev.friendai.agent.autonomy.ReflexStep;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.ToolResult;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Drives the existing server decision tick with a deterministic clock in GameTests. */
@@ -20,5 +26,18 @@ public final class FreeTimeTickTestAccess {
     /** Whether a planner request for this owner's shift is still waiting for its provider. */
     public static boolean planningInFlight(FreeTimeDriver driver, UUID owner) {
         return driver.planningInFlight(owner);
+    }
+
+    /** Queues one deterministic template directly, as a reflex or spent-budget fallback decision would. */
+    public static boolean queueTemplate(
+            FreeTimeDriver driver, CompanionEntity companion, List<ReflexStep> steps, long now) {
+        return driver.queueTemplate(
+                companion.ownerUuid(),
+                companion,
+                new Need(NeedKind.STORAGE, 50, Executor.DIRECTOR, "test template"),
+                Optional.of(steps),
+                AutonomySettings.DEFAULTS,
+                now,
+                false);
     }
 }

@@ -197,12 +197,14 @@ class ReflexPlansTest {
     }
 
     @Test
-    void buildFallbackObtainsMissingMaterialBeforeBuilding() {
+    void buildFallbackObtainsMissingMaterialBeforeBuildingWithinTheSchemaLimit() {
         var byHand =
                 ReflexPlans.fallback(need(NeedKind.BUILD), Facts.base().build()).orElseThrow();
         assertEquals(List.of("obtain_item", "build_structure"), tools(byHand));
         assertEquals("minecraft:oak_planks", byHand.get(0).args().get("item").getAsString());
-        assertEquals(80, byHand.get(0).args().get("count").getAsInt());
+        assertEquals(
+                ReflexPlans.MAX_OBTAIN_COUNT, byHand.get(0).args().get("count").getAsInt());
+        assertTrue(byHand.get(1).args().get("gather").getAsBoolean(), "the build gathers the rest");
 
         var withPickaxe = ReflexPlans.fallback(
                         need(NeedKind.BUILD),
@@ -211,14 +213,56 @@ class ReflexPlansTest {
                                 .cobblestone(10)
                                 .build())
                 .orElseThrow();
+        assertEquals(List.of("obtain_item", "build_structure"), tools(withPickaxe));
         assertEquals(
                 "minecraft:cobblestone", withPickaxe.get(0).args().get("item").getAsString());
-        assertEquals(70, withPickaxe.get(0).args().get("count").getAsInt());
+        assertEquals(
+                ReflexPlans.MAX_OBTAIN_COUNT,
+                withPickaxe.get(0).args().get("count").getAsInt());
+
+        var mostlyCarried = ReflexPlans.fallback(
+                        need(NeedKind.BUILD),
+                        Facts.base()
+                                .pickaxe(dev.friendai.foundation.item.Tier.WOOD)
+                                .cobblestone(70)
+                                .build())
+                .orElseThrow();
+        assertEquals(
+                List.of("build_structure"),
+                tools(mostlyCarried),
+                "no queued obtain target can exceed the carried count");
+        assertTrue(mostlyCarried.get(0).args().get("gather").getAsBoolean(), "the build gathers the last blocks");
 
         var ready = ReflexPlans.fallback(
                         need(NeedKind.BUILD), Facts.base().cobblestone(80).build())
                 .orElseThrow();
         assertEquals(List.of("build_structure"), tools(ready));
+        assertTrue(!ready.get(0).args().has("gather"), "ready material needs no gathering");
+    }
+
+    @Test
+    void buildFallbackNeverQueuesAnObtainCountAboveSixtyFour() {
+        for (int carried = 0; carried < ReflexPlans.SHELTER_BLOCKS; carried++) {
+            for (boolean pickaxe : new boolean[] {false, true}) {
+                Facts facts = Facts.base();
+                if (pickaxe) {
+                    facts.pickaxe(dev.friendai.foundation.item.Tier.WOOD).cobblestone(carried);
+                } else {
+                    facts.oakPlanks(carried);
+                }
+                var steps = ReflexPlans.fallback(need(NeedKind.BUILD), facts.build())
+                        .orElseThrow();
+                assertEquals("build_structure", steps.getLast().tool(), "carried " + carried);
+                assertTrue(
+                        steps.getLast().args().get("gather").getAsBoolean(),
+                        "the build gathers the remainder for carried " + carried);
+                for (ReflexStep step : steps) {
+                    if (!"obtain_item".equals(step.tool())) continue;
+                    int count = step.args().get("count").getAsInt();
+                    assertTrue(count >= 1 && count <= 64, "count " + count + " for carried " + carried);
+                }
+            }
+        }
     }
 
     @Test
