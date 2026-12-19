@@ -36,6 +36,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -136,7 +137,9 @@ public final class PerceptionBuilder {
                 trees(c, resources, pos, context.settings()),
                 c.experience().level(),
                 c.creativeMode(),
-                teammates(c, context));
+                teammates(c, context),
+                c.hunger().saturation(),
+                level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION));
     }
 
     /**

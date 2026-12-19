@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- The companion's perception now shows food saturation and whether it can regenerate health (regenerating, saturated, can regenerate, needs food, or natural regeneration off), so it can tell when eating has built up a reserve.
 - The companion's perception now names biomes by their full id and adds simple climate and terrain traits such as temperate, rainy and forest, matching the ids guards and searches already use.
 - The companion's perception now says the time of day - morning, noon, afternoon, dusk, night, midnight or dawn - and how many minutes remain until the next sunset or sunrise, and dimensions without a day cycle are named instead of reading as permanent night.
 - The companion's perception now states which compass direction it is facing, so it can relate what it sees to the way it is looking.

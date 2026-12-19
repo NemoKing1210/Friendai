@@ -116,7 +116,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin id and trait formatting; the state line shows the canonical id every other path accepts, and traits change between a plains, desert and snowy biome fixture.
 
-- [ ] **465. Show food saturation and whether the companion can regenerate in perception.**
+- [x] **465. Show food saturation and whether the companion can regenerate in perception.**
 
   **Evidence and entry points.** Only `c.hunger().food()` reaches the snapshot (`PerceptionBuilder.java:119-121`) and `PerceptionSnapshot.toPromptText()` prints `Hunger: food/20` (`PerceptionSnapshot.java:196-200`). `HungerModel` already exposes `saturation()` and `exhaustion()` (`engine/src/main/java/dev/friendai/foundation/body/HungerModel.java:36-46`) and owns the regeneration thresholds (`:95-115`); `SelfStatus` carries health fraction and effects but no satiety state.
 

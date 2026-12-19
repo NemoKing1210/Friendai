@@ -96,7 +96,7 @@ class PerceptionSnapshotTest {
                 List.of(),
                 17);
         String text = snapshot.toPromptText();
-        assertTrue(text.contains("Hunger: 20/20\nExperience level: 17\n"), text);
+        assertTrue(text.contains("Hunger: 20/20, saturation 0, can regenerate\nExperience level: 17\n"), text);
     }
 
     @Test
@@ -127,7 +127,7 @@ class PerceptionSnapshotTest {
         String text = snapshot.toPromptText();
         assertTrue(text.contains("Position: 10 64 -5"), text);
         assertTrue(text.contains("Health: 20/20"), text);
-        assertTrue(text.contains("Health: 20/20\nHunger: 14/20\n"), text);
+        assertTrue(text.contains("Health: 20/20\nHunger: 14/20, saturation 0, needs food\n"), text);
         assertTrue(text.contains("Nearby blocks: oak_log×12, poppy×3"), text);
         assertTrue(text.contains("Nearby entities: zombie×2"), text);
         assertTrue(text.contains("Inventory: empty"), text);
@@ -443,6 +443,55 @@ class PerceptionSnapshotTest {
         assertTrue(
                 fixed.toPromptText().contains("Time: no day cycle, weather: clear, biome: nether_wastes\n"),
                 fixed.toPromptText());
+    }
+
+    @Test
+    void promptShowsSaturationAndRegenerationState() {
+        PerceptionSnapshot noSaturation = snapshotForHunger(20, 0.0F, true);
+        PerceptionSnapshot fed = snapshotForHunger(18, 5.0F, true);
+        assertTrue(
+                noSaturation.toPromptText().contains("Hunger: 20/20, saturation 0, can regenerate\n"),
+                noSaturation.toPromptText());
+        assertTrue(fed.toPromptText().contains("Hunger: 18/20, saturation 5, can regenerate\n"), fed.toPromptText());
+        assertFalse(noSaturation.toPromptText().equals(fed.toPromptText()));
+
+        PerceptionSnapshot rounded = snapshotForHunger(20, 2.34F, true);
+        assertTrue(
+                rounded.toPromptText().contains("Hunger: 20/20, saturation 2.3, saturated\n"),
+                rounded.toPromptText());
+
+        PerceptionSnapshot ruleOff = snapshotForHunger(20, 5.0F, false);
+        assertTrue(
+                ruleOff.toPromptText().contains("Hunger: 20/20, saturation 5, natural regeneration off\n"),
+                ruleOff.toPromptText());
+    }
+
+    private static PerceptionSnapshot snapshotForHunger(int food, float saturation, boolean naturalRegeneration) {
+        return new PerceptionSnapshot(
+                "0 0 0",
+                "overworld",
+                20f,
+                20f,
+                food,
+                "day",
+                "plains",
+                "clear",
+                null,
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                "Wearing: nothing; holding: nothing; combat: bodyguard/balanced",
+                "none",
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                0,
+                false,
+                List.of(),
+                saturation,
+                naturalRegeneration);
     }
 
     @Test

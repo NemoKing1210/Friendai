@@ -185,14 +185,15 @@ public class HungerTests {
     @GameTest
     public void hungerInPerception(GameTestHelper h) {
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
-        c.hunger().load(14, 0.0f, 0.0f);
+        c.hunger().load(16, 0.0f, 0.0f);
         var state = GameTestSupport.runtime(h.getLevel().getServer());
-        String text = PerceptionBuilder.brief(
-                        c,
-                        new dev.friendai.server.agent.perception.PerceptionContext(
-                                state.resourceCandidates(), state.settings(), state.freeTime()))
-                .toPromptText();
-        h.assertTrue(text.contains("Health: 20/20\nHunger: 14/20\n"), text);
+        var context = new dev.friendai.server.agent.perception.PerceptionContext(
+                state.resourceCandidates(), state.settings(), state.freeTime());
+        String text = PerceptionBuilder.brief(c, context).toPromptText();
+        h.assertTrue(text.contains("Health: 20/20\nHunger: 16/20, saturation 0, needs food\n"), text);
+        c.hunger().eat(2, 1.0f);
+        String fed = PerceptionBuilder.brief(c, context).toPromptText();
+        h.assertTrue(fed.contains("Hunger: 18/20, saturation 4, can regenerate\n"), fed);
         // Only the dedicated line: hunger must not leak into the equipment field as well. The Mode line names
         // hunger on purpose (what survival applies), so check that field, not the whole snapshot.
         String equipment = text.lines()

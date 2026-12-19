@@ -33,7 +33,60 @@ public record PerceptionSnapshot(
         List<TreeSummary> trees,
         int experienceLevel,
         boolean creativeMode,
-        List<TeammateView> teammates) {
+        List<TeammateView> teammates,
+        float saturation,
+        boolean naturalRegeneration) {
+
+    /** Constructor retained for snapshots created before the saturation and regeneration fields were added. */
+    public PerceptionSnapshot(
+            String position,
+            String dimension,
+            float health,
+            float maxHealth,
+            int food,
+            String timeOfDay,
+            String biome,
+            String weather,
+            Double ownerDistance,
+            Map<String, Integer> nearbyBlocks,
+            Map<String, Integer> nearbyEntities,
+            Map<String, Integer> inventory,
+            String equipment,
+            String currentTask,
+            OwnerFocus ownerFocus,
+            SelfStatus self,
+            List<Threat> threats,
+            List<Landmark> landmarks,
+            List<TreeSummary> trees,
+            int experienceLevel,
+            boolean creativeMode,
+            List<TeammateView> teammates) {
+        this(
+                position,
+                dimension,
+                health,
+                maxHealth,
+                food,
+                timeOfDay,
+                biome,
+                weather,
+                ownerDistance,
+                nearbyBlocks,
+                nearbyEntities,
+                inventory,
+                equipment,
+                currentTask,
+                ownerFocus,
+                self,
+                threats,
+                landmarks,
+                trees,
+                experienceLevel,
+                creativeMode,
+                teammates,
+                0.0F,
+                true);
+    }
 
     /** Constructor retained for snapshots created before the mode field was added. */
     public PerceptionSnapshot(
@@ -197,6 +250,10 @@ public record PerceptionSnapshot(
                 .append(food)
                 .append('/')
                 .append(HungerModel.MAX_FOOD)
+                .append(", saturation ")
+                .append(number(saturation))
+                .append(", ")
+                .append(HungerStatus.state(food, saturation, health, maxHealth, naturalRegeneration))
                 .append('\n');
         sb.append("Experience level: ").append(experienceLevel).append('\n');
         sb.append("Time: ")
