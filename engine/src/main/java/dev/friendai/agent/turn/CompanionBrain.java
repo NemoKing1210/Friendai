@@ -875,13 +875,18 @@ public final class CompanionBrain {
      * ends; a queued turn then starts empty. Facts and other memory stores are not touched.
      */
     public void clearConversationHistory() {
-        for (PrincipalHistory history : histories.values()) {
-            history.memory.clear();
-        }
         if (thinking) {
+            // The in-flight turn keeps its active history valid until its reply and tool calls settle.
+            for (PrincipalHistory history : histories.values()) {
+                if (history.memory != memory) history.memory.clear();
+            }
             clearConversationOnTurnEnd = true;
         } else {
+            for (PrincipalHistory history : histories.values()) {
+                history.memory.clear();
+            }
             memory.clear();
+            pendingClarifications.clearAll();
         }
     }
 

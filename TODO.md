@@ -469,7 +469,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Loading a future-version knowledge/places/memory file does not throw out of `ObservationScheduler.tick`, `PlaceViewStream.tick` or `Runtime.onOwnerJoined`; the original bytes and read-only status remain; `{}` in places produces a corrupt backup; existing store tests and the new ones pass.
 
-- [ ] **504. Defer transcript-clear history reset while a tool-call turn is in flight.**
+- [x] **504. Defer transcript-clear history reset while a tool-call turn is in flight.**
 
   **Problem and observable result.** `CompanionBrain.clearConversationHistory` (`engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:800-808`) clears the active `ConversationMemory` immediately even when `thinking`, then sets `clearConversationOnTurnEnd`. If a tool-call turn is awaiting its reply, its USER message is wiped; the arriving ASSISTANT(calls) and TOOL results are added to an empty history starting with an assistant message (`ConversationMemory.add` cannot repair because there is no USER, `RequestBudget.compactWholeExchanges` finds no turn start), so the next request is malformed (Anthropic HTTP 400). Audit F02.
 
@@ -477,7 +477,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** The regression test passes, a text-only clear still applies immediately, and the existing `CompanionBrainHistoryTest` cases stay green.
 
-- [ ] **505. Clear every companion's live context and pending clarification on transcript clear.**
+- [~] **505. Clear every companion's live context and pending clarification on transcript clear.**
 
   **Problem and observable result.** `TranscriptClear` empties the owner-wide transcript but calls `brain.clearConversationHistory()` only on `CompanionSessions.brainOf(owner)` (`src/main/java/dev/friendai/server/net/CompanionRequestHandler.java:470`), which returns the primary companion's brain (`CompanionSessions.java:611`); sibling companions keep up to 30 messages per principal and can still quote the deleted exchange. Also, when the brain is idle, `clearConversationHistory` leaves `pendingClarifications` intact until the next `endTurn` (`CompanionBrain.java:806`), so the next short reply still gets the cleared question injected as clarification context. Audit F04, F31.
 

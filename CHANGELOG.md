@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Clearing the transcript while a reply or tool call is still running no longer wipes the turn in progress: the live conversation resets once that turn settles, so the next request keeps a valid history.
 - Owner knowledge, place and memory files written by a newer or older build now load as empty read-only records instead of crashing a server tick or owner join; the original file stays untouched, and a place file missing its version is backed up as corrupt.
 - A companion no longer stands idle at the end of a goal plan or free-time shift while the planner thinks: the next plan or deterministic reflex is prepared in the background and starts on the boundary tick, while a changed order, goal, trust, pause, stop or queue drops it silently.
 - The leader now hands out one teammate's part per step, and visible queued work starts only after the companion's chat and voice line announcing it, so crews no longer scatter before their orders are heard.

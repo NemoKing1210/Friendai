@@ -172,6 +172,34 @@ class CompanionBrainHistoryTest {
     }
 
     @Test
+    void clearingDuringAnInFlightToolCallKeepsTheActiveTurnValid() {
+        brain = newBrain(remembering("mine 3 stone", "On it."));
+        var pending = gateway.enqueuePending();
+        brain.post(said(OWNER, "Steve", "did you finish?"));
+        assertTrue(brain.isThinking());
+
+        brain.clearConversationHistory();
+        gateway.enqueue(text("done"));
+        pending.complete(FakeGateway.calls("", FakeGateway.call("s1", "stay")));
+
+        List<Message> toolLoop = gateway.requests.get(1).messages();
+        assertEquals(Role.USER, toolLoop.getFirst().role(), toolLoop.toString());
+        assertTrue(
+                toolLoop.stream()
+                        .anyMatch(message ->
+                                message.role() == Role.USER && message.text().contains("did you finish?")),
+                toolLoop.toString());
+        assertTrue(toolLoop.stream().anyMatch(message -> message.role() == Role.TOOL), toolLoop.toString());
+        assertFalse(brain.isThinking());
+
+        gateway.enqueue(text("fresh start"));
+        brain.post(said(OWNER, "Steve", "what now?"));
+        List<Message> fresh = gateway.requests.get(2).messages();
+        assertEquals(1, fresh.size(), "the deferred clear applied after the tool turn: " + fresh);
+        assertTrue(fresh.getFirst().text().contains("what now?"));
+    }
+
+    @Test
     void clearingDuringATurnAppliesWhenTheTurnEnds() {
         brain = newBrain(remembering("mine 3 stone", "On it."));
         CompletableFuture<dev.friendai.agent.llm.model.LlmResponse> pending = gateway.enqueuePending();
