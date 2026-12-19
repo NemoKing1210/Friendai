@@ -190,7 +190,7 @@ class ToolPayloadBudgetTest {
     private static Limit limitFor(TurnMode mode) {
         return switch (mode) {
             case ACTION -> new Limit(mode, ACTION_TOOLS, ACTION_BYTES, ACTION_NOTES);
-            case CHAT -> throw new AssertionError("CHAT is no longer routed from player words");
+            case CHAT -> new Limit(mode, LIGHT_TURN_TOOLS, LIGHT_TURN_BYTES, 0);
             case EVENT -> new Limit(mode, LIGHT_TURN_TOOLS, LIGHT_TURN_BYTES, 0);
             case RECOVERY -> new Limit(mode, RECOVERY_TOOLS, RECOVERY_BYTES, 0);
         };
@@ -203,7 +203,7 @@ class ToolPayloadBudgetTest {
         List<Payload> payloads = payloads(new TurnRouter(IntentVocabulary.load()), builtins.catalog(), specs);
         Set<TurnMode> modes = payloads.stream().map(p -> p.decision().mode()).collect(Collectors.toSet());
         assertEquals(
-                Set.of(TurnMode.ACTION, TurnMode.EVENT, TurnMode.RECOVERY),
+                Set.of(TurnMode.ACTION, TurnMode.CHAT, TurnMode.EVENT, TurnMode.RECOVERY),
                 modes,
                 "every routed mode must be measured here, or a widened branch ships unseen");
         for (Payload p : payloads) {
