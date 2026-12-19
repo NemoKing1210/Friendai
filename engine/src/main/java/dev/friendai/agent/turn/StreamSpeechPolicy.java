@@ -45,9 +45,14 @@ public final class StreamSpeechPolicy {
 
     /**
      * Early speech cannot be reconciled with the authoritative guard: release nothing more this turn and mark the
-     * delivered prefix incomplete, so the full-response guard decides the rest.
+     * delivered prefix incomplete, so the full-response guard decides the rest. The reason distinguishes a guard
+     * rewrite from an unsafe final text or a genuinely aborted stream.
      */
-    public record StopIncomplete() implements Decision {}
+    public record StopIncomplete(String reason) implements Decision {
+        public StopIncomplete {
+            reason = reason == null || reason.isBlank() ? "incomplete" : reason;
+        }
+    }
 
     private final StringBuilder pending = new StringBuilder();
     private final StringBuilder spoken = new StringBuilder();
@@ -77,7 +82,7 @@ public final class StreamSpeechPolicy {
             return new Hold();
         }
         if (pendingUnverified) {
-            return stop();
+            return stop("guard_parity");
         }
         String raw = pending.toString();
         if (raw.isBlank() || !safeMidStream(raw)) {
@@ -121,7 +126,7 @@ public final class StreamSpeechPolicy {
 
     private Decision finishOffered(boolean parity) {
         if (!parity || pendingUnverified) {
-            return stop();
+            return stop("guard_parity");
         }
         String raw = pending.toString();
         if (raw.isBlank()) {
@@ -129,7 +134,7 @@ public final class StreamSpeechPolicy {
             return new Speak("", true);
         }
         if (!safeFinal(raw)) {
-            return stop();
+            return stop("unsafe_final");
         }
         String text = fresh(raw);
         if (text.isBlank()) {
@@ -141,7 +146,7 @@ public final class StreamSpeechPolicy {
 
     private Decision finishFinal(String finalText) {
         if (finalText.isEmpty() || !safeFinal(finalText)) {
-            return stop();
+            return stop("unsafe_final");
         }
         String text = fresh(finalText);
         if (text.isBlank()) {
@@ -217,11 +222,11 @@ public final class StreamSpeechPolicy {
         return new Speak(text, last);
     }
 
-    private Decision stop() {
+    private Decision stop(String reason) {
         closed = true;
         pending.setLength(0);
         pendingUnverified = false;
-        return new StopIncomplete();
+        return new StopIncomplete(reason);
     }
 
     /** Mid-stream a fragment must end a sentence, so neither a line break nor a colon may follow it. */

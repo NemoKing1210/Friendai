@@ -2314,11 +2314,13 @@ public final class CompanionBrain {
                     sendStreamed(text, speak.last());
                 }
             }
-            case StreamSpeechPolicy.StopIncomplete ignored -> {
+            case StreamSpeechPolicy.StopIncomplete stop -> {
                 earlyIncomplete = true;
                 if (earlySequence > 0) {
                     closeStreamQuietly();
-                    observe(o -> o.onReplySuppressed("stream_incomplete"));
+                    // A completed reply the guard rewrote is not an aborted transport: keep the typed guard
+                    // outcome and reserve stream_incomplete for real delivery/provider aborts.
+                    observe(o -> o.onReplySuppressed(stop.reason()));
                 }
             }
             case StreamSpeechPolicy.Hold ignored -> {}
@@ -2356,9 +2358,11 @@ public final class CompanionBrain {
                     speechStreamFinished = true;
                 }
             } catch (RuntimeException e) {
+                boolean firstFailure = !streamSpeechFailed;
                 streamSpeechFailed = true;
                 LOGGER.warn("Streamed speech delivery failed; closing the stream", e);
                 closeStreamQuietly();
+                if (firstFailure) observe(o -> o.onReplySuppressed("stream_incomplete"));
                 return;
             }
         }
@@ -2523,6 +2527,9 @@ public final class CompanionBrain {
             LOGGER.debug("LLM request failed: {}", failure.getClass().getSimpleName());
             observe(o -> o.onError(failure));
             observe(o -> o.onReplySuppressed("provider_error"));
+            if (streamedTurn && earlySequence > 0) {
+                observe(o -> o.onReplySuppressed("stream_incomplete"));
+            }
             reportTurnEnd("error");
             endTurn();
             return;

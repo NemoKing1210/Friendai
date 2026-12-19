@@ -519,11 +519,92 @@ class CompanionBrainStreamTest {
 
         assertTrue(speaker.errors.isEmpty(), "no fixed chat notice is posted for the incomplete stream");
         assertTrue(direct.isEmpty(), "no delivered translation line is claimed");
-        assertTrue(suppressed.contains("stream_incomplete"), "the incomplete stream stays diagnostic: " + suppressed);
+        assertTrue(suppressed.contains("unsafe_final"), "the unsafe final stays diagnostic: " + suppressed);
+        assertFalse(suppressed.contains("stream_incomplete"), "a completed reply is not a transport abort");
         assertTrue(
                 speaker.streamed.stream().noneMatch(frame -> frame.text().contains("```")),
                 "a fenced fragment is never spoken: " + speaker.streamed);
         assertTrue(speaker.streamed.getLast().last(), "the early stream is closed: " + speaker.streamed);
+    }
+
+    @Test
+    void aGuardRewrittenTailAfterEarlySpeechIsNotATransportAbort() {
+        CompletableFuture<LlmResponse> pending = new CompletableFuture<>();
+        List<Consumer<StreamDelta>> deltas = new ArrayList<>();
+        StreamingLlmGateway gateway = new StreamingLlmGateway() {
+            @Override
+            public CompletableFuture<LlmResponse> complete(
+                    String system, List<Message> messages, List<ToolSpec> tools) {
+                throw new UnsupportedOperationException("streaming only");
+            }
+
+            @Override
+            public CompletableFuture<LlmResponse> completeStreaming(
+                    String system, List<Message> messages, List<ToolSpec> tools, Consumer<StreamDelta> onDelta) {
+                deltas.add(onDelta);
+                return pending;
+            }
+        };
+        RecordingSpeaker speaker = new RecordingSpeaker();
+        CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker);
+        List<String> suppressed = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onReplySuppressed(String reason) {
+                suppressed.add(reason);
+            }
+        });
+
+        brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "Hello!", BrainEvent.Source.CHAT));
+        deltas.getFirst().accept(new StreamDelta.Text("The cave is safe."));
+        assertEquals("The cave is safe.", speaker.streamed.getFirst().text());
+        deltas.getFirst().accept(new StreamDelta.Text("The cave is safe. The vault is at 10 20 30."));
+        pending.complete(
+                new LlmResponse("The cave is safe. The vault is at 10 20 30.", List.of(), StopReason.END, null));
+
+        assertTrue(speaker.errors.isEmpty(), "no chat system line for a completed reply");
+        assertTrue(suppressed.contains("guard_parity"), suppressed.toString());
+        assertFalse(suppressed.contains("stream_incomplete"), suppressed.toString());
+        assertEquals(
+                "The cave is safe.",
+                speaker.streamed.stream().map(RecordingSpeaker.Streamed::text).reduce("", String::concat),
+                "already spoken audio is not repeated");
+        assertTrue(speaker.streamed.getLast().last(), "the stream is closed quietly");
+    }
+
+    @Test
+    void aRealTransportAbortAfterEarlySpeechReportsStreamIncomplete() {
+        CompletableFuture<LlmResponse> pending = new CompletableFuture<>();
+        StreamingLlmGateway gateway = new StreamingLlmGateway() {
+            @Override
+            public CompletableFuture<LlmResponse> complete(
+                    String system, List<Message> messages, List<ToolSpec> tools) {
+                throw new UnsupportedOperationException("streaming only");
+            }
+
+            @Override
+            public CompletableFuture<LlmResponse> completeStreaming(
+                    String system, List<Message> messages, List<ToolSpec> tools, Consumer<StreamDelta> onDelta) {
+                onDelta.accept(new StreamDelta.Text("Hello."));
+                return pending;
+            }
+        };
+        RecordingSpeaker speaker = new RecordingSpeaker();
+        CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker);
+        List<String> suppressed = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onReplySuppressed(String reason) {
+                suppressed.add(reason);
+            }
+        });
+
+        brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
+        pending.completeExceptionally(new LlmException(LlmErrorKind.NETWORK, "connection reset"));
+
+        assertTrue(suppressed.contains("stream_incomplete"), "a real abort still reports its error: " + suppressed);
+        assertTrue(speaker.errors.isEmpty(), "the abort stays diagnostic, not a fixed chat line");
+        assertTrue(speaker.streamed.getLast().last(), "the interrupted stream closes cleanly");
     }
 
     @Test

@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A completed streamed reply whose tail the reply guard rewrote is now logged as a guard outcome rather than a stream interruption, so no cut-off notice appears after a reply that arrived in full, while a real transport abort still reports its stream error.
 - A complete streamed reply that ends in a number or coordinates is now spoken once instead of staying silent, and multi-line or multi-space replies no longer repeat sentences that were already spoken.
 - Searching the durable logs now returns the newest matching records even when a file holds more matches than one page and walks older pages correctly; at the normal log level prompt, player and tool-result text no longer reaches the companion menu log; log digests read within a bounded tail, and failed diagnostic bundles remove their temporary folder while stale ones are pruned.
 - A long-running server now keeps only a bounded set of recently used saved books in memory and reloads idle clean ones on demand, while saved owner files and their backups are flushed to disk before replacement so a crash is less likely to leave a half-written record.
