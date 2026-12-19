@@ -782,6 +782,10 @@ loop are kernel code in `world/food/`.
   last-good retention on oversized read), and selects quiet-moment stories with theme weighting, a one-hour per-story
   cooldown, no immediate repeat and quiet/danger/work suppression.
 
+- `features/settings/SettingsTransferPolicy` supplies a compact first-run Quick Start with verified provider/local links
+  and optional voice, versioned keybind transfer validation with unknown-control skipping and atomic rollback (never
+  exporting secret-like values), and a base-URL change confirmation that names only the new host when a stored key exists.
+
 - `agent/llm/ReasoningPolicy` maps per-profile reasoning effort (off/low/medium/high) to known provider fields only
   (OpenRouter/OpenAI chat/Responses, Anthropic thinking, Gemini thinkingBudget; unknown protocols send none), detects a
   typed reasoning-field rejection for one fallback without the field, and retries an empty or truncated response at

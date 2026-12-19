@@ -337,6 +337,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Ask the companion to take a boat to a riverside or island dock across open water: it boards a real nearby boat (or uses carried stock where supported), rows with visible paddles under normal vanilla physics, follows a route around land without clipping through the bank, slows and docks at a bank, and dismounts safely. Ask it to row to a completely landlocked target: it returns a clear refusal instead of pushing the boat into terrain. Stop-speaking/stop promptly stops paddling and the boat coasts to rest. Check a second player as passenger/helm where available: only the free-seat role boards, and the companion does not fight the owner's steering.
 
+## Settings Quick Start, keybind transfer and base-URL warning
+
+- [ ] Open the settings screen: Quick Start shows compact steps with verified links opened through the normal confirm-link screen and reflects whether a key is configured; export/import includes validated mod keybinds, skips unknown controls, rolls back a malformed import and never exports keys; changing a profile base URL while a key is stored asks for confirmation naming only the new host.
+
 ## Reasoning effort and empty-response retry
 
 - [ ] Configure a profile with low/medium/high reasoning effort against a provider whose wire format is known (OpenRouter/OpenAI chat/Responses, Anthropic or Gemini): the request carries only the provider-specific field, an off/unknown protocol sends none, and a provider rejecting the reasoning field succeeds on the single fallback without it. A truncated or empty reply retries once with a larger bounded token budget and never more than two attempts; cancelling drops any late retry.

@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Settings now have a first-run Quick Start policy with verified provider and local links, validated keybind transfer with rollback and no secret export, and a base-URL change warning that names only the new host when a stored key would be sent there.
 - A bounded reasoning policy maps profile effort levels to known provider wire fields, falls back once without the field when a provider rejects it, and retries an empty or truncated reply once with a capped larger token budget while dropping cancelled work.
 - Speech now has ElevenLabs speech-to-text, Inworld STT and TTS presets and an opt-in microphone fallback that reuses the configured OpenRouter-compatible dialogue key only when explicitly enabled, with header-only keys, a clear audio-destination disclosure and no automatic paid retries.
 - Night-time sleep together now has a bounded policy: a nearby free companion may once per owner sleep take a free bed, use a carried bed or craft one from three same-color wool and three planks, place it in a safe spot, and on wake remove only the bed it placed itself.

@@ -957,7 +957,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit/protocol tests pin request bodies per provider for each effort level, rejection fallback once, empty/truncated retry once with a capped budget and cancellation dropping late responses; config migration/round-trip and settings inventory tests pass; docs/changelog/translations/`LangFilesTest` updated; any provider behavior that could not be tested live is listed in `MANUAL_CHECKLIST.md`.
 
-- [ ] **560. Add first-run Quick Start, keybind transfer and a base-URL change warning to settings.**
+- [x] **560. Add first-run Quick Start, keybind transfer and a base-URL change warning to settings.**
 
   **Problem and observable result.** The YACL settings screen has search, profiles and settings import/export, but a new player must read the README to know how to get a key, choose a provider/model and talk to the companion; exported settings do not include the mod's keybindings; and changing a provider base URL while a key is stored gives no warning that the stored key may be sent to the new host. After the change the settings screen has a compact Quick Start guide with verified links/steps (OpenAI/OpenRouter/local server/voice optional), export/import covers mod keybindings as validated non-secret entries with atomic rollback, and changing a base URL with a stored key requires confirmation (keys remain omitted from export). Inspired by AI-Companion's `CompanionQuickStartGuide` and `CompanionSettingsFile`.
 
