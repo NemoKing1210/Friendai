@@ -281,6 +281,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Let the companion drift a manner through normal interaction or a drifted companion from an older save: the tone clause appears in the prompt and the Memory tab shows the trait; reject that manner by voice or the self reset and confirm it drops to neutral at once and does not drift back on later interactions, while the other manners continue. Confirm a reset-all clears the manner and any companion-authored topics without touching ordinary remembered facts.
 
+## Campfire evenings and music library
+
+- [ ] With a lit campfire and a music folder of `.ogg` tracks (including leading-number mood names), ask the companion for a song and then another, sadder, happier and vanilla: tracks play positionally from the companion, never repeat before wrapping, expose titles from filenames only, and stop on a new order, `stop`, danger or the fire going out. Confirm custom folder scanning is bounded and duplicate files are ignored, and that `/sit` toggles the player onto the block underfoot and releases cleanly.
+
 ## Companion-owned horse and mounted follow
 
 - [ ] Ask the companion to tame a wild horse with a carried saddle: it tames and saddles the animal with real item cost and remembers one stable bond; after reload/respawn it reports the horse's location with the same bond. Ask it to ride after the owner over a small ledge: it mounts and jumps with rider clearance, and dismounts to follow on foot when water, damage, stop, too great a distance or a tall obstacle makes riding unsafe.

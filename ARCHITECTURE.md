@@ -749,6 +749,10 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
+- `features/conversation/music/MusicLibrary` parses campfire music tracks from filenames only (leading 0-999 mood
+  number, title from the stem), scans at most 128 unique OGG paths, and selects next/another/sadder/happier or vanilla
+  without repeating until the list wraps; no track title is invented.
+
 - `features/animals/HorseBond` keeps one stable companion-owned horse bond (entity UUID, owner, dimension, last-seen
   position, saddle state), accounts for a real carried saddle, and decides ride/jump/dismount-and-walk from bounded
   local facts (water, damage, stop, owner distance, obstacle height, rider headroom).

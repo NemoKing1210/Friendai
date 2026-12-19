@@ -853,7 +853,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests cover horse bond versioning/cap/reload, saddle accounting and route/jump decisions; GameTests tame a wild horse to the companion, mount with a real saddle, follow an owner over a small ledge/obstacle and fall back to walking when blocked, dismount on damage/water/stop, and survive reload/respawn with the same bond; `AnimalTests`/`PathingTests` stay green; docs/translations/changelog/site and `MANUAL_CHECKLIST.md` for riding feel updated.
 
-- [ ] **549. Add campfire sitting evenings, a guitar/music library and a player `/sit` command.**
+- [x] **549. Add campfire sitting evenings, a guitar/music library and a player `/sit` command.**
 
   **Problem and observable result.** The companion can `sit`/`stand` and emote, but there is no music or evening ritual: standing by a lit campfire does nothing, the owner cannot ask for a song or a different mood, and there is no bundled or custom music folder; the player also has no `/sit`. After the change a free companion can sit at a lit campfire (or place its own from the bag, or sit beside the owner without one), play bundled and user-supplied `.ogg` tracks from a configured folder through the normal positional audio, change tracks by mood ("sadder", "happier", "another", "vanilla"), stop on any order/`stop`/danger/fire going out, and `/sit` toggles the player onto the block underfoot. Inspired by AI-Companion's `CompanionCampfire`, `CompanionMusicLibrary`, `CompanionMusicPack` and `CompanionSeat`; optional and bounded, with the companion's personal instrument not entering inventory.
 

@@ -89,6 +89,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/construction/catalogue` | Build catalogue rows and pure ghost placement/confirm policy | `CatalogueEntry`, `BuildCatalogue`, `GhostPlacement`, `GhostPreview` |
 | `features/construction/special` | Special structure registry and planner | `StructureBook`, `StructurePlanner`, `SpecialStructure`, `StructureSnapshot` |
 | `features/conversation` | Address detection, companion picker, reply splitting, audience policy | `AddressDetector`, `CompanionPicker`, `AudiencePolicy`, `AudienceOrigin`, `ConfirmationMatcher` |
+| `features/conversation/music` | Pure campfire music library and mood/next selection | `MusicLibrary` |
 | `features/crafting` | Recipes, stations, crafting plans and station fallback | `RecipeBook`, `CraftPlanner`, `StationPolicy`, `StationLease`, `StationFallback`, `CraftText` |
 | `features/creative` | Creative ruleset, permissions and command allowlist | `CreativePolicy`, `CreativePermissions`, `CreativeCommandPolicy`, `CreativeMode` |
 | `features/farming` | Crop book, farm planning, steps and reports | `FarmPlanner`, `FarmGoal`, `FarmPlan`, `CropBook`, `FarmSnapshot`, `FarmReport` |

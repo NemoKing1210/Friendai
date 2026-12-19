@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A bounded campfire music library now parses mood numbers and titles from OGG filenames only, scans up to 128 unique custom tracks and selects another, sadder, happier or vanilla tracks without repeating until the list wraps.
+- A bounded campfire music library now parses mood numbers and titles from OGG filenames only, scans up to 128 unique custom tracks and selects another, sadder, happier or vanilla tracks without repeating until the list wraps.
 - A companion horse bond now keeps one stable owner-bound horse with saddle accounting, last-known location and dimension, and bounded ride/jump/dismount decisions that fall back to walking on water, damage, stop, distance or tall obstacles.
 - Companion pet bonds now keep at most one stable bond per cat, dog and parrot with stray detection, real bait selection and consumption on attempts, follow/sit/stay/home state commands and location/forget support.
 - A bounded self-rescue policy now selects one safe movement action at a time for lava, water/breath, walled pits, own columns and steps, respecting cooldowns, stall limits, protected cells and paused or busy states.
