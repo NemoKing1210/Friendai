@@ -629,7 +629,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** The stall-window test shows the resumed task is not marked stalled by the other task's ticks, no job is orphaned after overflow, and existing parking tests stay green.
 
-- [ ] **524. Record awaiting-decision for flat plans and forward issue progress in SequenceTask.**
+- [x] **524. Record awaiting-decision for flat plans and forward issue progress in SequenceTask.**
 
   **Problem and observable result.** The missing-factory refusal path for a flat plan calls `queueDriver.notifyBlocked` without `markAwaitingDecision` (`src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:1923`), unlike the sibling path at `:2044`; `plansAwaitingDecision()` stays false and `startDefault()` starts `FollowTask` while the plan waits for the owner. `SequenceTask.hasTimeout()` returns false and it does not forward `progressStamp()`/`waitingTicks()`/`waitingLimitTicks()` to its active child (`src/main/java/dev/friendai/task/plan/SequenceTask.java:56`), so combined cleanup tasks or restored plans over no-timeout children can run unbounded and child progress is invisible to the runner. Audit F48, F49.
 

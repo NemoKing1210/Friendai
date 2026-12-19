@@ -1,6 +1,8 @@
 package dev.friendai.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.WorkCell;
@@ -37,6 +39,44 @@ class TaskDebugTest {
         sequence.start(null);
         sequence.tick(null);
         assertEquals(List.of(WORK), sequence.debugWorkSets());
+    }
+
+    @Test
+    void sequence_forwards_child_progress_and_waiting_signal_to_the_runner() {
+        StampedTask child = new StampedTask();
+        SequenceTask sequence = new SequenceTask("goal", List.of(new PlanEntry("sample", ignored -> child)), () -> 100);
+        assertFalse(sequence.hasTimeout(), "no child is active before the sequence starts");
+        assertEquals(dev.friendai.task.ProgressWatch.UNKNOWN, sequence.progressStamp());
+
+        sequence.start(null);
+        sequence.tick(null);
+
+        assertTrue(sequence.hasTimeout(), "the active child's timeout policy is forwarded");
+        assertEquals(42L, sequence.progressStamp());
+        assertEquals(7, sequence.waitingTicks());
+        assertEquals(30, sequence.waitingLimitTicks());
+    }
+
+    private static final class StampedTask extends EmptyTask {
+        @Override
+        public boolean hasTimeout() {
+            return true;
+        }
+
+        @Override
+        public long progressStamp() {
+            return 42L;
+        }
+
+        @Override
+        public int waitingTicks() {
+            return 7;
+        }
+
+        @Override
+        public int waitingLimitTicks() {
+            return 30;
+        }
     }
 
     private static class EmptyTask implements Task {

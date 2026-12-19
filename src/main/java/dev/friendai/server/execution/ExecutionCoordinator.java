@@ -2032,6 +2032,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 queueDriver.cancelPlan(job.planId());
                 queueDriver.finishPlan(job.planId(), reason, false);
             } else if (job.planId() > 0) {
+                queueDriver.markAwaitingDecision(job.planId());
                 queueDriver.notifyBlocked(job.planId(), job.id(), reason);
             }
             return startNextQueued(settled + 1);

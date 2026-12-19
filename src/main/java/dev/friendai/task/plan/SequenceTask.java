@@ -54,7 +54,22 @@ public final class SequenceTask implements Task {
 
     @Override
     public boolean hasTimeout() {
-        return false;
+        return active != null && active.hasTimeout();
+    }
+
+    @Override
+    public long progressStamp() {
+        return active == null ? dev.friendai.task.ProgressWatch.UNKNOWN : active.progressStamp();
+    }
+
+    @Override
+    public int waitingTicks() {
+        return active == null ? -1 : active.waitingTicks();
+    }
+
+    @Override
+    public int waitingLimitTicks() {
+        return active == null ? 0 : active.waitingLimitTicks();
     }
 
     @Override

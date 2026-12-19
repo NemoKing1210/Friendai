@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- A queued plan whose task factory is missing now stays visibly waiting for your decision instead of letting the idle follow start over it, and a multi-step plan reports its active step's progress and timeout so a stalled step is noticed.
 - A task that was paused while another task ran is no longer falsely flagged as stalled when it resumes, and when more than eight tasks try to wait their turn the oldest is properly stopped and queued again instead of staying running forever.
 - A block-count check interrupted by an unloaded chunk no longer counts the same block once per survey pass, so a guard that needs two matching blocks is no longer satisfied by one block seen twice.
 - Streamed companion replies now coalesce incoming text fragments into one server update per sentence and reuse compiled tool-name patterns, reducing server load during long replies.

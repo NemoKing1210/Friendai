@@ -42,6 +42,7 @@ import dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.plan.StepFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -1040,6 +1041,28 @@ public class ActiveTaskLifecycleTests {
                     "one scheduler step must not settle the whole queue: " + outcomes.jobs.size());
             for (int i = 0; i < 20 && outcomes.jobs.size() < 12; i++) runner.tick();
             h.assertValueEqual(outcomes.jobs.size(), 12, "the rest settle on later polls");
+            runner.stop("test cleanup");
+        });
+    }
+
+    @GameTest(maxTicks = 60)
+    public void aFlatPlanWithNoFactoryStaysAwaitingDecisionWithoutStartingFollow(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> true);
+        ActivationOutcomes outcomes = new ActivationOutcomes();
+        runner.setEventSink(outcomes);
+        QueuedStep step = new QueuedStep(
+                "give_items", new JsonObject(), null, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of());
+        long planId = runner.enqueuePlan(
+                "flat plan", List.of(step), java.util.Arrays.asList((StepFactory) null), PlanOptions.DEFAULT);
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertValueEqual(outcomes.jobs.size(), 1, "the missing factory settles the job: " + outcomes.jobs);
+            h.assertTrue(outcomes.blockedReason.contains("task factory is unavailable"), outcomes.blockedReason);
+            h.assertTrue(runner.current().isEmpty(), "the idle follow must not start over the waiting plan");
+            h.assertTrue(runner.queue().plan(planId).isPresent(), "the plan stays queued for the owner");
             runner.stop("test cleanup");
         });
     }
