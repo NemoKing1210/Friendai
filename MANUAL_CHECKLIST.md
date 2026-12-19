@@ -301,6 +301,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] Ask the companion to look around, find a ford, cave entrance or descent, or name the biome: the reply is a short bounded reading from already-sampled nearby facts with no hidden block scans. Ask it to show you an ore or cave it saw earlier: it leads to the remembered vantage point, waits for a lagging owner, refreshes visibility on arrival, and reports found, disproved after the block is gone, or unreachable.
 
+## Asking the owner for a missing item
+
+- [ ] Order a task whose bait or tool item is missing: the companion opens one bounded request and asks through the normal speech/chat path, then waits while the owner drops the named item for normal pickup; only the owning player's real supply of the right item counts, partial counts accumulate up to the request, and the task resumes when satisfied. `stop`, timeout, death, logout or dismissal clears the request, a guest or other player's drop cannot satisfy it, and late drops after a terminal request change nothing.
+
 ## Bring more like the item in hand
 
 - [ ] Hold a stack of an item and ask the companion to bring more like it: it samples the live owner hand and showed count, takes real carried/container/ground stock in that order, and when stock is short asks before crafting or obtaining missing items; a changed or empty hand, offline owner or count above the shown stack gives a typed refusal. Delivery happens by the normal drop/pickup path with a confirmed receipt.

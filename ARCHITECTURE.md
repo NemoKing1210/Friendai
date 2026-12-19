@@ -772,6 +772,10 @@ loop are kernel code in `world/food/`.
   and keeps capped remembered sightings with a vantage point, invalidation when the target is gone, nearest valid
   selection and found/disproved/unreachable escort outcomes.
 
+- `features/inventory/OwnerItemRequest` keeps one bounded pending companion/owner request for a named item and count
+  with expiry/cancel states, accepts only real supplies from the owning player for the requested item (partial
+  accounting capped at the requested count), and ignores guests, other companions, wrong items and late drops.
+
 - `features/inventory/HeldItemOrder` samples the live owner main-hand item id and showed stack count (bounded by the
   shown stack and 64), refuses an empty/stale hand or offline/out-of-range owner, plans carried/container/ground stock
   in priority order and marks any shortfall as needing confirmation before crafting or obtaining.

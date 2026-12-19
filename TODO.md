@@ -999,7 +999,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure unit tests pin hunger/health thresholds, natural-regeneration cases, safe-food choice, golden-apple exclusion, protected-item/inventory-open/combat gates and remainder handling; a GameTest shows a hungry companion eating bread from its bag on its own, a full companion leaving food alone, an injured hungry companion eating enough for regeneration, a stew leaving its bowl back in the bag, and `SelfCareTests`/`HungerTests`/`EatingController` behavior staying green; docs/changelog/site updated if a setting or visible behavior is added.
 
-- [ ] **564. Let the companion ask the owner for a missing item and wait for a real handover.**
+- [x] **564. Let the companion ask the owner for a missing item and wait for a real handover.**
 
   **Problem and observable result.** When an order needs bait, a saddle, seeds, fuel or a repair item and the bag/containers do not have it, tasks such as `TameTask` fail immediately (`TameTask.java:92-103,168-176`); the owner gets a failure report but no clear "hand me X" interaction. After the change a task can open one bounded request for a named item and count: the companion asks the owner through the normal speech/chat path, waits for the owner to drop the item so the companion can pick it up normally (or otherwise perform the real handover), resumes the task when the item arrives, and expires/cancels cleanly on timeout, `stop`, death, logout or dismissal. Only the current owning player can satisfy it; other players/guests cannot, and no item is created or teleported. Inspired by AI-Companion's pet bait question/gift stages (`CompanionPetWork` `ANSWER`/`GIFT`), generalized to the existing task contract.
 
