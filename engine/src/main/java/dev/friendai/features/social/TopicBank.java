@@ -1,158 +1,60 @@
 package dev.friendai.features.social;
 
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 
 /**
- * Small, static openers the companion may raise when it has nothing to report, one bank per language.
+ * Structured subject intents the companion may raise when it has nothing grounded to report. The model phrases the
+ * chosen subject in its own words and in the owner's learned language; no pre-written line reaches the player. Each
+ * intent keeps a stable id so the topic ring and the learned taste remember it without depending on wording.
  *
- * <p>Written in the language the owner actually writes in, because an English opener spoken to a Russian owner is
- * worse than silence. Each opener is at most {@link #MAX_LENGTH} characters and asks at most one question, so the
- * turn can be told not to ask when the cadence is still waiting for an earlier answer. A code the bank does not
- * know, and the blank case where nothing was learned yet, fall back to English.
- *
- * <p>Pure: no model call, no I/O, no per-call allocation — the lists are built once and returned as they are.
+ * <p>Pure: the list is built once and returned as it is.
  */
 public final class TopicBank {
-    /** Openers per language. Small on purpose: a topic repeated in a session is worse than a quiet hour. */
+    /** Intents per bank. Small on purpose: a subject repeated in a session is worse than a quiet hour. */
     public static final int MAX_OPENERS = 8;
-    /** Longest opener, characters. A line built on it still fits a chat message. */
+
+    /** Longest intent descriptor, characters. A line built on it still fits a chat message. */
     public static final int MAX_LENGTH = 120;
-    /** The language an unknown code and the not-learned-yet case fall back to. */
+
+    /** The language an unknown code falls back to. */
     public static final String DEFAULT_CODE = "en";
 
     /** Latin and full-width question marks; Spanish also opens a question with an inverted one. */
     private static final char[] QUESTION_MARKS = {'?', '？'};
 
-    /** The two-letter code for the names the detector can produce, so a name and a code both work. */
-    private static final Map<String, String> BY_NAME = Map.of(
-            "english", "en",
-            "russian", "ru",
-            "german", "de",
-            "french", "fr",
-            "spanish", "es",
-            "portuguese", "pt",
-            "ukrainian", "uk",
-            "chinese", "zh");
+    /** One structured subject: a stable id and a short English descriptor for the model to phrase. */
+    public record Intent(String id, String prompt) {}
 
     /**
-     * Every opener is a neutral question about plans, preferences or work. None states a past event, a
-     * definite place or object, or anything the companion could not have observed, so a line built on one
-     * cannot invent a shared memory.
+     * Every intent asks one neutral question about plans, preferences or work. None states a past event, a definite
+     * place or object, or anything the companion could not have observed.
      */
-    private static final Map<String, List<String>> OPENERS = Map.of(
-            "en",
-                    List.of(
-                            "What would you like to work on next?",
-                            "Is there anything you would like help with?",
-                            "What should we do next, if anything?",
-                            "Would you like to head out somewhere together?",
-                            "What kind of work do you enjoy most?",
-                            "Is there a job you have been putting off?",
-                            "Would you like me to gather anything while I am out?",
-                            "What would make today go better for you?"),
-            "ru",
-                    List.of(
-                            "Над чем хочешь поработать дальше?",
-                            "Нужна ли тебе в чём-нибудь помощь?",
-                            "Чем займёмся дальше, если хочешь?",
-                            "Хочешь куда-нибудь сходить вместе?",
-                            "Какая работа тебе больше всего нравится?",
-                            "Есть дело, которое ты откладываешь?",
-                            "Собрать что-нибудь, пока я буду в отлучке?",
-                            "Что сделало бы сегодняшний день лучше?"),
-            "de",
-                    List.of(
-                            "Woran möchtest du als Nächstes arbeiten?",
-                            "Kann ich dir bei etwas helfen?",
-                            "Was machen wir als Nächstes, wenn du magst?",
-                            "Möchtest du zusammen irgendwohin gehen?",
-                            "Welche Arbeit magst du am liebsten?",
-                            "Gibt es eine Aufgabe, die du aufschiebst?",
-                            "Soll ich unterwegs etwas besorgen?",
-                            "Was würde deinen Tag besser machen?"),
-            "fr",
-                    List.of(
-                            "Sur quoi veux-tu travailler ensuite ?",
-                            "Puis-je t'aider pour quelque chose ?",
-                            "Que faisons-nous ensuite, si tu veux ?",
-                            "Tu veux sortir quelque part ensemble ?",
-                            "Quel genre de travail préfères-tu ?",
-                            "Y a-t-il une tâche que tu repousses ?",
-                            "Je te rapporte quelque chose en chemin ?",
-                            "Qu'est-ce qui rendrait ta journée meilleure ?"),
-            "es",
-                    List.of(
-                            "¿En qué quieres trabajar ahora?",
-                            "¿Puedo ayudarte con algo?",
-                            "¿Qué hacemos después, si quieres?",
-                            "¿Quieres salir a algún sitio juntos?",
-                            "¿Qué tipo de trabajo te gusta más?",
-                            "¿Hay alguna tarea que estés posponiendo?",
-                            "¿Te traigo algo mientras estoy fuera?",
-                            "¿Qué haría mejor tu día?"),
-            "pt",
-                    List.of(
-                            "No que você quer trabalhar agora?",
-                            "Posso ajudar em alguma coisa?",
-                            "O que fazemos depois, se você quiser?",
-                            "Quer sair para algum lugar juntos?",
-                            "De que tipo de trabalho você mais gosta?",
-                            "Há alguma tarefa que você está adiando?",
-                            "Devo trazer algo enquanto estou fora?",
-                            "O que deixaria o seu dia melhor?"),
-            "uk",
-                    List.of(
-                            "Над чим хочеш попрацювати далі?",
-                            "Чи потрібна тобі в чомусь допомога?",
-                            "Чим займемося далі, якщо хочеш?",
-                            "Хочеш кудись сходити разом?",
-                            "Яка робота тобі найбільше подобається?",
-                            "Є справа, яку ти відкладаєш?",
-                            "Зібрати щось, поки мене не буде?",
-                            "Що зробило б сьогоднішній день кращим?"),
-            "zh",
-                    List.of(
-                            "接下来你想做什么？",
-                            "有什么需要我帮忙的吗？",
-                            "如果愿意，我们接下来做什么？",
-                            "想一起去什么地方吗？",
-                            "你最喜欢做什么样的工作？",
-                            "有一直拖着没做的事吗？",
-                            "我出去的时候要带点什么回来吗？",
-                            "什么能让今天过得更顺心？"));
+    private static final List<Intent> INTENTS = List.of(
+            new Intent("bank:next_work", "ask the owner what they would like to work on next"),
+            new Intent("bank:offer_help", "ask the owner whether there is anything they would like help with"),
+            new Intent("bank:next_plan", "ask the owner what you should do next, if anything"),
+            new Intent("bank:go_together", "ask the owner whether they would like to head out somewhere together"),
+            new Intent("bank:favorite_work", "ask the owner what kind of work they enjoy most"),
+            new Intent("bank:postponed_job", "ask the owner whether there is a job they have been putting off"),
+            new Intent(
+                    "bank:gather_while_out",
+                    "ask the owner whether they would like anything gathered while you" + " are out"),
+            new Intent("bank:better_day", "ask the owner what would make today go better for them"));
 
     private TopicBank() {}
 
-    /**
-     * The openers for a language code ({@code en}, {@code ru}, …) or for the name the detector learned
-     * ({@code Russian}); an unknown or blank value falls back to {@link #DEFAULT_CODE}.
-     */
-    public static List<String> forLanguage(String languageOrCode) {
-        List<String> openers = OPENERS.get(codeOf(languageOrCode));
-        return openers == null ? OPENERS.get(DEFAULT_CODE) : openers;
+    /** Every structured subject intent, in rotation order. */
+    public static List<Intent> intents() {
+        return INTENTS;
     }
 
-    /** The two-letter code for a code or a learned language name; blank and unknown values answer the default. */
-    public static String codeOf(String languageOrCode) {
-        if (languageOrCode == null) {
-            return DEFAULT_CODE;
-        }
-        String token = languageOrCode.strip().toLowerCase(Locale.ROOT);
-        if (token.isEmpty()) {
-            return DEFAULT_CODE;
-        }
-        return BY_NAME.getOrDefault(token, token);
-    }
-
-    /** Whether the opener expects an answer: it carries a question mark, Latin or full-width. */
-    public static boolean asks(String opener) {
-        if (opener == null) {
+    /** Whether a text carries a question mark, Latin or full-width. */
+    public static boolean asks(String text) {
+        if (text == null) {
             return false;
         }
         for (char mark : QUESTION_MARKS) {
-            if (opener.indexOf(mark) >= 0) {
+            if (text.indexOf(mark) >= 0) {
                 return true;
             }
         }

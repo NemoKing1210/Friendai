@@ -5,7 +5,10 @@ import dev.friendai.agent.coordination.HandoffRequest;
 import dev.friendai.agent.coordination.HandoffRun;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.coordination.TeamAssignment;
+import dev.friendai.agent.llm.model.LlmResponse;
+import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
+import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.TaskDisposition;
@@ -39,10 +42,12 @@ import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -1248,8 +1253,15 @@ public class CompanionCoordinationTests {
         ReservedWorkRestartFixtures.oak(h, firstTree);
         ReservedWorkRestartFixtures.oak(h, secondTree);
         ReservedWorkRestartFixtures.oak(h, independentTree);
+        List<String> prompts = Collections.synchronizedList(new ArrayList<>());
+        runtime.sessions().setGatewayOverride(first.companionId().orElseThrow(), (system, messages, tools) -> {
+            prompts.add(messages.toString());
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("We'll handle the wood.", List.of(), StopReason.END, new Usage(0, 0)));
+        });
 
         ChatRouter.onChat(runtime, owner, "everyone gather wood");
+        List<Component> messages = new ArrayList<>();
 
         h.succeedWhen(() -> {
             first.executionCoordinator().tick();
@@ -1259,12 +1271,9 @@ public class CompanionCoordinationTests {
                     .map(outcome -> outcome.ref().worker())
                     .distinct()
                     .count();
-            if (workers < 2) {
-                return;
-            }
+            h.assertValueEqual(workers, 2L, "two separately scoped receipts: " + outcomes);
             TeamAssignment.Report report =
                     runtime.coordination().teamReport(owner.getUUID()).orElseThrow();
-            h.assertValueEqual(workers, 2L, "two separately scoped receipts: " + outcomes);
             h.assertValueEqual(report.workers(), 2, "the aggregate counts both workers");
             h.assertValueEqual(report.remaining(), 0, "the aggregate is complete: " + report);
             h.assertValueEqual(report.blocked(), 0, "nothing is blocked: " + report);
@@ -1282,22 +1291,31 @@ public class CompanionCoordinationTests {
                     4,
                     "the tree outside the crew area was never touched");
             ownerOnline.channel().flushOutbound();
-            List<Component> messages = ownerOnline.drainSystemMessages();
+            messages.addAll(ownerOnline.drainSystemMessages());
+            synchronized (prompts) {
+                h.assertTrue(
+                        prompts.stream()
+                                .anyMatch(text -> text.contains("crew order has started")
+                                        && text.contains("tree felling")
+                                        && text.contains("companions: 2")),
+                        "the leader's live turn carries the crew-order facts: " + prompts);
+                h.assertTrue(
+                        prompts.stream()
+                                .anyMatch(text -> text.contains("handing teammate")
+                                        && text.contains("their share of the crew order")),
+                        "the leader's live turn carries the assignment request facts: " + prompts);
+            }
+            h.assertTrue(
+                    messages.stream().anyMatch(message -> message.getString().contains("We'll handle the wood.")),
+                    "the owner hears the model-authored crew acknowledgement: " + messages);
             List<String> keys = messages.stream()
                     .map(message -> message.getContents() instanceof TranslatableContents text ? text.getKey() : "?")
                     .toList();
-            h.assertTrue(
-                    messages.stream()
-                            .anyMatch(message -> hasKey(message, "friendai.team.started")
-                                    && message.getString().startsWith("<")
-                                    && message.getString().contains("takes the crew order")),
-                    "one styled leader acknowledgement: " + messages);
-            h.assertTrue(
-                    messages.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_request")),
-                    "the leader asks a worker in chat: " + keys);
-            h.assertTrue(
-                    messages.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")),
-                    "a worker answers in chat: " + keys);
+            h.assertFalse(
+                    keys.contains("friendai.team.started")
+                            || keys.contains("friendai.team.assignment_request")
+                            || keys.contains("friendai.team.assignment_accepted"),
+                    "no canned team lines are posted: " + keys);
             h.assertFalse(
                     keys.contains("friendai.team.report"),
                     "the aggregate report is logged, not posted to chat: " + keys);

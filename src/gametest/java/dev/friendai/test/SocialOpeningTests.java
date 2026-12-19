@@ -57,7 +57,7 @@ public class SocialOpeningTests {
         CompanionManager.get(h.getLevel().getServer()).summon(owner);
         var book = runtime.memory().book(ownerId);
         int[] factId = {addFishingFact(ownerId, book)};
-        String topic = "You told me earlier: Do you like fishing?";
+        String topic = "owner stated earlier (preference): Do you like fishing?";
         long[] clock = {h.getLevel().getGameTime() + 1_000};
         h.runAfterDelay(40, () -> {
             h.assertValueEqual(
@@ -127,10 +127,11 @@ public class SocialOpeningTests {
                 return;
             }
             h.assertValueEqual(
-                    openingsAbout(openings, "I see 2 zombies very close to me."),
+                    openingsAbout(openings, "nearby hostile mobs: 2 zombies"),
                     1,
-                    "one grouped danger line for the group: " + openings);
-            h.assertValueEqual(openingsAbout(openings, "very close to me"), 1, "no per-mob danger lines: " + openings);
+                    "one grouped structured danger fact for the group: " + openings);
+            h.assertValueEqual(
+                    openingsAbout(openings, "nearby hostile mobs"), 1, "no per-mob danger facts: " + openings);
             h.succeed();
         });
     }
@@ -978,8 +979,8 @@ public class SocialOpeningTests {
                 h.assertFalse(opening.contains("вспоминаю"), "no fabricated recollection: " + opening);
                 h.assertFalse(opening.contains("копали"), "no fabricated shared work: " + opening);
                 h.assertTrue(
-                        opening.contains("Topic:") && opening.contains("?"),
-                        "the line must be a neutral question, not a statement: " + opening);
+                        opening.contains("Topic: ask the owner") && opening.contains("phrase them in your own words"),
+                        "the line carries a structured question subject for the model to phrase: " + opening);
             }
             h.succeed();
         });
@@ -1095,7 +1096,7 @@ public class SocialOpeningTests {
         h.runAfterDelay(160, () -> {
             List<String> openings = socialOpenings(script);
             h.assertValueEqual(
-                    openingsAbout(openings, "You told me earlier: I like building with oak"),
+                    openingsAbout(openings, "owner stated earlier (preference): I like building with oak"),
                     1,
                     "the owner's own words must be attributed, openings: " + openings);
             for (String opening : openings) {

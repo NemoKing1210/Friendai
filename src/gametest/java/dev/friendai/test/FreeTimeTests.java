@@ -677,29 +677,35 @@ public class FreeTimeTests {
     @GameTest(maxTicks = 200)
     public void idleStart(GameTestHelper h) {
         GameTestSupport.platform(h, 8);
-        var player = GameTestSupport.mockPlayerAt(h, 3, 2, 3);
-        UUID owner = player.getUUID();
+        MockOwner ownerPlayer = mockOwner(h);
+        UUID owner = ownerPlayer.player().getUUID();
         var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
-        brains.setGatewayOverride(
-                owner,
-                (system, messages, tools) -> java.util.concurrent.CompletableFuture.failedFuture(
-                        new IllegalStateException("no model in tests")));
+        List<String> prompts = Collections.synchronizedList(new ArrayList<>());
+        brains.setGatewayOverride(owner, (system, messages, tools) -> {
+            prompts.add(messages.toString());
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("I'll look around on my own.", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        drainSystemMessages(ownerPlayer.channel());
         CompanionEntity c = registered(h, owner);
         driver(h).ownerActivity(owner, System.currentTimeMillis() - 6 * 60_000L);
         h.succeedWhen(() -> {
             var state = driver(h).state(owner);
             h.assertTrue(state.on(), "free time starts after the idle spell");
             h.assertValueEqual(state.origin(), dev.friendai.agent.autonomy.FreeTime.Origin.IDLE, "origin");
-            long direct = GameTestSupport.runtime(h.getLevel().getServer())
-                    .sessions()
-                    .debug()
-                    .logOf(owner)
-                    .query(new dev.friendai.foundation.diagnostics.DebugLog.Query(
-                            java.util.Set.of(dev.friendai.foundation.diagnostics.LogKind.ASSISTANT), 0, 0, 500, false))
-                    .stream()
-                    .filter(entry -> entry.text().startsWith("direct delivery: friendai.freetime.idle_start"))
-                    .count();
-            h.assertTrue(direct == 1, "one ring entry per direct line, not " + direct);
+            synchronized (prompts) {
+                h.assertTrue(
+                        prompts.stream().anyMatch(text -> text.contains("free time has started")),
+                        "the live turn carries the structured free-time fact: " + prompts);
+            }
+            ownerPlayer.channel().flushOutbound();
+            List<Component> messages = drainSystemMessages(ownerPlayer.channel());
+            h.assertTrue(
+                    messages.stream().anyMatch(m -> m.getString().contains("I'll look around on my own.")),
+                    "the owner hears the model-authored acknowledgement: " + messages);
+            h.assertTrue(
+                    messages.stream().noneMatch(m -> containsTranslation(m, "friendai.freetime.idle_start")),
+                    "no fixed idle_start line is posted: " + messages);
             driver(h).stop(owner, "test over");
         });
     }
@@ -2718,7 +2724,7 @@ public class FreeTimeTests {
     }
 
     @GameTest(maxTicks = 200)
-    public void failingPlannerTellsOwnerOneLocalizedLine(GameTestHelper h) {
+    public void failingPlannerLetsTheModelExplainInItsOwnWords(GameTestHelper h) {
         GameTestSupport.platform(h, 8);
         MockOwner owner = mockOwner(h);
         drainSystemMessages(owner.channel());
@@ -2728,10 +2734,12 @@ public class FreeTimeTests {
                 dev.friendai.agent.autonomy.ReflexPlans.fallback(dev.friendai.agent.autonomy.NeedKind.FOOD, null)
                         .isPresent(),
                 "FOOD has a deterministic fallback template");
-        brains.setGatewayOverride(
-                owner.player().getUUID(),
-                (system, messages, tools) -> CompletableFuture.completedFuture(
-                        new LlmResponse("", List.of(), StopReason.END, new Usage(0, 0))));
+        List<String> prompts = Collections.synchronizedList(new ArrayList<>());
+        brains.setGatewayOverride(owner.player().getUUID(), (system, messages, tools) -> {
+            prompts.add(messages.toString());
+            return CompletableFuture.completedFuture(new LlmResponse(
+                    "I couldn't work out a plan for that camp.", List.of(), StopReason.END, new Usage(0, 0)));
+        });
         CompletableFuture<dev.friendai.agent.plan.PlanProposal> pending = new CompletableFuture<>();
         brains.setPlannerOverride(owner.player().getUUID(), input -> pending);
         var started =
@@ -2742,15 +2750,26 @@ public class FreeTimeTests {
                 new dev.friendai.agent.plan.PlannerException(new dev.friendai.agent.plan.PlanFailure(
                         dev.friendai.agent.plan.PlanFailure.Code.BROKEN_JSON, "private parser detail", 2)));
         h.succeedWhen(() -> {
+            synchronized (prompts) {
+                h.assertTrue(
+                        prompts.stream()
+                                .anyMatch(text ->
+                                        text.contains("make a small camp") && text.contains("unreadable plan data")),
+                        "the model receives the wish and the safe failure fact: " + prompts);
+                h.assertTrue(
+                        prompts.stream().noneMatch(text -> text.contains("private parser detail")),
+                        "raw parser detail stays private: " + prompts);
+            }
+            owner.channel().flushOutbound();
             List<Component> messages = drainSystemMessages(owner.channel());
-            h.assertTrue(!messages.isEmpty(), "the owner receives the planning result");
-            h.assertValueEqual(messages.size(), 1, "one line is sent");
-            Component line = messages.getFirst();
-            h.assertTrue(
-                    containsTranslation(line, "friendai.freetime.no_plan.broken_json"),
-                    "the line uses the failure translation: " + line);
-            h.assertTrue(!line.getString().contains("Exception"), "no exception type leaks: " + line);
-            h.assertTrue(!line.getString().contains("private parser detail"), "parser detail stays private: " + line);
+            for (Component line : messages) {
+                h.assertTrue(
+                        !containsTranslation(line, "friendai.freetime.no_plan.broken_json"),
+                        "no fixed planner-failure translation is posted: " + line);
+                h.assertTrue(!line.getString().contains("Exception"), "no exception type leaks: " + line);
+                h.assertTrue(
+                        !line.getString().contains("private parser detail"), "parser detail stays private: " + line);
+            }
             h.assertTrue(driver(h).state(owner.player().getUUID()).shift() == null, "the failed shift ends");
             h.assertValueEqual(companion.executionCoordinator().queue().planCount(), 0, "no fallback plan is guessed");
             h.succeed();
@@ -2872,11 +2891,11 @@ public class FreeTimeTests {
         dev.friendai.infrastructure.config.ServerConfig off = runtime.config();
         off.agent.plannerMode = "off";
         runtime.applyConfig(off);
-        runtime.sessions()
-                .setGatewayOverride(
-                        owner.player().getUUID(),
-                        (system, messages, tools) ->
-                                CompletableFuture.failedFuture(new IllegalStateException("no model in tests")));
+        List<String> prompts = Collections.synchronizedList(new ArrayList<>());
+        runtime.sessions().setGatewayOverride(owner.player().getUUID(), (system, messages, tools) -> {
+            prompts.add(messages.toString());
+            return CompletableFuture.failedFuture(new IllegalStateException("no model in tests"));
+        });
         h.assertTrue(
                 dev.friendai.agent.autonomy.ReflexPlans.fallback(NeedKind.FOOD, null)
                         .isPresent(),
@@ -2884,11 +2903,15 @@ public class FreeTimeTests {
         // The planner-off path is synchronous, so the wish may already be settled by the time start returns.
         driver(h).start(companion, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "design a fancy tower");
         h.succeedWhen(() -> {
+            synchronized (prompts) {
+                h.assertTrue(
+                        prompts.stream()
+                                .anyMatch(text ->
+                                        text.contains("design a fancy tower") && text.contains("could not be started")),
+                        "the model receives the refused wish as a structured fact: " + prompts);
+            }
             List<Component> messages = drainSystemMessages(owner.channel());
-            h.assertValueEqual(messages.size(), 1, "one line is sent: " + messages);
-            h.assertTrue(
-                    containsTranslation(messages.getFirst(), "friendai.freetime.no_plan.wish"),
-                    "the line says the wish could not be planned: " + messages.getFirst());
+            h.assertTrue(messages.isEmpty(), "with no model answer the companion stays silent, got " + messages);
             var state = driver(h).state(owner.player().getUUID());
             h.assertTrue(state.shift() == null, "the wish shift ends: " + state.shift());
             h.assertTrue(
@@ -2917,15 +2940,25 @@ public class FreeTimeTests {
         off.agent.plannerMode = "off";
         runtime.applyConfig(off);
         companion.inventory().addItem(new ItemStack(Items.IRON_AXE, 1));
+        List<String> prompts = Collections.synchronizedList(new ArrayList<>());
+        runtime.sessions().setGatewayOverride(owner.player().getUUID(), (system, messages, tools) -> {
+            prompts.add(messages.toString());
+            return CompletableFuture.failedFuture(new IllegalStateException("no model in tests"));
+        });
         // The planner-off path is synchronous: the wish is settled before start returns.
         var started = driver(h).start(companion, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "chop some wood");
         h.assertTrue(started.shift() == null, "a free-form wish is not guessed into a plan: " + started);
         h.assertValueEqual(companion.executionCoordinator().queue().planCount(), 0, "no guessed plan is queued");
         h.succeedWhen(() -> {
+            synchronized (prompts) {
+                h.assertTrue(
+                        prompts.stream()
+                                .anyMatch(text ->
+                                        text.contains("chop some wood") && text.contains("could not be started")),
+                        "the model receives the refused wish as a structured fact: " + prompts);
+            }
             List<Component> messages = drainSystemMessages(owner.channel());
-            h.assertTrue(
-                    messages.stream().anyMatch(line -> containsTranslation(line, "friendai.freetime.no_plan.wish")),
-                    "the wish ends with the refusal line: " + messages);
+            h.assertTrue(messages.isEmpty(), "with no model answer the companion stays silent, got " + messages);
             driver(h).stop(owner.player().getUUID(), "test over");
         });
     }

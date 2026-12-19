@@ -49,7 +49,6 @@ import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.diagnostics.LogRecord;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
-import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.creative.CreativeModeService;
 import dev.friendai.server.execution.ExecutionCoordinator;
@@ -580,8 +579,19 @@ public final class ServerCoordination {
                 plan.targets().size(),
                 crew.size()));
         if (speaker != null) {
-            CompanionSpeaker.leaderLine(
-                    speaker, UserMessage.of("friendai.team.started"), runtime.config().chat.hearingRadius);
+            String workload = plan.order()
+                    .workload()
+                    .name()
+                    .toLowerCase(java.util.Locale.ROOT)
+                    .replace('_', ' ');
+            runtime.sessions()
+                    .post(
+                            run.owner,
+                            speaker.companionId().orElse(null),
+                            new BrainEvent.TeamNotice(
+                                    BrainEvent.TeamNotice.Kind.CREW_ORDER_STARTED,
+                                    workload,
+                                    "targets: " + plan.targets().size() + "; companions: " + crew.size()));
         }
         return true;
     }
@@ -890,16 +900,22 @@ public final class ServerCoordination {
         PendingAssignmentReply reply = question.isEmpty() ? assignmentReplyFor(from, target.id()) : null;
         AssignmentReplyStatus replyStatus =
                 reply == null ? AssignmentReplyStatus.ACTIVE : assignmentReplyStatus(sender, reply.jobId());
-        UserMessage localizedReply = null;
         if (reply != null && replyStatus != AssignmentReplyStatus.ACTIVE) {
-            // The model's acceptance was composed before the job failed, finished or moved; reconcile at the speech
-            // commit boundary instead of letting a stale promise reach the leader or the owner.
-            localizedReply = UserMessage.of(assignmentReplyKey(replyStatus), nameOf(reply.leader()));
-            text = assignmentReplyText(replyStatus, reply.leader() == null ? "" : nameOf(reply.leader()));
-        } else {
-            text = dev.friendai.agent.coordination.TeammateAddress.address(
-                    runtime.sessions().redactor().apply(text), target.name());
+            // The model's acceptance was composed before the job failed, finished or moved. Refuse the stale promise
+            // and hand the authoritative state back as a fact so the model can correct itself in its next step.
+            String state = switch (replyStatus) {
+                case COMPLETED -> "already done";
+                case CANCELLED -> "stopped before it could start";
+                case FAILED, UNKNOWN -> "not finished or its state is unclear";
+                default -> "not running";
+            };
+            String leaderName = reply.leader() == null ? "your leader" : nameOf(reply.leader());
+            return ToolResult.error(
+                    "the assigned task is " + state + ". Tell " + leaderName
+                            + " in one short line what actually happened, with expects_reply=false; do not promise to start it.");
         }
+        text = dev.friendai.agent.coordination.TeammateAddress.address(
+                runtime.sessions().redactor().apply(text), target.name());
         TeammateConversations.Decision exchange =
                 conversations(owner).send(from, target.id(), nameOf(from), text, expectsReply, clock());
         if (!exchange.allowed()) {
@@ -911,11 +927,7 @@ public final class ServerCoordination {
         if (question.isEmpty() && !assignmentReply && !allowTeamMessage(owner)) {
             return ToolResult.error("too many teammate messages right now; wait a moment");
         }
-        if (localizedReply != null) {
-            CompanionSpeaker.teammateLine(sender, listener, localizedReply, hearing);
-        } else {
-            CompanionSpeaker.teammateLine(sender, listener, text, hearing);
-        }
+        CompanionSpeaker.teammateLine(sender, listener, text, hearing);
         runtime.sessions()
                 .post(
                         owner,
@@ -1229,10 +1241,7 @@ public final class ServerCoordination {
                 ? "a queued task"
                 : dev.friendai.agent.coordination.TeammateAddress.address(
                         runtime.sessions().redactor().apply(spokenOrder), target.name());
-        if (spokenOrder.isEmpty()) {
-            CompanionSpeaker.teammateLine(
-                    sender, worker, UserMessage.of("friendai.team.assignment_request", target.name()), hearing);
-        } else {
+        if (!spokenOrder.isEmpty()) {
             CompanionSpeaker.teammateLine(sender, worker, summary, hearing);
         }
         expectAssignmentReply(target.id(), leader, job.id());
@@ -1241,41 +1250,30 @@ public final class ServerCoordination {
     }
 
     /**
-     * The bounded fallback for a worker whose assignment turn produced no line: one localized acknowledgement from
-     * the worker to its leader through the ordinary teammate chat and speech path, never a second model turn.
+     * A worker whose assignment turn produced no model-authored line stays silent: its facts remain in the team log
+     * and the job state, and no fixed acknowledgement is substituted for the model's own words.
      */
     public void assignmentReplyMissing(CompanionEntity worker, BrainEvent.AssignmentGiven assignment) {
         if (worker == null || assignment == null || worker.ownerUuid() == null) return;
         PendingAssignmentReply pending =
                 worker.companionId().map(pendingAssignmentReplies::remove).orElse(null);
-        CompanionEntity leader =
-                runtime.companions().findById(assignment.fromId()).orElse(null);
-        if (leader == null || leader.isRemoved() || !leader.isAlive()) return;
-        int hearing = runtime.config().chat.hearingRadius;
-        if (!CompanionSpeaker.canHearTeammate(worker, leader, hearing)) return;
         AssignmentReplyStatus status =
                 pending == null ? AssignmentReplyStatus.ACTIVE : assignmentReplyStatus(worker, pending.jobId());
-        CompanionSpeaker.teammateLine(
-                worker, leader, UserMessage.of(assignmentReplyKey(status), nameOf(assignment.fromId())), hearing);
-    }
-
-    private static String assignmentReplyKey(AssignmentReplyStatus status) {
-        return switch (status) {
-            case ACTIVE -> "friendai.team.assignment_accepted";
-            case COMPLETED -> "friendai.team.assignment_completed";
-            case CANCELLED -> "friendai.team.assignment_cancelled";
-            case FAILED, UNKNOWN -> "friendai.team.assignment_failed";
-        };
-    }
-
-    private static String assignmentReplyText(AssignmentReplyStatus status, String leaderName) {
-        String to = leaderName == null || leaderName.isBlank() ? "leader" : leaderName;
-        return switch (status) {
-            case COMPLETED -> to + ", that task is already done.";
-            case CANCELLED -> to + ", that task was stopped before I could start.";
-            case FAILED, UNKNOWN -> to + ", that task didn't work out.";
-            default -> "";
-        };
+        if (pending != null) {
+            emitTeam(TeamLogEvents.assignment(
+                    worker.ownerUuid(),
+                    worker.getUUID(),
+                    sessionOf(worker.ownerUuid()),
+                    "unknown",
+                    "reply_missing",
+                    null,
+                    worker.companionId().orElse(null),
+                    pending.jobId(),
+                    "",
+                    "no model acknowledgement; job " + status.name().toLowerCase(java.util.Locale.ROOT),
+                    0,
+                    0));
+        }
     }
 
     /** The authoritative state of the job a worker is about to acknowledge. */
@@ -1717,9 +1715,14 @@ public final class ServerCoordination {
                 "",
                 0,
                 0));
-        int hearing = runtime.config().chat.hearingRadius;
-        CompanionSpeaker.teammateLine(
-                speaker, worker, UserMessage.of("friendai.team.assignment_request", nameOf(workerId)), hearing);
+        runtime.sessions()
+                .post(
+                        run.owner,
+                        run.speaker,
+                        new BrainEvent.TeamNotice(
+                                BrainEvent.TeamNotice.Kind.ASSIGNMENT_REQUESTED,
+                                nameOf(workerId),
+                                "their share of the crew order"));
         expectAssignmentReply(workerId, run.speaker, jobId);
         runtime.sessions()
                 .post(

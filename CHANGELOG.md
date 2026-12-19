@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- Companion acknowledgements, blockers, error explanations, free-time and routine reports, team notices and social lines are now written live by the model from grounded facts; when no model answer is possible the companion stays silent and the details stay in the logs and companion menu instead of posting fixed lines.
 - Companion reactions to greetings and thanks now match whole words only, so "hi!" counts as a greeting while "they", "studied", "завтрак" and "долго" no longer trigger the wrong reaction; remembered disliked manners show their real age, and the seventh recent happening is announced instead of being skipped.
 - Accidental owner hits during a mob fight or within 30 seconds now leave the companion's bond alone, repeated owner hits respect the daily limit, and bonds and teammate trust now decay one point per idle game day even when no new deed happens.
 - Google Cloud Text-to-Speech now speaks in the configured language, or the game language when left on auto, instead of always using English, and companion voices no longer rotate into other languages; reply sentences are prepared ahead and played back-to-back without a pause between them.

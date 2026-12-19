@@ -118,6 +118,14 @@ public class TeamDelegationTests {
                 run(runtime, leader, "assign_task", assignArgs("Nobody", "mine_blocks", inner), owner)
                         .error(),
                 "an unknown teammate is refused");
+        runtime.sessions()
+                .setGatewayOverride(
+                        sibling.companionId().orElseThrow(),
+                        (system, messages, tools) -> workerAck(leader.getName().getString(), "taking the birch log."));
+        runtime.sessions()
+                .setGatewayOverride(
+                        other.companionId().orElseThrow(),
+                        (system, messages, tools) -> workerAck(leader.getName().getString(), "taking the jungle log."));
         ToolResult first = run(runtime, leader, "assign_task", assign, owner);
         h.assertFalse(first.error(), "the leader assigns the first task: " + first.content());
         JsonObject otherTarget = inner.deepCopy();
@@ -150,19 +158,33 @@ public class TeamDelegationTests {
             ownerOnline.channel().flushOutbound();
             delivered.addAll(ownerOnline.drainSystemMessages());
             String leaderName = leader.getName().getString();
-            boolean asked = delivered.stream()
-                    .anyMatch(message -> hasKey(message, "friendai.team.assignment_request")
-                            && message.getString().contains("Second,")
-                            && message.getString().contains("Third,"));
-            boolean answered = delivered.stream()
-                    .anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")
-                            && message.getString().contains(leaderName));
-            if (!asked || !answered) return;
+            boolean answeredSecond = delivered.stream()
+                    .anyMatch(message -> message.getString().startsWith("<Second>")
+                            && message.getString().contains(leaderName + ", taking the birch log."));
+            boolean answeredThird = delivered.stream()
+                    .anyMatch(message -> message.getString().startsWith("<Third>")
+                            && message.getString().contains(leaderName + ", taking the jungle log."));
+            h.assertTrue(answeredSecond && answeredThird, "each worker's own reply reaches chat: " + delivered);
+            h.assertFalse(
+                    delivered.stream()
+                            .anyMatch(message -> hasKey(message, "friendai.team.assignment_request")
+                                    || hasKey(message, "friendai.team.assignment_accepted")),
+                    "no canned team request or acknowledgement line is posted: " + delivered);
             boolean reported = delivered.stream()
                     .anyMatch(message -> message.getContents() instanceof TranslatableContents text
                             && text.getKey().startsWith("friendai.team.delegation_"));
             h.assertFalse(reported, "routine delegated successes need not interrupt the owner");
         });
+    }
+
+    private static CompletableFuture<LlmResponse> workerAck(String leaderName, String message) {
+        JsonObject args = new JsonObject();
+        args.addProperty("name", leaderName);
+        args.addProperty("message", message);
+        args.addProperty("expects_reply", false);
+        ToolCall call = new ToolCall("ack-1", "tell_teammate", args, args.toString(), null);
+        return CompletableFuture.completedFuture(
+                new LlmResponse("", List.of(call), StopReason.TOOL_USE, new Usage(0, 0)));
     }
 
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
@@ -860,7 +882,7 @@ public class TeamDelegationTests {
     }
 
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
-    public void aWorkerWithoutAProviderGivesTheLocalizedAcknowledgement(GameTestHelper h) {
+    public void aWorkerWithoutAProviderStaysSilentWithoutACannedAcknowledgement(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerRuntime runtime = GameTestSupport.runtime(h);
         var ownerOnline = GameTestSupport.onlinePlayer(h, "assign-fallback", 2, 2, 2, true);
@@ -869,15 +891,16 @@ public class TeamDelegationTests {
         CompanionEntity leader = manager.summon(owner);
         CompanionEntity worker = manager.create(owner, "Second").body().orElseThrow();
         h.setBlock(new BlockPos(5, 2, 5), Blocks.BIRCH_LOG);
-        runtime.sessions()
-                .setGatewayOverride(
-                        worker.companionId().orElseThrow(),
-                        (system, messages, tools) ->
-                                CompletableFuture.failedFuture(new IllegalStateException("no provider configured")));
+        boolean[] tried = {false};
+        runtime.sessions().setGatewayOverride(worker.companionId().orElseThrow(), (system, messages, tools) -> {
+            tried[0] = true;
+            return CompletableFuture.failedFuture(new IllegalStateException("no provider configured"));
+        });
         var connections = runtime.protocolConnections();
         connections.negotiateForTest(owner, dev.friendai.protocol.ProtocolCapabilities.friendai());
         List<byte[]> speechFrames = java.util.Collections.synchronizedList(new ArrayList<>());
         connections.setViewSenderForTest((player, frame) -> speechFrames.add(frame));
+        List<net.minecraft.network.chat.Component> seen = new ArrayList<>();
         try {
             JsonObject inner = new JsonObject();
             inner.addProperty("block", "minecraft:birch_log");
@@ -885,39 +908,36 @@ public class TeamDelegationTests {
             ToolResult assigned =
                     run(runtime, leader, "assign_task", assignArgs("Second", "mine_blocks", inner), owner);
             h.assertFalse(assigned.error(), assigned.content());
-            List<net.minecraft.network.chat.Component> seen = new ArrayList<>();
             h.succeedWhen(() -> {
                 leader.executionCoordinator().tick();
                 worker.executionCoordinator().tick();
                 ownerOnline.channel().flushOutbound();
                 seen.addAll(ownerOnline.drainSystemMessages());
-                boolean acknowledged =
-                        seen.stream().anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted"));
-                if (!acknowledged) return;
-                h.assertTrue(
+                h.assertTrue(tried[0], "waiting for the worker's live assignment turn");
+                h.assertFalse(
                         seen.stream()
                                 .anyMatch(message -> hasKey(message, "friendai.team.assignment_accepted")
-                                        && message.getString().startsWith("<Second>")
-                                        && message.getString()
-                                                .contains(leader.getName().getString() + ",")),
-                        "the localized line is spoken as the worker and names the leader: " + seen);
-                boolean localized = false;
+                                        || hasKey(message, "friendai.team.assignment_request")),
+                        "no canned team acknowledgement or request is substituted: " + seen);
                 synchronized (speechFrames) {
                     for (byte[] frame : speechFrames) {
                         var decoded = dev.friendai.protocol.speech.CompanionTextSpeechProtocolViewCodec.decode(frame);
-                        if (decoded
-                                        instanceof
-                                        dev.friendai.protocol.DecodeResult.Valid<
-                                                        dev.friendai.protocol.ProtocolView<
-                                                                dev.friendai.protocol.speech.CompanionTextSpeechView>>
-                                                valid
-                                && "friendai.team.assignment_accepted"
-                                        .equals(valid.value().value().message().key())) {
-                            localized = true;
-                        }
+                        h.assertFalse(
+                                decoded
+                                                instanceof
+                                                dev.friendai.protocol.DecodeResult.Valid<
+                                                                dev.friendai.protocol.ProtocolView<
+                                                                        dev.friendai.protocol.speech
+                                                                                .CompanionTextSpeechView>>
+                                                        valid
+                                        && valid.value()
+                                                .value()
+                                                .message()
+                                                .key()
+                                                .startsWith("friendai.team.assignment_"),
+                                "no localized canned speech view is sent");
                     }
                 }
-                h.assertTrue(localized, "the localized speech view is sent to the owner");
                 h.assertTrue(
                         worker.executionCoordinator().queue().jobs().stream()
                                 .anyMatch(job -> "mine_blocks".equals(job.tool())),

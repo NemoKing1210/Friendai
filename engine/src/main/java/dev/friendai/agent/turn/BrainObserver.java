@@ -37,8 +37,8 @@ public interface BrainObserver {
     default void onReply(dev.friendai.execution.tool.Caller caller, String text) {}
 
     /**
-     * The crew turn for a task assignment ended without a spoken line (provider unavailable, error or silence), so the
-     * server should deliver the one localized acknowledgement instead.
+     * The crew turn for a task assignment ended without a model-authored line (provider unavailable, error or
+     * silence). The server records the diagnostic and substitutes no fixed spoken acknowledgement.
      */
     default void onCrewAssignmentReplyMissing(BrainEvent.AssignmentGiven assignment) {}
 
@@ -47,7 +47,8 @@ public interface BrainObserver {
 
     /**
      * A model reply this turn did not deliver, with a short English reason: policy, sentinel, tool_markup, empty,
-     * repeat, truncated or owner_away.
+     * repeat, truncated, owner_away, provider_error, request_too_large, stream_incomplete, step_limit or
+     * unacknowledged. It also marks a live turn that stayed silent while its facts remain in the logs and menu.
      */
     default void onReplySuppressed(String reason) {}
 

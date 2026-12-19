@@ -8,18 +8,14 @@ import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.autonomy.Shift;
 import dev.friendai.agent.autonomy.ShiftBlocker;
 import dev.friendai.agent.autonomy.ShiftStopWhen;
+import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.CompanionSpeechPolicy;
-import dev.friendai.common.Components;
 import dev.friendai.entity.CompanionEntity;
-import dev.friendai.foundation.text.UserMessage;
-import dev.friendai.server.companion.CompanionNames;
-import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 
 /**
@@ -116,26 +112,20 @@ final class ShiftReporter {
         if (reported.isEmpty()) reportedBlockers.remove(owner);
     }
 
-    /** A fixed line to the owner when they can hear it, otherwise saved for when they come back. */
-    void tell(UUID owner, CompanionEntity companion, UserMessage message) {
-        var player = companion.owner();
-        if (player.isPresent()) {
-            noteCompanionSpeech(owner);
-            player.get()
-                    .sendSystemMessage(Component.literal("<")
-                            .append(CompanionNames.styled(companion.getName().getString()))
-                            .append(Component.literal("> "))
-                            .append(Components.of(message)));
-            brains.logDirectDelivery(owner, message.key());
-        } else {
-            service.update(owner, s -> AwaySummary.addMessage(s, message));
+    /**
+     * Offers a grounded conversational event to the companion brain when the owner is present; otherwise stores its
+     * structured fact for the owner's return. The model phrases any spoken line, or stays silent with the fact in the
+     * logs and away summary.
+     */
+    void notice(UUID owner, CompanionEntity companion, BrainEvent event, String awayFact) {
+        if (owner == null || companion == null || event == null) return;
+        if (companion.owner().isPresent()) {
+            brains.post(owner, companion.companionId().orElse(null), event);
+            return;
         }
-    }
-
-    /** A direct line is speech too: the social director must know the companion just talked. */
-    void noteCompanionSpeech(UUID owner) {
-        ServerRuntimeRegistry.find(server)
-                .ifPresent(runtime -> runtime.socialDirector()
-                        .companionSpoke(owner, runtime.server().overworld().getGameTime()));
+        if (awayFact == null || awayFact.isBlank()) return;
+        service.update(owner, s -> AwaySummary.add(s, awayFact));
+        brains.logFreeTime(FreeTimeLogEvents.report(
+                owner, companion.getUUID(), brains.logSession(companion), 0L, "friendai.freetime.away"));
     }
 }

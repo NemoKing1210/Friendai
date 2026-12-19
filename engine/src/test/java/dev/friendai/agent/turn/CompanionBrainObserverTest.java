@@ -143,15 +143,20 @@ class CompanionBrainObserverTest {
     }
 
     @Test
-    void reportsThePlanQueuedLineTheOwnerHeard() {
+    void aSilentCommittedPlanReportsNoDirectLine() {
         tools.offers("queue_add");
         gateway.enqueue(calls("", call("q1", "queue_add")));
+        gateway.enqueue(text("[silent]"));
         brain.post(said("mine 3 stone"));
-        assertTrue(recorder.calls.contains("direct:friendai.agent.plan_queued"), recorder.calls.toString());
+        assertTrue(
+                recorder.calls.stream().noneMatch(call -> call.startsWith("direct:")),
+                "no fixed plan_queued line is delivered: " + recorder.calls);
+        assertTrue(recorder.replies.isEmpty(), recorder.replies.toString());
+        assertTrue(recorder.calls.contains("suppressed:sentinel"), recorder.calls.toString());
     }
 
     @Test
-    void reportsTheStepLimitLineTheOwnerHeard() {
+    void reportsTheStepLimitAsADiagnosticWithoutAFixedLine() {
         CompanionBrain limited = new CompanionBrain(
                 () -> new Persona("Friendai", "friendly", "auto"),
                 () -> new BrainSettings(1, 30, 0, 5_000),
@@ -164,7 +169,10 @@ class CompanionBrainObserverTest {
         limited.setObserver(recorder);
         gateway.enqueue(calls("", call("c1", "stay")));
         limited.post(said("stay"));
-        assertTrue(recorder.calls.contains("direct:friendai.agent.step_limit"), recorder.calls.toString());
+        assertTrue(
+                recorder.calls.stream().noneMatch(call -> call.startsWith("direct:")),
+                "no fixed step_limit line is delivered: " + recorder.calls);
+        assertTrue(recorder.calls.contains("suppressed:step_limit"), recorder.calls.toString());
     }
 
     @Test

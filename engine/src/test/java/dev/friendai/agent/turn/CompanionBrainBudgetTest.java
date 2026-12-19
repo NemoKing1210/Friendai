@@ -8,7 +8,6 @@ import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.ToolSpec;
-import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;
 import dev.friendai.testutil.ManualScheduler;
@@ -96,21 +95,27 @@ class CompanionBrainBudgetTest {
         LimitedGateway gateway = new LimitedGateway(3_000, 1_000);
         CompanionBrain brain = brain(gateway);
         List<String> direct = new java.util.ArrayList<>();
+        List<String> suppressed = new java.util.ArrayList<>();
         brain.setObserver(new BrainObserver() {
             @Override
             public void onDirectLine(String key) {
                 direct.add(key);
+            }
+
+            @Override
+            public void onReplySuppressed(String reason) {
+                suppressed.add(reason);
             }
         });
 
         brain.post(said("x".repeat(20_000)));
 
         assertTrue(gateway.delegate.requests.isEmpty(), "nothing is sent");
-        assertEquals(1, speaker.errors.size(), speaker.errors.toString());
-        UserMessage error = speaker.errors.getFirst();
-        assertEquals("friendai.agent.request_too_large", error.key());
-        assertEquals(2, error.args().size(), "the estimate and the budget are named");
-        assertEquals(List.of("friendai.agent.request_too_large"), direct, "the owner heard this line");
+        assertTrue(speaker.errors.isEmpty(), "no fixed chat error line is posted");
+        assertTrue(speaker.said.isEmpty());
+        assertTrue(speaker.messages.isEmpty());
+        assertTrue(direct.isEmpty(), "no delivered translation line is claimed");
+        assertEquals(List.of("request_too_large"), suppressed, "the refusal stays in the diagnostics");
         assertFalse(brain.isThinking());
         assertFalse(brain.hasPendingWork());
     }

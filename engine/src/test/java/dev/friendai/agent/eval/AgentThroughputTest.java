@@ -34,7 +34,8 @@ class AgentThroughputTest {
         Outcome result = run("invalid_queue_add_args");
         assertEquals(0, result.plannerCalls(), "a rejected queue_add never reaches the planner");
         assertEquals(2, result.count("queue_add"), "the invalid call and the corrected one");
-        assertEquals(3, result.requests(), "the corrected plan is acknowledged without a fourth round trip");
+        assertEquals(
+                4, result.requests(), "the corrected plan gets one words-only acknowledgment follow-up from the model");
     }
 
     private static Outcome run(String name) throws IOException {

@@ -29,12 +29,12 @@ public final class CrewTopics {
                 continue;
             }
             String item = label(outcome.itemId());
-            String text = "Our team finished some work together: "
+            String fact = "team verified shared outcome: gathered "
                     + outcome.verified()
                     + " "
                     + item
-                    + (outcome.complete() ? " gathered." : " gathered so far.");
-            topics.add(new TopicCandidate("crew:team:" + outcome.ref().assignmentId(), text));
+                    + (outcome.complete() ? " (complete)" : " (partial)");
+            topics.add(new TopicCandidate("crew:team:" + outcome.ref().assignmentId(), fact));
         }
         return List.copyOf(topics);
     }
@@ -54,7 +54,7 @@ public final class CrewTopics {
             }
             topics.add(new TopicCandidate(
                     "crew:goal:" + goal.id(),
-                    "We finished a shared job: " + goal.text().strip()));
+                    "completed shared goal: " + goal.text().strip()));
         }
         return List.copyOf(topics);
     }

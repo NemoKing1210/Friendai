@@ -67,31 +67,47 @@ class CompanionBrainOneShotTest {
     }
 
     @Test
-    void aTextlessCommittedPlanAcknowledgesWithoutASecondRequest() {
+    void aTextlessCommittedPlanAsksTheModelOnceToAcknowledge() {
         gateway.enqueue(calls("", call("q1", "queue_add")));
+        gateway.enqueue(text("Queued: I will mine 3 stone."));
 
         brain.post(said("mine 3 stone"));
 
-        assertEquals(1, gateway.requests.size(), "the committed queue result is the acknowledgement");
-        assertTrue(speaker.said.isEmpty(), "the composed line is translated by the speaker");
-        assertEquals(1, speaker.messages.size(), speaker.messages.toString());
-        assertEquals("friendai.agent.plan_queued", speaker.messages.getFirst().key());
-        assertEquals(
-                List.of(Audience.PUBLIC),
-                speaker.messageAudiences,
-                "a typed order's acknowledgement is a public line, not an owner-only notice");
+        assertEquals(2, gateway.requests.size(), "one words-only follow-up lets the model acknowledge");
+        assertTrue(gateway.requests.get(1).tools().isEmpty(), "the acknowledgement request carries no tools");
+        assertTrue(
+                gateway.requests.get(1).system().contains("already queued"),
+                "the follow-up carries the queue receipt as an internal instruction");
+        assertEquals(List.of("Queued: I will mine 3 stone."), speaker.said);
+        assertTrue(speaker.messages.isEmpty(), "no composed plan_queued line is spoken");
+        assertFalse(brain.isThinking());
+    }
+
+    @Test
+    void aSilentAcknowledgementFollowUpStaysSilent() {
+        gateway.enqueue(calls("", call("q1", "queue_add")));
+        gateway.enqueue(text("[silent]"));
+
+        brain.post(said("mine 3 stone"));
+
+        assertEquals(2, gateway.requests.size(), "only the single acknowledgement follow-up was spent");
+        assertTrue(speaker.said.isEmpty(), "the model stayed silent, so the companion stays silent");
+        assertTrue(speaker.messages.isEmpty(), "no fixed acknowledgement replaces the model");
         assertFalse(brain.isThinking());
     }
 
     @Test
     void aVoiceOrdersAcknowledgementStaysPrivate() {
         gateway.enqueue(calls("", call("q1", "queue_add")));
+        gateway.enqueue(text("On it."));
 
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "mine 3 stone", BrainEvent.Source.VOICE));
 
-        assertEquals(1, speaker.messages.size(), speaker.messages.toString());
-        assertEquals(List.of(Audience.PRIVATE), speaker.messageAudiences);
+        assertEquals(List.of("On it."), speaker.said);
+        assertEquals(
+                List.of(Audience.PRIVATE), speaker.audiences, "a voice order's model acknowledgement stays private");
         assertEquals(List.of(OWNER), speaker.addressees);
+        assertTrue(speaker.messages.isEmpty());
     }
 
     @Test
@@ -133,20 +149,21 @@ class CompanionBrainOneShotTest {
     }
 
     @Test
-    void filteredTextBesideACommittedPlanStillAcknowledges() {
+    void filteredTextBesideACommittedPlanStillGetsOneAcknowledgementChance() {
         List<String> unanswerable =
                 List.of("[silent]", "<tool_calls><invoke name=\"queue_add\"></invoke></tool_calls>", "task #42");
 
         for (String text : unanswerable) {
             setUp();
             gateway.enqueue(calls(text, call("q1", "queue_add")));
+            gateway.enqueue(text("Started on it."));
 
             brain.post(said("mine 3 stone"));
 
-            assertEquals(1, gateway.requests.size(), "the committed queue result is the answer: " + text);
-            assertTrue(speaker.said.isEmpty(), "the guard removed the model text: " + text);
-            assertEquals(
-                    "friendai.agent.plan_queued", speaker.messages.getFirst().key(), text);
+            assertEquals(2, gateway.requests.size(), "the filtered first reply earns one prose follow-up: " + text);
+            assertTrue(gateway.requests.get(1).tools().isEmpty(), "the follow-up cannot start new work");
+            assertEquals(List.of("Started on it."), speaker.said, "only the guarded model prose is spoken");
+            assertTrue(speaker.messages.isEmpty(), "no fixed line replaces the filtered text: " + text);
         }
     }
 

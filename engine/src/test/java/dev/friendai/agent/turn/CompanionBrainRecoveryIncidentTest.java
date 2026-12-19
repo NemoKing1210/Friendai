@@ -86,10 +86,7 @@ class CompanionBrainRecoveryIncidentTest {
         assertFalse(failureLine.contains("plan #") || failureLine.contains("job #"), failureLine);
         assertTrue(failureLine.contains("3 attempts made no progress"), failureLine);
         assertEquals(List.of("I will reach it another way."), speaker.said);
-        assertEquals(1, speaker.messages.size(), "a silent model answer still gives the owner the blocker");
-        assertEquals(
-                "friendai.companion.recovery_blocked", speaker.messages.get(0).key());
-        assertEquals(List.of("target not reachable"), speaker.messages.get(0).args());
+        assertTrue(speaker.messages.isEmpty(), "a silent model answer gives no fixed blocker line");
         assertFalse(brain.isThinking());
     }
 
@@ -120,7 +117,7 @@ class CompanionBrainRecoveryIncidentTest {
 
         assertEquals(3, gateway.requests.size(), "a refused call must not earn another step");
         assertTrue(tools.executed.isEmpty(), "the paused turn starts no work");
-        assertEquals(1, speaker.messages.size(), "the owner still hears what blocks it");
+        assertTrue(speaker.messages.isEmpty(), "a silent paused turn substitutes no fixed line");
     }
 
     @Test
@@ -172,19 +169,20 @@ class CompanionBrainRecoveryIncidentTest {
     }
 
     @Test
-    void thePausedRecoveryLineIsNotRepeatedForTheSameIncident() {
+    void repeatedPausedIncidentTurnsStaySilentAndKeepTheirDiagnostics() {
         gateway.enqueue(text("Trying another way."));
         gateway.enqueue(text("Nothing yet."));
         gateway.enqueue(text("One more try."));
         postBlockedPlan();
         postFailedRemedy(1, "facts: +1 cobblestone");
         postFailedRemedy(2, "facts: +1 cobblestone");
-        assertEquals(1, speaker.messages.size(), "the paused blocker is told once");
+        assertTrue(speaker.messages.isEmpty(), "no fixed paused-recovery line is spoken");
 
         gateway.enqueue(text("[silent]"));
         postFailedRemedy(3, "facts: +1 cobblestone");
 
-        assertEquals(1, speaker.messages.size(), "the same paused incident is not repeated");
+        assertTrue(speaker.messages.isEmpty(), "the companion does not repeat a composed paused line");
+        assertTrue(speaker.errors.isEmpty());
     }
 
     @Test

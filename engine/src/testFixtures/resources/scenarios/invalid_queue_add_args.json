@@ -9,10 +9,11 @@
   "replies": [
     {"text": "", "tools": ["set_goal"]},
     {"text": "", "tools": ["queue_add"]},
-    {"text": "", "tools": ["queue_add"]}
+    {"text": "", "tools": ["queue_add"]},
+    {"text": "I am on the stone tools now.", "tools": []}
   ],
   "expect": {
-    "maxRequests": 3,
+    "maxRequests": 4,
     "plannerConsulted": 0,
     "plansApplied": 0,
     "toolsCalled": ["set_goal", "queue_add"],

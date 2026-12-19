@@ -15,6 +15,7 @@ import dev.friendai.agent.routine.RoutineRepository;
 import dev.friendai.agent.routine.RoutineSchedule;
 import dev.friendai.agent.routine.RoutineText;
 import dev.friendai.agent.turn.AgentSettings;
+import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.queue.PlanArchive;
@@ -25,7 +26,6 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.QueueParser;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.foundation.companion.CompanionId;
-import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.execution.tools.QueueTools;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
@@ -189,12 +189,24 @@ public final class RoutineDriver {
         if (routine.exhausted()) {
             routines.save(
                     owner, routine.withEnabled(false).withOutcome(Outcome.EXHAUSTED, "finished the planned runs"));
-            report(owner, companion, UserMessage.of("friendai.routine.exhausted", routine.name()));
+            report(
+                    owner,
+                    companion,
+                    BrainEvent.AutonomyNotice.Kind.ROUTINE_EXHAUSTED,
+                    routine.name(),
+                    "",
+                    "routine \"" + routine.name() + "\" finished its planned runs");
             return;
         }
         if (disabled()) {
             if (pausedSaid.add(owner)) {
-                report(owner, companion, UserMessage.of("friendai.routine.paused", routine.name()));
+                report(
+                        owner,
+                        companion,
+                        BrainEvent.AutonomyNotice.Kind.ROUTINE_PAUSED,
+                        routine.name(),
+                        "",
+                        "routine \"" + routine.name() + "\" is paused because autonomy is off");
             }
             return;
         }
@@ -417,25 +429,38 @@ public final class RoutineDriver {
             // A success resolves whatever the last failure was, so the next failure is news again.
             routines.save(owner, finished.withBlocker(""));
             if (capped) {
-                report(owner, companion, UserMessage.of("friendai.routine.exhausted", routine.name()));
+                report(
+                        owner,
+                        companion,
+                        BrainEvent.AutonomyNotice.Kind.ROUTINE_EXHAUSTED,
+                        routine.name(),
+                        "",
+                        "routine \"" + routine.name() + "\" finished its planned runs");
             } else if (routine.report()) {
-                report(owner, companion, UserMessage.of("friendai.routine.done", routine.name()));
+                report(
+                        owner,
+                        companion,
+                        BrainEvent.AutonomyNotice.Kind.ROUTINE_DONE,
+                        routine.name(),
+                        Routine.cut(summary, Routine.MAX_SUMMARY),
+                        "routine \"" + routine.name() + "\" finished its run"
+                                + (summary == null || summary.isBlank() ? "" : ": " + summary));
             }
             return;
         }
         boolean news = isNewBlocker(routine, summary);
         routines.save(owner, news ? finished.withBlocker(Routine.blockerKey(summary)) : finished);
         if (news) {
-            report(owner, companion, failedMessage(routine, summary));
+            String reason = Routine.cut(summary, Routine.MAX_SUMMARY);
+            report(
+                    owner,
+                    companion,
+                    BrainEvent.AutonomyNotice.Kind.ROUTINE_FAILED,
+                    routine.name(),
+                    reason,
+                    "routine \"" + routine.name() + "\" failed"
+                            + (reason.isBlank() ? " with no detail" : ": " + reason));
         }
-    }
-
-    /** One actionable line for a failure: the reason, or a plain line when nothing usable was reported. */
-    private static UserMessage failedMessage(Routine routine, String summary) {
-        String reason = Routine.cut(summary, Routine.MAX_SUMMARY);
-        return reason.isBlank()
-                ? UserMessage.of("friendai.routine.failed_unknown", routine.name())
-                : UserMessage.of("friendai.routine.failed", routine.name(), reason);
     }
 
     /** Whether this failure's cause differs from the one the owner was last told about. */
@@ -453,7 +478,13 @@ public final class RoutineDriver {
         boolean news = isNewBlocker(routine, reason);
         routines.save(owner, news ? finished.withBlocker(Routine.blockerKey(reason)) : finished);
         if (news) {
-            report(owner, companion, UserMessage.of("friendai.routine.interrupted", routine.name()));
+            report(
+                    owner,
+                    companion,
+                    BrainEvent.AutonomyNotice.Kind.ROUTINE_INTERRUPTED,
+                    routine.name(),
+                    Routine.cut(reason, Routine.MAX_SUMMARY),
+                    "routine \"" + routine.name() + "\" was interrupted: " + Routine.cut(reason, Routine.MAX_SUMMARY));
         }
     }
 
@@ -482,7 +513,13 @@ public final class RoutineDriver {
             boolean news = isNewBlocker(running, result.content());
             routines.save(owner, news ? failed.withBlocker(Routine.blockerKey(result.content())) : failed);
             if (news) {
-                report(owner, companion, failedMessage(running, result.content()));
+                report(
+                        owner,
+                        companion,
+                        BrainEvent.AutonomyNotice.Kind.ROUTINE_FAILED,
+                        running.name(),
+                        reason,
+                        "routine \"" + running.name() + "\" failed: " + reason);
             }
             return;
         }
@@ -529,11 +566,17 @@ public final class RoutineDriver {
         return manager.loadedForOwner(owner).contains(addressed) ? addressed : null;
     }
 
-    private void report(UUID owner, CompanionEntity companion, UserMessage message) {
+    private void report(
+            UUID owner,
+            CompanionEntity companion,
+            BrainEvent.AutonomyNotice.Kind kind,
+            String routineName,
+            String detail,
+            String awayFact) {
         if (companion.ownerUuid() == null || !owner.equals(companion.ownerUuid())) {
             return;
         }
-        brains.freeTime().tell(owner, companion, message);
+        brains.freeTime().notice(owner, companion, new BrainEvent.AutonomyNotice(kind, routineName, detail), awayFact);
     }
 
     /** Sets or replaces the owner's one routine from the normalized `set_routine` arguments. */

@@ -30,6 +30,9 @@ public final class CompanionSpeechPolicy {
             case BrainEvent.TaskFinished task -> task.disposition().failure() && task.planId() == 0;
             case BrainEvent.PlanFinished plan -> plan.disposition().failure();
             case BrainEvent.SocialOpening opening -> opening.urgency() == BrainEvent.SocialOpening.Urgency.HIGH;
+            case BrainEvent.AutonomyNotice notice -> notice.important();
+            case BrainEvent.AwayReport ignored -> true;
+            case BrainEvent.TeamNotice ignored -> true;
             default -> false;
         };
     }

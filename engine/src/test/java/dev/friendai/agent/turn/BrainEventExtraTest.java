@@ -1,6 +1,7 @@
 package dev.friendai.agent.turn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.execution.TaskDisposition;
@@ -59,6 +60,46 @@ class BrainEventExtraTest {
         assertEquals(
                 "[event] task #1 stay finished: ok",
                 new BrainEvent.TaskFinished(1, "stay", true, "ok", "  ").toPromptLine());
+    }
+
+    @Test
+    void autonomyAwayAndTeamNoticesCarryStructuredFactsNotFixedDialogue() {
+        String freeTime =
+                new BrainEvent.AutonomyNotice(BrainEvent.AutonomyNotice.Kind.FREE_TIME_STARTED, "", "").toPromptLine();
+        assertTrue(freeTime.contains("free time has started"), freeTime);
+        assertTrue(freeTime.contains("or reply exactly [silent]"), freeTime);
+
+        String refused = new BrainEvent.AutonomyNotice(
+                        BrainEvent.AutonomyNotice.Kind.WISH_REFUSED, "build a tower", "the planner did not answer")
+                .toPromptLine();
+        assertTrue(refused.contains("build a tower"), refused);
+        assertTrue(refused.contains("the planner did not answer"), refused);
+        assertTrue(refused.contains("in your own words"), refused);
+        assertTrue(new BrainEvent.AutonomyNotice(BrainEvent.AutonomyNotice.Kind.WISH_REFUSED, "w", "r").important());
+        assertTrue(new BrainEvent.AutonomyNotice(BrainEvent.AutonomyNotice.Kind.ROUTINE_FAILED, "morning", "blocked")
+                .important());
+        assertTrue(new BrainEvent.AutonomyNotice(
+                        BrainEvent.AutonomyNotice.Kind.ROUTINE_INTERRUPTED, "morning", "plan gone")
+                .important());
+        assertFalse(new BrainEvent.AutonomyNotice(BrainEvent.AutonomyNotice.Kind.ROUTINE_DONE, "morning", "done")
+                .important());
+
+        String away = new BrainEvent.AwayReport(List.of("routine \"morning\" finished its run", "  ")).toPromptLine();
+        assertTrue(away.contains("grounded facts"), away);
+        assertTrue(away.contains("routine \"morning\" finished its run"), away);
+        assertFalse(away.contains("-  "), away);
+
+        String started = new BrainEvent.TeamNotice(
+                        BrainEvent.TeamNotice.Kind.CREW_ORDER_STARTED, "tree felling", "targets: 2; companions: 3")
+                .toPromptLine();
+        assertTrue(started.contains("tree felling") && started.contains("targets: 2; companions: 3"), started);
+        assertTrue(started.contains("your own"), started);
+
+        String requested = new BrainEvent.TeamNotice(
+                        BrainEvent.TeamNotice.Kind.ASSIGNMENT_REQUESTED, "Second", "their share of the crew order")
+                .toPromptLine();
+        assertTrue(requested.contains("Second"), requested);
+        assertTrue(requested.contains("their share of the crew order"), requested);
     }
 
     @Test

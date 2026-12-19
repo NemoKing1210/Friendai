@@ -37,7 +37,7 @@ public final class TopicCandidates {
             if (BannedTopics.banned(text, language)) {
                 continue;
             }
-            if (!allowQuestion && TopicBank.asks(text)) {
+            if (!allowQuestion && candidate.asks()) {
                 continue;
             }
             allowed.add(candidate);

@@ -19,6 +19,7 @@ import dev.friendai.agent.route.PlanSignals;
 import dev.friendai.agent.route.PlannerMode;
 import dev.friendai.agent.route.PlanningDecision;
 import dev.friendai.agent.route.PlanningPolicy;
+import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.PlannerAttempt;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.queue.PlanDefinition;
@@ -27,7 +28,6 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.foundation.companion.CompanionId;
-import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
 import java.util.List;
 import java.util.Map;
@@ -140,8 +140,8 @@ final class ShiftPlanRequester {
 
         Optional<List<ReflexStep>> forWish(Shift shift, AutonomyFacts facts);
 
-        /** The translated line the owner hears when their own wish has no plan at all. */
-        UserMessage wishRefusal(Shift shift);
+        /** A short structured fact for the model when the owner's own wish has no plan at all. */
+        String wishRefusal(Shift shift);
     }
 
     private final CompanionSessions brains;
@@ -413,7 +413,15 @@ final class ShiftPlanRequester {
                                 now,
                                 !ownerWish);
                         if (ownerWish) {
-                            reporter.tell(owner, companion, PlanFailure.ownerMessage(ownerError));
+                            Shift failedWish = state.shiftFor(body);
+                            String wish = failedWish == null ? "" : failedWish.goal();
+                            String fact = PlanFailure.ownerFact(ownerError);
+                            reporter.notice(
+                                    owner,
+                                    companion,
+                                    new BrainEvent.AutonomyNotice(
+                                            BrainEvent.AutonomyNotice.Kind.WISH_REFUSED, wish, fact),
+                                    "free-time wish \"" + wish + "\" could not start: " + fact);
                         }
                         budgets.apply(owner, body).failed();
                         logPlanner(owner, companion, subject, "fallback", "none", durationMs, 0L);
@@ -513,7 +521,14 @@ final class ShiftPlanRequester {
                 now,
                 !ownerWish);
         if (ownerWish) {
-            reporter.tell(owner, companion, fallbacks.wishRefusal(state.shiftFor(body)));
+            Shift failedWish = state.shiftFor(body);
+            String wish = failedWish == null ? "" : failedWish.goal();
+            String fact = fallbacks.wishRefusal(failedWish);
+            reporter.notice(
+                    owner,
+                    companion,
+                    new BrainEvent.AutonomyNotice(BrainEvent.AutonomyNotice.Kind.WISH_REFUSED, wish, fact),
+                    "free-time wish \"" + wish + "\" could not start: " + fact);
         }
         budgets.apply(owner, body).failed();
         logPlanner(owner, companion, subject, "fallback", reason, 0L, 0L);

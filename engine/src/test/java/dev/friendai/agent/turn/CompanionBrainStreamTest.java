@@ -487,27 +487,29 @@ class CompanionBrainStreamTest {
         RecordingSpeaker speaker = new RecordingSpeaker();
         CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker);
         List<String> direct = new ArrayList<>();
+        List<String> suppressed = new ArrayList<>();
         brain.setObserver(new BrainObserver() {
             @Override
             public void onDirectLine(String key) {
                 direct.add(key);
+            }
+
+            @Override
+            public void onReplySuppressed(String reason) {
+                suppressed.add(reason);
             }
         });
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
         late.getFirst().accept(new StreamDelta.Text("```unfinished"));
         pending.complete(new LlmResponse("Hello. ```unfinished", List.of(), StopReason.END, null));
 
-        assertEquals(
-                1,
-                speaker.errors.stream()
-                        .filter(m -> m.key().equals("friendai.voice.stream_incomplete"))
-                        .count(),
-                "the early sentence was spoken, so the incomplete stream is reported once: " + speaker.errors);
+        assertTrue(speaker.errors.isEmpty(), "no fixed chat notice is posted for the incomplete stream");
+        assertTrue(direct.isEmpty(), "no delivered translation line is claimed");
+        assertTrue(suppressed.contains("stream_incomplete"), "the incomplete stream stays diagnostic: " + suppressed);
         assertTrue(
                 speaker.streamed.stream().noneMatch(frame -> frame.text().contains("```")),
                 "a fenced fragment is never spoken: " + speaker.streamed);
         assertTrue(speaker.streamed.getLast().last(), "the early stream is closed: " + speaker.streamed);
-        assertTrue(direct.contains("friendai.voice.stream_incomplete"), "direct=" + direct);
     }
 
     @Test
@@ -538,7 +540,8 @@ class CompanionBrainStreamTest {
         CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker);
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
 
-        assertEquals(List.of(UserMessage.of("friendai.error.llm.parse")), speaker.errors);
+        assertTrue(speaker.errors.isEmpty(), "a provider failure posts no fixed chat line");
+        assertTrue(speaker.messages.isEmpty());
         assertFalse(speaker.streamed.isEmpty(), "the early sentence was already spoken: " + speaker.streamed);
         assertEquals("First. Second.", speaker.streamed.getFirst().text());
         assertTrue(

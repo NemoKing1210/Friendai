@@ -203,9 +203,9 @@ ordered server bootstrap is `server/agent/tools/FriendaiTools`.
     per principal and class so a public turn cannot see a private prompt or tool result.
   - `TranscriptClear` calls `CompanionBrain.clearConversationHistory()` so cleared text cannot come back (a running
     turn is cleared when it ends).
-  - A successful `queue_add` with no surviving reply text on a player-only order speaks one composed
-    `friendai.agent.plan_queued` line and ends the turn, so committed work is acknowledged without a second model
-    request.
+  - A successful `queue_add` with no surviving reply text on a player-only order gets one words-only follow-up request
+    carrying the queue receipt so the model can acknowledge it naturally; if that reply is silent too, the turn ends
+    silently.
   - A call the provider left nameless is carried under `ToolCall.UNNAMED`: every adapter names it at the wire
     boundary, the brain normalizes it before the assistant message is remembered, and its one ordered result is a
     typed refusal, so a malformed envelope can neither throw inside the offered-name check nor echo a null name into a
@@ -325,7 +325,8 @@ plan; there is no second scheduler.
     instead of being re-sent, and a cancelled turn sends nothing further; `PlanAuthority` decides whether the failed
     or next-pending job's principal still holds every step's access, and `ReplanBudget` bounds goal-less repairs;
     `PlanFailure` carries a code, bounded diagnostic, attempt and measured facts, `PlannerException` transports it and
-    `PlanFailure.ownerMessage` supplies localized actionable guidance; `PlanShape` says what one consultation can
+    `PlanFailure.ownerMessage` supplies localized actionable guidance for UI and compatibility while `PlanFailure.ownerFact`
+    gives a safe English fact for the model prompt; `PlanShape` says what one consultation can
     commit — the full grammar for a new plan or a whole unstarted tree, flat actions only for a repair a started plan
     commits through `queue_edit replace` — and the prompt, the parser and the input carry the same answer, so a tree
     is refused where it is parsed instead of after a provider round trip; `PlannerParser` distinguishes empty,
@@ -1320,7 +1321,11 @@ menus and server adapters. Feature services live with their feature; server-faci
   `AgentIdleTick` (the idle and free-time tick), `ShiftPlanRequester`/`ShiftReporter`/`ReflexQueue` (a free-time
   shift's planner request and dispositions (`FreeTimeQueueResult` carries the enqueued plan id or the queue's
   refusal text; `ReflexQueue` records the refusal in the shift summary and `shift.end` with diagnosis `QUEUE_REFUSED`,
-  and `ShiftPlanRequester` includes it in its `no plan:` shift end; the queue's duplicate guard reads `PlanDefinition.executableActions`, so a
+  and `ShiftPlanRequester` includes it in its `no plan:` shift end; `ShiftPlanRequester` and `FreeTimeDriver` post
+  `BrainEvent.AutonomyNotice` (`FREE_TIME_STARTED`/`WISH_REFUSED`) and `AwayReport` facts through
+  `ShiftReporter.notice`, while `RoutineDriver` posts routine `AutonomyNotice` reports keeping blocker deduplication;
+  when the owner is offline a structured away fact is stored and with no model answer the companion stays silent;
+  the queue's duplicate guard reads `PlanDefinition.executableActions`, so a
   walk or a build hidden in a conditional arm or a repeat body is refused like a top-level one), its report lines, and
   its reflex templates; a shift that is the owner's own wish may only be answered by a plan for those words —
   `Fallbacks.forWish` reads the wish's groups through `WishPlans` and the shift ends with one translated line when
@@ -1341,8 +1346,8 @@ menus and server adapters. Feature services live with their feature; server-faci
   `CoordinationAccess` port the coordination tools depend on) over `coordination/ServerCoordination` (the derived
   cross-companion claims, the bounded books themselves and the crew-order producer).
   - A divisible crew order lives there as one bounded in-memory run: `startCrewOrder` scans `TreeFinder` or the named
-    block type around the speaker, allocates once through `TeamAssignment`, and sends one styled leader
-    acknowledgement; `tickTeams` dispenses the assignments through `TeamDispatch` from `ServerTickPipeline`, each
+    block type around the speaker, allocates once through `TeamAssignment`, and posts
+    `BrainEvent.TeamNotice.CREW_ORDER_STARTED`; `tickTeams` dispenses the assignments through `TeamDispatch` from `ServerTickPipeline`, each
     becoming an ordinary `fell_tree` or `mine_block_at` direct job on its worker's existing queue through
     `CompanionSessions.runTool`; the production task sink reports settled jobs back for one `TeamAssignment.summarize`
     aggregate record written to the structured log; a crew stop cancels only that run's jobs with `Job.TEAM_STOPPED`,
@@ -1356,9 +1361,9 @@ menus and server adapters. Feature services live with their feature; server-faci
     a client that negotiated it), and a crew order announces each enqueued worker once as the leader's request and the
     worker's answer.
   - A delegated task or a crew share posts one `BrainEvent.AssignmentGiven` to the worker: its crew turn may answer
-    its leader once with `tell_teammate`, closing the exchange without another turn, while a turn that ends with a
-    provider error, silence or no line falls back once to the localized `friendai.team.assignment_accepted` line
-    through the same teammate chat and speech path.
+    its leader once with `tell_teammate`, closing the exchange without another turn; an automatic `announceAssignment`
+    posts `TeamNotice.ASSIGNMENT_REQUESTED`, a missing reply records diagnostic `reply_missing` with no localized
+    fallback line, and a stale `tell_teammate` acceptance is refused as a tool error so the model can correct itself.
   - A delegated plan is an in-memory `TeamRun` reusing the crew-run receipts; every job carries a bounded team token
     in the queue save, so a reload still groups and stops the plan's jobs and `team_status` lists them, while the
     final aggregate report is not replayed.
@@ -1648,9 +1653,9 @@ request instead of guessing again.
 7. Tool results are appended as TOOL messages and `requestStep` loops until there are no calls, `maxToolSteps` is
 reached, or the response queued a plan and answered the owner; `endTurn` applies the cooldown. Every started turn
 reports exactly one `turn.end` (`delivered`, `silent`, `step_limit`, `truncated`, `error`, `cancelled` or
-`superseded`); a turn stopped by the step ceiling that has not delivered a reply says one localized line instead of
-ending in silence, and a reply the provider cut at its output limit (`StopReason.MAX_TOKENS`) is neither spoken nor
-executed — no call from its decoded prefix runs, and the owner hears one localized line before the next turn starts.
+`superseded`); a turn stopped by the step ceiling or cut at its output limit stays silent while recording
+`assistant.suppressed` (`step_limit`, `truncated`), and provider failures are diagnostics only (`provider_error`),
+not chat lines — no call from a truncated prefix runs.
 8. The owner's own hold (`/friendai pause`) is `ExecutionCoordinator.setManualPause`: it suspends the runner without
    dropping the active task, survives a rejoin or respawn because `resume` keeps `suspended = manualPause`, and
    releases with `resume`. A task under the hold is never reported as finished. The owner's explicit stop (`stop`,
@@ -2101,8 +2106,10 @@ owner stated about themselves — a `PROFILE`, `PREFERENCE` or `PROMISE` whose s
 presented as something the companion witnessed. `TopicCandidates` picks the first candidate `TopicRing` has not
 raised that `BannedTopics` allows and the cadence's question policy permits; the ring stores a stable `fact:<id>` for
 a
-record and the opener text for the bank. When no grounded candidate passes it falls back to `TopicBank`, whose openers
-are neutral questions about plans, preferences or work and assert no past event or unseen place. An empty result is
+record and the opener text for the bank. When no grounded candidate passes it falls back to `TopicBank`, whose
+structured intent descriptors carry question policy and assert no past event or unseen place; `SocialTopics`/
+`CrewTopics` carry structured source descriptors and `CombatCommentary.dangerFact` returns a structured
+hostile-group fact so the model phrases the line in the owner's language. An empty result is
 silence: no event, no remembered key and no cadence charge. Ordinary owner-facing topic openers are suppressed while
 free-time autonomy is on, so small talk does not compete with the activity director; journaled facts remain eligible.
 While an owner job, free-time shift, distant owner or permitted offline absence keeps owner-facing small talk quiet,
@@ -2414,12 +2421,14 @@ the built-in line takes over.
 
 The numbers ride on one chain of existing objects, and they are only worth reading where that chain already leaves
 text behind. A turn arrives as a sealed `BrainEvent` — `PlayerSaid`, `TaskFinished`, `TaskCancelled`, `PlanFinished`,
-`PlanBlocked`, `GoalTick`, `SocialOpening`, `WorldNotice`, `SkillOutcome`, `FreeTimeShift` or `IdleNudge` — whose
+`PlanBlocked`, `GoalTick`, `SocialOpening`, `WorldNotice`, `SkillOutcome`, `FreeTimeShift`, `IdleNudge`,
+`AutonomyNotice`, `AwayReport` or `TeamNotice` — whose
 `toPromptLine` is what the model reads. `DebugLogObserver` also writes every one of them verbatim to the owner's
 `DebugLog` as a TASK line (a `PlayerSaid` as USER), the raw assistant text as ASSISTANT (except a reply that is only
 the silent control token, recorded only as
 suppressed), each tool call and result, the provider error and token usage, a line delivered from a translation
-key as `assistant.direct` labeled as a translation key, and a reply the turn did not say as `assistant.suppressed`
+key as `assistant.direct` labeled as a translation key (shift failure text stays log-only and conversational paths
+no longer call `Speaker.say(UserMessage)`), and a reply the turn did not say as `assistant.suppressed`
 with its reason. That bounded log, `TaskRecord` history (SUCCESS, FAILED, TIMED_OUT, CANCELLED) and the goal
 and free-time files are the measurement surface; the Log tab and the `/friendai diagnose` bundle read the same state.
 

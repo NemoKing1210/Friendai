@@ -34,6 +34,7 @@ import dev.friendai.agent.route.PlannerMode;
 import dev.friendai.agent.route.PlanningPolicy;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.TaskDisposition;
@@ -43,7 +44,6 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.foundation.companion.CompanionId;
-import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.infrastructure.persistence.places.PlaceStore;
 import dev.friendai.server.configuration.ServerSettings;
@@ -301,7 +301,7 @@ public final class FreeTimeDriver {
                     }
 
                     @Override
-                    public UserMessage wishRefusal(Shift shift) {
+                    public String wishRefusal(Shift shift) {
                         return FreeTimeDriver.this.wishRefusal(shift);
                     }
                 },
@@ -854,7 +854,11 @@ public final class FreeTimeDriver {
                 if (ServerRuntimeRegistry.find(server)
                         .map(runtime -> runtime.socialDirector().allowsRoutineSpeech(owner))
                         .orElse(true)) {
-                    tell(owner, companion, UserMessage.of("friendai.freetime.idle_start"));
+                    notice(
+                            owner,
+                            companion,
+                            new BrainEvent.AutonomyNotice(BrainEvent.AutonomyNotice.Kind.FREE_TIME_STARTED, "", ""),
+                            "free time started while the owner was away");
                 }
                 releaseWait(owner, bodyId, companion, state, "free time started", nowMillis);
             } else {
@@ -1249,9 +1253,9 @@ public final class FreeTimeDriver {
         return Optional.empty();
     }
 
-    /** The line the owner hears when their own wish could not be turned into a plan at all. */
-    private UserMessage wishRefusal(Shift shift) {
-        return UserMessage.of("friendai.freetime.no_plan.wish", WishPlans.refusal(shift == null ? "" : shift.goal()));
+    /** The structured fact for the model when the owner's wish could not be turned into a plan at all. */
+    private String wishRefusal(Shift shift) {
+        return WishPlans.refusal(shift == null ? "" : shift.goal());
     }
 
     private void interrupt(UUID owner, CompanionEntity companion, Shift shift, Need need, long nowMillis) {
@@ -1412,40 +1416,20 @@ public final class FreeTimeDriver {
             return;
         }
         service().update(owner, s -> taken.state());
-        List<String> lines = taken.lines().stream()
-                .filter(line -> AwaySummary.translationMessage(line)
-                        .map(message -> !FreeTimeText.retiredNotice(message.key()))
-                        .orElse(true))
+        List<String> facts = taken.lines().stream()
+                .map(FreeTimeText::awayFact)
+                .flatMap(Optional::stream)
                 .toList();
-        if (lines.isEmpty()) return;
-        var summary = net.minecraft.network.chat.Component.empty();
-        for (int i = 0; i < lines.size(); i++) {
-            if (i > 0) {
-                summary.append(net.minecraft.network.chat.Component.literal("; "));
-            }
-            String line = lines.get(i);
-            summary.append(AwaySummary.translationMessage(line)
-                    .map(dev.friendai.common.Components::of)
-                    .orElseGet(() -> net.minecraft.network.chat.Component.literal(line)));
-        }
-        noteCompanionSpeech(owner);
-        player.get()
-                .sendSystemMessage(net.minecraft.network.chat.Component.literal("<")
-                        .append(dev.friendai.server.companion.CompanionNames.styled(
-                                speaker.getName().getString()))
-                        .append(net.minecraft.network.chat.Component.literal("> "))
-                        .append(net.minecraft.network.chat.Component.translatable("friendai.freetime.away", summary)));
-        brains.logDirectDelivery(
-                owner, "friendai.freetime.away; lines=" + taken.lines().size());
+        if (facts.isEmpty()) return;
+        // The facts stay in the log even when no model answer is possible; the model phrases any spoken summary.
+        brains.logFreeTime(FreeTimeLogEvents.report(
+                owner, speaker.getUUID(), brains.logSession(speaker), 0L, "friendai.freetime.away"));
+        brains.post(owner, speaker.companionId().orElse(null), new BrainEvent.AwayReport(facts));
     }
 
-    /** A fixed line to the owner when they can hear it, otherwise saved for when they come back. */
-    void tell(UUID owner, CompanionEntity companion, UserMessage message) {
-        reporter.tell(owner, companion, message);
-    }
-
-    private void noteCompanionSpeech(UUID owner) {
-        reporter.noteCompanionSpeech(owner);
+    /** A conversational notice for the brain when the owner is present, else a structured fact for their return. */
+    void notice(UUID owner, CompanionEntity companion, BrainEvent event, String awayFact) {
+        reporter.notice(owner, companion, event, awayFact);
     }
 
     /** Wall-clock time: cooldowns and the idle spell are saved and must mean the same after a restart. */

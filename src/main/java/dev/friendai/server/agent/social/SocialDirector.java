@@ -350,7 +350,7 @@ public final class SocialDirector {
             if (topic == null) {
                 continue;
             }
-            boolean asks = TopicBank.asks(topic.text()) && mayAsk;
+            boolean asks = topic.asks() && mayAsk;
             // Commit the identity only now, when the event is actually posted: choosing alone remembers nothing.
             TopicRing ring = topicRing(owner);
             ring.remember(topic.id());
@@ -417,7 +417,7 @@ public final class SocialDirector {
         TopicRing ring = topicRing(owner);
         ring.remember(topic.id());
         persist(owner);
-        boolean asks = TopicBank.asks(topic.text()) && pace.mayAskQuestion();
+        boolean asks = topic.asks() && pace.mayAskQuestion();
         runtime.sessions()
                 .post(
                         owner,
@@ -492,7 +492,7 @@ public final class SocialDirector {
                     .journal(owner)
                     .contains("mydeath:" + death.get().tick());
             if (!journalAlreadyHasDeath && !spoken.contains(key)) {
-                return new Fact("I died not long ago at " + death.get().describe() + ".", key, FactKind.NEWS);
+                return new Fact("companion death record: died at " + death.get().describe(), key, FactKind.NEWS);
             }
         }
         if (allowRoutine && waiting != null) {
@@ -551,7 +551,7 @@ public final class SocialDirector {
                 ownerTargeted = true;
             }
         }
-        String line = CombatCommentary.dangerLine(labels);
+        String line = CombatCommentary.dangerFact(labels);
         if (line.isEmpty()) return null;
         boolean urgent = companion.getHealth() <= companion.getMaxHealth() * 0.5F
                 || (ownerPlayer != null && ownerPlayer.hurtTime > 0)
@@ -648,8 +648,8 @@ public final class SocialDirector {
             }
         }
         List<TopicCandidate> bank = new ArrayList<>();
-        for (String opener : TopicBank.forLanguage(language)) {
-            bank.add(TopicCandidate.ofText(opener));
+        for (TopicBank.Intent intent : TopicBank.intents()) {
+            bank.add(new TopicCandidate(intent.id(), intent.prompt(), true));
         }
         List<TopicCandidate> neutral = TopicCandidates.allowed(bank, ring, language, allowQuestion);
         return neutral.isEmpty() ? null : preferTaste(neutral, learned);

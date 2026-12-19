@@ -144,6 +144,42 @@ class FreeTimeTextTest {
     }
 
     @Test
+    void legacyAwayLinesBecomeStructuredFactsAndRetiredKeysAreDropped() {
+        assertEquals(
+                "routine \"morning\" failed: no pickaxe",
+                FreeTimeText.awayFact(AwaySummary.addMessage(
+                                        FreeTime.OFF,
+                                        dev.friendai.foundation.text.UserMessage.of(
+                                                "friendai.routine.failed", "morning", "no pickaxe"))
+                                .away()
+                                .getFirst())
+                        .orElseThrow());
+        assertEquals(
+                "routine \"morning\" finished its run",
+                FreeTimeText.awayFact(AwaySummary.addMessage(
+                                        FreeTime.OFF,
+                                        dev.friendai.foundation.text.UserMessage.of("friendai.routine.done", "morning"))
+                                .away()
+                                .getFirst())
+                        .orElseThrow());
+        assertEquals(
+                "free-time wish \"build\" could not start",
+                FreeTimeText.awayFact("free-time wish \"build\" could not start")
+                        .orElseThrow());
+        assertTrue(FreeTimeText.awayFact(AwaySummary.addMessage(
+                                FreeTime.OFF,
+                                dev.friendai.foundation.text.UserMessage.of("friendai.freetime.stage_reached"))
+                        .away()
+                        .getFirst())
+                .isEmpty());
+        assertEquals(
+                "a literal fact line",
+                FreeTimeText.awayFact("a literal fact line").orElseThrow());
+        assertTrue(FreeTimeText.awayFact(" ").isEmpty());
+        assertTrue(FreeTimeText.awayFact(null).isEmpty());
+    }
+
+    @Test
     void recentShiftsAreShortLines() {
         var state = new FreeTime(
                 true,

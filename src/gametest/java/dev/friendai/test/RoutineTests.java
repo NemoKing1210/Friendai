@@ -3,6 +3,9 @@ package dev.friendai.test;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.model.LlmResponse;
+import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.routine.Routine;
 import dev.friendai.agent.routine.Routine.Outcome;
 import dev.friendai.entity.CompanionEntity;
@@ -19,7 +22,11 @@ import dev.friendai.infrastructure.persistence.routines.RoutineStore;
 import dev.friendai.server.agent.tools.FriendaiTools;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -250,12 +257,25 @@ public final class RoutineTests {
         h.assertFalse(set.error(), set.content());
         Routine routine = driver.state(owner.id()).orElseThrow();
         h.assertTrue(routine.report(), "the choice is saved");
+        List<String> prompts = scriptOwner(h, owner, "The morning routine finished.");
 
         h.succeedWhen(() -> {
             withClockAt(server, routine, () -> driver.tick(owner.id()));
             Routine now = driver.state(owner.id()).orElseThrow();
             h.assertValueEqual(now.lastOutcome(), Outcome.SUCCEEDED, "still running: " + now.lastOutcome());
-            h.assertValueEqual(countReports(owner), 1L, "an explicitly requested report is delivered once");
+            h.assertValueEqual(
+                    countPrompt(prompts, "routine \"morning\" finished its run"), 1L, "one live report turn");
+            owner.channel().flushOutbound();
+            List<Component> messages = owner.drainSystemMessages();
+            h.assertFalse(
+                    messages.stream().anyMatch(message -> hasKey(message, "friendai.routine.done")),
+                    "no canned routine.done line is posted: " + messages);
+            h.assertValueEqual(
+                    messages.stream()
+                            .filter(message -> message.getString().contains("The morning routine finished."))
+                            .count(),
+                    1L,
+                    "an explicitly requested report is delivered once by the model: " + messages);
             driver.cancel(c, caller, nameArgs("morning"));
         });
     }
@@ -279,6 +299,7 @@ public final class RoutineTests {
                         "{\"tool\":\"craft_item\",\"args\":\"{\\\"item\\\":\\\"minecraft:bedrock\\\",\\\"count\\\":1}\"}"));
         h.assertFalse(set.error(), set.content());
         Routine routine = driver.state(owner.id()).orElseThrow();
+        List<String> prompts = scriptOwner(h, owner, "The doomed routine could not finish.");
         withClockAt(server, routine, () -> driver.tick(owner.id()));
 
         // GameTest succeeds as soon as the body returns without throwing, so the two occurrences are chained
@@ -289,7 +310,17 @@ public final class RoutineTests {
                     firstOccurrence.lastOutcome(),
                     Outcome.FAILED,
                     "the first occurrence fails: " + firstOccurrence.lastSummary());
-            h.assertValueEqual(countKeys(owner, "friendai.routine.failed"), 1L, "the owner hears the failure once");
+            h.assertValueEqual(countPrompt(prompts, "routine \"doomed\" could not finish"), 1L, "one failure turn");
+            List<Component> firstMessages = owner.drainSystemMessages();
+            h.assertFalse(
+                    firstMessages.stream().anyMatch(message -> hasKey(message, "friendai.routine.failed")),
+                    "no canned routine.failed line is posted: " + firstMessages);
+            h.assertValueEqual(
+                    firstMessages.stream()
+                            .filter(message -> message.getString().contains("The doomed routine could not finish."))
+                            .count(),
+                    1L,
+                    "the model-authored failure report is delivered once");
             withNextOccurrence(server, firstOccurrence, () -> driver.tick(owner.id()));
             h.runAfterDelay(400, () -> {
                 Routine secondOccurrence = driver.state(owner.id()).orElseThrow();
@@ -298,7 +329,11 @@ public final class RoutineTests {
                         Outcome.FAILED,
                         "the second occurrence fails too: " + secondOccurrence.lastSummary());
                 h.assertValueEqual(
-                        countKeys(owner, "friendai.routine.failed"), 0L, "the same unresolved blocker is not repeated");
+                        countPrompt(prompts, "routine \"doomed\" could not finish"),
+                        1L,
+                        "the same unresolved blocker does not start another report turn");
+                List<Component> secondMessages = owner.drainSystemMessages();
+                h.assertTrue(secondMessages.isEmpty(), "no repeated report line: " + secondMessages);
                 driver.cancel(c, caller, nameArgs("doomed"));
                 h.succeed();
             });
@@ -358,6 +393,7 @@ public final class RoutineTests {
                 driver.set(c, caller, routine("morning", "interval_min", mineAt(h.absolutePos(new BlockPos(8, 2, 8)))));
         h.assertFalse(set.error(), set.content());
         Routine routine = driver.state(owner.id()).orElseThrow();
+        List<String> prompts = scriptOwner(h, owner, "The morning routine is paused while autonomy is off.");
 
         ServerConfig original = runtime.config();
         ServerConfig disabled = ServerConfig.defaults();
@@ -374,10 +410,14 @@ public final class RoutineTests {
                     "autonomy off must not dispatch");
             h.assertValueEqual(
                     driver.state(owner.id()).orElseThrow().lastOutcome(), Outcome.NONE, "no occurrence started");
-            h.assertValueEqual(countKeys(owner, "friendai.routine.paused"), 1L, "one paused line");
-            h.assertValueEqual(countKeys(owner, "friendai.routine.paused"), 0L, "no repeat on another tick");
+            h.assertValueEqual(countPrompt(prompts, "routine \"morning\" is paused"), 1L, "one paused notice turn");
+            List<Component> pausedMessages = owner.drainSystemMessages();
+            h.assertFalse(
+                    pausedMessages.stream().anyMatch(message -> hasKey(message, "friendai.routine.paused")),
+                    "no canned routine.paused line is posted: " + pausedMessages);
             // Still disabled: the due window is now open, and only the policy keeps the routine from dispatching.
             driver.tick(owner.id());
+            h.assertValueEqual(countPrompt(prompts, "routine \"morning\" is paused"), 1L, "no repeat on another tick");
         } finally {
             runtime.applyConfig(original);
         }
@@ -670,6 +710,31 @@ public final class RoutineTests {
         level.dimensionType()
                 .defaultClock()
                 .ifPresent(clock -> server.clockManager().setTotalTicks(clock, ticks));
+    }
+
+    /** A gateway that records the prompts and answers every live turn with one model-authored line. */
+    private static List<String> scriptOwner(GameTestHelper h, GameTestSupport.OnlinePlayer owner, String reply) {
+        List<String> prompts = Collections.synchronizedList(new ArrayList<>());
+        GameTestSupport.runtime(h.getLevel().getServer())
+                .sessions()
+                .setGatewayOverride(owner.id(), (system, messages, tools) -> {
+                    prompts.add(messages.isEmpty() ? "" : messages.getLast().text());
+                    return CompletableFuture.completedFuture(
+                            new LlmResponse(reply, List.of(), StopReason.END, new Usage(0, 0)));
+                });
+        return prompts;
+    }
+
+    private static long countPrompt(List<String> prompts, String words) {
+        synchronized (prompts) {
+            return prompts.stream().filter(text -> text.contains(words)).count();
+        }
+    }
+
+    private static long countReplies(GameTestSupport.OnlinePlayer owner, String text) {
+        return owner.drainSystemMessages().stream()
+                .filter(message -> message.getString().contains(text))
+                .count();
     }
 
     private static long countReports(GameTestSupport.OnlinePlayer owner) {

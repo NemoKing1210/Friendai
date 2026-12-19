@@ -67,6 +67,28 @@ class CompanionSpeechPolicyTest {
     }
 
     @Test
+    void autonomyNoticesRespectQuietRoutineChatterButKeepImportantFailures() {
+        var started = new BrainEvent.AutonomyNotice(BrainEvent.AutonomyNotice.Kind.FREE_TIME_STARTED, "", "");
+        var done =
+                new BrainEvent.AutonomyNotice(BrainEvent.AutonomyNotice.Kind.ROUTINE_DONE, "morning", "mined 2 logs");
+        var refused = new BrainEvent.AutonomyNotice(
+                BrainEvent.AutonomyNotice.Kind.WISH_REFUSED, "build", "planner timed out");
+        var failed = new BrainEvent.AutonomyNotice(BrainEvent.AutonomyNotice.Kind.ROUTINE_FAILED, "morning", "blocked");
+        var away = new BrainEvent.AwayReport(List.of("routine \"morning\" failed"));
+        var team = new BrainEvent.TeamNotice(BrainEvent.TeamNotice.Kind.CREW_ORDER_STARTED, "tree felling", "");
+
+        assertTrue(CompanionSpeechPolicy.maySpeak(List.of(started), false, true));
+        assertFalse(CompanionSpeechPolicy.maySpeak(List.of(done), false, false), "routine done stays quiet");
+        assertTrue(CompanionSpeechPolicy.maySpeak(List.of(refused), false, false), "a refused wish still speaks");
+        assertTrue(CompanionSpeechPolicy.maySpeak(List.of(failed), false, false), "a failure still speaks");
+        assertTrue(CompanionSpeechPolicy.maySpeak(List.of(away), false, false), "the return summary speaks");
+        assertTrue(CompanionSpeechPolicy.maySpeak(List.of(team), false, false), "a crew order ack speaks");
+        assertTrue(CompanionSpeechPolicy.needsModelTurn(started));
+        assertTrue(CompanionSpeechPolicy.needsModelTurn(away));
+        assertTrue(CompanionSpeechPolicy.needsModelTurn(team));
+    }
+
+    @Test
     void cancelledTaskKeepsItsTraceWithoutStartingAModelTurn() {
         BrainEvent event = new BrainEvent.TaskCancelled(3, "mine_blocks", "stopped");
         assertFalse(CompanionSpeechPolicy.needsModelTurn(event));

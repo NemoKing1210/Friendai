@@ -48,6 +48,69 @@ public final class FreeTimeText {
         };
     }
 
+    /**
+     * A structured English fact for a saved away-summary line, or empty when it is retired or carries nothing useful.
+     * Literal lines (new structured facts) pass through; older encoded translation keys are translated to facts so
+     * the model can tell the owner in its own words after a reload or upgrade.
+     */
+    public static Optional<String> awayFact(String line) {
+        if (line == null || line.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<UserMessage> encoded = AwaySummary.translationMessage(line);
+        if (encoded.isEmpty()) {
+            return Optional.of(FreeTime.cut(line.strip(), 200));
+        }
+        return awayFact(encoded.get());
+    }
+
+    private static Optional<String> awayFact(UserMessage message) {
+        String key = message.key();
+        if (retiredNotice(key)) {
+            return Optional.empty();
+        }
+        String first = arg(message, 0);
+        String second = arg(message, 1);
+        String fact = switch (key) {
+            case "friendai.freetime.idle_start" -> "free time started while the owner was away";
+            case "friendai.freetime.no_plan.wish" ->
+                "the owner's free-time wish could not be planned" + (first.isBlank() ? "" : ": " + first);
+            case "friendai.freetime.no_plan.empty_reply" -> "the planner returned no answer";
+            case "friendai.freetime.no_plan.no_json" -> "the planner answered with text instead of a plan";
+            case "friendai.freetime.no_plan.broken_json" -> "the planner returned unreadable plan data";
+            case "friendai.freetime.no_plan.truncated" -> "the plan was cut off at the output limit";
+            case "friendai.freetime.no_plan.rejected" ->
+                "the plan was rejected because its actions were invalid or unavailable"
+                        + (first.isBlank() ? "" : " (" + first + ")");
+            case "friendai.freetime.no_plan.too_large" -> "the plan exceeds the queue limits";
+            case "friendai.freetime.no_plan.timeout" -> "the planner did not answer in time";
+            case "friendai.freetime.no_plan.blocked" ->
+                "the planner said something is still missing for the next stage";
+            case "friendai.freetime.no_plan.unavailable" -> "the planner could not be reached";
+            case "friendai.freetime.no_plan.step" -> "the plan was rejected at step " + first;
+            case "friendai.freetime.no_plan.invalid_steps" ->
+                "the plan was rejected because its actions were invalid or unavailable";
+            case "friendai.routine.exhausted" -> "routine \"" + first + "\" finished its planned runs";
+            case "friendai.routine.paused" -> "routine \"" + first + "\" is paused because autonomy is off";
+            case "friendai.routine.done" -> "routine \"" + first + "\" finished its run";
+            case "friendai.routine.failed" ->
+                "routine \"" + first + "\" failed" + (second.isBlank() ? "" : ": " + second);
+            case "friendai.routine.failed_unknown" -> "routine \"" + first + "\" failed with no detail";
+            case "friendai.routine.interrupted" -> "routine \"" + first + "\" was interrupted";
+            case "friendai.freetime.storage_full" -> "a free-time shift stopped because storage was full";
+            default -> "";
+        };
+        return fact.isBlank() ? Optional.empty() : Optional.of(FreeTime.cut(fact, 200));
+    }
+
+    private static String arg(UserMessage message, int index) {
+        if (message.args().size() <= index) {
+            return "";
+        }
+        Object value = message.args().get(index);
+        return value == null ? "" : value.toString().strip();
+    }
+
     /** A translated owner line for an actionable blocker. Other failures stay in shift history. */
     public static Optional<UserMessage> shiftFailureMessage(String summary) {
         if (summary != null && summary.contains("storage is full")) {

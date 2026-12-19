@@ -315,20 +315,17 @@ class CompanionBrainPlannerTest {
 
     @Test
     void aPlanQueuedEarlyEndsTheTurnWithoutThePlanner() {
-        JsonObject goalArgsWithPlan7 = new JsonObject();
-        goalArgsWithPlan7.addProperty("text", "mine some stone");
-        goalArgsWithPlan7.addProperty("plan", 7);
         tools.results.put("queue_add", new ArrayDeque<>(List.of(ToolResult.ok("plan #7 added: 1 jobs"))));
         gateway.enqueue(calls("", call("q1", "queue_add")));
-        gateway.enqueue(
-                calls("", new ToolCall("g1", "set_goal", goalArgsWithPlan7, goalArgsWithPlan7.toString(), null)));
         gateway.enqueue(text("Queued."));
 
         brain.post(said("mine some stone"));
 
         assertTrue(port.failures.isEmpty(), "the turn already queued its plan");
-        assertEquals(1, gateway.requests.size(), "the committed queue result acknowledges the order");
-        assertEquals("friendai.agent.plan_queued", speaker.messages.getFirst().key());
+        assertEquals(2, gateway.requests.size(), "one words-only follow-up lets the model acknowledge");
+        assertTrue(gateway.requests.get(1).tools().isEmpty(), "the acknowledgement carries no tools");
+        assertEquals(List.of("Queued."), speaker.said);
+        assertTrue(speaker.messages.isEmpty());
     }
 
     @Test
@@ -459,6 +456,34 @@ class CompanionBrainPlannerTest {
         assertTrue(system.contains("Work out the next step yourself"), system);
         assertFalse(system.contains("sk-secret"), "gateway details never reach the prompt");
         assertEquals(List.of("I will do it myself."), speaker.said);
+    }
+
+    @Test
+    void aPlannerFailureWithASilentModelStaysSilentAndKeepsDiagnostics() {
+        plannerMode(PlannerMode.ALWAYS);
+        port.answer = CompletableFuture.failedFuture(
+                new PlannerException(new PlanFailure(PlanFailure.Code.TIMEOUT, "TimeoutException", 1)));
+        List<PlannerAttempt> attempts = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onPlannerAttempt(PlannerAttempt attempt) {
+                attempts.add(attempt);
+            }
+        });
+        gateway.enqueue(text("[silent]"));
+
+        brain.post(said(BUILD_AND_BRING));
+
+        assertEquals(1, gateway.requests.size(), "the model saw the planner failure and stayed silent");
+        assertTrue(speaker.said.isEmpty(), "no model line was spoken");
+        assertTrue(speaker.messages.isEmpty(), "no fixed planner failure line is spoken");
+        assertTrue(speaker.errors.isEmpty());
+        assertTrue(
+                attempts.stream()
+                        .anyMatch(attempt ->
+                                "failed".equals(attempt.disposition()) && "TIMEOUT".equals(attempt.failureCode())),
+                "the failure stays in the planner diagnostics: " + attempts);
+        assertFalse(brain.isThinking());
     }
 
     @Test
@@ -696,18 +721,16 @@ class CompanionBrainPlannerTest {
     }
 
     @Test
-    void aFailedPlannerSpeaksOneLocalizedReasonWhenTheModelHasNoAnswer() {
+    void aFailedPlannerWithASilentModelStaysSilent() {
         plannerMode(PlannerMode.ALWAYS);
         port.answer = CompletableFuture.failedFuture(
                 new PlannerException(new PlanFailure(PlanFailure.Code.TIMEOUT, "TIMEOUT", 1)));
         gateway.enqueue(text("[silent]"));
         brain.post(said("build a house and bring iron"));
         assertEquals(1, gateway.requests.size());
-        assertEquals(1, speaker.messages.size(), "one localized planner-failure line");
-        assertTrue(
-                speaker.messages.getFirst().key().startsWith("friendai.freetime.no_plan."),
-                speaker.messages.getFirst().key());
+        assertTrue(speaker.messages.isEmpty(), "no fixed planner-failure line is spoken");
         assertTrue(speaker.said.isEmpty(), "the model's silent reply is not spoken");
+        assertTrue(speaker.errors.isEmpty());
     }
 
     @Test

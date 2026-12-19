@@ -35,7 +35,7 @@ class SocialTopicsTest {
         assertEquals(2, candidates.size());
         assertEquals("fact:4", candidates.get(0).id());
         assertEquals(
-                "You told me earlier: I like building with oak",
+                "owner stated earlier (preference): I like building with oak",
                 candidates.get(0).text());
         assertEquals("fact:5", candidates.get(1).id());
     }
@@ -95,10 +95,10 @@ class SocialTopicsTest {
         assertEquals(2, topics.size(), "only measured receipts become topics");
         assertEquals("crew:team:" + verified.ref().assignmentId(), topics.get(0).id());
         assertEquals(
-                "Our team finished some work together: 8 oak log gathered.",
+                "team verified shared outcome: gathered 8 oak log (complete)",
                 topics.get(0).text());
         assertEquals(
-                "Our team finished some work together: 3 oak log gathered so far.",
+                "team verified shared outcome: gathered 3 oak log (partial)",
                 topics.get(1).text());
         assertTrue(topics.stream().noneMatch(t -> t.text().contains("cobblestone")));
 

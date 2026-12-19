@@ -5,6 +5,7 @@ import dev.friendai.features.memory.Category;
 import dev.friendai.features.memory.Fact;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -12,7 +13,8 @@ import java.util.UUID;
  *
  * <p>Only an owner's own durable statement about themselves qualifies: a {@link Category#PROFILE},
  * {@link Category#PREFERENCE} or {@link Category#PROMISE} fact whose subject and author are the owner. The rendered
- * line names the source ("You told me earlier: …") so the model cannot present it as something the companion saw.
+ * descriptor names the source (owner statement, with its category) so the model cannot present it as something the
+ * companion saw, and the model phrases any line in its own words.
  * Inferred results, facts about other players and perishable place or note records are excluded, and no candidate is
  * built from the happening journal: happenings already travel the separate HIGH news path and must not be repeated
  * as an ambient recollection.
@@ -37,7 +39,9 @@ public final class SocialTopics {
             if (text == null || text.isBlank()) {
                 continue;
             }
-            candidates.add(new TopicCandidate("fact:" + fact.id(), "You told me earlier: " + text.strip()));
+            candidates.add(new TopicCandidate(
+                    "fact:" + fact.id(),
+                    "owner stated earlier (" + fact.category().name().toLowerCase(Locale.ROOT) + "): " + text.strip()));
         }
         return candidates;
     }

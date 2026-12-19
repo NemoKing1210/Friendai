@@ -9,17 +9,17 @@ import org.junit.jupiter.api.Test;
 
 class CombatCommentaryTest {
     @Test
-    void groupsNearbyHostilesIntoOneBoundedSentence() {
-        assertEquals("I see a zombie very close to me.", CombatCommentary.dangerLine(List.of("zombie")));
+    void groupsNearbyHostilesIntoOneBoundedFact() {
+        assertEquals("nearby hostile mobs: a zombie", CombatCommentary.dangerFact(List.of("zombie")));
         assertEquals(
-                "I see 2 zombies and a skeleton very close to me.",
-                CombatCommentary.dangerLine(List.of("zombie", "skeleton", "zombie")));
+                "nearby hostile mobs: 2 zombies and a skeleton",
+                CombatCommentary.dangerFact(List.of("zombie", "skeleton", "zombie")));
         assertEquals(
-                "I see 2 creepers, 2 spiders and 2 zombies (+1 more) very close to me.",
-                CombatCommentary.dangerLine(
+                "nearby hostile mobs: 2 creepers, 2 spiders and 2 zombies (+1 more)",
+                CombatCommentary.dangerFact(
                         List.of("zombie", "skeleton", "zombie", "creeper", "creeper", "spider", "spider")));
-        assertEquals("", CombatCommentary.dangerLine(List.of()));
-        assertEquals("", CombatCommentary.dangerLine(null));
+        assertEquals("", CombatCommentary.dangerFact(List.of()));
+        assertEquals("", CombatCommentary.dangerFact(null));
     }
 
     @Test

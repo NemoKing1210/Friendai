@@ -146,6 +146,22 @@ class PlannerFailuresTest {
     }
 
     @Test
+    void ownerFactsAreSafeEnglishForModelPrompts() {
+        for (var code : PlanFailure.Code.values()) {
+            String fact = PlanFailure.ownerFact(new CompletionException(new ExecutionException(
+                    new PlannerException(new PlanFailure(code, "dev.secret.Exception secret", 2)))));
+            assertFalse(fact.isBlank(), code.name());
+            assertFalse(fact.contains("Exception"), fact);
+            assertFalse(fact.contains("dev.secret"), fact);
+            assertFalse(fact.contains("secret"), fact);
+        }
+        assertEquals(
+                "the plan was rejected at step 3",
+                PlanFailure.ownerFact(new PlannerException(
+                        new PlanFailure(PlanFailure.Code.STEPS_INVALID, "step 3: unknown tool 'x'", 1))));
+    }
+
+    @Test
     void everyRejectedShapeCarriesItsCodeAndIsNotResent() {
         String[] replies = {"prose", "", "{\"steps\":", "{\"steps\":[}"};
         PlanFailure.Code[] codes = {

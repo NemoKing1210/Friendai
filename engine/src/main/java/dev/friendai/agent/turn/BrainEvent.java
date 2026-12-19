@@ -24,6 +24,23 @@ public sealed interface BrainEvent {
         return extra == null || extra.isBlank() ? "" : " " + extra;
     }
 
+    /** A bounded, single-line fact string safe to show the model in an event line. */
+    private static String fact(String value, int limit) {
+        if (value == null) {
+            return "";
+        }
+        String text = value.replace('\n', ' ').replace('\r', ' ').strip().replaceAll("\\s{2,}", " ");
+        return text.length() <= limit ? text : text.substring(0, limit);
+    }
+
+    private static String quoted(String value) {
+        return value.isBlank() ? "" : " \"" + value + "\"";
+    }
+
+    private static String detailSuffix(String detail, String prefix) {
+        return detail == null || detail.isBlank() ? "" : prefix + detail;
+    }
+
     enum Source {
         CHAT,
         VOICE
@@ -399,8 +416,9 @@ public sealed interface BrainEvent {
             StringBuilder line =
                     new StringBuilder("[event] social: say one short line to your owner, or reply exactly [silent]."
                             + " No tools, no task, no coordinates, never repeat yourself."
-                            + " Use only what the happenings and topic below state; add no event, place or shared"
-                            + " experience they do not, and stay silent when they support nothing worth saying.");
+                            + " The happenings are grounded facts and the topic is a subject to raise; phrase them"
+                            + " in your own words in your owner's language, add no event, place or shared experience"
+                            + " they do not, and stay silent when they support nothing worth saying.");
             if (!happenings.isEmpty()) {
                 line.append(" Happenings:");
                 for (String happening : happenings) {
@@ -491,7 +509,8 @@ public sealed interface BrainEvent {
 
         @Override
         public String toPromptLine() {
-            return "[event] a chance to talk to teammate " + targetName + (topic.isEmpty() ? "" : ". " + topic);
+            return "[event] a chance to talk to teammate " + targetName
+                    + (topic.isEmpty() ? "" : ". Subject to raise in your own words: " + topic);
         }
     }
 
@@ -500,6 +519,147 @@ public sealed interface BrainEvent {
         @Override
         public String toPromptLine() {
             return "[event] " + text;
+        }
+    }
+
+    /**
+     * A grounded autonomous report: free time or a routine changed state, and the owner may hear about it in the
+     * companion's own words. Only the facts travel here; the model writes any line.
+     */
+    record AutonomyNotice(Kind kind, String subject, String detail) implements BrainEvent {
+        public enum Kind {
+            FREE_TIME_STARTED,
+            WISH_REFUSED,
+            ROUTINE_EXHAUSTED,
+            ROUTINE_PAUSED,
+            ROUTINE_DONE,
+            ROUTINE_FAILED,
+            ROUTINE_INTERRUPTED
+        }
+
+        public AutonomyNotice {
+            if (kind == null) throw new IllegalArgumentException("an autonomy notice needs a kind");
+            subject = fact(subject, 80);
+            detail = fact(detail, 200);
+        }
+
+        /** A failure or refused owner request stays speakable even when routine chatter is switched off. */
+        public boolean important() {
+            return switch (kind) {
+                case WISH_REFUSED, ROUTINE_FAILED, ROUTINE_INTERRUPTED -> true;
+                default -> false;
+            };
+        }
+
+        @Override
+        public String toPromptLine() {
+            return switch (kind) {
+                case FREE_TIME_STARTED ->
+                    "[event] free time has started: nothing from your owner is queued, so you may choose your own next"
+                            + " activity. Say one short, natural line to your owner about starting on your own, or"
+                            + " reply exactly [silent].";
+                case WISH_REFUSED ->
+                    "[event] the free-time activity your owner asked for could not be started"
+                            + quoted(subject)
+                            + detailSuffix(detail, " (")
+                            + (detail.isBlank() ? "" : ")")
+                            + ". Tell your owner in one plain sentence, in your own words, what got in the way, or"
+                            + " reply exactly [silent].";
+                case ROUTINE_EXHAUSTED ->
+                    "[event] your routine"
+                            + quoted(subject)
+                            + " has finished all its planned runs and will not run again. Tell your owner in one"
+                            + " short, natural line, or reply exactly [silent].";
+                case ROUTINE_PAUSED ->
+                    "[event] your routine"
+                            + quoted(subject)
+                            + " is paused because autonomy is switched off. Tell your owner in one short, natural"
+                            + " line, or reply exactly [silent].";
+                case ROUTINE_DONE ->
+                    "[event] your routine"
+                            + quoted(subject)
+                            + " finished its run"
+                            + detailSuffix(detail, ": ")
+                            + ". Tell your owner in one short, natural line what came of it, or reply exactly"
+                            + " [silent].";
+                case ROUTINE_FAILED ->
+                    "[event] your routine"
+                            + quoted(subject)
+                            + " could not finish"
+                            + detailSuffix(detail, ": ")
+                            + ". Tell your owner in one plain sentence, in your own words, what went wrong, or"
+                            + " reply exactly [silent].";
+                case ROUTINE_INTERRUPTED ->
+                    "[event] your routine"
+                            + quoted(subject)
+                            + " was interrupted"
+                            + detailSuffix(detail, ": ")
+                            + ". Tell your owner in one plain sentence what happened, or reply exactly [silent].";
+            };
+        }
+    }
+
+    /** Grounded facts saved while the owner was away, offered together when they return. */
+    record AwayReport(java.util.List<String> facts) implements BrainEvent {
+        public static final int MAX_FACTS = 8;
+
+        public AwayReport {
+            java.util.List<String> cleaned = new java.util.ArrayList<>();
+            if (facts != null) {
+                for (String fact : facts) {
+                    String bounded = fact(fact, 200);
+                    if (!bounded.isBlank() && cleaned.size() < MAX_FACTS) {
+                        cleaned.add(bounded);
+                    }
+                }
+            }
+            facts = java.util.List.copyOf(cleaned);
+        }
+
+        @Override
+        public String toPromptLine() {
+            StringBuilder line = new StringBuilder(
+                    "[event] your owner was away; these grounded facts happened while" + " they were gone:");
+            for (String entry : facts) {
+                line.append("\n- ").append(entry);
+            }
+            return line.append("\nTell your owner the important ones in one short, natural line or two, in your own"
+                            + " words, or reply exactly [silent].")
+                    .toString();
+        }
+    }
+
+    /** A crew-order state the companion may announce to the owner or its named teammate in its own words. */
+    record TeamNotice(Kind kind, String subject, String detail) implements BrainEvent {
+        public enum Kind {
+            CREW_ORDER_STARTED,
+            ASSIGNMENT_REQUESTED
+        }
+
+        public TeamNotice {
+            if (kind == null) throw new IllegalArgumentException("a team notice needs a kind");
+            subject = fact(subject, 80);
+            detail = fact(detail, 120);
+        }
+
+        @Override
+        public String toPromptLine() {
+            return switch (kind) {
+                case CREW_ORDER_STARTED ->
+                    "[event] your crew order has started: work: "
+                            + subject
+                            + detailSuffix(detail, " (")
+                            + (detail.isBlank() ? "" : ")")
+                            + ". Tell your owner and crew in one short, natural sentence that you are taking on the"
+                            + " order, or reply exactly [silent].";
+                case ASSIGNMENT_REQUESTED ->
+                    "[event] you are handing teammate "
+                            + subject
+                            + " their part of the work"
+                            + detailSuffix(detail, ": ")
+                            + ". Tell them in one short, natural line, in your own words, what you want them to do, or"
+                            + " reply exactly [silent].";
+            };
         }
     }
 }

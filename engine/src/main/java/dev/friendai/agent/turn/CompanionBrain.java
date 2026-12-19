@@ -39,7 +39,6 @@ import dev.friendai.features.trading.TradingTurnPort;
 import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.limits.RequestGate;
-import dev.friendai.foundation.text.UserMessage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -173,12 +172,10 @@ public final class CompanionBrain {
 
     private boolean turnSpeechAllowed = true;
     private boolean turnSpeechAllowedWhileQuiet;
-    /** The last paused-incident line the owner already heard, so the same line is never repeated. */
-    private String lastRecoveryKey = "";
     /** True when this turn applied an automatic repair; the owner hears its result through the work, not chatter. */
     private boolean automaticRepairSilent;
-    /** One localized planner failure line when the model cannot speak after a planning fallback. */
-    private UserMessage plannerFailureLine;
+    /** True for the single words-only follow-up that lets the model acknowledge a queued plan in its own words. */
+    private boolean acknowledgementOnlyTurn;
 
     private BooleanSupplier allowRoutineSpeech = () -> true;
 
@@ -508,33 +505,21 @@ public final class CompanionBrain {
             case BrainEvent.PlanBlocked blocked ->
                 incidents.blocked(
                         blocked.planId(), blocked.jobId(), blocked.toolName(), blocked.reason(), blocked.extra());
-            case BrainEvent.Replan replan -> {
-                incidents.repaired(replan.planId());
-                lastRecoveryKey = "";
-            }
+            case BrainEvent.Replan replan -> incidents.repaired(replan.planId());
             case BrainEvent.TaskFinished task -> {
                 if (task.success()) {
                     incidents.succeeded(task.planId());
-                    lastRecoveryKey = "";
                 } else if (!task.disposition().failure() || FailureHandler.isCancellation(task.summary())) {
                     incidents.cancelled();
-                    lastRecoveryKey = "";
                 } else {
                     incidents.failed(task.planId(), task.toolName(), task.summary(), task.extra());
                 }
             }
-            case BrainEvent.PlanFinished plan -> {
-                incidents.settled(plan.planId());
-                lastRecoveryKey = "";
-            }
-            case BrainEvent.TaskCancelled ignored -> {
-                incidents.cancelled();
-                lastRecoveryKey = "";
-            }
+            case BrainEvent.PlanFinished plan -> incidents.settled(plan.planId());
+            case BrainEvent.TaskCancelled ignored -> incidents.cancelled();
             case BrainEvent.PlayerSaid said -> {
                 if (said.playerUuid().equals(access.owner())) {
                     incidents.ownerSpoke();
-                    lastRecoveryKey = "";
                 }
             }
             default -> {}
@@ -633,6 +618,7 @@ public final class CompanionBrain {
         mayUseCrewContext = false;
         diagnosticPages = 0;
         diagnosticAnswerOnly = false;
+        acknowledgementOnlyTurn = false;
         streamInFlight = false;
         releaseRequestSlot();
         // A turn cancelled while it waited behind the gate gives its owner's place in the line back with the slot.
@@ -1011,6 +997,9 @@ public final class CompanionBrain {
     /** Events a words-only reply can absorb whole: a notice, a taught run, a stop or a success. */
     private static boolean reportsNothingToActOn(BrainEvent event) {
         return event instanceof BrainEvent.WorldNotice
+                || event instanceof BrainEvent.AutonomyNotice
+                || event instanceof BrainEvent.AwayReport
+                || event instanceof BrainEvent.TeamNotice
                 || event instanceof BrainEvent.SkillOutcome
                 || event instanceof BrainEvent.TaskCancelled
                 || (event instanceof BrainEvent.TaskFinished finished && finished.success())
@@ -1232,7 +1221,7 @@ public final class CompanionBrain {
         crewCorrections = 0;
         crewTurnLineSent = false;
         automaticRepairSilent = false;
-        plannerFailureLine = null;
+        acknowledgementOnlyTurn = false;
         turnEvent = batch.get(0);
         // A spent incident pauses only the turn that reports its own block or failure; unrelated news keeps its
         // tools and its own work.
@@ -1407,6 +1396,7 @@ public final class CompanionBrain {
         requestedPlan = null;
         requestedPlanShowOnly = false;
         plannerNote = "";
+        acknowledgementOnlyTurn = false;
         if (recoveryPaused) {
             // No repair is safe any more: asking the planner again would spend another request on the same block.
             observe(o -> o.onPlannerAttempt(new PlannerAttempt(null, 1, "fallback", "recovery-spent", 0L, 0L)));
@@ -1666,7 +1656,6 @@ public final class CompanionBrain {
                 String reason = fallbackReason(cause);
                 observe(o ->
                         o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", reason, durationMs, 0L, facts)));
-                plannerFailureLine = code == PlanFailure.Code.CANCELLED ? null : PlanFailure.ownerMessage(cause);
                 noPlannerProgress(troubledPlan);
                 if (code == PlanFailure.Code.BLOCKED) {
                     try {
@@ -1689,7 +1678,6 @@ public final class CompanionBrain {
                     applied = ToolResult.error("could not start the prepared steps");
                 }
                 long planId = applied.error() ? 0L : planIdIn(applied.content());
-                if (!applied.error()) plannerFailureLine = null;
                 if (applied.error()) {
                     noPlannerProgress(troubledPlan);
                     Map<String, String> rejectedFacts = rejectionFacts(applied.content());
@@ -1700,7 +1688,6 @@ public final class CompanionBrain {
                     // again even though the queue still has work to do.
                     if (troubledPlan > 0) {
                         incidents.repaired(troubledPlan);
-                        lastRecoveryKey = "";
                         if (turnPlayerTexts.isEmpty()) automaticRepairSilent = true;
                     }
                     observe(o ->
@@ -1864,10 +1851,8 @@ public final class CompanionBrain {
             if (fitted instanceof RequestBudget.Refusal refusal) {
                 LOGGER.warn(
                         "Request did not fit: {} tokens over a {} token budget", refusal.tokens(), refusal.budget());
+                observe(o -> o.onReplySuppressed("request_too_large"));
                 reportTurnEnd("error");
-                UserMessage tooLarge =
-                        UserMessage.of("friendai.agent.request_too_large", refusal.tokens(), refusal.budget());
-                speakProviderError("request too large", tooLarge);
                 endTurn();
                 return;
             }
@@ -1938,11 +1923,11 @@ public final class CompanionBrain {
                 return; // a superseded turn threw while the owner's newer one is already running
             }
             LOGGER.warn("A response step failed outside its handler", e);
-            // endTurn owns every internal flag and the next turn; this path repairs history, reports and speaks.
+            // endTurn owns every internal flag and the next turn; this path repairs history and reports.
+            observe(o -> o.onError(e));
+            observe(o -> o.onReplySuppressed("provider_error"));
             reportTurnEnd("error");
             dropUnansweredCallsFromHistory();
-            UserMessage message = ErrorMessages.forUser(e);
-            speakProviderError("error", message);
             endTurn();
         }
     }
@@ -2057,11 +2042,7 @@ public final class CompanionBrain {
                 earlyIncomplete = true;
                 if (earlySequence > 0) {
                     closeStreamQuietly();
-                    speakSafely(
-                            "stream incomplete notice",
-                            () -> speaker.error(
-                                    dev.friendai.foundation.text.UserMessage.of("friendai.voice.stream_incomplete")));
-                    observe(o -> o.onDirectLine("friendai.voice.stream_incomplete"));
+                    observe(o -> o.onReplySuppressed("stream_incomplete"));
                 }
             }
             case StreamSpeechPolicy.Hold ignored -> {}
@@ -2265,9 +2246,8 @@ public final class CompanionBrain {
             Throwable failure = error != null ? error : missingProviderResponse();
             LOGGER.debug("LLM request failed: {}", failure.getClass().getSimpleName());
             observe(o -> o.onError(failure));
+            observe(o -> o.onReplySuppressed("provider_error"));
             reportTurnEnd("error");
-            UserMessage message = ErrorMessages.forUser(failure);
-            speakProviderError("error", message);
             endTurn();
             return;
         }
@@ -2279,8 +2259,6 @@ public final class CompanionBrain {
             observe(o -> o.onReplySuppressed("truncated"));
             reportTurnEnd("truncated");
             if (streamedTurn && earlySequence > 0) closeStreamQuietly();
-            UserMessage message = UserMessage.of("friendai.agent.reply_truncated");
-            speakProviderError("truncated reply", message);
             endTurn();
             return;
         }
@@ -2332,9 +2310,6 @@ public final class CompanionBrain {
             if (spoken != null) {
                 deliverTurnReply(spoken, raw);
             }
-            answerIdleGoal(spoken);
-            answerPausedRecovery(spoken);
-            if (diagnosticAnswerOnly) answerUnresolvedPlayerTurn();
             endTurn();
             return;
         }
@@ -2346,6 +2321,7 @@ public final class CompanionBrain {
         boolean onlyExhaustedDiagnostics = true;
         boolean crewLineSent = false;
         boolean crewRejected = false;
+        String queueReceipt = "";
         // A show_only plan request is the whole response: nothing else may start while the proposal is pending.
         boolean showOnlyRequest = calls.stream().anyMatch(call -> REQUEST_PLAN.equals(call.name()) && showsOnly(call));
         for (ToolCall call : calls) {
@@ -2403,6 +2379,9 @@ public final class CompanionBrain {
             // repeated-call guard keep the whole result.
             memory.add(Message.toolResult(call.id(), call.name(), ToolResultText.of(result.content())));
             queuedByModel |= !result.error() && "queue_add".equals(call.name());
+            if (!result.error() && "queue_add".equals(call.name())) {
+                queueReceipt = result.content();
+            }
             turnScheduledWork |= !result.error() && TURN_SCHEDULES_WORK.contains(call.name());
             activityChosen |= !result.error() && CHOOSE_ACTIVITY.equals(call.name());
             anyCallFailed |= result.error();
@@ -2473,13 +2452,22 @@ public final class CompanionBrain {
                 && turnKind == TurnKind.PLAYER
                 && playerOnlyBatch
                 && decision.mode() != TurnMode.CHAT) {
-            // The plan is committed and carries its own work, so a second request would only restate the same fact.
-            // The owner hears the acknowledgement now and the task events report the outcome.
-            speakSafely(
-                    "plan queued",
-                    () -> speaker.say(UserMessage.of("friendai.agent.plan_queued"), turnAudience, turnCaller.uuid()));
-            observe(o -> o.onDirectLine("friendai.agent.plan_queued"));
-            turnReplyDelivered = true;
+            // The plan is committed and the tool result is in history, but the model said nothing. Give it one
+            // words-only chance to acknowledge the work naturally from the receipt; if it stays silent, stay silent.
+            if (!acknowledgementOnlyTurn) {
+                acknowledgementOnlyTurn = true;
+                String receipt = queueReceipt == null
+                        ? ""
+                        : queueReceipt.replace('\n', ' ').replace('\r', ' ').strip();
+                if (receipt.length() > 120) receipt = receipt.substring(0, 120);
+                plannerNote = "The work is already queued and starting"
+                        + (receipt.isBlank() ? "" : " (" + receipt + ")")
+                        + ". Tell the owner in one short, natural sentence what you are about to do."
+                        + " Do not call any tools.";
+                requestStep(gen);
+                return;
+            }
+            observe(o -> o.onReplySuppressed("unacknowledged"));
             endTurn();
             return;
         }
@@ -2523,7 +2511,7 @@ public final class CompanionBrain {
     }
 
     private boolean wordsOnlyTurn() {
-        return diagnosticAnswerOnly || socialTurn || (recoveryTurn && incidents.paused());
+        return acknowledgementOnlyTurn || diagnosticAnswerOnly || socialTurn || (recoveryTurn && incidents.paused());
     }
 
     /** Speaks a reply that the turn has grounded in admitted work or in a completed step. */
@@ -2798,28 +2786,6 @@ public final class CompanionBrain {
     }
 
     /**
-     * A turn opened by the queue-idle goal nudge exists to repair the plan or to say what blocks it. When the
-     * model answers silently the owner sees a companion that stands still and says nothing, so the blocked
-     * line comes from the mod instead, unless speech is not allowed this turn (quiet routine speech) or a line
-     * the owner has just heard is enough: a template on top of it would only repeat the situation as a status
-     * report. The delivered line is remembered so later nudges stay quiet within the speech window.
-     */
-    private void answerIdleGoal(String spoken) {
-        if (spoken != null || !(turnEvent instanceof BrainEvent.GoalTick) || !canSpeakThisTurn()) {
-            return;
-        }
-        if (!recentSpeech().isEmpty()) {
-            return;
-        }
-        // The blocker belongs to the owner's work; never hand it to another player's screen.
-        UserMessage line = UserMessage.of("friendai.companion.goal_blocked");
-        speakSafely("blocked goal", () -> speaker.say(line));
-        observe(o -> o.onDirectLine(line.key()));
-        rememberSpoken(line.key());
-        turnReplyDelivered = true;
-    }
-
-    /**
      * One blocked job may already have spent several remedies. A call is worth naming back to the model when it is
      * work rather than a cheap query, so the pause line lists what was actually tried instead of every read.
      */
@@ -2832,33 +2798,6 @@ public final class CompanionBrain {
         if (meta.isEmpty() || meta.get().cost() != Cost.LOW) {
             incidents.attempted(tool);
         }
-    }
-
-    /**
-     * A paused recovery turn exists to tell the owner which decision is needed. When the model answers silently the
-     * owner would see nothing, so the mod says the typed blocker instead of leaving a companion that only failed.
-     */
-    private void answerPausedRecovery(String spoken) {
-        if (spoken != null || !recoveryTurn || !incidents.paused()) {
-            return;
-        }
-        String detail = incidents.detail();
-        if (detail.isBlank()) {
-            return;
-        }
-        String key = incidents
-                .active()
-                .map(view -> view.planId() + ":" + view.jobId() + ":" + view.detail())
-                .orElse(detail);
-        if (key.equals(lastRecoveryKey)) {
-            return; // the same incident line was already heard once
-        }
-        lastRecoveryKey = key;
-        // The recovered detail belongs to the owner's work; never hand it to another player's screen.
-        speakSafely(
-                "paused recovery", () -> speaker.say(UserMessage.of("friendai.companion.recovery_blocked", detail)));
-        observe(o -> o.onDirectLine("friendai.companion.recovery_blocked"));
-        turnReplyDelivered = true;
     }
 
     /**
@@ -2875,16 +2814,12 @@ public final class CompanionBrain {
     }
 
     /**
-     * The turn wanted another model request but {@code maxToolSteps} is spent. The ceiling is the terminal reason,
-     * and a waiting player gets an honest fallback when the turn could not answer. Background work stays quiet
-     * unless there is a known recovery blocker to explain.
+     * The turn wanted another model request but {@code maxToolSteps} is spent. The ceiling is the terminal reason;
+     * the companion stays silent and the unfinished state stays in the queue, menu and logs.
      */
     private void endTurnAtStepCeiling() {
+        observe(o -> o.onReplySuppressed("step_limit"));
         reportTurnEnd("step_limit");
-        if (!turnReplyDelivered && canSpeakThisTurn()) {
-            answerPausedRecovery(null);
-            answerUnresolvedPlayerTurn();
-        }
         // The model spent this turn's tool budget on part of a multi-part owner order. Keep the remaining branches
         // alive as one bounded continuation through the ordinary queue, rather than letting the ceiling silently
         // drop work the owner already asked for. An explicit newer owner line replaces this order and stops it.
@@ -2909,36 +2844,10 @@ public final class CompanionBrain {
         endTurn();
     }
 
-    private void speakProviderError(String reason, UserMessage message) {
-        if (crewTurn != null) return;
-        speakSafely(reason, () -> speaker.error(message));
-        observe(o -> o.onDirectLine(message.key()));
-    }
-
-    private void answerUnresolvedPlayerTurn() {
-        if (turnReplyDelivered || !canSpeakThisTurn() || turnPlayerTexts.isEmpty()) return;
-        UserMessage line = UserMessage.of("friendai.agent.step_limit");
-        speakSafely("unresolved reply", () -> speaker.say(line, turnAudience, turnCaller.uuid()));
-        observe(o -> o.onDirectLine(line.key()));
-        turnReplyDelivered = true;
-    }
-
     private void endTurn() {
         if (streamedTurn && earlySequence > 0) {
             closeStreamQuietly();
         }
-        if (plannerFailureLine != null
-                && !turnReplyDelivered
-                && crewTurn == null
-                && turnCaller != null
-                && canSpeakThisTurn()) {
-            UserMessage line = plannerFailureLine;
-            plannerFailureLine = null;
-            speakSafely("planner failure", () -> speaker.say(line, turnAudience, turnCaller.uuid()));
-            observe(o -> o.onDirectLine(line.key()));
-            turnReplyDelivered = true;
-        }
-        plannerFailureLine = null;
         reportTurnEnd(turnReplyDelivered ? "delivered" : "silent");
         teachingContext = null;
         thinking = false;
@@ -2968,6 +2877,7 @@ public final class CompanionBrain {
         mayUseCrewContext = false;
         diagnosticPages = 0;
         diagnosticAnswerOnly = false;
+        acknowledgementOnlyTurn = false;
         // Internal state is already settled: an external indicator that fails must not stop the next turn.
         speakSafely("thinking", () -> speaker.thinking(false));
         activePrincipal = null;

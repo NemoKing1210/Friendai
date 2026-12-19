@@ -70,11 +70,11 @@ public final class CombatCommentary {
     }
 
     /**
-     * One bounded sentence for a group of nearby hostile labels, e.g. {@code I see 2 zombies and a skeleton very
-     * close to me.}. Duplicates are counted, at most {@link #MAX_KINDS} kinds are named and the rest becomes a
-     * count; empty input yields the empty string.
+     * One bounded structured fact for a group of nearby hostile labels, e.g. {@code nearby hostile mobs: 2 zombies
+     * and a skeleton}. The model phrases any warning itself. Duplicates are counted, at most {@link #MAX_KINDS}
+     * kinds are named and the rest becomes a count; empty input yields the empty string.
      */
-    public static String dangerLine(List<String> labels) {
+    public static String dangerFact(List<String> labels) {
         if (labels == null || labels.isEmpty()) {
             return "";
         }
@@ -114,7 +114,7 @@ public final class CombatCommentary {
         for (int i = shown; i < sorted.size(); i++) {
             extra += sorted.get(i).getValue();
         }
-        return "I see " + joined + (extra > 0 ? " (+" + extra + " more)" : "") + " very close to me.";
+        return "nearby hostile mobs: " + joined + (extra > 0 ? " (+" + extra + " more)" : "");
     }
 
     private static String phrase(String label, int count) {

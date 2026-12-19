@@ -20,7 +20,6 @@ import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.foundation.conversation.Audience;
-import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;
 import dev.friendai.testutil.ManualScheduler;
@@ -835,7 +834,8 @@ class CompanionBrainTest {
 
         assertFalse(brain.isThinking(), "a throw inside the response step must not leave the turn open");
         assertFalse(brain.hasPendingWork());
-        assertFalse(speaker.errors.isEmpty(), "the owner hears that the turn failed");
+        assertTrue(speaker.errors.isEmpty(), "the failure is diagnostic, not a fixed chat error line");
+        assertTrue(speaker.messages.isEmpty());
         assertTrue(tools.executed.isEmpty(), tools.executed.toString());
 
         brain.setAgentSettings(() -> AgentSettings.DEFAULTS);
@@ -861,7 +861,8 @@ class CompanionBrainTest {
 
         pending.complete(null);
 
-        assertEquals(List.of(UserMessage.of("friendai.error.llm.parse")), speaker.errors);
+        assertTrue(speaker.errors.isEmpty());
+        assertTrue(speaker.messages.isEmpty());
         assertEquals(List.of("Second request answered"), speaker.said);
         assertEquals(List.of(true, false, true, false), speaker.thinkingLog);
     }
@@ -871,7 +872,8 @@ class CompanionBrainTest {
         gatewaySupplier = () -> (system, messages, specs) -> null;
         brain.post(said("first request"));
 
-        assertEquals(List.of(UserMessage.of("friendai.error.llm.parse")), speaker.errors);
+        assertTrue(speaker.errors.isEmpty());
+        assertTrue(speaker.messages.isEmpty());
         assertEquals(List.of(true, false), speaker.thinkingLog);
     }
 
@@ -882,7 +884,8 @@ class CompanionBrainTest {
         };
         brain.post(said("first request"));
 
-        assertEquals(List.of(UserMessage.of("friendai.error.llm.network")), speaker.errors);
+        assertTrue(speaker.errors.isEmpty());
+        assertTrue(speaker.messages.isEmpty());
         assertEquals(List.of(true, false), speaker.thinkingLog);
     }
 
@@ -1377,7 +1380,7 @@ class CompanionBrainTest {
     }
 
     @Test
-    void theIdleGoalNudgeIsAnsweredWhenTheModelStaysSilent() {
+    void aSilentIdleGoalNudgeStaysSilentAndLogsTheTurn() {
         List<String> ends = new ArrayList<>();
         brain.setObserver(new BrainObserver() {
             @Override
@@ -1387,8 +1390,9 @@ class CompanionBrainTest {
         });
         gateway.enqueue(text("[silent]"));
         brain.post(new BrainEvent.GoalTick("stone tools", List.of("stone pickaxe")));
-        assertEquals(List.of(UserMessage.of("friendai.companion.goal_blocked")), speaker.messages);
-        assertEquals(List.of("delivered"), ends, "the answered nudge ends the turn in the log");
+        assertTrue(speaker.messages.isEmpty(), "no fixed goal_blocked line is spoken");
+        assertTrue(speaker.said.isEmpty(), "the model stayed silent, so the companion stays silent");
+        assertEquals(List.of("silent"), ends, "the silent nudge still ends the turn in the log");
     }
 
     @Test
@@ -1413,17 +1417,14 @@ class CompanionBrainTest {
     }
 
     @Test
-    void theIdleGoalFallbackIsRememberedAcrossNudges() {
+    void silentGoalNudgesNeverSpeakAComposedLine() {
         gateway.enqueue(text("[silent]"));
         brain.post(new BrainEvent.GoalTick("stone tools", List.of("stone pickaxe")));
-        assertEquals(List.of(UserMessage.of("friendai.companion.goal_blocked")), speaker.messages);
         gateway.enqueue(text("[silent]"));
         brain.post(new BrainEvent.GoalTick("stone tools", List.of("stone pickaxe")));
         assertEquals(2, gateway.requests.size(), "the second nudge reached the model");
-        assertEquals(
-                List.of(UserMessage.of("friendai.companion.goal_blocked")),
-                speaker.messages,
-                "the remembered fallback must not repeat on the next nudge");
+        assertTrue(speaker.messages.isEmpty(), "no fixed fallback line is spoken on either nudge");
+        assertTrue(speaker.said.isEmpty());
     }
 
     @Test
@@ -1454,13 +1455,19 @@ class CompanionBrainTest {
     }
 
     @Test
-    void theStepCeilingEndsTheTurnOnceAndTellsTheOwner() {
+    void theStepCeilingEndsTheTurnOnceAndStaysSilent() {
         maxSteps = 1;
         List<String> ends = new ArrayList<>();
+        List<String> suppressed = new ArrayList<>();
         brain.setObserver(new BrainObserver() {
             @Override
             public void onTurnEnd(long turn, String outcome) {
                 ends.add(outcome);
+            }
+
+            @Override
+            public void onReplySuppressed(String reason) {
+                suppressed.add(reason);
             }
         });
         gateway.enqueue(calls("", call("c1", "stay")));
@@ -1468,10 +1475,9 @@ class CompanionBrainTest {
         brain.post(said("stay"));
 
         assertEquals(List.of("step_limit"), ends, "the ceiling is the turn's one terminal record");
-        assertEquals(
-                List.of(UserMessage.of("friendai.agent.step_limit")),
-                speaker.messages,
-                "a turn that said nothing hears one composed line instead of silence");
+        assertTrue(speaker.messages.isEmpty(), "no fixed step_limit line is spoken");
+        assertTrue(speaker.said.isEmpty());
+        assertTrue(suppressed.contains("step_limit"), "the ceiling stays in the diagnostics: " + suppressed);
     }
 
     @Test
@@ -1836,9 +1842,25 @@ class CompanionBrainTest {
 
     @Test
     void errorIsReportedAndBrainRecovers() {
+        List<String> errors = new ArrayList<>();
+        List<String> suppressed = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onError(Throwable error) {
+                errors.add(error.getClass().getSimpleName());
+            }
+
+            @Override
+            public void onReplySuppressed(String reason) {
+                suppressed.add(reason);
+            }
+        });
         gateway.enqueueFailure(new LlmException(LlmErrorKind.AUTH, "bad key"));
         brain.post(said("hi"));
-        assertEquals(List.of(UserMessage.of("friendai.error.llm.auth")), speaker.errors);
+        assertTrue(speaker.errors.isEmpty(), "provider errors stay out of chat");
+        assertTrue(speaker.messages.isEmpty());
+        assertEquals(1, errors.size(), "the observer records the provider error");
+        assertTrue(suppressed.contains("provider_error"), suppressed.toString());
         gateway.enqueue(text("back"));
         brain.post(said("again"));
         assertEquals(List.of("back"), speaker.said);
@@ -1860,7 +1882,8 @@ class CompanionBrainTest {
         brain.post(said("gather some stone"));
         assertEquals(List.of(), tools.executed, "the decoded prefix of a cut-off batch never touches the world");
         assertEquals(List.of("truncated"), ends, "truncation is the turn's one terminal record");
-        assertEquals(List.of(UserMessage.of("friendai.agent.reply_truncated")), speaker.errors);
+        assertTrue(speaker.errors.isEmpty(), "a cut reply posts no fixed chat notice");
+        assertTrue(speaker.messages.isEmpty());
         assertTrue(speaker.said.isEmpty(), "a cut reply is not spoken as an answer");
         assertEquals(1, gateway.requests.size(), "no second request is spent on the cut reply");
 
@@ -1882,7 +1905,8 @@ class CompanionBrainTest {
 
         brain.post(said("where are you?"));
         assertTrue(speaker.said.isEmpty(), "half a sentence is not an answer: " + speaker.said);
-        assertEquals(List.of(UserMessage.of("friendai.agent.reply_truncated")), speaker.errors);
+        assertTrue(speaker.errors.isEmpty(), "a cut reply posts no fixed chat notice");
+        assertTrue(speaker.messages.isEmpty());
 
         brain.post(said("where are you?"));
         assertEquals(List.of("Right here."), speaker.said);
@@ -2380,11 +2404,12 @@ class CompanionBrainTest {
     }
 
     @Test
-    void specFailureIsReportedAndTheBrainRecovers() {
+    void specFailureIsDiagnosedAndTheBrainRecovers() {
         tools.failSpecs = true;
         brain.post(said("go"));
         assertFalse(brain.isThinking());
-        assertEquals(1, speaker.errors.size());
+        assertTrue(speaker.errors.isEmpty(), "the provider failure is diagnostic, not a fixed chat line");
+        assertTrue(speaker.messages.isEmpty());
         tools.failSpecs = false;
         gateway.enqueue(text("back"));
         brain.post(said("again"));

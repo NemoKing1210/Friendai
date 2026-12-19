@@ -76,4 +76,32 @@ public record PlanFailure(Code code, String detail, int attempt, Map<String, Str
                 ? UserMessage.of("friendai.freetime.no_plan.step", Integer.parseInt(match.group(1)))
                 : UserMessage.of("friendai.freetime.no_plan.invalid_steps");
     }
+
+    /**
+     * The same failure as a safe English fact for a model prompt: never the raw provider message or planner detail.
+     * Used when the model speaks the outcome in its own words instead of a translated line.
+     */
+    public static String ownerFact(Throwable error) {
+        Throwable cause = unwrap(error);
+        Code code = cause instanceof PlannerException e ? e.failure().code() : Code.REQUEST_FAILED;
+        return switch (code) {
+            case EMPTY_REPLY -> "the planner returned no answer";
+            case NO_JSON -> "the planner answered with text instead of a plan";
+            case BROKEN_JSON -> "the planner returned unreadable plan data";
+            case TRUNCATED -> "the plan was cut off at the output limit";
+            case STEPS_INVALID -> {
+                String detail =
+                        cause instanceof PlannerException e ? e.failure().detail() : "";
+                var match =
+                        java.util.regex.Pattern.compile("\\bstep (\\d{1,4})\\b").matcher(detail);
+                yield match.find()
+                        ? "the plan was rejected at step " + match.group(1)
+                        : "the plan was rejected because its actions were invalid or unavailable";
+            }
+            case LIMIT_EXCEEDED, TOO_LARGE -> "the plan exceeds the queue limits";
+            case TIMEOUT -> "the planner did not answer in time";
+            case BLOCKED -> "the planner said something is still missing for the next stage";
+            case REQUEST_FAILED, CANCELLED -> "the planner could not be reached";
+        };
+    }
 }
