@@ -783,8 +783,9 @@ Server adapter: `server/instructions/SkillService`; `SkillTurnSession` is the tu
     counted with their last cause for a caller's diagnostics.
   - The slot monitor guards only the pending value and the scheduling flags; the disk write runs under a separate
     write lock, so a caller that submits a snapshot or asks `idle` never waits for a slow disk.
-  - One flush encodes at most 64 records or 2 MiB and leaves the rest dirty for the next pass, always capturing at
-    least one, so a large owner population cannot serialize itself in one server tick.
+  - One flush captures at most 64 records or 2 MiB (inline bytes or a codec's capture size hint) and leaves the rest
+    dirty for the next pass, always capturing at least one, so a large owner population cannot capture itself in one
+    server tick; deferred encoders run on the writer thread.
   - The small `StoreCodec` and `UnsupportedStoreVersionException` contracts live in `foundation/persistence/`.
 - `features/places/` — pure place registry, settings, query, prompt, automatic registration and menu views.
   - `NearRequest` decides what a `near` argument means before any world lookup (absent, blank or `self` = the
@@ -948,7 +949,8 @@ expedition's bounded synthetic participant to vanilla's boss event after each pl
 progresses with no real player in the End, and reads the live boss event and exit portal location).
 - `server/runtime/` — `ServerRuntime` owns one server's lifecycle and delegates event work; package-private
   `ServerServiceGraph` composes its domain services, `ServerRuntimeFactory` closes partial graphs, `RuntimeResources`
-  closes owned actions in reverse order and continues after failures, `ServerTickPipeline` preserves tick order, and
+  closes owned actions in reverse order and continues after failures, `ServerTickPipeline` preserves tick order and
+  checks one of memory, transcripts, knowledge, places, placements and trading per tick in rotation, and
   `OwnerRecordFlush` flushes one due store per server tick in rotation, so profile, goal, free-time, social, terrain
   and routine snapshots keep their stores' five-second cadence without several populations sharing one tick.
   - `ServerRuntimeRegistry` is a narrow bridge for Fabric boundary callbacks; event adapters that receive only a
@@ -2571,7 +2573,11 @@ submits one-shot `SkinStore` operations to the bounded runtime writer and report
 Blueprints write synchronously and report failures to their caller. These stores carry no revision health status.
 A source test checks that every store the graph builds is reported or documented as untracked.
 `OwnerFileStore<T>` lazily loads records and captures
-immutable UTF-8 bytes plus their revision on the server thread. At most one snapshot per owner is pending;
+an immutable detached snapshot plus its revision on the server thread. Codecs that implement `StoreCodec.capture`
+(knowledge, memory, transcripts, places, placements, companion profiles and descriptions, goals, free time, routines,
+social memory and terrain) defer JSON encoding to the bounded writer thread, which enforces `maxBytes` and then
+writes the UTF-8 bytes through the same atomic replacement path; `TradeStore` keeps its policy-owned inline encode
+and protected-record eviction. At most one snapshot per owner is pending;
 a completion records only its own saved revision. A later server-thread flush captures any newer revision,
 and final close repeats that capture/wait cycle until settled, failed, or its 30-second bound expires.
 Normal `flushAll` and five-second debounce flushes never wait for disk. Queue rejection leaves records dirty

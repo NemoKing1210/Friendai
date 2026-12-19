@@ -99,6 +99,12 @@ public final class PlacedStore implements AutoCloseable {
         }
 
         @Override
+        public StoreCodec.Encoder capture(PlacedBook book) {
+            PlacedFile snapshot = PlacedFile.encode(book);
+            return new StoreCodec.Encoder(0L, snapshot::toJson);
+        }
+
+        @Override
         public long revision(PlacedBook book) {
             return book.revision();
         }

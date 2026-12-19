@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.knowledge.*;
+import dev.friendai.foundation.persistence.StoreCodec;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
 import dev.friendai.foundation.spatial.Pos;
+import dev.friendai.infrastructure.persistence.OwnerFileStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +22,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -148,6 +151,68 @@ class KnowledgeStoreTest {
             store.flushIfDue(10_000);
             executor.runNext();
             assertFalse(store.dirty(owner));
+        }
+    }
+
+    @Test
+    void flushDefersKnowledgeEncodingUntilTheWriterStep() throws IOException {
+        Path dir = temp.resolve("deferred");
+        UUID owner = UUID.randomUUID();
+        ManualExecutor executor = new ManualExecutor();
+        AtomicInteger captures = new AtomicInteger();
+        OwnerFileStore.Factory factory = new OwnerFileStore.Factory() {
+            @Override
+            public <V> OwnerFileStore<V> create(Path ignored, StoreCodec<V> codec) {
+                StoreCodec<V> wrapped = new StoreCodec<>() {
+                    @Override
+                    public V load(String json) {
+                        return codec.load(json);
+                    }
+
+                    @Override
+                    public String save(V value) {
+                        throw new AssertionError("knowledge flush must defer its JSON encoding");
+                    }
+
+                    @Override
+                    public StoreCodec.Encoder capture(V value) {
+                        captures.incrementAndGet();
+                        StoreCodec.Encoder encoder = codec.capture(value);
+                        if (encoder == null) throw new AssertionError("knowledge codec must capture a snapshot");
+                        return encoder;
+                    }
+
+                    @Override
+                    public long revision(V value) {
+                        return codec.revision(value);
+                    }
+
+                    @Override
+                    public long maxBytes() {
+                        return codec.maxBytes();
+                    }
+                };
+                return new OwnerFileStore<>(ignored, wrapped, executor, () -> 0L, false);
+            }
+        };
+        try (KnowledgeStore store = new KnowledgeStore(dir, KnowledgeLimits.DEFAULTS, factory)) {
+            ResourceKnowledge book = store.book(owner);
+            for (int x = 0; x < 40; x++) {
+                for (int z = 0; z < 40; z++) {
+                    book.observe(observation("minecraft:coal_ore", new Pos(x, 10, z), 1L + x), "coal");
+                }
+            }
+            store.flushIfDue(5_000);
+            assertEquals(1, captures.get());
+            assertTrue(store.dirty(owner));
+            assertFalse(Files.exists(dir.resolve(owner + ".json")), "the writer step has not run yet");
+            book.observe(observation("minecraft:iron_ore", new Pos(500, 10, 500), 2_000L), "iron");
+            executor.runNext();
+            assertTrue(Files.exists(dir.resolve(owner + ".json")));
+            assertTrue(store.dirty(owner), "the newer revision stays dirty after the captured write");
+        }
+        try (KnowledgeStore reopened = new KnowledgeStore(dir, KnowledgeLimits.DEFAULTS)) {
+            assertEquals(1_600, reopened.book(owner).snapshot().records().size(), "the detached snapshot was written");
         }
     }
 

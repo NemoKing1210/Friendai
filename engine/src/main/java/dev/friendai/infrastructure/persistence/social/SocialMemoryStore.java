@@ -109,6 +109,13 @@ public final class SocialMemoryStore implements SocialMemoryRepository, AutoClos
         }
 
         @Override
+        public StoreCodec.Encoder capture(State value) {
+            File snapshot = value.snapshot();
+            long estimate = snapshot.payload() == null ? 0L : snapshot.payload().length() + 64L;
+            return new StoreCodec.Encoder(estimate, () -> GSON.toJson(snapshot));
+        }
+
+        @Override
         public long revision(State value) {
             return value.revision;
         }

@@ -98,6 +98,12 @@ public final class PlaceStore implements AutoCloseable {
         }
 
         @Override
+        public StoreCodec.Encoder capture(PlaceRegistry registry) {
+            PlaceFile snapshot = PlaceFile.encode(registry);
+            return new StoreCodec.Encoder(0L, snapshot::toJson);
+        }
+
+        @Override
         public long revision(PlaceRegistry registry) {
             return registry.revision();
         }

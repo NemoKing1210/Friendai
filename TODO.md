@@ -365,7 +365,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A two-companion stub-planner test fails before (sibling attempt carries primary trace) and passes after (sibling attempt trace/companionId match `plan.request`/`plan.fallback`); a scripted free-time run shows attempt and request/fallback sharing the sibling's identity.
 
-- [ ] **494. Expose the worst stage's stats in `server.tick_cost` and bound the persistence flush spike.**
+- [x] **494. Expose the worst stage's stats in `server.tick_cost` and bound the persistence flush spike.**
 
   **Evidence and entry points.** Boot `boot-57e486.jsonl` has 24 `server.tick_cost` snapshots (400 ticks each): `worstStage=persistence` in 16 of 24; persistence `worstStageMs` grows from 4 ms (seq 252, 360) through 7–8 ms (seq 1061-1613) to 18 ms (seq 1829) and 22 ms (seq 2016). Every snapshot shows only `stage.barter_trade.*` and `stage.traders.*` plus `truncated:"40"` because `TickStageTimer.facts` emits stages in insertion order (`TickStageTimer.java:193-203`) and `LogEventData` caps data at `LogLimits.MAX_DATA_KEYS` = 16 (`engine/src/main/java/dev/friendai/foundation/diagnostics/LogEventData.java:27-38`, `LogLimits.java:8`), cutting the persistence stats. `ServerTickPipeline.java:75-84` runs memory/transcripts/knowledge/places/placed/trading `flushIfDue()` and `ownerRecordFlush.tick()` synchronously inside the stage; at capture the knowledge file is 1.74 MB (`knowledge … saved=36590 dirty` in the summary) and terrain 192 KB — which store causes the 18–22 ms spike is not proven from the log.
 

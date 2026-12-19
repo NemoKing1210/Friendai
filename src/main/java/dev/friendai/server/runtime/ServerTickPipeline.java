@@ -18,6 +18,10 @@ public final class ServerTickPipeline {
             new dev.friendai.foundation.diagnostics.TickStageTimer(System::nanoTime);
 
     private static final int REPORT_INTERVAL_TICKS = 400;
+    /** The periodic stores checked one per tick so their snapshot captures never share a tick. */
+    private static final int PERIODIC_STORE_COUNT = 6;
+
+    private int flushRotation;
 
     ServerTickPipeline(MinecraftServer server, ServerServiceGraph services, TraderRefreshService traderRefresh) {
         this.server = server;
@@ -73,13 +77,8 @@ public final class ServerTickPipeline {
         stageTimer.end("services", mark);
 
         mark = stageTimer.begin();
-        services.memory().flushIfDue();
         services.transcripts().maintain(System.currentTimeMillis());
-        services.transcripts().flushIfDue();
-        services.knowledge().flushIfDue();
-        services.places().flushIfDue();
-        services.placed().flushIfDue();
-        services.trading().flushIfDue();
+        flushNextDueStore(services);
         ownerRecordFlush.tick();
         stageTimer.end("persistence", mark);
 
@@ -149,6 +148,18 @@ public final class ServerTickPipeline {
                                 budgetFacts(search, work),
                                 null));
             }
+        }
+    }
+
+    /** Checks one periodic store per tick; each keeps its five-second debounce, delayed by at most five ticks. */
+    private void flushNextDueStore(ServerServiceGraph services) {
+        switch (Math.floorMod(flushRotation++, PERIODIC_STORE_COUNT)) {
+            case 0 -> services.memory().flushIfDue();
+            case 1 -> services.transcripts().flushIfDue();
+            case 2 -> services.knowledge().flushIfDue();
+            case 3 -> services.places().flushIfDue();
+            case 4 -> services.placed().flushIfDue();
+            default -> services.trading().flushIfDue();
         }
     }
 

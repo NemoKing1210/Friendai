@@ -430,25 +430,35 @@ public final class OwnerFileStore<T> implements AutoCloseable {
                 if (attempts >= MAX_CAPTURES_PER_FLUSH
                         || (captured > 0 && capturedBytes >= MAX_CAPTURE_BYTES_PER_FLUSH)) break;
                 attempts++;
+                final StoreCodec.Encoder deferred;
                 final byte[] snapshot;
                 final Path target;
                 final long snapshotRevision;
                 try {
-                    snapshot = policy.encode(value, codec);
-                    if (snapshot.length > codec.maxBytes())
-                        throw new IllegalArgumentException("Store snapshot exceeds limit.");
+                    deferred = codec.capture(value);
                     target = file(owner);
+                    if (deferred == null) {
+                        snapshot = policy.encode(value, codec);
+                        if (snapshot.length > codec.maxBytes())
+                            throw new IllegalArgumentException("Store snapshot exceeds limit.");
+                    } else {
+                        snapshot = null;
+                    }
+                    // A policy may evict records while encoding, so its revision is read after the encode.
                     snapshotRevision = codec.revision(value);
                 } catch (RuntimeException | StackOverflowError failure) {
                     fail(owner, revision, StoreFailureKind.WRITE_FAILED);
                     continue;
                 }
                 captured++;
-                capturedBytes += snapshot.length;
+                capturedBytes += deferred == null ? snapshot.length : deferred.estimatedBytes();
                 pending.add(owner);
                 boolean accepted;
                 try {
-                    accepted = writer.trySubmit(() -> save(owner, target, snapshotRevision, snapshot));
+                    accepted = writer.trySubmit(
+                            deferred == null
+                                    ? () -> save(owner, target, snapshotRevision, snapshot)
+                                    : () -> encodeAndSave(owner, target, snapshotRevision, deferred));
                 } catch (RuntimeException failure) {
                     accepted = false;
                 }
@@ -480,9 +490,26 @@ public final class OwnerFileStore<T> implements AutoCloseable {
         return lastCaptureCount;
     }
 
-    /** The payload bytes the last flush serialized. */
+    /** The payload bytes (or capture size hints) the last flush recorded. */
     synchronized long lastCaptureBytes() {
         return lastCaptureBytes;
+    }
+
+    /** Encodes one detached snapshot on the writer thread, then writes it through the atomic save path. */
+    private void encodeAndSave(UUID owner, Path target, long revision, StoreCodec.Encoder encoder) {
+        byte[] snapshot;
+        try {
+            snapshot = encoder.encode().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (snapshot.length > codec.maxBytes()) throw new IllegalArgumentException("Store snapshot exceeds limit.");
+        } catch (RuntimeException | StackOverflowError failure) {
+            synchronized (this) {
+                pending.remove(owner);
+                fail(owner, revision, StoreFailureKind.WRITE_FAILED);
+                notifyAll();
+            }
+            return;
+        }
+        save(owner, target, revision, snapshot);
     }
 
     private void save(UUID owner, Path target, long revision, byte[] snapshot) {

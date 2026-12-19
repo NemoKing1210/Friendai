@@ -190,8 +190,21 @@ public final class TickStageTimer {
         data.put("worstTickMs", Long.toString(window.worstTickNanos() / 1_000_000L));
         data.put("worstStage", window.worstStage());
         data.put("worstStageMs", Long.toString(window.worstStageNanos() / 1_000_000L));
+        String worst = window.worstStage();
+        List<Stage> ordered = new ArrayList<>(window.stages());
+        // The record keeps only its first facts before the key bound, so the costliest stage row must come first.
+        ordered.sort((left, right) -> {
+            int byMax = Long.compare(right.maxNanos(), left.maxNanos());
+            if (byMax != 0) return byMax;
+            boolean leftWorst = !worst.isEmpty() && left.name().equals(worst);
+            boolean rightWorst = !worst.isEmpty() && right.name().equals(worst);
+            if (leftWorst != rightWorst) return leftWorst ? -1 : 1;
+            int byTotal = Long.compare(right.totalNanos(), left.totalNanos());
+            if (byTotal != 0) return byTotal;
+            return left.name().compareTo(right.name());
+        });
         int fields = 0;
-        for (Stage stage : window.stages()) {
+        for (Stage stage : ordered) {
             if (fields >= 16) break;
             String prefix = "stage." + stage.name() + ".";
             data.put(prefix + "count", Long.toString(stage.samples()));

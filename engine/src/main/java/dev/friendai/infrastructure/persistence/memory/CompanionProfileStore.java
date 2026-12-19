@@ -167,6 +167,10 @@ public final class CompanionProfileStore implements CompanionProfileRepository, 
         private DescriptionFile record;
     }
 
+    private static long length(String value) {
+        return value == null ? 0L : value.length();
+    }
+
     private static void validate(ProfileFile file) {
         if (file.revision() < 0) throw new IllegalArgumentException("Invalid profile revision.");
         if (file.name() != null && CompanionName.parse(file.name()).isEmpty())
@@ -204,6 +208,18 @@ public final class CompanionProfileStore implements CompanionProfileRepository, 
         }
 
         @Override
+        public StoreCodec.Encoder capture(ProfileState value) {
+            ProfileFile snapshot = value.record;
+            long estimate = 128L
+                    + length(snapshot.name())
+                    + length(snapshot.summary())
+                    + length(snapshot.details())
+                    + length(snapshot.language())
+                    + length(snapshot.address());
+            return new StoreCodec.Encoder(estimate, () -> GSON.toJson(snapshot));
+        }
+
+        @Override
         public long revision(ProfileState value) {
             return value.record.revision();
         }
@@ -231,6 +247,14 @@ public final class CompanionProfileStore implements CompanionProfileRepository, 
         public String save(DescriptionState value) {
             if (value.record == null) throw new IllegalArgumentException("No companion description to save.");
             return GSON.toJson(value.record);
+        }
+
+        @Override
+        public StoreCodec.Encoder capture(DescriptionState value) {
+            DescriptionFile snapshot = value.record;
+            if (snapshot == null) throw new IllegalArgumentException("No companion description to save.");
+            long estimate = 128L + length(snapshot.summary()) + length(snapshot.details());
+            return new StoreCodec.Encoder(estimate, () -> GSON.toJson(snapshot));
         }
 
         @Override

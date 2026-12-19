@@ -3,18 +3,25 @@ package dev.friendai.infrastructure.persistence;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.foundation.persistence.StoreCodec;
+import dev.friendai.foundation.persistence.StoreFailureKind;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -64,6 +71,160 @@ class OwnerFileStoreTest {
             return 64;
         }
     };
+
+    private static class DeferredCounterCodec implements StoreCodec<Counter> {
+        final AtomicInteger encodes = new AtomicInteger();
+        final AtomicReference<Thread> encoderThread = new AtomicReference<>();
+
+        @Override
+        public Counter load(String json) {
+            Counter counter = new Counter();
+            if (json != null) counter.value = Integer.parseInt(json.trim());
+            return counter;
+        }
+
+        @Override
+        public String save(Counter counter) {
+            throw new AssertionError("a capture-aware codec must not encode inline");
+        }
+
+        @Override
+        public StoreCodec.Encoder capture(Counter counter) {
+            int value = counter.value();
+            return new StoreCodec.Encoder(16L, () -> {
+                encodes.incrementAndGet();
+                encoderThread.set(Thread.currentThread());
+                return Integer.toString(value);
+            });
+        }
+
+        @Override
+        public long revision(Counter counter) {
+            return counter.revision();
+        }
+
+        @Override
+        public long maxBytes() {
+            return 64;
+        }
+    }
+
+    @Test
+    void deferredCaptureWaitsForTheWriterStepAndKeepsItsSnapshot() throws IOException {
+        Path dir = temp.resolve("deferred");
+        ManualExecutor executor = new ManualExecutor();
+        DeferredCounterCodec codec = new DeferredCounterCodec();
+        UUID owner = UUID.randomUUID();
+        try (OwnerFileStore<Counter> store = new OwnerFileStore<>(dir, codec, executor, () -> 0L, false)) {
+            store.book(owner).increment();
+            store.flushAll();
+            assertEquals(0, codec.encodes.get(), "the flush captures without encoding");
+            assertTrue(store.status(owner).pending());
+            store.book(owner).increment();
+            executor.runNext();
+            assertEquals(1, codec.encodes.get());
+            assertEquals("1", Files.readString(dir.resolve(owner + ".json")), "the captured snapshot is written");
+            assertTrue(store.dirty(owner), "a newer revision stays dirty");
+            store.flushAll();
+            executor.runNext();
+            assertEquals("2", Files.readString(dir.resolve(owner + ".json")));
+            assertFalse(store.dirty(owner));
+        }
+    }
+
+    @Test
+    void deferredCaptureEncodesOnTheWriterThread() throws Exception {
+        Path dir = temp.resolve("deferred-thread");
+        DeferredCounterCodec codec = new DeferredCounterCodec();
+        UUID owner = UUID.randomUUID();
+        try (OwnerFileStore<Counter> store = OwnerFileStore.withWriterThread(dir, codec)) {
+            store.book(owner).increment();
+            store.flushAll();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (store.dirty(owner) && System.nanoTime() < deadline) Thread.sleep(5);
+            assertFalse(store.dirty(owner));
+            assertEquals(1, codec.encodes.get());
+            assertTrue(codec.encoderThread.get() != null, "the encoder ran");
+            assertTrue(
+                    codec.encoderThread.get() != Thread.currentThread(),
+                    "encoding runs on the writer thread, not the server thread");
+        }
+        assertEquals("1", Files.readString(dir.resolve(owner + ".json")));
+    }
+
+    @Test
+    void deferredEncodeFailureAndOversizeBecomeWriteFailures() {
+        Path dir = temp.resolve("deferred-fail");
+        UUID failingOwner = new UUID(0, 1);
+        UUID oversizedOwner = new UUID(0, 2);
+        StoreCodec<Counter> codec = new DeferredCounterCodec() {
+            @Override
+            public StoreCodec.Encoder capture(Counter counter) {
+                if (counter.value() == 2) return new StoreCodec.Encoder(16L, () -> "x".repeat(65));
+                return new StoreCodec.Encoder(16L, () -> {
+                    throw new IllegalStateException("boom");
+                });
+            }
+        };
+        try (OwnerFileStore<Counter> store = new OwnerFileStore<>(dir, codec, Runnable::run, () -> 0L, true)) {
+            store.book(failingOwner).increment();
+            store.book(oversizedOwner).increment();
+            store.book(oversizedOwner).increment();
+            store.flushAll();
+
+            var failed = store.status(failingOwner);
+            assertEquals(StoreFailureKind.WRITE_FAILED, failed.failure());
+            assertFalse(failed.pending());
+            assertTrue(store.dirty(failingOwner));
+            var oversized = store.status(oversizedOwner);
+            assertEquals(StoreFailureKind.WRITE_FAILED, oversized.failure());
+            assertFalse(oversized.pending());
+            assertFalse(Files.exists(dir.resolve(failingOwner + ".json")));
+            assertFalse(Files.exists(dir.resolve(oversizedOwner + ".json")));
+        }
+    }
+
+    @Test
+    void closeWaitsForAPendingDeferredEncode() throws Exception {
+        Path dir = temp.resolve("deferred-close");
+        UUID owner = UUID.randomUUID();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        StoreCodec<Counter> codec = new DeferredCounterCodec() {
+            @Override
+            public StoreCodec.Encoder capture(Counter counter) {
+                int value = counter.value();
+                return new StoreCodec.Encoder(16L, () -> {
+                    started.countDown();
+                    try {
+                        if (!release.await(5, TimeUnit.SECONDS))
+                            throw new IllegalStateException("test encode timed out");
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(interrupted);
+                    }
+                    return Integer.toString(value);
+                });
+            }
+        };
+        OwnerFileStore<Counter> store = OwnerFileStore.withWriterThread(dir, codec);
+        try {
+            store.book(owner).increment();
+            assertTimeout(Duration.ofSeconds(1), store::flushAll);
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            Thread closer = new Thread(store::close, "owner-store-close-test");
+            closer.start();
+            Thread.sleep(50);
+            assertTrue(closer.isAlive(), "close waits for the pending deferred encode");
+            release.countDown();
+            closer.join(5_000);
+            assertFalse(closer.isAlive());
+        } finally {
+            release.countDown();
+            store.close();
+        }
+        assertEquals("1", Files.readString(dir.resolve(owner + ".json")));
+    }
 
     @Test
     void forEachLoadedVisitsOnlyTheValuesThatWereLoaded() {

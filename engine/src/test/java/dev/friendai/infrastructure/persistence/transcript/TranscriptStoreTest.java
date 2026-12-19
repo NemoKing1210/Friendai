@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -155,7 +156,7 @@ class TranscriptStoreTest {
     }
 
     @Test
-    void aFileCapTooSmallForTheSnapshotFailsTypedAndKeepsTheData() {
+    void aFileCapTooSmallForTheSnapshotFailsTypedAndKeepsTheData() throws Exception {
         Path dir = temp.resolve("transcript");
         UUID owner = UUID.randomUUID();
         AtomicReference<TranscriptLimits> limits =
@@ -165,6 +166,8 @@ class TranscriptStoreTest {
             limits.set(new TranscriptLimits(10, 40, 0, 8));
             store.applyLimits(2_000);
             store.flushAll();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (store.status(owner).failure() == null && System.nanoTime() < deadline) Thread.sleep(5);
 
             assertEquals(StoreFailureKind.WRITE_FAILED, store.status(owner).failure());
             assertTrue(store.dirty(owner), "the unwritten revision stays dirty");

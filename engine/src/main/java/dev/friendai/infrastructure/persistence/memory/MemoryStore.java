@@ -97,6 +97,12 @@ public final class MemoryStore implements MemoryRepository, AutoCloseable {
         }
 
         @Override
+        public StoreCodec.Encoder capture(MemoryBook book) {
+            MemoryRecord snapshot = MemoryRecord.capture(book);
+            return new StoreCodec.Encoder(0L, () -> GSON.toJson(snapshot));
+        }
+
+        @Override
         public long revision(MemoryBook book) {
             return book.revision();
         }

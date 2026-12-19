@@ -67,6 +67,40 @@ class TickStageTimerTest {
     }
 
     @Test
+    void worstStageStatsComeFirstAndSurviveTheRecordKeyBound() {
+        long[] now = {0L};
+        TickStageTimer timer = new TickStageTimer(() -> now[0]);
+        long tickStart = now[0];
+        for (int i = 0; i < 9; i++) {
+            long start = timer.begin();
+            now[0] += 1_000_000L;
+            timer.end("stage" + i, start);
+        }
+        long start = timer.begin();
+        now[0] += 9_000_000L;
+        timer.end("persistence", start);
+        timer.tick(tickStart);
+
+        TickStageTimer.Window window = timer.snapshot();
+        var facts = timer.facts(window);
+        String firstStage = facts.keySet().stream()
+                .filter(key -> key.startsWith("stage.") && key.endsWith(".count"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("stage.persistence.count", firstStage, "the worst stage row is emitted first");
+        assertEquals("9", facts.get("stage.persistence.maxMs"));
+        assertTrue(facts.containsKey("stage.persistence.p95Ms"));
+
+        var bounded = LogEventData.build(LogContext.NONE, facts);
+        assertEquals("persistence", bounded.get("worstStage"));
+        assertEquals("9", bounded.get("worstStageMs"));
+        assertEquals("9", bounded.get("stage.persistence.maxMs"), "worst-stage max survives the key bound");
+        assertTrue(bounded.containsKey("stage.persistence.p95Ms"), "worst-stage p95 survives the key bound");
+        assertTrue(bounded.containsKey("stage.persistence.count"));
+        assertTrue(bounded.containsKey(LogEventData.TRUNCATED_KEY), "dropped stage facts are counted");
+    }
+
+    @Test
     void reportsP50P95AndFactsWithoutClaimingServerTickScope() {
         long[] now = {0L};
         TickStageTimer timer = new TickStageTimer(() -> now[0]);

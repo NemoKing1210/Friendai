@@ -56,6 +56,49 @@ class OwnerFileStoreBudgetTest {
     }
 
     @Test
+    void deferredCapturesCountTheirSizeHintAgainstTheByteBudget() throws IOException {
+        CountingCodec inline = new CountingCodec(100_000);
+        StoreCodec<List<String>> codec = new StoreCodec<>() {
+            @Override
+            public List<String> load(String json) {
+                return inline.load(json);
+            }
+
+            @Override
+            public String save(List<String> value) {
+                return inline.save(value);
+            }
+
+            @Override
+            public StoreCodec.Encoder capture(List<String> value) {
+                String json = inline.save(value);
+                return new StoreCodec.Encoder(100_000L, () -> json);
+            }
+
+            @Override
+            public long revision(List<String> value) {
+                return inline.revision(value);
+            }
+
+            @Override
+            public long maxBytes() {
+                return inline.maxBytes();
+            }
+        };
+        long[] clock = {0};
+        try (OwnerFileStore<List<String>> store =
+                new OwnerFileStore<>(dir, codec, Runnable::run, () -> clock[0], true)) {
+            List<UUID> owners = owners(200);
+            for (UUID owner : owners) store.book(owner).add("fact");
+
+            store.flushAll();
+
+            assertEquals(21, store.lastCaptureCount(), "the size hint stops before the count budget");
+            assertTrue(store.lastCaptureBytes() >= 2L * 1024 * 1024);
+        }
+    }
+
+    @Test
     void aSingleRecordLargerThanTheBudgetIsStillCaptured() throws IOException {
         CountingCodec codec = new CountingCodec(3 * 1024 * 1024);
         long[] clock = {0};

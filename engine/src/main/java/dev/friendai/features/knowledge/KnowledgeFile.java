@@ -157,6 +157,19 @@ public final class KnowledgeFile {
         return containers == null ? List.of() : List.copyOf(containers);
     }
 
+    /** Cheap size hint used to budget one server-tick capture; the writer enforces the real byte limit. */
+    public long estimatedEncodedBytes() {
+        return records.size() * 300L
+                + sites.size() * 250L
+                + summaries.size() * 250L
+                + containers.size() * 512L
+                + coverage.size() * 160L
+                + trails.size() * 200L
+                + searchLedger.size() * 320L
+                + aliases.size() * 32L
+                + 512L;
+    }
+
     void validate(KnowledgeLimits limits) {
         if (version != CURRENT_VERSION) throw new UnsupportedStoreVersionException();
         if (logicalTick < 0 || nextSiteId < 1) throw new IllegalArgumentException("invalid knowledge clock or id");

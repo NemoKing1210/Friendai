@@ -97,6 +97,12 @@ public final class KnowledgeStore implements AutoCloseable {
         }
 
         @Override
+        public StoreCodec.Encoder capture(ResourceKnowledge book) {
+            KnowledgeFile snapshot = book.snapshot();
+            return new StoreCodec.Encoder(snapshot.estimatedEncodedBytes(), () -> GSON.toJson(snapshot));
+        }
+
+        @Override
         public long revision(ResourceKnowledge book) {
             return book.revision();
         }

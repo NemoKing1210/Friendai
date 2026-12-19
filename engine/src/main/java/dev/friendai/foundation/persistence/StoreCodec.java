@@ -28,6 +28,37 @@ public interface StoreCodec<T> {
     /** Encodes an immutable snapshot of {@code value}. */
     String save(T value);
 
+    /**
+     * Captures an immutable snapshot detached from the mutable value so its JSON encoding can run on the writer
+     * thread instead of the owning server tick. Returns null by default: the store then encodes through
+     * {@link #save(Object)} on the owning thread. A non-null capture must not reference live value state because the
+     * encoder runs after the caller may mutate it.
+     */
+    default Encoder capture(T value) {
+        return null;
+    }
+
+    /** One detached snapshot whose text encoding may run on the writer thread; the hint only budgets one flush. */
+    final class Encoder {
+        private final long estimatedBytes;
+        private final java.util.function.Supplier<String> encode;
+
+        public Encoder(long estimatedBytes, java.util.function.Supplier<String> encode) {
+            this.estimatedBytes = Math.max(0L, estimatedBytes);
+            this.encode = java.util.Objects.requireNonNull(encode, "encode");
+        }
+
+        /** Cheap byte estimate for the per-flush capture budget; zero when unknown. */
+        public long estimatedBytes() {
+            return estimatedBytes;
+        }
+
+        /** Produces the encoded JSON text; safe to call off the owning thread. */
+        public String encode() {
+            return encode.get();
+        }
+    }
+
     /** Monotonic revision; revisions already on disk are not written again. */
     long revision(T value);
 
