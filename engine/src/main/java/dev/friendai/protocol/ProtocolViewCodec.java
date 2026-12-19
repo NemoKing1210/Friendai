@@ -11,7 +11,7 @@ public final class ProtocolViewCodec {
         Objects.requireNonNull(body, "body");
         return ProtocolFrameCodec.encode(
                 ProtocolDirection.SERVER_TO_CLIENT,
-                new ProtocolFrame(ProtocolVersion.CURRENT, family.id(), operationId, requestId, body));
+                ProtocolFrame.wrap(ProtocolVersion.CURRENT, family.id(), operationId, requestId, body));
     }
 
     public static DecodeResult<ProtocolFrame> decode(byte[] encoded) {

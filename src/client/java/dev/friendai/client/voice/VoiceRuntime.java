@@ -216,6 +216,7 @@ public final class VoiceRuntime {
             MIC.close();
             closeRecognizer();
             WAKE_BUNDLES.close();
+            MANAGER.close();
             currentCloud = null;
             currentCloudKey = null;
         }

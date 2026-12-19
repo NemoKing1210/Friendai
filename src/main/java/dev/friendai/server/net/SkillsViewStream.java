@@ -1,6 +1,7 @@
 package dev.friendai.server.net;
 
 import dev.friendai.features.instructions.*;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.instructions.SkillProtocolViewCodec;
 import dev.friendai.server.runtime.ServerRuntime;
@@ -12,12 +13,20 @@ import net.minecraft.server.level.ServerPlayer;
 public final class SkillsViewStream {
     private record Query(int page, String selected) {}
 
+    /** What the viewer's last delivered view showed, so an idle tab builds and sends nothing. */
+    private record Sent(long revision, int page, String selected, CompanionId target, boolean enabled) {}
+
     private static final Map<MinecraftServer, Map<UUID, Query>> QUERIES = new WeakHashMap<>();
+    private static final Map<MinecraftServer, Map<UUID, Sent>> SENT = new WeakHashMap<>();
 
     private SkillsViewStream() {}
 
     private static Map<UUID, Query> queries(MinecraftServer server) {
         return QUERIES.computeIfAbsent(server, s -> new HashMap<>());
+    }
+
+    private static Map<UUID, Sent> sent(MinecraftServer server) {
+        return SENT.computeIfAbsent(server, s -> new HashMap<>());
     }
 
     public static boolean isOpen(ServerPlayer p) {
@@ -26,6 +35,8 @@ public final class SkillsViewStream {
 
     public static void subscribe(ServerPlayer p, int page, String selected) {
         queries(p.level().getServer()).put(p.getUUID(), new Query(page, selected));
+        // A fresh open always gets a fresh view, even if the previous subscription already sent the same data.
+        sent(p.level().getServer()).remove(p.getUUID());
     }
 
     /** Changes only the catalogue page; the current selection and its detail stay valid. */
@@ -49,6 +60,7 @@ public final class SkillsViewStream {
 
     public static void close(ServerPlayer p) {
         queries(p.level().getServer()).remove(p.getUUID());
+        sent(p.level().getServer()).remove(p.getUUID());
     }
 
     /** Current catalogue page of an open subscription; zero when the player has none. */
@@ -100,8 +112,8 @@ public final class SkillsViewStream {
             query = new Query(query.page(), result.skill().get().id());
             queries(server).put(p.getUUID(), query);
         }
-        var service = runtime.skills();
         try {
+            var service = runtime.skills();
             var local = service.store().book(p.getUUID());
             var profile = runtime.profiles().profile(p.getUUID());
             var target = SnapshotBuilder.selectedCompanion(runtime, p.getUUID()).orElse(null);
@@ -119,11 +131,22 @@ public final class SkillsViewStream {
                     runtime.profiles().description(target, p.getUUID()),
                     profile.ownerProfile(),
                     result);
-            runtime.protocolConnections()
+            boolean delivered = runtime.protocolConnections()
                     .sendView(
                             p,
                             ProtocolFamily.INSTRUCTIONS,
                             SkillProtocolViewCodec.encode(view.withResponseId(requestId), requestId));
+            if (delivered) {
+                sent(server)
+                        .put(
+                                p.getUUID(),
+                                new Sent(
+                                        revision,
+                                        query.page(),
+                                        query.selected(),
+                                        target,
+                                        runtime.config().skills.enabled));
+            }
         } catch (RuntimeException e) {
             var view = new SkillView(
                     false,
@@ -148,11 +171,37 @@ public final class SkillsViewStream {
     public static void tick(ServerRuntime runtime) {
         MinecraftServer server = runtime.server();
         if (server.getTickCount() % 10 != 0) return;
-        for (UUID id : List.copyOf(queries(server).keySet())) {
+        Map<UUID, Query> queries = queries(server);
+        Map<UUID, Sent> sent = sent(server);
+        for (UUID id : List.copyOf(queries.keySet())) {
             ServerPlayer p = server.getPlayerList().getPlayer(id);
-            if (p == null) queries(server).remove(id);
-            else sendNow(runtime, p, null);
+            if (p == null) {
+                queries.remove(id);
+                sent.remove(id);
+                continue;
+            }
+            Query query = queries.get(id);
+            try {
+                if (!fingerprint(runtime, id, query).equals(sent.get(id))) {
+                    sendNow(runtime, p, null, 0);
+                }
+            } catch (RuntimeException failure) {
+                // A broken view still reaches the existing error-frame path through sendNow.
+                sendNow(runtime, p, null, 0);
+            }
         }
+    }
+
+    /** Everything a periodic view shows: the data revisions, the selected body, the query and the enabled switch. */
+    private static Sent fingerprint(ServerRuntime runtime, UUID owner, Query query) {
+        var service = runtime.skills();
+        var local = service.store().book(owner);
+        var target = SnapshotBuilder.selectedCompanion(runtime, owner).orElse(null);
+        long revision = local.revision()
+                + service.store().global().revision()
+                + runtime.profiles().revision(owner)
+                + runtime.profiles().descriptionRevision(target, owner);
+        return new Sent(revision, query.page(), query.selected(), target, runtime.config().skills.enabled);
     }
 
     public static void onDisconnect(ServerPlayer p) {

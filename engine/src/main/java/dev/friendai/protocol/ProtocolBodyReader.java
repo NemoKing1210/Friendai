@@ -11,8 +11,20 @@ public final class ProtocolBodyReader {
     private final ByteBuffer in;
 
     public ProtocolBodyReader(byte[] body) {
-        if (body == null) throw new IllegalArgumentException("null protocol body");
-        in = ByteBuffer.wrap(body).order(ByteOrder.BIG_ENDIAN);
+        this(body, 0, body == null ? 0 : body.length);
+    }
+
+    /** Reads one slice of an already validated frame without copying its body out. */
+    ProtocolBodyReader(byte[] source, int offset, int length) {
+        if (source == null) throw new IllegalArgumentException("null protocol body");
+        if (offset < 0 || length < 0 || offset > source.length - length)
+            throw new IllegalArgumentException("invalid protocol body slice");
+        in = ByteBuffer.wrap(source, offset, length).order(ByteOrder.BIG_ENDIAN);
+    }
+
+    /** The backing array this reader walks; package-internal so codec tests can assert the zero-copy slice. */
+    byte[] source() {
+        return in.array();
     }
 
     public boolean readBoolean() {

@@ -2,7 +2,6 @@ package dev.friendai.protocol;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.Arrays;
 import java.util.Objects;
 
 public final class ProtocolFrameCodec {
@@ -18,20 +17,19 @@ public final class ProtocolFrameCodec {
         if (!family.supports(direction, frame.operationId()))
             throw new IllegalArgumentException("unknown protocol operation");
         validateRequestId(direction, frame.requestId());
-        byte[] body = frame.body();
-        int frameLength = Math.addExact(ProtocolVersion.HEADER_BYTES, body.length);
+        int frameLength = Math.addExact(ProtocolVersion.HEADER_BYTES, frame.bodyLength());
         if (frameLength > family.maxFrameBytes(direction))
             throw new IllegalArgumentException("protocol frame too large");
 
-        return ByteBuffer.allocate(frameLength)
+        ByteBuffer out = ByteBuffer.allocate(frameLength)
                 .order(ByteOrder.BIG_ENDIAN)
                 .put((byte) frame.version())
                 .put((byte) family.id())
                 .put((byte) frame.operationId())
                 .putLong(frame.requestId())
-                .putInt(body.length)
-                .put(body)
-                .array();
+                .putInt(frame.bodyLength());
+        out.put(frame.bodyBacking(), frame.bodyOffset(), frame.bodyLength());
+        return out.array();
     }
 
     public static DecodeResult<ProtocolFrame> decode(ProtocolDirection direction, byte[] encoded) {
@@ -65,8 +63,8 @@ public final class ProtocolFrameCodec {
         if (!family.supports(direction, operationId))
             return new DecodeResult.Unsupported<>(DecodeResult.Reason.UNKNOWN_OPERATION);
 
-        byte[] body = Arrays.copyOfRange(encoded, ProtocolVersion.HEADER_BYTES, encoded.length);
-        return new DecodeResult.Valid<>(new ProtocolFrame(version, familyId, operationId, requestId, body));
+        return new DecodeResult.Valid<>(ProtocolFrame.slice(
+                version, familyId, operationId, requestId, encoded, ProtocolVersion.HEADER_BYTES, bodyLength));
     }
 
     private static void validateRequestId(ProtocolDirection direction, long requestId) {

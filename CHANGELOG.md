@@ -6,6 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+- An idle Skills tab no longer rebuilds and resends its view when nothing changed, received menu views copy their payload less on the way to the client, and installing a local speech model no longer ties up shared background workers.
 - A deeply nested malformed protocol view is now rejected as an invalid field instead of crashing the client, and refusing a companion dismissal leaves the owner's free time running.
 - Opening the Memory or Places tab right after another menu click no longer leaves it blank, and a refused menu snapshot no longer hides log lines that were never delivered.
 - A stopped companion reply is now logged as cancelled instead of completed, a stalled local voice download now fails after a timeout and can be retried, and saving unrelated settings no longer cuts off speech, drops a queued voice line or cancels a synthesis in progress.

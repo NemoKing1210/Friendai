@@ -49,6 +49,7 @@ class LocalSttBundleManagerTest {
 
     @AfterEach
     void tearDown() {
+        manager.close();
         server.close();
         // Windows can hold a just-closed handle for a moment; give it time before JUnit deletes the @TempDir,
         // otherwise an otherwise green test fails in extension cleanup with "Failed to close extension context".
@@ -116,6 +117,32 @@ class LocalSttBundleManagerTest {
                         .map(MockHttpServer.RecordedRequest::path)
                         .toList());
         assertNoStaging(model);
+    }
+
+    @Test
+    void installCallbacksDoNotRunOnTheCommonPool() throws Exception {
+        LocalSttModel model = model("parakeet-test", file("model.int8.onnx", MODEL_BYTES));
+        server.enqueue(200, MODEL_BYTES);
+        List<String> threads = new CopyOnWriteArrayList<>();
+
+        Path installed = manager.install(model, new LocalSttBundleManager.ProgressListener() {
+                    @Override
+                    public void fileStarted(LocalModelFile file) {
+                        threads.add(Thread.currentThread().getName());
+                    }
+
+                    @Override
+                    public void bytesWritten(long bytes, long total) {
+                        threads.add(Thread.currentThread().getName());
+                    }
+                })
+                .get(10, TimeUnit.SECONDS);
+
+        assertEquals(manager.dir(model), installed);
+        assertFalse(threads.isEmpty(), "the install reported progress");
+        assertTrue(
+                threads.stream().noneMatch(name -> name.contains("ForkJoinPool")),
+                "model installs must not occupy common-pool threads: " + threads);
     }
 
     @Test
@@ -201,10 +228,14 @@ class LocalSttBundleManagerTest {
         Files.write(modelFile, tampered);
 
         LocalSttBundleManager fresh = new LocalSttBundleManager(dir, HttpClient.newHttpClient());
-        assertFalse(fresh.verifyInstalled(model), "a same-size edit must fail verification");
-        server.enqueue(200, MODEL_BYTES);
-        server.enqueue(200, TOKENS_BYTES);
-        fresh.install(model).get(10, TimeUnit.SECONDS);
+        try {
+            assertFalse(fresh.verifyInstalled(model), "a same-size edit must fail verification");
+            server.enqueue(200, MODEL_BYTES);
+            server.enqueue(200, TOKENS_BYTES);
+            fresh.install(model).get(10, TimeUnit.SECONDS);
+        } finally {
+            fresh.close();
+        }
 
         assertArrayEquals(MODEL_BYTES, Files.readAllBytes(modelFile));
         assertTrue(fresh.verifyInstalled(model));

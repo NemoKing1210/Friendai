@@ -30,8 +30,11 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
@@ -72,6 +75,15 @@ public final class LocalSttBundleManager {
 
     private final Path gameDir;
     private final HttpClient http;
+    private static final AtomicInteger WORKER_IDS = new AtomicInteger();
+
+    /** Private daemon workers for verification and response streaming, so installs never occupy the common pool. */
+    private final ExecutorService worker = Executors.newFixedThreadPool(MAX_CONCURRENT_INSTALLS, runnable -> {
+        Thread thread = new Thread(runnable, "friendai-stt-bundle-" + WORKER_IDS.incrementAndGet());
+        thread.setDaemon(true);
+        return thread;
+    });
+
     private final Semaphore installSlots = new Semaphore(MAX_CONCURRENT_INSTALLS, true);
     /** One running install per model; a second caller joins it instead of deleting its staging directory. */
     private final Map<String, CompletableFuture<Path>> inFlight = new ConcurrentHashMap<>();
@@ -81,6 +93,11 @@ public final class LocalSttBundleManager {
     public LocalSttBundleManager(Path gameDir, HttpClient http) {
         this.gameDir = gameDir;
         this.http = http;
+    }
+
+    /** Releases the installer's worker; a completed download stays on disk and is adopted next launch. */
+    public void close() {
+        worker.shutdownNow();
     }
 
     /** Where the bundle lives once installed, resolved from the catalog's relative path. */
@@ -163,7 +180,7 @@ public final class LocalSttBundleManager {
      * second call for the same model joins the running install and completes with it; cancelling either caller's
      * future never cancels the shared install, and progress is not replayed for the late caller.
      *
-     * @param progress called from the HTTP client's threads, possibly with a fraction that does not move when a
+     * @param progress called from the installer's background threads, possibly with a fraction that does not move when a
      *     retry re-downloads a file
      */
     public CompletableFuture<Path> install(LocalSttModel model, ProgressListener progress) {
@@ -192,22 +209,25 @@ public final class LocalSttBundleManager {
         AtomicLong written = new AtomicLong();
         long total = model.totalBytes();
         AtomicBoolean slotHeld = new AtomicBoolean();
-        return CompletableFuture.supplyAsync(() -> {
-                    installSlots.acquireUninterruptibly();
-                    slotHeld.set(true);
-                    // A valid installation (including one made before the marker existed) is adopted, not redownloaded.
-                    if (verifyInstalled(model)) {
-                        return true;
-                    }
-                    // A crash leaves a staging directory behind; it is never trusted, so it is dropped first.
-                    try {
-                        deleteRecursively(staging);
-                        Files.createDirectories(staging);
-                    } catch (IOException e) {
-                        throw network();
-                    }
-                    return false;
-                })
+        return CompletableFuture.supplyAsync(
+                        () -> {
+                            installSlots.acquireUninterruptibly();
+                            slotHeld.set(true);
+                            // A valid installation (including one made before the marker existed) is adopted, not
+                            // redownloaded.
+                            if (verifyInstalled(model)) {
+                                return true;
+                            }
+                            // A crash leaves a staging directory behind; it is never trusted, so it is dropped first.
+                            try {
+                                deleteRecursively(staging);
+                                Files.createDirectories(staging);
+                            } catch (IOException e) {
+                                throw network();
+                            }
+                            return false;
+                        },
+                        worker)
                 .thenCompose(alreadyInstalled -> alreadyInstalled
                         ? CompletableFuture.completedFuture(bundle)
                         : download(model, staging, 0, written, total, progress)
@@ -246,21 +266,23 @@ public final class LocalSttBundleManager {
                 .GET()
                 .build();
         return http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())
-                .thenApply(response -> {
-                    if (response.statusCode() != 200) {
-                        closeQuietly(response.body());
-                        throw network();
-                    }
-                    save(
-                            file,
-                            response.body(),
-                            staging.resolve(file.file() + ".part"),
-                            staging.resolve(file.file()),
-                            written,
-                            total,
-                            progress);
-                    return null;
-                })
+                .thenApplyAsync(
+                        response -> {
+                            if (response.statusCode() != 200) {
+                                closeQuietly(response.body());
+                                throw network();
+                            }
+                            save(
+                                    file,
+                                    response.body(),
+                                    staging.resolve(file.file() + ".part"),
+                                    staging.resolve(file.file()),
+                                    written,
+                                    total,
+                                    progress);
+                            return null;
+                        },
+                        worker)
                 .thenCompose(ignored -> download(model, staging, index + 1, written, total, progress));
     }
 
@@ -503,7 +525,7 @@ public final class LocalSttBundleManager {
         return new UserFacingException(UserMessage.of("friendai.error.llm.network"));
     }
 
-    /** Called from the HTTP client's threads while an install runs; an implementation must be thread-safe. */
+    /** Called from the installer's background threads while an install runs; an implementation must be thread-safe. */
     public interface ProgressListener {
         /** Called once per manifest file, in manifest order, before its first byte is requested. */
         void fileStarted(LocalModelFile file);

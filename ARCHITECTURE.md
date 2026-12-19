@@ -919,8 +919,11 @@ SHA-256 values, licenses and memory guidance): `SttProtocol` with `OpenAiSttProt
     and the pure menu theme, whose colours are measured with `presentation/UiContrast` (WCAG relative luminance and
     contrast, plus the compositing that makes a translucent wash measurable).
   - Protocol view codecs live under `engine/.../protocol/`; `transport/protocol/MovementDebugProtocolAdapter` bridges
-    the engine view and root debug model. JSON view decoding turns malformed, trailing or deeply nested bodies into
-    `INVALID_FIELD` instead of letting a stack overflow escape.
+    the engine view and root debug model. A decoded `ProtocolFrame` slices the received frame bytes and the view body
+    codecs read that slice without copying it (JSON views decode UTF-8 from the slice directly), while `body()` still
+    hands out a defensive copy; `ProtocolViewS2CPayload` copies once at construction and gives the client decoder
+    that private array instead of cloning again. JSON view decoding turns malformed, trailing or deeply nested bodies
+    into `INVALID_FIELD` instead of letting a stack overflow escape.
   - The diagnostics upgrade adds `LogContext`/`LogEventData`/`LogRecordBounds` (identity keys, bounded data, redaction
     before truncation), `LogFlushResult`/`LogHealth` (honest barriers and writer state),
     `TaskLogEvent`/`TaskLogCorrelation`/`TaskLogSpan`/`ExecutionTiming`/`TaskDiagnosticEpisode`/`TaskSampleReason`
@@ -1613,7 +1616,8 @@ in the ordered `VoiceOutbox`, sends the oldest, and reports the server's correla
 `VoiceHud`.
 - `client/audio/` — `NativeAudioGuard` gates whisper/sherpa initialization to client environments;
 `LocalSttBundleManager` and `VoiceModelManager` and their downloads remain application-scoped across server
-disconnects.
+disconnects; `LocalSttBundleManager` verifies and streams responses on a small private daemon worker pool bounded by
+its install limit, never the common pool.
 - `client/tts/` — `SpeechRuntime` (queues replies and drives session-bound synthesis and playback on an application
 worker through the one-utterance `SpeechLookahead`; a stopped or superseded reply cancels current and prefetched
 synthesis under the same generation and permit so the worker returns to the next one; the
@@ -2395,7 +2399,10 @@ owner/source/outcome/generation, six writes per rolling hour and two per outcome
 owner approval for new model records by default. Cancel/dismiss/logout invalidate the brain context. Personal facts
 still use `remember` and the existing five categories. A skill cannot execute text or alter a tool's AccessLevel.
 
-`SkillsViewStream` sends only the authenticated sender's paged catalogue and requested body. The Skills tab and the
+`SkillsViewStream` sends only the authenticated sender's paged catalogue and requested body. Its periodic view is
+rebuilt and sent only when the data revisions, query, selected body or enabled switch changed since the last
+delivered view, or on an explicit request, so an idle tab sends nothing; a rate-limited refusal does not mark a view
+as sent. The Skills tab and the
 Description editor share bounded server actions with `/friendai skills ...` and `/friendai description ...`. Global
 writes require the separate operator command branch; they grant no access to other owners' books. Client saves carry
 request IDs so cached/unsolicited views cannot acknowledge a newer draft. Editor screens keep the menu subscription.

@@ -677,7 +677,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Back-to-back Open requests both subscribe; a deeply nested frame decodes to `INVALID_FIELD` without crashing; a refused dismissal leaves free time running; a refused send leaves the log cursor unchanged; tests cover each.
 
-- [ ] **530. Cut protocol copies, skills polling and common-pool model installs.**
+- [x] **530. Cut protocol copies, skills polling and common-pool model installs.**
 
   **Problem and observable result.** `ProtocolFrameCodec.decode` copies the body with `Arrays.copyOfRange` and view codecs then decode the frame and copy again (`engine/src/main/java/dev/friendai/protocol/ProtocolFrameCodec.java:68`), plus payload clones, so a S2C view (up to 1 MiB every 10 ticks) is copied 4+ times on receive. `SkillsViewStream.tick` rebuilds/encodes/sends the full view to every open viewer every 10 ticks unconditionally (`SkillsViewStream.java:148`), unlike memory/places revision streams. `LocalSttBundleManager` runs blocking install/download/save/extract work on the JVM-wide ForkJoin common pool (`LocalSttBundleManager.java:195`). Audit F61, F62, F65.
 

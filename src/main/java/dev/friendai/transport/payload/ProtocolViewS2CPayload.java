@@ -23,9 +23,13 @@ public record ProtocolViewS2CPayload(byte[] data) implements CustomPacketPayload
         data = data.clone();
     }
 
+    /**
+     * The frame bytes for the network codec and the client decoder. Construction already copied the caller's array,
+     * so this hands out that private copy instead of cloning a view again on every receive.
+     */
     @Override
     public byte[] data() {
-        return data.clone();
+        return data;
     }
 
     @Override

@@ -80,7 +80,8 @@ public final class ClientProtocolNetworking {
     }
 
     private static void receiveView(ClientRuntime runtime, ClientSessionId sessionId, ProtocolViewS2CPayload payload) {
-        DecodeResult<ProtocolFrame> decodedFrame = ProtocolViewCodec.decode(payload.data());
+        byte[] bytes = payload.data();
+        DecodeResult<ProtocolFrame> decodedFrame = ProtocolViewCodec.decode(bytes);
         if (!(decodedFrame instanceof DecodeResult.Valid<ProtocolFrame> validFrame)) {
             FriendaiMod.LOGGER.warn(
                     "Dropping a malformed or unsupported protocol view: {}", decodeReason(decodedFrame));
@@ -95,7 +96,7 @@ public final class ClientProtocolNetworking {
         if (family == ProtocolFamily.CONTROL && frame.operationId() == RosterPageProtocolCodec.OPERATION_ID) {
             if (!runtime.allowsProtocol(sessionId, family)
                     || !runtime.supportsCapability(sessionId, "friendai:control.roster")) return;
-            var decoded = RosterPageProtocolCodec.decode(payload.data());
+            var decoded = RosterPageProtocolCodec.decode(bytes);
             var view = decodedView(decoded);
             if (view == null) {
                 session.viewState().rosterTabModel().onFailure(frame.requestId(), "friendai.roster.error");
@@ -108,7 +109,7 @@ public final class ClientProtocolNetworking {
         if (family == ProtocolFamily.CONTROL && frame.operationId() == TeamPlanProtocolCodec.OPERATION_ID) {
             if (!runtime.allowsProtocol(sessionId, family)
                     || !runtime.supportsCapability(sessionId, "friendai:control.crew")) return;
-            var decoded = TeamPlanProtocolCodec.decode(payload.data());
+            var decoded = TeamPlanProtocolCodec.decode(bytes);
             var view = decodedView(decoded);
             if (view == null) {
                 session.viewState().teamPlanTabModel().onFailure(frame.requestId(), "friendai.menu.crew.error");
@@ -120,7 +121,6 @@ public final class ClientProtocolNetworking {
         }
         if (!runtime.acceptsProtocolView(sessionId, family, frame.requestId())) return;
 
-        byte[] bytes = payload.data();
         switch (family) {
             case CONTROL -> {
                 if (frame.operationId() == MenuNoticeView.OPERATION) {

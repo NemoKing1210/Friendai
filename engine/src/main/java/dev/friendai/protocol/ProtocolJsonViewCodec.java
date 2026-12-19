@@ -55,13 +55,17 @@ public final class ProtocolJsonViewCodec {
 
     public static <T> T decodeBody(byte[] body, Type type, Gson gson) {
         if (body == null) throw new ProtocolDataException(DecodeResult.Reason.TRUNCATED_FRAME);
+        return decodeBody(body, 0, body.length, type, gson);
+    }
+
+    private static <T> T decodeBody(byte[] source, int offset, int length, Type type, Gson gson) {
         String json;
         try {
             json = StandardCharsets.UTF_8
                     .newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(body))
+                    .decode(ByteBuffer.wrap(source, offset, length))
                     .toString();
         } catch (CharacterCodingException malformed) {
             throw new ProtocolDataException(DecodeResult.Reason.INVALID_UTF8);
@@ -92,7 +96,7 @@ public final class ProtocolJsonViewCodec {
         if (frame.operationId() != operationId)
             return new DecodeResult.Unsupported<>(DecodeResult.Reason.UNKNOWN_OPERATION);
         try {
-            T value = decodeBody(frame.body(), type, gson);
+            T value = decodeBody(frame.bodyBacking(), frame.bodyOffset(), frame.bodyLength(), type, gson);
             validator.accept(value);
             return new DecodeResult.Valid<>(new ProtocolView<>(frame.requestId(), value));
         } catch (ProtocolDataException malformed) {

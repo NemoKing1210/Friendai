@@ -278,6 +278,43 @@ public class SkillsTests {
         });
     }
 
+    @GameTest(maxTicks = 100)
+    public void idleSkillsSubscriptionSendsNoFramesUntilItsDataChanges(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        var online = GameTestSupport.onlinePlayer(h, "skills-idle", 2, 2, 2, true);
+        var player = online.player();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var connections = runtime.protocolConnections();
+        connections.negotiateForTest(player, dev.friendai.protocol.ProtocolCapabilities.friendai());
+        List<byte[]> frames = new ArrayList<>();
+        connections.setViewSenderForTest((viewer, frame) -> {
+            if (viewer.getUUID().equals(player.getUUID())) frames.add(frame);
+        });
+        TestMenuRequests.handle(player, new InstructionRequest.Open(), 1);
+        h.assertValueEqual(frames.size(), 1, "opening the skills tab sends its first view");
+        h.runAfterDelay(25, () -> {
+            h.assertValueEqual(frames.size(), 1, "an idle skills tab sends no frames when its data is unchanged");
+            runtime.skills()
+                    .store()
+                    .book(player.getUUID())
+                    .create(
+                            SkillDraft.simple("Changed", "Changed body"),
+                            InstructionSkill.Source.OWNER,
+                            player.getUUID(),
+                            1,
+                            false);
+            h.runAfterDelay(15, () -> {
+                try {
+                    h.assertValueEqual(frames.size(), 2, "changed skills data sends exactly one fresh view");
+                    h.succeed();
+                } finally {
+                    connections.setViewSenderForTest(null);
+                    dev.friendai.server.net.SkillsViewStream.close(player);
+                }
+            });
+        });
+    }
+
     @GameTest(maxTicks = 60)
     public void cataloguePageAndSelectionSubscriptionsAreIndependent(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

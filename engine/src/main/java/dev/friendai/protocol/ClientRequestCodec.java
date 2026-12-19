@@ -34,7 +34,7 @@ public final class ClientRequestCodec {
         else throw new IllegalArgumentException("unsupported client request family");
         return ProtocolFrameCodec.encode(
                 ProtocolDirection.CLIENT_TO_SERVER,
-                new ProtocolFrame(
+                ProtocolFrame.wrap(
                         ProtocolVersion.CURRENT, request.family().id(), request.operationId(), requestId, body));
     }
 

@@ -3,6 +3,7 @@ package dev.friendai.protocol;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Arrays;
@@ -59,6 +60,33 @@ final class ProtocolFrameCodecTest {
         assertEquals(1, decoded.operationId());
         assertEquals(1, decoded.requestId());
         assertArrayEquals(body, decoded.body());
+    }
+
+    @Test
+    void decodedFrameAndBodyReaderSliceTheReceivedBytesWithoutCopyingTheBody() {
+        byte[] encoded = ProtocolViewCodec.encode(ProtocolFamily.CONTROL, 128, 0, new byte[] {7, 8});
+
+        DecodeResult.Valid<ProtocolFrame> decoded = assertInstanceOf(
+                DecodeResult.Valid.class, ProtocolFrameCodec.decode(ProtocolDirection.SERVER_TO_CLIENT, encoded));
+        ProtocolFrame frame = decoded.value();
+        assertSame(
+                encoded,
+                frame.bodyBacking(),
+                "the decoded frame references the received bytes instead of copying its body again");
+        assertArrayEquals(new byte[] {7, 8}, frame.body());
+        byte[] changed = frame.body();
+        changed[0] = 99;
+        assertArrayEquals(new byte[] {7, 8}, frame.body(), "body() still hands out a defensive copy");
+
+        DecodeResult.Valid<ProtocolView<String>> view = assertInstanceOf(
+                DecodeResult.Valid.class, ProtocolViewBodies.decode(encoded, ProtocolFamily.CONTROL, 128, reader -> {
+                    assertSame(
+                            encoded, reader.source(), "the body reader walks the same received array without a copy");
+                    reader.readUnsignedByte();
+                    reader.readUnsignedByte();
+                    return "sliced";
+                }));
+        assertEquals("sliced", view.value().value());
     }
 
     @Test

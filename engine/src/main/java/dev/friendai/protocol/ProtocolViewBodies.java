@@ -33,7 +33,8 @@ public final class ProtocolViewBodies {
         if (frame.operationId() != operationId)
             return new DecodeResult.Unsupported<>(DecodeResult.Reason.UNKNOWN_OPERATION);
         try {
-            ProtocolBodyReader body = new ProtocolBodyReader(frame.body());
+            ProtocolBodyReader body =
+                    new ProtocolBodyReader(frame.bodyBacking(), frame.bodyOffset(), frame.bodyLength());
             T value = bodyDecoder.apply(body);
             body.requireEnd();
             return new DecodeResult.Valid<>(new ProtocolView<>(frame.requestId(), value));
