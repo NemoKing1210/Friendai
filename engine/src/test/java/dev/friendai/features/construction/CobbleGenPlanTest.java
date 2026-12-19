@@ -81,6 +81,7 @@ class CobbleGenPlanTest {
         assertEquals(4, accounting.wallsUsed());
         var collected = new CobbleGenPlan.State(true, true, true, true, 2);
         assertTrue(CobbleGenPlan.finished(collected, true, 1));
+        assertFalse(CobbleGenPlan.finished(collected, false, 1), "no cobblestone at the output means not finished");
         assertFalse(CobbleGenPlan.finished(collected, true, 3));
     }
 

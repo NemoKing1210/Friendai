@@ -85,9 +85,11 @@ public final class WaterRoute {
         }
         Collections.reverse(full);
         int launch = 0;
-        while (launch + 1 < full.size() && !besideLand(surface, full.get(launch))) launch++;
+        while (launch < full.size() && !besideLand(surface, full.get(launch))) launch++;
+        if (launch >= full.size()) return new Refused(Reason.NO_WATER_ROUTE);
         int dock = full.size() - 1;
         while (dock > launch && !besideLand(surface, full.get(dock))) dock--;
+        if (!besideLand(surface, full.get(dock))) return new Refused(Reason.NO_WATER_ROUTE);
         List<Cell> path = List.copyOf(full.subList(launch, dock + 1));
         return new Found(path, path.getFirst(), path.getLast(), expanded);
     }

@@ -46,6 +46,7 @@ public final class MovementDebugStream {
             return;
         }
         DebugService debug = runtime.sessions().debug();
+        if (!debug.hasMovementViewers()) return;
         for (UUID owner : debug.movementViewers()) {
             ServerPlayer player = server.getPlayerList().getPlayer(owner);
             if (player == null) {

@@ -1,5 +1,6 @@
 package dev.friendai.server.runtime;
 
+import dev.friendai.FriendaiMod;
 import dev.friendai.agent.autonomy.FreeTimeService;
 import dev.friendai.agent.goal.GoalService;
 import dev.friendai.entity.CompanionChunkLoader;
@@ -20,6 +21,7 @@ import dev.friendai.features.trading.minecraft.trading.MerchantLeases;
 import dev.friendai.features.trading.minecraft.trading.PiglinBarterAdapter;
 import dev.friendai.features.trading.minecraft.trading.TradeSessionGuard;
 import dev.friendai.features.trading.minecraft.trading.TraderObserver;
+import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.social.AwayBook;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.infrastructure.persistence.appearance.SkinStore;
@@ -47,7 +49,6 @@ import dev.friendai.server.net.SkinHandler;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -158,7 +159,9 @@ public final class ServerRuntime implements AutoCloseable {
         services.sessions().onOwnerJoined(owner);
         services.memory().book(owner);
         if (services.memory().takeCorruptionNotice(owner)) {
-            player.sendSystemMessage(Component.translatable("friendai.memory.corrupt"));
+            String notice = "Memory file was damaged and reset; the old file was kept as a .bak copy.";
+            FriendaiMod.LOGGER.warn("{} (owner {})", notice, owner);
+            services.sessions().debug().logOf(owner).add(LogKind.MANUAL, notice);
         }
     }
 

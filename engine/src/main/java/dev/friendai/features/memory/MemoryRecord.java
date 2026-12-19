@@ -158,6 +158,39 @@ public record MemoryRecord(
         companionExperience = copyExperience(companionExperience);
     }
 
+    /** Conservative worst-case UTF-8 JSON size, used to bound one store flush without serializing on the caller. */
+    public long estimatedEncodedBytes() {
+        long bytes = 512;
+        for (PlayerEntry entry : players) {
+            bytes += 96 + textBytes(entry.lastName()) + textBytes(entry.language());
+        }
+        for (FactEntry entry : facts) {
+            bytes += 128
+                    + textBytes(entry.subject())
+                    + textBytes(entry.category())
+                    + textBytes(entry.text())
+                    + textBytes(entry.authorName());
+        }
+        bytes += 256L
+                * (foodRules.size()
+                        + bonds.size()
+                        + traits.size()
+                        + companionTraits.size()
+                        + companionExperience.size()
+                        + happenings.size());
+        for (List<Happening> entries : happenings.values()) bytes += 256L * entries.size();
+        for (RetrievalIndex index : retrieval.values()) {
+            if (index == null) continue;
+            bytes += 96 + textBytes(index.backend());
+            if (index.entries() != null) bytes += 4_096L * index.entries().size();
+        }
+        return bytes;
+    }
+
+    private static long textBytes(String text) {
+        return text == null ? 4L : 2L + 6L * text.length();
+    }
+
     public static MemoryRecord capture(MemoryBook book) {
         MemoryFile file = book.toFile();
         List<PlayerEntry> players = file.players.stream()

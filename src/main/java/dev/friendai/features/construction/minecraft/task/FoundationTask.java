@@ -135,7 +135,7 @@ public final class FoundationTask implements Task {
     public String saveData() {
         Pos o = spec.origin();
         return o.x() + "," + o.y() + "," + o.z() + "," + spec.width() + "," + spec.depth() + ","
-                + spec.material().key() + "," + gather;
+                + spec.material().key() + "," + gather + "," + spec.maxGradeDepth();
     }
 
     @Override

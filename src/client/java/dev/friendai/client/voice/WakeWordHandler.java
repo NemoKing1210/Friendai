@@ -400,7 +400,8 @@ public final class WakeWordHandler {
         synchronized (active) {
             finished = active.feed(pcm, length, loud);
         }
-        finished.ifPresent(this::onUtterance);
+        // The capture thread never touches Minecraft or client state; hand the finished utterance to the client thread.
+        finished.ifPresent(utterance -> host.execute(() -> onUtterance(utterance)));
     }
 
     /** The detector seam the session calls; the bytes are converted on the capture thread it already runs on. */

@@ -79,6 +79,31 @@ public final class PlaceFile {
         return GSON.toJson(this);
     }
 
+    /** Conservative worst-case UTF-8 JSON size for one places snapshot. */
+    public long estimatedEncodedBytes() {
+        long bytes = 128;
+        if (places == null) return bytes;
+        for (Record record : places) {
+            if (record == null) continue;
+            bytes += 256
+                    + textBytes(record.name)
+                    + textBytes(record.kind)
+                    + textBytes(record.label)
+                    + textBytes(record.dimension)
+                    + textBytes(record.source)
+                    + textBytes(record.author)
+                    + textBytes(record.note);
+            if (record.aliases != null) {
+                for (String alias : record.aliases) bytes += textBytes(alias) + 2;
+            }
+        }
+        return bytes;
+    }
+
+    private static long textBytes(String text) {
+        return text == null ? 4L : 2L + 6L * text.length();
+    }
+
     public void validate(PlaceLimits limits) {
         validated(limits);
     }

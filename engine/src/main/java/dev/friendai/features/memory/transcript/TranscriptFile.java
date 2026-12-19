@@ -18,6 +18,8 @@ import java.util.UUID;
  */
 public final class TranscriptFile {
     public static final int CURRENT_VERSION = 4;
+    /** Longest stored player name; a crafted file cannot push the snapshot past its byte cap through this field. */
+    public static final int MAX_PLAYER_NAME_CHARS = 64;
 
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
@@ -60,6 +62,22 @@ public final class TranscriptFile {
 
     public String toJson() {
         return GSON.toJson(this);
+    }
+
+    /** Conservative worst-case UTF-8 JSON size for one transcript snapshot. */
+    public long estimatedEncodedBytes() {
+        long bytes = 512;
+        for (Record record : entries) {
+            bytes += 256 + textBytes(record.playerName) + textBytes(record.text) + textBytes(record.companion);
+        }
+        for (SummaryRecord record : summaries) {
+            bytes += 256 + textBytes(record.text);
+        }
+        return bytes;
+    }
+
+    private static long textBytes(String text) {
+        return text == null ? 4L : 2L + 6L * text.length();
     }
 
     /** Decodes one file with the current clock, keeping every well-formed entry and repairing the next id. */
@@ -176,11 +194,17 @@ public final class TranscriptFile {
                 record.id,
                 record.atMillis,
                 uuid,
-                record.playerName == null ? "" : record.playerName.strip(),
+                record.playerName == null || record.playerName.isBlank()
+                        ? ""
+                        : clip(record.playerName.strip(), MAX_PLAYER_NAME_CHARS),
                 speaker,
                 text,
                 audience(record.audience, version),
                 companion);
+    }
+
+    private static String clip(String value, int maxChars) {
+        return value.length() <= maxChars ? value : value.substring(0, maxChars);
     }
 
     /** A stored companion id this build cannot parse is not a line it may guess at; a version-2 line has none. */

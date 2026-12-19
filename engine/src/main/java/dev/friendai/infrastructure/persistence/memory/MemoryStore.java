@@ -53,6 +53,16 @@ public final class MemoryStore implements MemoryRepository, AutoCloseable {
         return corruptionNotices.remove(owner);
     }
 
+    /** Keeps one owner's cached memory book resident while a live session holds its reference. */
+    public void pinOwner(UUID owner) {
+        store.pin(owner);
+    }
+
+    /** Releases a resident-book pin when the last session of the owner goes away. */
+    public void unpinOwner(UUID owner) {
+        store.unpin(owner);
+    }
+
     public void flushIfDue() {
         store.flushIfDue(clock.getAsLong());
     }
@@ -107,7 +117,7 @@ public final class MemoryStore implements MemoryRepository, AutoCloseable {
         @Override
         public StoreCodec.Encoder capture(MemoryBook book) {
             MemoryRecord snapshot = MemoryRecord.capture(book);
-            return new StoreCodec.Encoder(0L, () -> GSON.toJson(snapshot));
+            return new StoreCodec.Encoder(snapshot.estimatedEncodedBytes(), () -> GSON.toJson(snapshot));
         }
 
         @Override

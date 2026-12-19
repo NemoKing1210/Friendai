@@ -78,6 +78,17 @@ public final class ConversationExtraction {
             sessionStartDue = false;
         }
 
+        /** Removes only the lines a completed request covered, leaving anything recorded while it was in flight. */
+        public void acknowledge(List<Line> consumed) {
+            if (consumed == null || consumed.isEmpty()) return;
+            for (Line line : consumed) {
+                if (pending.remove(line) && line.speaker() == Speaker.PLAYER && playerLines > 0) {
+                    playerLines--;
+                }
+            }
+            sessionStartDue = false;
+        }
+
         public int pendingLines() {
             return pending.size();
         }

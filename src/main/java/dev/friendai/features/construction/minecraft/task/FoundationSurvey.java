@@ -40,7 +40,40 @@ final class FoundationSurvey {
                 }
                 BlockState top = level.getBlockState(topPos);
                 if (top.equals(wanted)) {
-                    probes.add(FoundationProbe.satisfied(x, z, topY, blockId(top)));
+                    // A matching top layer still has to report water, foreign blocks or protection above it.
+                    if (!companion.hands().canInteract(topPos)) {
+                        probes.add(FoundationProbe.protectedCell(x, z, topY));
+                        continue;
+                    }
+                    int fluidTop = FoundationProbe.NO_FLUID;
+                    int terrainTop = topY;
+                    boolean foreign = false;
+                    boolean ownedBlock = false;
+                    String blockName = "";
+                    for (int y = topY + 1; y <= topY + maxGrade; y++) {
+                        BlockPos at = new BlockPos(worldX, y, worldZ);
+                        BlockState state = level.getBlockState(at);
+                        if (!state.getFluidState().isEmpty()) {
+                            fluidTop = Math.max(fluidTop, y);
+                            continue;
+                        }
+                        if (state.isAir() || isNaturalCover(state)) {
+                            continue;
+                        }
+                        if (isNaturalGround(state)) {
+                            terrainTop = Math.max(terrainTop, y);
+                        } else {
+                            foreign = true;
+                            ownedBlock = owned.contains(at);
+                            blockName = blockId(state);
+                        }
+                    }
+                    if (terrainTop > topY || fluidTop != FoundationProbe.NO_FLUID || foreign) {
+                        probes.add(new FoundationProbe(
+                                x, z, terrainTop, fluidTop, false, foreign, ownedBlock, false, false, blockName));
+                    } else {
+                        probes.add(FoundationProbe.satisfied(x, z, topY, blockId(top)));
+                    }
                     continue;
                 }
                 if (!companion.hands().canInteract(topPos)) {
@@ -61,7 +94,7 @@ final class FoundationSurvey {
                         fluidTop = Math.max(fluidTop, y);
                         continue;
                     }
-                    if (state.isAir()) {
+                    if (state.isAir() || isNaturalCover(state)) {
                         continue;
                     }
                     if (isNaturalGround(state)) {
@@ -80,7 +113,7 @@ final class FoundationSurvey {
                         fluidTop = Math.max(fluidTop, y);
                         continue;
                     }
-                    if (state.isAir()) {
+                    if (state.isAir() || isNaturalCover(state)) {
                         continue;
                     }
                     if (isNaturalGround(state)) {
@@ -91,6 +124,12 @@ final class FoundationSurvey {
                         break;
                     }
                     if (!foundGround) {
+                        if (owned.contains(at) && state.equals(wanted)) {
+                            // A resumed foundation's own placed fill is graded ground, not a foreign obstruction.
+                            terrainTop = Math.max(terrainTop, y);
+                            foundGround = true;
+                            break;
+                        }
                         foreign = true;
                         ownedBlock = owned.contains(at);
                         blockName = blockId(state);
@@ -112,6 +151,11 @@ final class FoundationSurvey {
             case DIRT -> net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState();
             case COBBLESTONE -> net.minecraft.world.level.block.Blocks.COBBLESTONE.defaultBlockState();
         };
+    }
+
+    /** Plants, snow and other replaceable cover are cleared rather than treated as solid slope terrain. */
+    private static boolean isNaturalCover(BlockState state) {
+        return NaturalBlocks.isVegetation(state) || NaturalBlocks.isSnowOrIce(state) || state.canBeReplaced();
     }
 
     private static boolean isNaturalGround(BlockState state) {

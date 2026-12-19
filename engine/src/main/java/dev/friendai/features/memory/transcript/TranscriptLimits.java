@@ -27,7 +27,7 @@ public record TranscriptLimits(int maxEntries, int maxTextChars, long retentionM
     public static final int WORST_CHAR_BYTES = 6;
 
     /** Bytes of per-entry framing: ids, timestamps, UUID, names, speaker, audience and companion fields. */
-    public static final int ENTRY_FRAMING_BYTES = 512;
+    public static final int ENTRY_FRAMING_BYTES = 768;
 
     /**
      * Builds the bounds from the config values. The file cap is derived from the worst-case JSON-escaped UTF-8

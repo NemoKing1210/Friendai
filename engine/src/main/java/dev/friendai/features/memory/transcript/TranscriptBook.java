@@ -75,7 +75,7 @@ public final class TranscriptBook {
                 nextId++,
                 now,
                 playerUuid,
-                playerName == null ? "" : playerName.strip(),
+                playerName == null ? "" : normalizePlayerName(playerName.strip()),
                 speaker,
                 truncate(normalized),
                 audience,
@@ -85,6 +85,12 @@ public final class TranscriptBook {
         dirty = true;
         revision++;
         return entry;
+    }
+
+    private static String normalizePlayerName(String name) {
+        return name.length() <= TranscriptFile.MAX_PLAYER_NAME_CHARS
+                ? name
+                : name.substring(0, TranscriptFile.MAX_PLAYER_NAME_CHARS);
     }
 
     /**

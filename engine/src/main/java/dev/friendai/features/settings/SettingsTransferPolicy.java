@@ -63,9 +63,14 @@ public final class SettingsTransferPolicy {
     /** Exports only optional validated keybind entries alongside non-secret settings; keys are never accepted here. */
     public static Map<String, Object> exportBinds(List<Keybind> registered, List<Keybind> current) {
         Map<String, Object> byControl = new LinkedHashMap<>();
+        Set<String> known = new HashSet<>();
+        if (registered != null) {
+            for (Keybind bind : registered) known.add(bind.control().toLowerCase(Locale.ROOT));
+        }
         for (Keybind bind : current == null ? List.<Keybind>of() : current) {
             // Secret values (API keys/tokens) never enter the keybind export.
             if (bind.key().length() > 64 || bind.key().toLowerCase(Locale.ROOT).contains("sk-")) continue;
+            if (registered != null && !known.contains(bind.control().toLowerCase(Locale.ROOT))) continue;
             Map<String, Object> fields = new LinkedHashMap<>();
             fields.put("key", bind.key());
             fields.put("modifiers", bind.modifiers());
@@ -80,7 +85,7 @@ public final class SettingsTransferPolicy {
     /**
      * Applies imported keybinds atomically: every entry must match a registered control, have a valid key token and
      * unique control; unknown controls are skipped, a malformed entry aborts the whole import and restores the old
-     * bindings. An optional non-list value or missing keybinds is treated as an empty valid import.
+     * bindings. A missing {@code keybinds} entry is treated as an empty valid import; a non-object value is refused.
      */
     public static TransferResult importBinds(
             List<Keybind> registered, List<Keybind> current, Map<String, Object> imported) {

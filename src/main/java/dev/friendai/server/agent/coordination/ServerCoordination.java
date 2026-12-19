@@ -916,17 +916,17 @@ public final class ServerCoordination {
         }
         text = dev.friendai.agent.coordination.TeammateAddress.address(
                 runtime.sessions().redactor().apply(text), target.name());
-        TeammateConversations.Decision exchange =
-                conversations(owner).send(from, target.id(), nameOf(from), text, expectsReply, clock());
-        if (!exchange.allowed()) {
-            return ToolResult.error(exchange.error());
-        }
-        // A bounded answer or follow-up inside a real exchange, or the answer to a direct assignment, bypasses the
-        // owner's unsolicited chatter window; new small talk still keeps the per-owner six-per-window limit.
-        boolean assignmentReply = question.isEmpty() && consumeAssignmentReply(from, target.id());
+        boolean assignmentReply = question.isEmpty() && reply != null && replyStatus == AssignmentReplyStatus.ACTIVE;
         if (question.isEmpty() && !assignmentReply && !allowTeamMessage(owner)) {
             return ToolResult.error("too many teammate messages right now; wait a moment");
         }
+        TeammateConversations.Decision exchange =
+                conversations(owner).send(from, target.id(), nameOf(from), text, expectsReply, clock());
+        if (!exchange.allowed()) {
+            if (question.isEmpty() && !assignmentReply) refundTeamMessage(owner);
+            return ToolResult.error(exchange.error());
+        }
+        if (question.isEmpty() && assignmentReply) consumeAssignmentReply(from, target.id());
         CompanionSpeaker.teammateLine(sender, listener, text, hearing);
         runtime.sessions()
                 .post(
@@ -1505,6 +1505,13 @@ public final class ServerCoordination {
         }
         teamMessageWindows.put(owner, new MessageWindow(window.startedTick(), window.used() + 1));
         return true;
+    }
+
+    /** Gives back the slot charged by {@link #allowTeamMessage} when the teammate exchange itself refuses the line. */
+    private void refundTeamMessage(UUID owner) {
+        MessageWindow window = teamMessageWindows.get(owner);
+        if (window == null || window.used() <= 0) return;
+        teamMessageWindows.put(owner, new MessageWindow(window.startedTick(), window.used() - 1));
     }
 
     /** A loaded body's non-terminal team-tagged jobs, for a plan that outlived the in-memory run. */

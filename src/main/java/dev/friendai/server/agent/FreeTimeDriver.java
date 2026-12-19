@@ -849,7 +849,7 @@ public final class FreeTimeDriver {
                 || companion.isSleeping()
                 || companion.getTarget() != null;
         Boolean before = wasOnline.put(owner, online);
-        if (Boolean.FALSE.equals(before) && online) {
+        if (online && !Boolean.TRUE.equals(before)) {
             onOwnerReturned(owner);
             state = service.state(owner).forCompanion(bodyId); // the owner's return ends the shift it found running
             lastOwner = lastOwnerActivity(owner, movementKey, nowMillis);
@@ -1412,7 +1412,7 @@ public final class FreeTimeDriver {
     /** The owner joined the game: a genuine offline-to-online edge handles every loaded body once. */
     void onOwnerJoined(UUID owner) {
         Boolean before = wasOnline.put(owner, true);
-        if (Boolean.FALSE.equals(before)) {
+        if (!Boolean.TRUE.equals(before)) {
             onOwnerReturned(owner);
         }
     }

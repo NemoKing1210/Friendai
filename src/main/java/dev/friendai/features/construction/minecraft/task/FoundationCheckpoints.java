@@ -16,13 +16,15 @@ public final class FoundationCheckpoints {
         if (state == null || state.data() == null) return Optional.empty();
         try {
             String[] p = state.data().split(",", -1);
-            if (p.length != 7) return Optional.empty();
+            if (p.length != 7 && p.length != 8) return Optional.empty();
             Pos origin = new Pos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]));
             int width = Integer.parseInt(p[3]);
             int depth = Integer.parseInt(p[4]);
             FoundationMaterial material = FoundationMaterial.parse(p[5]);
             if (!(p[6].equals("true") || p[6].equals("false"))) return Optional.empty();
-            FoundationSpec spec = new FoundationSpec(origin, width, depth, material);
+            FoundationSpec spec = p.length == 8
+                    ? new FoundationSpec(origin, width, depth, material, Integer.parseInt(p[7]))
+                    : new FoundationSpec(origin, width, depth, material);
             return Optional.of(new FoundationTask(spec, Boolean.parseBoolean(p[6]), obtainFactory));
         } catch (RuntimeException invalid) {
             return Optional.empty();

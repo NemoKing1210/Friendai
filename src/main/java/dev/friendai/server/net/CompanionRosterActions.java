@@ -112,8 +112,16 @@ public final class CompanionRosterActions {
     }
 
     public static void teleport(ServerRuntime runtime, ServerPlayer player, ControlRequest.TeleportNamed request) {
+        runtime.companions()
+                .findById(request.target())
+                .ifPresent(body -> body.executionCoordinator().stopWithoutCleanup("teleported to the owner"));
+        runtime.sessions().cancel(player.getUUID());
+        runtime.sessions().freeTime().invalidatePlanning(player.getUUID());
         CompanionControlResult result =
                 CompanionRosterRequests.teleport(runtime.companions(), player, request.target());
+        if (result instanceof CompanionControlResult.Ok) {
+            runtime.sessions().onEntityReplaced(player.getUUID(), request.target());
+        }
         Component message = switch (result) {
             case CompanionControlResult.Ok ok -> Component.translatable("friendai.roster.teleported");
             case CompanionControlResult.Unavailable unavailable ->

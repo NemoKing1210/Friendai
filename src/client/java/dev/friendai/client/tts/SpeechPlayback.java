@@ -359,10 +359,19 @@ public final class SpeechPlayback implements SpeechBackend {
             opened = AudioSystem.getSourceDataLine(format);
         }
         try {
-            opened.open(format, bufferSize);
-        } catch (IllegalArgumentException unsupportedBufferSize) {
-            // A device that refuses the size still plays, just with its own (longer) delay.
-            opened.open(format);
+            try {
+                opened.open(format, bufferSize);
+            } catch (IllegalArgumentException unsupportedBufferSize) {
+                // A device that refuses the size still plays, just with its own (longer) delay.
+                opened.open(format);
+            }
+        } catch (LineUnavailableException | RuntimeException failure) {
+            try {
+                opened.close();
+            } catch (RuntimeException ignored) {
+                // keep the original open failure
+            }
+            throw failure;
         }
         return opened;
     }

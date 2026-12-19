@@ -199,6 +199,23 @@ public final class DebugService implements LogSink {
         return new HashSet<>(subscribers.keySet());
     }
 
+    /** Cheap empty check so idle servers do not copy the subscriber set every tick. */
+    public synchronized boolean hasSubscribers() {
+        return !subscribers.isEmpty();
+    }
+
+    /** Drops one owner's in-memory debug state when the owner leaves; their next join starts fresh. */
+    public synchronized void forget(UUID owner) {
+        if (owner == null) return;
+        logs.remove(owner);
+        histories.remove(owner);
+    }
+
+    /** Drops one companion's task history when its identity is removed. */
+    public synchronized void forgetCompanion(CompanionId companion) {
+        if (companion != null) companionHistories.remove(companion);
+    }
+
     /** Turns the movement overlay on or off for a player. */
     public synchronized void setMovementDebug(UUID owner, boolean on) {
         if (on) {
@@ -216,6 +233,10 @@ public final class DebugService implements LogSink {
         return new HashSet<>(movementViewers);
     }
 
+    public synchronized boolean hasMovementViewers() {
+        return !movementViewers.isEmpty();
+    }
+
     /** Turns the action overlay on or off for a player. */
     public synchronized void setActionDebug(UUID owner, boolean on) {
         if (on) {
@@ -231,6 +252,10 @@ public final class DebugService implements LogSink {
 
     public synchronized Set<UUID> actionViewers() {
         return new HashSet<>(actionViewers);
+    }
+
+    public synchronized boolean hasActionViewers() {
+        return !actionViewers.isEmpty();
     }
 
     public synchronized long lastSent(UUID owner) {

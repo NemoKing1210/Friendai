@@ -81,18 +81,9 @@ public final class ChoreRules {
         if (!id.contains("_log") && !id.contains("_stem") && !id.contains("_wood")) return Optional.empty();
         String base = id.replace("_log", "").replace("_stem", "").replace("_wood", "");
         if (base.contains("stripped_")) return Optional.empty();
-        if (List.of(
-                        "oak",
-                        "spruce",
-                        "birch",
-                        "jungle",
-                        "acacia",
-                        "cherry",
-                        "mangrove",
-                        "crimson",
-                        "warped",
-                        "dark_oak",
-                        "pale_oak")
+        if (base.equals("mangrove")) return Optional.of("mangrove_propagule");
+        if (base.equals("crimson") || base.equals("warped")) return Optional.empty();
+        if (List.of("oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak")
                 .contains(base)) {
             return Optional.of(base + "_sapling");
         }

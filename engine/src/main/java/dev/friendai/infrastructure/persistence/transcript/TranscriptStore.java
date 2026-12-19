@@ -155,7 +155,7 @@ public final class TranscriptStore implements AutoCloseable {
         @Override
         public StoreCodec.Encoder capture(TranscriptBook book) {
             TranscriptFile snapshot = TranscriptFile.encode(book);
-            return new StoreCodec.Encoder(0L, snapshot::toJson);
+            return new StoreCodec.Encoder(snapshot.estimatedEncodedBytes(), snapshot::toJson);
         }
 
         @Override

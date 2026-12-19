@@ -3,8 +3,11 @@ package dev.friendai.infrastructure.speech;
 import dev.friendai.features.speech.PreparedRequest;
 import dev.friendai.features.speech.ResolvedStt;
 import dev.friendai.features.speech.stt.DeepgramSttProtocol;
+import dev.friendai.features.speech.stt.ElevenLabsSttProtocol;
 import dev.friendai.features.speech.stt.GoogleSttProtocol;
+import dev.friendai.features.speech.stt.InworldSttProtocol;
 import dev.friendai.features.speech.stt.OpenAiSttProtocol;
+import dev.friendai.features.speech.stt.OpenRouterSttFallback;
 import dev.friendai.features.speech.stt.SttPresets;
 import dev.friendai.features.speech.stt.SttProtocol;
 import dev.friendai.features.speech.stt.YandexSttProtocol;
@@ -31,7 +34,10 @@ public final class SttClient {
                         OpenAiSttProtocol.ID, new OpenAiSttProtocol(),
                         GoogleSttProtocol.ID, new GoogleSttProtocol(),
                         DeepgramSttProtocol.ID, new DeepgramSttProtocol(),
-                        YandexSttProtocol.ID, new YandexSttProtocol()));
+                        YandexSttProtocol.ID, new YandexSttProtocol(),
+                        ElevenLabsSttProtocol.ID, new ElevenLabsSttProtocol(),
+                        InworldSttProtocol.ID, new InworldSttProtocol(),
+                        OpenRouterSttFallback.ID, new OpenRouterSttFallback()));
     }
 
     public CompletableFuture<String> transcribe(ResolvedStt settings, byte[] wav16k, byte[] pcm16k) {

@@ -60,4 +60,17 @@ class ChestSortGroupsTest {
         assertTrue(left.stream().anyMatch(s -> s.itemId().equals("minecraft:bone")));
         assertTrue(left.size() >= carried.size());
     }
+
+    @Test
+    void fullFirstChestRetargetsToTheNextChestAndNeverLoops() {
+        var full = new ChestSortGroups.Container(
+                "a-full", 1, true, List.of(new ChestSortGroups.Stack("minecraft:cobblestone", 64, 64)));
+        var open = new ChestSortGroups.Container(
+                "b-open", 2, true, List.of(new ChestSortGroups.Stack("minecraft:oak_log", 32, 64)));
+        var plan = ChestSortGroups.plan(List.of(open, full), List.of());
+        assertTrue(plan.moves().stream()
+                .anyMatch(
+                        m -> m.toContainer().equals("a-full") || m.toContainer().equals("b-open")));
+        assertTrue(plan.moves().stream().noneMatch(m -> m.toContainer().equals("b-open") && m.count() <= 0));
+    }
 }

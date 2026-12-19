@@ -121,11 +121,17 @@ final class ConversationExtractionCoordinator {
         state.inFlight = true;
         LlmGateway gateway = gateways.main(session);
         gateway.completeJson(SYSTEM, List.of(Message.user(transcript.toString())), 1)
-                .whenComplete(
-                        (response, error) -> server.execute(() -> complete(owner, state, generation, response, error)));
+                .whenComplete((response, error) ->
+                        server.execute(() -> complete(owner, state, generation, batch, response, error)));
     }
 
-    private void complete(UUID owner, OwnerState state, int generation, LlmResponse response, Throwable error) {
+    private void complete(
+            UUID owner,
+            OwnerState state,
+            int generation,
+            List<ConversationExtraction.Line> batch,
+            LlmResponse response,
+            Throwable error) {
         if (states.get(owner) != state || state.generation != generation) return;
         state.inFlight = false;
         if (error != null
@@ -142,7 +148,7 @@ final class ConversationExtractionCoordinator {
             facts = ConversationExtraction.parse(
                     response.text(), ConversationExtraction.MAX_FACTS, cfg.memory.maxFactChars);
         } catch (IllegalArgumentException unreadable) {
-            state.journal.acknowledge();
+            state.journal.acknowledge(batch);
             LOGGER.warn(
                     "Conversation memory extraction for {} returned an unusable response: {}",
                     owner,
@@ -172,7 +178,7 @@ final class ConversationExtractionCoordinator {
                 LOGGER.debug("Conversation memory fact rejected for {}: {}", owner, refused.getMessage());
             }
         }
-        state.journal.acknowledge();
+        state.journal.acknowledge(batch);
         LOGGER.info("Conversation memory extraction stored {} fact(s) for {}", stored, owner);
     }
 }

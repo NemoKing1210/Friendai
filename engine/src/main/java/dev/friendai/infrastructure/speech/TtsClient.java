@@ -5,6 +5,7 @@ import dev.friendai.features.speech.PreparedRequest;
 import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.tts.ElevenLabsTtsProtocol;
 import dev.friendai.features.speech.tts.GoogleTtsProtocol;
+import dev.friendai.features.speech.tts.InworldTtsProtocol;
 import dev.friendai.features.speech.tts.OpenAiTtsProtocol;
 import dev.friendai.features.speech.tts.TtsProtocol;
 import dev.friendai.features.speech.tts.YandexTtsProtocol;
@@ -31,7 +32,8 @@ public final class TtsClient {
                         OpenAiTtsProtocol.ID, new OpenAiTtsProtocol(),
                         ElevenLabsTtsProtocol.ID, new ElevenLabsTtsProtocol(),
                         GoogleTtsProtocol.ID, new GoogleTtsProtocol(),
-                        YandexTtsProtocol.ID, new YandexTtsProtocol()));
+                        YandexTtsProtocol.ID, new YandexTtsProtocol(),
+                        InworldTtsProtocol.ID, new InworldTtsProtocol()));
     }
 
     public CompletableFuture<PcmAudio> synthesize(ResolvedTts settings, String text) {

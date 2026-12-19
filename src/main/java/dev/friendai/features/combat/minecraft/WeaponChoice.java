@@ -45,8 +45,9 @@ public final class WeaponChoice {
     /** Inventory slot of the best weapon against the target, or -1 when the main hand stays best. */
     public static int bestSlot(CompanionEntity companion, WeaponPolicy.TargetTraits target) {
         ItemStack mainHand = companion.getMainHandItem();
+        double bare = meleeScore(companion, ItemStack.EMPTY, target);
         double bestScore =
-                mainHand.isEmpty() || !Equipment.usable(mainHand) ? 0.0 : meleeScore(companion, mainHand, target);
+                mainHand.isEmpty() || !Equipment.usable(mainHand) ? bare : meleeScore(companion, mainHand, target);
         int bestSlot = -1;
         for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
             ItemStack stack = companion.inventory().getItem(i);

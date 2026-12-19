@@ -90,7 +90,6 @@ public final class CobbleGenPlan {
         List<Cell> cells = List.of(
                 new Cell(0, 0, 0, Role.CHANNEL),
                 new Cell(1, 0, 0, Role.CHANNEL),
-                new Cell(2, 0, 0, Role.CHANNEL),
                 new Cell(2, -1, 0, Role.HOLE),
                 new Cell(2, 0, 0, Role.OUTPUT),
                 new Cell(0, 0, 1, Role.LAVA_CELL),
@@ -138,6 +137,7 @@ public final class CobbleGenPlan {
 
     public static boolean finished(State state, boolean outputHasCobble, int collectedTarget) {
         return state != null
+                && outputHasCobble
                 && state.channelDug()
                 && state.wallsBuilt()
                 && state.waterPlaced()

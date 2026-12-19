@@ -14,6 +14,11 @@ class ChoreRulesTest {
                 "oak_sapling", ChoreRules.matchingSapling("minecraft:oak_log").orElseThrow());
         assertEquals(
                 "dark_oak_sapling", ChoreRules.matchingSapling("dark_oak_log").orElseThrow());
+        assertEquals(
+                "mangrove_propagule",
+                ChoreRules.matchingSapling("minecraft:mangrove_log").orElseThrow());
+        assertTrue(ChoreRules.matchingSapling("minecraft:crimson_stem").isEmpty());
+        assertTrue(ChoreRules.matchingSapling("minecraft:warped_stem").isEmpty());
         assertTrue(ChoreRules.matchingSapling("stripped_oak_log").isEmpty());
         assertTrue(ChoreRules.matchingSapling("stone").isEmpty());
         var ok = new ChoreRules.ReplantFacts("oak_log", true, true, false, false, 1, false);

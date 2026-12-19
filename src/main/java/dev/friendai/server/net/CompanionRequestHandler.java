@@ -284,11 +284,14 @@ public final class CompanionRequestHandler {
         } else if (request instanceof DebugRequest.PromptGet) {
             if (shown.isEmpty()) return;
             brains.currentPrompt(owner, target).ifPresent(prompt -> {
-                String clipped = prompt.length() > PromptProtocolViewCodec.MAX_PROMPT_BYTES
-                        ? prompt.substring(0, PromptProtocolViewCodec.MAX_PROMPT_BYTES)
-                        : prompt;
-                runtime.protocolConnections()
-                        .sendView(player, ProtocolFamily.DEBUG, PromptProtocolViewCodec.encode(clipped, requestId));
+                String clipped = clampPrompt(prompt, PromptProtocolViewCodec.MAX_PROMPT_BYTES);
+                try {
+                    runtime.protocolConnections()
+                            .sendView(player, ProtocolFamily.DEBUG, PromptProtocolViewCodec.encode(clipped, requestId));
+                } catch (dev.friendai.protocol.ProtocolDataException malformed) {
+                    runtime.protocolConnections()
+                            .sendView(player, ProtocolFamily.DEBUG, PromptProtocolViewCodec.encode("", requestId));
+                }
             });
         } else if (request instanceof ControlRequest.SendChat chat) {
             String text = chat.text().strip();
@@ -571,6 +574,23 @@ public final class CompanionRequestHandler {
         return online == null
                 ? Optional.empty()
                 : Optional.of(new PlayerRef(uuid, online.getName().getString()));
+    }
+
+    /** Clips a prompt to a UTF-8 byte budget without splitting a code point. */
+    private static String clampPrompt(String text, int maxBytes) {
+        if (text == null) return "";
+        int bytes = 0;
+        int end = 0;
+        for (int i = 0; i < text.length(); ) {
+            int codePoint = text.codePointAt(i);
+            int next = i + Character.charCount(codePoint);
+            int width = codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
+            if (bytes + width > maxBytes) break;
+            bytes += width;
+            end = next;
+            i = next;
+        }
+        return text.substring(0, end);
     }
 
     /** The control operations the roster capability introduced; an older client never sends them. */

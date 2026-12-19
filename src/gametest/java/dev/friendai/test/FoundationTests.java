@@ -133,13 +133,10 @@ public class FoundationTests {
         Result result = new Result();
         ExecutionCoordinator runner = runner(companion, result);
         runner.start(new FoundationTask(spec, false, BuildTaskFactories.unavailable()), "prepare_foundation");
-        h.succeedWhen(() -> {
-            runner.tick();
-            h.assertTrue(result.status != null, "water refusal still running");
-            h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status + ": " + result.summary);
-            h.assertTrue(result.summary.contains("water above"), result.summary);
-            h.assertTrue(h.getBlockState(new BlockPos(5, 3, 5)).isAir(), "refused site must stay untouched");
-        });
+        for (int i = 0; i < 5 && result.status == null; i++) runner.tick();
+        h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status + ": " + result.summary);
+        h.assertTrue(result.summary.contains("water above"), result.summary);
+        h.assertTrue(h.getBlockState(new BlockPos(5, 3, 5)).isAir(), "refused site must stay untouched");
         // A foreign chest on the surface is refused and left in place too.
         h.setBlock(5, 4, 5, Blocks.AIR);
         h.setBlock(5, 3, 5, Blocks.CHEST);

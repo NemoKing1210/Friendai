@@ -114,15 +114,16 @@ public final class ReasoningPolicy {
 
     /** An empty or truncated response may retry once with a larger bounded token budget. */
     public static Optional<Plan> retryAfterEmpty(
-            Effort effort, int plannedTokens, int attempt, boolean truncated, boolean cancelled) {
+            Effort effort,
+            int plannedTokens,
+            int attempt,
+            boolean emptyResponse,
+            boolean truncated,
+            boolean cancelled) {
         if (cancelled || attempt >= MAX_ATTEMPTS) return Optional.empty();
-        if (!truncated && !isEmptyResponse(plannedTokens)) return Optional.empty();
+        if (!truncated && !emptyResponse) return Optional.empty();
         int nextTokens = Math.min(MAX_TOKEN_CAP, Math.max(plannedTokens + 1, Math.max(512, plannedTokens * 2)));
         return Optional.of(new Plan(effort, effort != Effort.OFF, nextTokens, false, true, attempt + 1));
-    }
-
-    private static boolean isEmptyResponse(int plannedTokens) {
-        return plannedTokens == 0;
     }
 
     public static int cappedTokens(int tokens) {

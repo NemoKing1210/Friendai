@@ -466,8 +466,17 @@ public final class MicCapture implements AutoCloseable {
         if (opened == null) {
             opened = AudioSystem.getTargetDataLine(FORMAT);
         }
-        opened.open(FORMAT);
-        opened.start();
+        try {
+            opened.open(FORMAT);
+            opened.start();
+        } catch (LineUnavailableException | RuntimeException failure) {
+            try {
+                opened.close();
+            } catch (RuntimeException ignored) {
+                // keep the original open/start failure
+            }
+            throw failure;
+        }
         TargetDataLine line = opened;
         return new MicLine() {
             @Override

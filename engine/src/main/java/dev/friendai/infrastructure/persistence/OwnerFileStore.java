@@ -100,6 +100,9 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     private final Map<UUID, StoreFailureKind> failures = new HashMap<>();
     private final Map<UUID, StoreReadOnlyReason> readOnly = new HashMap<>();
     private final Set<UUID> pending = new HashSet<>();
+    /** Owners whose live handles (for example companion sessions) still hold the cached book. */
+    private final Set<UUID> pinned = new HashSet<>();
+
     private Function<UUID, String> fileNames = id -> id + ".json";
     private long lastFlush;
     private int lastCaptureCount;
@@ -264,6 +267,16 @@ public final class OwnerFileStore<T> implements AutoCloseable {
         if (!values.isEmpty() || !readOnly.isEmpty()) throw new IllegalStateException("Store already loaded.");
         this.fileNames = java.util.Objects.requireNonNull(fileNames);
         return this;
+    }
+
+    /** Keeps a cached book resident while a live handle (such as a companion session) holds its reference. */
+    public synchronized void pin(UUID owner) {
+        if (owner != null) pinned.add(owner);
+    }
+
+    /** Releases a pin once no live handle refers to the cached book. */
+    public synchronized void unpin(UUID owner) {
+        pinned.remove(owner);
     }
 
     /** A missing file is clean and absent. Unreadable originals remain read-only; corruption needs a backup. */
@@ -470,7 +483,10 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     }
 
     private boolean evictable(UUID owner) {
-        if (pending.contains(owner) || readOnly.containsKey(owner) || failures.containsKey(owner)) {
+        if (pinned.contains(owner)
+                || pending.contains(owner)
+                || readOnly.containsKey(owner)
+                || failures.containsKey(owner)) {
             return false;
         }
         T value = values.get(owner);

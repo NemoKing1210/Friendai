@@ -132,6 +132,29 @@ class OwnerFileStoreTest {
     }
 
     @Test
+    void aPinnedBookSurvivesIdleEvictionWhileItsSessionHoldsIt() {
+        Path dir = temp.resolve("evict-pinned");
+        UUID pinnedId = new UUID(150, 0);
+        try (OwnerFileStore<Counter> store = new OwnerFileStore<>(dir, COUNTER_CODEC, Runnable::run, () -> 0L, true)) {
+            Counter pinned = store.book(pinnedId);
+            pinned.increment();
+            store.flushAll();
+            store.pin(pinnedId);
+            for (int i = 1; i <= OwnerFileStore.MAX_LOADED_BOOKS + 4; i++) {
+                Counter counter = store.book(new UUID(150, i));
+                counter.increment();
+                store.flushAll();
+            }
+
+            assertSame(pinned, store.book(pinnedId), "a pinned book is never evicted under a live session");
+            pinned.increment();
+            store.flushAll();
+            assertEquals(2, store.book(pinnedId).value(), "writes through the live reference are persisted");
+            store.unpin(pinnedId);
+        }
+    }
+
+    @Test
     void aDirtyBookIsNeverEvicted() {
         Path dir = temp.resolve("evict-dirty");
         UUID dirtyId = new UUID(200, 0);

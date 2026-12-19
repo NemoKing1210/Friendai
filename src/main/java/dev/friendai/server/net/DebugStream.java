@@ -72,14 +72,20 @@ public final class DebugStream {
         MinecraftServer server = runtime.server();
         tick++;
         DebugService debug = runtime.sessions().debug();
+        if (!debug.hasSubscribers()) {
+            if (!lastPush.isEmpty()) {
+                lastPush.clear();
+                maps.clear();
+                deferred.clear();
+                viewed.clear();
+            }
+            return;
+        }
         java.util.Set<UUID> subscribers = debug.subscribers();
         lastPush.keySet().retainAll(subscribers);
         maps.keySet().retainAll(subscribers);
         deferred.keySet().retainAll(subscribers);
         viewed.keySet().retainAll(subscribers);
-        if (subscribers.isEmpty()) {
-            return;
-        }
         List<UUID> ordered = new ArrayList<>(subscribers);
         for (int offset = 0; offset < ordered.size(); offset++) {
             int index = Math.floorMod(rotation + offset, ordered.size());

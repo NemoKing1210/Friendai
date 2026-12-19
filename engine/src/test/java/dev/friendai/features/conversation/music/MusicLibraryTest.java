@@ -32,8 +32,7 @@ class MusicLibraryTest {
         assertEquals(MusicLibrary.MAX_TRACKS, tracks.size());
         assertEquals(0, tracks.getFirst().mood());
         for (int i = 1; i < tracks.size(); i++) {
-            assertTrue(tracks.get(i - 1).mood() <= tracks.get(i).mood()
-                    || tracks.get(i - 1).mood() >= 0);
+            assertTrue(tracks.get(i - 1).mood() <= tracks.get(i).mood());
         }
     }
 

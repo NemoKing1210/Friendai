@@ -223,29 +223,30 @@ public final class BuildCatalogueService {
             }
             return result;
         }
-        sessions.remove(sessionId);
         PreviewIntent intent = intentFor(confirmed.selection());
         CompanionEntity companion = companion(level, owner.getUUID(), current.companion());
-        if (companion != null) {
-            companion.rememberPreview(intent);
-            try {
-                BlueprintStore.forLevel(level).savePreviewIntent(companion.getUUID(), intent);
-            } catch (RuntimeException ignored) {
-                // The in-memory intent still authorizes this session; a failed write leaves no stale file.
-            }
-            BuildTask task = new BuildTask(
-                    intent.blueprint(),
-                    new BlockPos(
-                            intent.origin().getX(),
-                            intent.origin().getY(),
-                            intent.origin().getZ()),
-                    intent.rotation(),
-                    intent.clearSite(),
-                    intent.gather(),
-                    new MinecraftObtainSubtaskFactory()::createForBuild,
-                    intent.parts());
-            companion.executionCoordinator().start(task, "build_structure");
+        if (companion == null) {
+            return new GhostPreview.ConfirmResult.Refused(GhostPreview.ConfirmResult.Reason.NO_COMPANION);
         }
+        sessions.remove(sessionId);
+        companion.rememberPreview(intent);
+        try {
+            BlueprintStore.forLevel(level).savePreviewIntent(companion.getUUID(), intent);
+        } catch (RuntimeException ignored) {
+            // The in-memory intent still authorizes this session; a failed write leaves no stale file.
+        }
+        BuildTask task = new BuildTask(
+                intent.blueprint(),
+                new BlockPos(
+                        intent.origin().getX(),
+                        intent.origin().getY(),
+                        intent.origin().getZ()),
+                intent.rotation(),
+                intent.clearSite(),
+                intent.gather(),
+                new MinecraftObtainSubtaskFactory()::createForBuild,
+                intent.parts());
+        companion.executionCoordinator().start(task, "build_structure");
         return result;
     }
 
@@ -309,6 +310,6 @@ public final class BuildCatalogueService {
                 entity -> owner.equals(entity.ownerUuid()))) {
             if (companionEntityId == null || candidate.getUUID().equals(companionEntityId)) return candidate;
         }
-        return manager.find(owner).orElse(null);
+        return companionEntityId == null ? manager.find(owner).orElse(null) : null;
     }
 }

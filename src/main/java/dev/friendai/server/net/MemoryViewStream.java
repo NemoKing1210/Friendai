@@ -127,9 +127,9 @@ public final class MemoryViewStream {
                 runtime.config().companion.description,
                 transcriptRows(runtime, uuid),
                 runtime.sessions().redactor());
-        runtime.protocolConnections()
+        boolean sent = runtime.protocolConnections()
                 .sendView(player, ProtocolFamily.MEMORY, MemoryProtocolViewCodec.encodeFitting(view, requestId));
-        runtime.memoryViewers().markSent(uuid, revisionOf(runtime, uuid), viewEpoch);
+        if (sent) runtime.memoryViewers().markSent(uuid, revisionOf(runtime, uuid), viewEpoch);
     }
 
     /** Everything the view shows that changes independently: facts, profile, selected companion and transcript. */

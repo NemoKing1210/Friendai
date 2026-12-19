@@ -67,6 +67,8 @@ public final class BuildSiteBoardService {
         final BlockPos boardPos;
         BuildSiteBoardState state = BuildSiteBoardState.idle();
         Set<Item> neededTypes = Set.of();
+        BlueprintStore.InProgress record;
+        long nextRefreshTick;
 
         Tracked(
                 ServerLevel level,
@@ -229,10 +231,20 @@ public final class BuildSiteBoardService {
                 boards.remove(tracked.buildId, tracked);
                 continue;
             }
-            BlueprintStore.InProgress record = BlueprintStore.forLevel(tracked.level)
-                    .loadInProgress(tracked.buildId)
-                    .orElse(null);
-            if (record == null || !tracked.level.getBlockState(tracked.chestPos).is(Blocks.CHEST)) {
+            long now = tracked.level.getGameTime();
+            if (tracked.record == null || now >= tracked.nextRefreshTick) {
+                BlueprintStore.InProgress loaded = BlueprintStore.forLevel(tracked.level)
+                        .loadInProgress(tracked.buildId)
+                        .orElse(null);
+                if (loaded == null) {
+                    untrack(tracked, true);
+                    continue;
+                }
+                tracked.record = loaded;
+                tracked.neededTypes = BuildSiteChest.neededTypes(loaded);
+                tracked.nextRefreshTick = now + 100L;
+            }
+            if (!tracked.level.getBlockState(tracked.chestPos).is(Blocks.CHEST)) {
                 untrack(tracked, true);
                 continue;
             }
@@ -268,6 +280,8 @@ public final class BuildSiteBoardService {
                 chestPos,
                 boardPos);
         tracked.neededTypes = BuildSiteChest.neededTypes(record);
+        tracked.record = record;
+        tracked.nextRefreshTick = level.getGameTime() + 100L;
         BOARDS.computeIfAbsent(level.getServer(), ignored -> new HashMap<>()).put(tracked.buildId, tracked);
         log(tracked, "opened");
         return tracked;

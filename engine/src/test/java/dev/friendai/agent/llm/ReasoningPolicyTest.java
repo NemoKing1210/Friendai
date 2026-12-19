@@ -52,22 +52,30 @@ class ReasoningPolicyTest {
 
     @Test
     void emptyOrTruncatedResponseRetriesOnceWithCappedBudgetAndCancellationDropsIt() {
-        var retry = ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 1, true, false)
+        var retry = ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 1, false, true, false)
                 .orElseThrow();
         assertEquals(2, retry.attempt());
         assertTrue(retry.retryEmpty());
         assertEquals(2048, retry.maxTokens());
         assertTrue(
-                ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 2, true, false)
+                ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 2, false, true, false)
                         .isEmpty(),
                 "never more than two attempts");
         assertTrue(
-                ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 1, true, true)
+                ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 1, false, true, true)
                         .isEmpty(),
                 "cancelled generation is dropped, not retried");
-        var capped = ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.HIGH, 10_000, 1, true, false)
+        var capped = ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.HIGH, 10_000, 1, false, true, false)
                 .orElseThrow();
         assertEquals(ReasoningPolicy.MAX_TOKEN_CAP, capped.maxTokens());
+        assertTrue(
+                ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 1, false, false, false)
+                        .isEmpty(),
+                "a normal reply is never retried");
+        assertTrue(
+                ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 1, true, false, false)
+                        .isPresent(),
+                "an explicit empty reply retries once even without truncation");
         assertEquals(2, ReasoningPolicy.attempts(9));
     }
 }

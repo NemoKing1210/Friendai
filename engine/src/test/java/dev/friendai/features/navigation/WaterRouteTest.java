@@ -70,6 +70,11 @@ class WaterRouteTest {
                 WaterRoute.Refused.class,
                 WaterRoute.search(surface(line, Set.of()), new WaterRoute.Cell(0, 0), new WaterRoute.Cell(4, 0), 1));
         assertEquals(WaterRoute.Reason.BUDGET_EXHAUSTED, budget.reason());
+        var openWater = assertInstanceOf(
+                WaterRoute.Refused.class,
+                WaterRoute.search(surface(line, Set.of()), new WaterRoute.Cell(0, 0), new WaterRoute.Cell(4, 0), 100));
+        assertEquals(
+                WaterRoute.Reason.NO_WATER_ROUTE, openWater.reason(), "a route with no bank has no launch or dock");
     }
 
     @Test

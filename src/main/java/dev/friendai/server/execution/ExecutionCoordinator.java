@@ -952,10 +952,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         String tool = listedJob != null
                 ? listedJob.tool()
                 : recalled != null ? recalled.started().step().tool() : last == null ? "" : last.tool();
-        boolean stillQueued = last != null
+        boolean stillQueued = judged != null
                 && queueDriver
                         .queue()
-                        .job(last.jobId())
+                        .job(judged.jobId())
                         .filter(job -> !JobQueue.terminal(job))
                         .isPresent();
         // The idle fallback (follow/stay) does not block a retry: enqueueing it replaces that task anyway.

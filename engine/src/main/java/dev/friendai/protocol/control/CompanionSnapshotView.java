@@ -429,6 +429,7 @@ public record CompanionSnapshotView(
         goalUnmet = goalUnmet == null ? List.of() : List.copyOf(goalUnmet);
         currentPhase = currentPhase == null ? "" : currentPhase;
         routine = routine == null ? "" : routine;
+        holdReason = holdReason == null ? "" : holdReason;
         turnPhase = turnPhase == null ? "" : turnPhase;
     }
 

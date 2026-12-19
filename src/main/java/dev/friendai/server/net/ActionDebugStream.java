@@ -40,6 +40,7 @@ public final class ActionDebugStream {
             return;
         }
         DebugService debug = runtime.sessions().debug();
+        if (!debug.hasActionViewers()) return;
         for (UUID owner : debug.actionViewers()) {
             ServerPlayer player = server.getPlayerList().getPlayer(owner);
             if (player == null) {

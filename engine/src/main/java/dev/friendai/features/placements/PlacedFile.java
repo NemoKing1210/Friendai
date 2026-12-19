@@ -102,6 +102,21 @@ public final class PlacedFile {
         return GSON.toJson(this);
     }
 
+    /** Conservative worst-case UTF-8 JSON size for one placement-ledger snapshot. */
+    public long estimatedEncodedBytes() {
+        long bytes = 128;
+        if (entries == null) return bytes;
+        for (Record record : entries) {
+            if (record == null) continue;
+            bytes += 160 + textBytes(record.dimension) + textBytes(record.block) + textBytes(record.source);
+        }
+        return bytes;
+    }
+
+    private static long textBytes(String text) {
+        return text == null ? 4L : 2L + 6L * text.length();
+    }
+
     private static String requireId(String value, String what) {
         if (value == null || !ID.matcher(value).matches()) {
             throw new IllegalArgumentException("invalid placement " + what + ": " + value);

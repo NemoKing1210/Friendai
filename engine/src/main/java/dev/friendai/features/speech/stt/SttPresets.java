@@ -119,11 +119,11 @@ public final class SttPresets {
                     "openai/whisper-1",
                     null,
                     null,
-                    "",
+                    "env:OPENROUTER_API_KEY",
                     true,
                     "https://openrouter.ai/keys",
                     List.of(),
-                    Set.of(CloudField.MODEL, CloudField.BASE_URL)),
+                    Set.of(CloudField.API_KEY, CloudField.MODEL, CloudField.BASE_URL)),
             new VoicePreset(
                     "yandex",
                     "Yandex SpeechKit",

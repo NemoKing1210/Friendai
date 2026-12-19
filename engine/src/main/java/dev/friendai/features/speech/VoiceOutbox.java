@@ -147,11 +147,11 @@ public final class VoiceOutbox {
         }
     }
 
-    /** Drops every place recorded on another connection, for a disconnect. */
+    /** Drops every place recorded on the connection that just ended; places of other sessions are untouched. */
     public List<Abandoned> dropSession(Object session) {
         List<Abandoned> dropped = new ArrayList<>();
         for (Entry entry : List.copyOf(entries)) {
-            if (!entry.session.equals(session)) {
+            if (entry.session.equals(session)) {
                 release(entry);
                 dropped.add(new Abandoned(entry, Abandon.SESSION_CHANGED));
             }

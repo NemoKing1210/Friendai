@@ -46,6 +46,22 @@ public final class StreamAccumulator {
         return text.toString();
     }
 
+    /** Current length of the accumulated text without copying it. */
+    public synchronized int length() {
+        return text.length();
+    }
+
+    /** Index of the first sentence terminator at or after {@code from}, or -1 when none arrived yet. */
+    public synchronized int indexOfBoundary(int from) {
+        for (int i = Math.max(0, from); i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '.' || c == '!' || c == '?' || c == '。' || c == '！' || c == '？') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     public synchronized boolean done() {
         return done;
     }

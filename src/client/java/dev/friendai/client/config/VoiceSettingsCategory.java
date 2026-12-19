@@ -800,6 +800,9 @@ final class VoiceSettingsCategory {
             case "openai" -> tr("friendai.config.voice.stt.provider.openai");
             case "groq" -> tr("friendai.config.voice.stt.provider.groq");
             case "yandex" -> tr("friendai.config.voice.stt.provider.yandex");
+            case "elevenlabs" -> tr("friendai.config.voice.stt.provider.elevenlabs");
+            case "inworld" -> tr("friendai.config.voice.stt.provider.inworld");
+            case "openrouter_mic" -> tr("friendai.config.voice.stt.provider.openrouter_mic");
             default -> tr("friendai.config.voice.stt.provider.local");
         };
     }
@@ -815,6 +818,8 @@ final class VoiceSettingsCategory {
             case "openai" -> tr("friendai.config.voice.tts.provider.openai");
             case "elevenlabs" -> tr("friendai.config.voice.tts.provider.elevenlabs");
             case "yandex" -> tr("friendai.config.voice.tts.provider.yandex");
+            case "google" -> tr("friendai.config.voice.tts.provider.google");
+            case "inworld" -> tr("friendai.config.voice.tts.provider.inworld");
             default -> tr("friendai.config.voice.tts.provider.local");
         };
     }

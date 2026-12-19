@@ -207,6 +207,7 @@ public final class CompanionSnapshotProtocolCodec {
             throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
         text(snapshot.currentPhase(), 16);
         text(snapshot.routine() == null ? "" : snapshot.routine(), 2_400);
+        text(snapshot.holdReason(), 512);
         if (!TurnPhase.isToken(snapshot.turnPhase()))
             throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
         text(snapshot.turnPhase(), 16);

@@ -78,6 +78,7 @@ final class QueueMutationService {
     }
 
     private void stopWithoutCleanupActive(String reason) {
+        coordinator.discardPendingRestored();
         coordinator.releaseAnnouncement();
         List<Job> pending = uncancelledJobs(coordinator.queueDriver().queue().jobs(), activeAndFrozenIds());
         if (coordinator.activeTask() != null) coordinator.cancelCurrent(reason);

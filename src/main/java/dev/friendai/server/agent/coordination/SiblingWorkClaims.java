@@ -26,14 +26,23 @@ public final class SiblingWorkClaims {
         if (manager == null) {
             return Set.of();
         }
+        java.util.List<CompanionEntity> siblings = manager.loadedForOwner(self.ownerUuid());
+        boolean anySibling = false;
+        for (CompanionEntity sibling : siblings) {
+            if (sibling != self && sibling.isAlive() && sibling.level() == self.level()) {
+                anySibling = true;
+                break;
+            }
+        }
+        if (!anySibling) return Set.of();
         Set<BlockPos> positions = new HashSet<>();
-        for (CompanionEntity sibling : manager.loadedForOwner(self.ownerUuid())) {
+        for (CompanionEntity sibling : siblings) {
             if (sibling == self || !sibling.isAlive() || sibling.level() != self.level()) {
                 continue;
             }
             addClaims(positions, sibling);
         }
-        return Set.copyOf(positions);
+        return positions.isEmpty() ? Set.of() : Set.copyOf(positions);
     }
 
     /**

@@ -89,6 +89,9 @@ public final class VoiceSubmission {
             // The server would refuse this burst; the head keeps its place and leaves when the window is open.
             return;
         }
+        synchronized (LOCK) {
+            if (OUTBOX.size() == 0) return;
+        }
         while (true) {
             VoiceOutbox.Step step;
             synchronized (LOCK) {

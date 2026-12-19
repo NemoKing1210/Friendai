@@ -865,6 +865,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     /** One companion's session, created empty when it does not exist yet. */
     private CompanionSession session(CompanionId id, UUID owner) {
         return sessions.getOrCreate(id, key -> {
+            // A live session keeps a direct reference to this book; pin it so cache eviction cannot detach it.
+            memory.pinOwner(owner);
             CompanionSession created = new CompanionSession(key, owner, memory.book(owner));
             dev.friendai.agent.plan.Planner override = plannerOverrides.get(owner);
             if (override != null) created.plannerOverride(override);
@@ -908,9 +910,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         CompanionSession session = session(id, owner);
         if (session.owner() == null || !session.owner().equals(owner)) {
             // The same logical id under a different owner is not this companion; never reuse another owner's state.
+            UUID previousOwner = session.owner();
             forgetCorrelation(owner, session);
             session.invalidateBrain();
             sessions.remove(id);
+            if (previousOwner != null && sessions.of(previousOwner).isEmpty()) memory.unpinOwner(previousOwner);
             session = session(id, owner);
         }
         if (session.brain() == null || session.companion() != companion) {
@@ -1035,6 +1039,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         for (CompanionSession session : sessions.of(owner)) {
             forgetCorrelation(owner, session);
             session.invalidateBrain();
+            debug.forgetCompanion(session.id());
         }
         freeTime.onCompanionInvalidated(owner);
     }
@@ -1042,6 +1047,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     /** One explicitly named companion went away; its siblings keep their sessions and work. */
     public void onCompanionRemoved(UUID owner, CompanionId id) {
         lookahead.invalidate(owner, id);
+        debug.forgetCompanion(id);
         sessions.get(id).ifPresent(session -> {
             if (session.owner().equals(owner)) {
                 forgetCorrelation(owner, session);
@@ -1080,6 +1086,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         // The collected facts and the session itself stay: the session's task-event sink is what routes an
         // offline free-time result to the driver, and a goal's evidence must survive a logout.
         goalOutcomes.forget(owner);
+        debug.forget(owner);
         boolean allowOffline = config != null && config.autonomy.whileOffline;
         for (CompanionEntity companion : CompanionManager.get(server).loadedForOwner(owner)) {
             if (allowOffline && companion.executionCoordinator().hasOwnerGuardedWork()) {
@@ -1125,7 +1132,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     /** Installs event routing before TaskPersistenceCoordinator publishes any restore notices. */
     public void prepareForTaskRestore(CompanionEntity companion) {
-        if (companion.ownerUuid() != null) entryFor(companion.ownerUuid());
+        if (companion != null && companion.ownerUuid() != null) entryFor(companion);
     }
 
     /**
@@ -1461,6 +1468,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     public void close() {
         stopAcceptingWork();
         conversationExtraction.close();
+        for (CompanionSession session : sessions.snapshot()) {
+            if (session.owner() != null) memory.unpinOwner(session.owner());
+        }
         sessions.clear();
         plannerOverrides.clear();
         requestGate.reset();

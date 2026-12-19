@@ -122,11 +122,13 @@ final class VoiceOutboxTest {
         VoiceOutbox outbox = new VoiceOutbox();
         outbox.reserve("old-session", "push_to_talk", 0).orElseThrow();
         outbox.reserve("old-session", "wake_word", 1).orElseThrow();
+        var kept = outbox.reserve("current", "push_to_talk", 2).orElseThrow();
+        outbox.settle(kept, "hello");
 
-        var dropped = outbox.dropSession(SESSION);
+        var dropped = outbox.dropSession("old-session");
         assertEquals(2, dropped.size());
         assertTrue(dropped.stream().allMatch(entry -> entry.reason() == Abandon.SESSION_CHANGED));
-        assertEquals(0, outbox.size());
-        assertInstanceOf(Step.Idle.class, outbox.step(1));
+        assertEquals(1, outbox.size(), "another connection's place stays queued");
+        assertInstanceOf(Step.Send.class, outbox.step(1));
     }
 }

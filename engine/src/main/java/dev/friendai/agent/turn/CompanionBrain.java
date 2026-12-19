@@ -574,6 +574,7 @@ public final class CompanionBrain {
         activePrincipal = null;
         turnReferent = Optional.empty();
         turnEvents = List.of();
+        applyDeferredConversationClear();
     }
 
     private boolean mayAskAuthorityQuestion(BrainEvent.PlanBlocked event) {
@@ -729,6 +730,19 @@ public final class CompanionBrain {
             speakSafely("thinking", () -> speaker.thinking(false));
         }
         turnPhase = TurnPhase.IDLE;
+        applyDeferredConversationClear();
+    }
+
+    /** Applies a transcript clear deferred while a turn was running; safe to call when no clear is pending. */
+    private void applyDeferredConversationClear() {
+        if (!clearConversationOnTurnEnd) return;
+        clearConversationOnTurnEnd = false;
+        for (PrincipalHistory history : histories.values()) {
+            history.memory.clear();
+            history.summary = "";
+        }
+        memory.clear();
+        pendingClarifications.clearAll();
     }
 
     public boolean isThinking() {
@@ -1884,7 +1898,7 @@ public final class CompanionBrain {
                 ack.detached = true;
                 plannerFutures.remove(handle);
                 detachedPlanners.add(handle);
-                deliverTurnReply(ack.ackText, ack.raw);
+                deliverTurnReply(ack.ackText, ack.raw, null);
                 endTurn();
             } else if (ack.fallbackAck) {
                 // The model called request_plan with no prose: one words-only step asks for the short
@@ -2307,26 +2321,19 @@ public final class CompanionBrain {
         if (!earlySpeechAllowed || stream != earlyStream || stream <= 0L) {
             return;
         }
-        String text = accumulator.text();
         int from = earlyScanFrom.get();
-        if (text.length() <= from) {
+        int length = accumulator.length();
+        if (length <= from) {
             return;
         }
-        boolean boundary = false;
-        for (int i = from; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == '.' || c == '!' || c == '?' || c == '。' || c == '！' || c == '？') {
-                boundary = true;
-                break;
-            }
-        }
-        if (!boundary) {
+        if (accumulator.indexOfBoundary(from) < 0) {
+            earlyScanFrom.set(length);
             return;
         }
         if (!earlyReleasePending.compareAndSet(false, true)) {
             return;
         }
-        earlyScanFrom.set(text.length());
+        earlyScanFrom.set(length);
         scheduler.execute(() -> {
             if (stream != earlyStream) {
                 return;
@@ -2648,7 +2655,7 @@ public final class CompanionBrain {
         }
         if (calls.isEmpty()) {
             if (spoken != null) {
-                deliverTurnReply(spoken, raw);
+                deliverTurnReply(spoken, raw, heldAssistant);
             }
             endTurn();
             return;
@@ -2774,7 +2781,7 @@ public final class CompanionBrain {
         // Every call was admitted, so the held text describes work that really started; a refusal or a pending plan
         // request is never narrated by the response that produced it, because the next step has the real result.
         if (spoken != null && !anyCallFailed && !planRequested) {
-            deliverTurnReply(spoken, raw);
+            deliverTurnReply(spoken, raw, heldAssistant);
         }
         if (spoken != null && anyCallFailed && !planRequested && heldAssistant != null) {
             // The held sentence was just withheld from the owner, so it must not survive as something the companion
@@ -2895,9 +2902,10 @@ public final class CompanionBrain {
     }
 
     /** Speaks a reply that the turn has grounded in admitted work or in a completed step. */
-    private void deliverTurnReply(String spoken, String raw) {
+    private void deliverTurnReply(String spoken, String raw, Message heldAssistant) {
         if (!speaker.canDeliver()) {
             // Nobody heard this line: keep it out of recent speech and the delivered transcript/social record.
+            if (heldAssistant != null) memory.amendText(heldAssistant, ReplyGuard.SILENT);
             observe(o -> o.onReplySuppressed("owner_away"));
             releaseAnnouncedActivation();
             return;
@@ -3272,15 +3280,7 @@ public final class CompanionBrain {
         if (!clearConversationOnTurnEnd) {
             persistRollingSummary();
         }
-        if (clearConversationOnTurnEnd) {
-            clearConversationOnTurnEnd = false;
-            for (PrincipalHistory history : histories.values()) {
-                history.memory.clear();
-                history.summary = "";
-            }
-            memory.clear();
-            pendingClarifications.clearAll();
-        }
+        applyDeferredConversationClear();
         activeHistory = null;
         streamInFlight = false;
         requestFuture = null;

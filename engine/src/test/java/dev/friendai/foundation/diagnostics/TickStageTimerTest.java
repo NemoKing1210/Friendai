@@ -30,7 +30,7 @@ class TickStageTimerTest {
                 .orElseThrow();
         assertEquals(1L, sessions.samples());
         assertEquals(4_000_000L, sessions.totalNanos());
-        assertTrue(sessions.p95Nanos() >= 4_000_000L || sessions.p95Nanos() >= 0L);
+        assertEquals(4_000_000L, sessions.p95Nanos());
         assertEquals(0, timer.snapshot().ticks(), "drain starts a fresh window");
     }
 

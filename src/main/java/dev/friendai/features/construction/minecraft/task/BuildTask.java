@@ -2089,9 +2089,13 @@ public final class BuildTask implements Task {
         BlueprintStore store = checkpoints(c);
         boolean accepted;
         try {
-            // The remaining cells are not rescanned for a periodic checkpoint: a resumed build revalidates the
-            // footprint anyway, and the scan would cost the server tick the whole point of writing off it.
-            accepted = store.saveInProgressSoon(snapshot(c, List.of()));
+            // The remaining cells come from the preflight list minus what this run already placed, so a periodic
+            // checkpoint keeps the site board and chest accurate without rescanning the footprint on the server tick.
+            List<BlockPos> remaining = new ArrayList<>(remainingSpecs.size());
+            for (Placement.PlacedSpec spec : remainingSpecs) {
+                if (!builtCells.containsKey(spec.pos())) remaining.add(spec.pos());
+            }
+            accepted = store.saveInProgressSoon(snapshot(c, remaining));
         } catch (RuntimeException ignored) {
             // A full writer or a bad snapshot must not abort the build; the store counts the failure.
             reportCheckpointFailure(store);

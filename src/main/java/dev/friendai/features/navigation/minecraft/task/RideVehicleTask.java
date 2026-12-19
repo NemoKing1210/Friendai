@@ -57,6 +57,7 @@ public final class RideVehicleTask implements Task {
     private String summary = "";
     private boolean boatRouteResolved;
     private List<WaterRoute.Cell> boatRoute = List.of();
+    private WaterRoute.Cell boatDock;
     private int boatWaypoint;
 
     public RideVehicleTask(Vec3 destination, Kind kind) {
@@ -126,7 +127,9 @@ public final class RideVehicleTask implements Task {
                     return fail("there is no water route to the destination ("
                             + refused.reason().name().toLowerCase(Locale.ROOT) + ")");
                 }
-                boatRoute = ((WaterRoute.Found) result).path();
+                WaterRoute.Found found = (WaterRoute.Found) result;
+                boatRoute = found.path();
+                boatDock = found.dock();
                 boatWaypoint = Math.min(1, Math.max(0, boatRoute.size() - 1));
             }
             steerBoat(boat);
@@ -149,8 +152,14 @@ public final class RideVehicleTask implements Task {
     }
 
     private double horizontalDistance() {
-        double dx = vehicle.getX() - destination.x;
-        double dz = vehicle.getZ() - destination.z;
+        double targetX = destination.x;
+        double targetZ = destination.z;
+        if (boatDock != null) {
+            targetX = boatDock.x() + 0.5;
+            targetZ = boatDock.z() + 0.5;
+        }
+        double dx = vehicle.getX() - targetX;
+        double dz = vehicle.getZ() - targetZ;
         return Math.sqrt(dx * dx + dz * dz);
     }
 
@@ -322,7 +331,7 @@ public final class RideVehicleTask implements Task {
             boat.setInput(false, false, false, false);
         }
         boardMover.stop(c);
-        if (c.companion().getVehicle() == entity && entity != null && failed)
+        if (c.companion().getVehicle() == entity && entity != null)
             c.companion().stopRiding();
     }
 

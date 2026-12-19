@@ -181,68 +181,42 @@ public final class ChestSortGroups {
             java.util.Collections.sort(entry.getValue());
         }
 
-        // 2. Build target slot counts per container off the real contents and only emit moves that improve placement.
-        Map<String, Integer> targetUsed = new LinkedHashMap<>();
-        for (Container container : sortable) targetUsed.put(container.id(), 0);
+        // 2. Plan moves against a live layout copy so capacity accounts for existing contents and moved stacks.
         Map<String, List<Stack>> remaining = new LinkedHashMap<>();
         for (Container container : sortable) remaining.put(container.id(), new ArrayList<>(state.get(container.id())));
         for (Stack stack : all) {
             Group group = classify(stack.itemId());
-            String target = pickTarget(sortable, targetUsed, group, stack.itemId());
-            if (target == null) {
-                leftovers.add(stack);
-                continue;
-            }
             String from = origin.get(stack);
-            List<Stack> bucket = remaining.get(target);
             int left = stack.count();
-            for (Stack existing : bucket) {
-                if (existing.itemId().equals(stack.itemId()) && existing.count() < existing.maxStack()) {
-                    int add = Math.min(left, existing.maxStack() - existing.count());
-                    if (add > 0) {
-                        bucket.set(
-                                bucket.indexOf(existing),
-                                new Stack(existing.itemId(), existing.count() + add, existing.maxStack()));
-                        left -= add;
-                        if (!from.equals(target)) moves.add(new Move(stack.itemId(), add, from, target, group));
-                    }
-                }
-            }
             while (left > 0) {
-                int capacity = capacityFor(sortable, target);
-                if (capacity <= 0) {
-                    target = pickTarget(sortable, targetUsed, group, stack.itemId());
-                    if (target == null) {
-                        leftovers.add(new Stack(stack.itemId(), left, stack.maxStack()));
-                        break;
-                    }
-                    bucket = remaining.get(target);
+                String target = pickTarget(sortable, remaining, stack.itemId());
+                if (target == null) {
+                    leftovers.add(new Stack(stack.itemId(), left, stack.maxStack()));
+                    break;
                 }
-                int put = Math.min(left, capacity);
-                boolean merged = false;
-                for (Stack existing : bucket) {
-                    if (existing.itemId().equals(stack.itemId())) {
-                        int add = Math.min(put, existing.maxStack() - existing.count());
+                List<Stack> bucket = remaining.get(target);
+                int before = left;
+                for (int i = 0; i < bucket.size() && left > 0; i++) {
+                    Stack existing = bucket.get(i);
+                    if (existing.itemId().equals(stack.itemId()) && existing.count() < existing.maxStack()) {
+                        int add = Math.min(left, existing.maxStack() - existing.count());
                         if (add > 0) {
-                            bucket.set(
-                                    bucket.indexOf(existing),
-                                    new Stack(existing.itemId(), existing.count() + add, existing.maxStack()));
+                            bucket.set(i, new Stack(existing.itemId(), existing.count() + add, existing.maxStack()));
                             left -= add;
-                            put -= add;
                             if (!from.equals(target)) moves.add(new Move(stack.itemId(), add, from, target, group));
-                            merged = true;
                         }
                     }
                 }
-                if (put > 0) {
+                int free = freeSlots(sortable, target, bucket);
+                while (free > 0 && left > 0) {
+                    int put = Math.min(left, stack.maxStack());
                     bucket.add(new Stack(stack.itemId(), put, stack.maxStack()));
-                    targetUsed.merge(target, 1, Integer::sum);
                     left -= put;
+                    free--;
                     if (!from.equals(target)) moves.add(new Move(stack.itemId(), put, from, target, group));
                 }
-                if (!merged && left > 0) target = pickTarget(sortable, targetUsed, group, stack.itemId());
-                if (target == null) {
-                    if (left > 0) leftovers.add(new Stack(stack.itemId(), left, stack.maxStack()));
+                if (left == before) {
+                    leftovers.add(new Stack(stack.itemId(), left, stack.maxStack()));
                     break;
                 }
             }
@@ -255,18 +229,26 @@ public final class ChestSortGroups {
         return new Plan(deduped, layout, leftovers, deduped.isEmpty());
     }
 
-    private static int capacityFor(List<Container> containers, String targetId) {
-        return containers.stream()
+    private static int freeSlots(List<Container> containers, String targetId, List<Stack> bucket) {
+        Container container = containers.stream()
                 .filter(c -> c.id().equals(targetId))
                 .findFirst()
-                .map(Container::freeSlots)
-                .orElse(0);
+                .orElse(null);
+        if (container == null) return 0;
+        int used = 0;
+        for (Stack s : bucket) {
+            if (s.count() > 0) used += (s.count() + s.maxStack() - 1) / s.maxStack();
+        }
+        return Math.max(0, container.slots() - used);
     }
 
-    private static String pickTarget(
-            List<Container> containers, Map<String, Integer> targetUsed, Group group, String itemId) {
+    private static String pickTarget(List<Container> containers, Map<String, List<Stack>> remaining, String itemId) {
         for (Container container : containers) {
-            if (targetUsed.getOrDefault(container.id(), 0) < container.slots()) return container.id();
+            List<Stack> bucket = remaining.get(container.id());
+            if (freeSlots(containers, container.id(), bucket) > 0) return container.id();
+            for (Stack s : bucket) {
+                if (s.itemId().equals(itemId) && s.count() < s.maxStack()) return container.id();
+            }
         }
         return null;
     }

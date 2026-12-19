@@ -83,15 +83,18 @@ public class InteractTests {
             h.setBlock(x, 3, 6, Blocks.STONE);
         }
         for (int x = 9; x <= 12; x++) {
-            for (int z = 3; z <= 5; z++) h.setBlock(x, 2, z, Blocks.STONE);
+            for (int z = 3; z <= 5; z++) {
+                h.setBlock(x, 2, z, Blocks.STONE);
+                h.setBlock(x, 3, z, Blocks.STONE);
+            }
         }
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 1, 2, 4);
-        c.setPos(h.absoluteVec(new Vec3(1.5, 2.0, 4.5)));
+        c.setPos(h.absoluteVec(new Vec3(1.5, 2.0, 3.5)));
         var boat = h.spawn(EntityTypes.OAK_BOAT, 2, 4, 4);
-        boat.setPos(h.absoluteVec(new Vec3(2.5, 4.0, 4.5)));
+        boat.setPos(h.absoluteVec(new Vec3(2.5, 4.0, 3.5)));
         TaskContext context = new TaskContext(c, h.getLevel());
         var task = new dev.friendai.features.navigation.minecraft.task.RideVehicleTask(
-                h.absoluteVec(new Vec3(11.5, 3.0, 4.5)),
+                h.absoluteVec(new Vec3(8.5, 4.0, 4.5)),
                 dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.BOAT);
         task.start(context);
         TaskStatus[] finalStatus = {null};

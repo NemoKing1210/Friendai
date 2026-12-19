@@ -172,7 +172,9 @@ public final class LogDigest {
                 String disposition = dispositionOf(record);
                 if ("success".equals(disposition)) successes++;
                 else if ("partial".equals(disposition)) partials++;
-                else failures++;
+                else if ("failed".equals(disposition)
+                        || "failure".equals(disposition)
+                        || "timed_out".equals(disposition)) failures++;
             }
             if (record.level() == LogLevel.WARN || record.level() == LogLevel.ERROR) {
                 String key = blockerKey(record.message());

@@ -91,8 +91,8 @@ public final class PlaceViewStream {
         UUID uuid = player.getUUID();
         PlaceRegistry book = runtime.places().book(uuid);
         PlaceView view = PlaceViewBuilder.build(book, runtime.config().places.enabled, status);
-        runtime.protocolConnections()
+        boolean sent = runtime.protocolConnections()
                 .sendView(player, ProtocolFamily.PLACES, PlaceProtocolViewCodec.encodeFitting(view, requestId));
-        runtime.placeViewers().markSent(uuid, book.revision(), viewEpoch);
+        if (sent) runtime.placeViewers().markSent(uuid, book.revision(), viewEpoch);
     }
 }

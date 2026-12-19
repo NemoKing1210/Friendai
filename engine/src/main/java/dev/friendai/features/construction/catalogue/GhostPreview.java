@@ -122,7 +122,8 @@ public record GhostPreview(
             FOREIGN_OWNER,
             WRONG_DIMENSION,
             OUT_OF_RANGE,
-            OUT_OF_BOUNDS
+            OUT_OF_BOUNDS,
+            NO_COMPANION
         }
     }
 
