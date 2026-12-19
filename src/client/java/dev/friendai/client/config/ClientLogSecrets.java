@@ -2,12 +2,11 @@ package dev.friendai.client.config;
 
 import dev.friendai.features.speech.stt.SttPresets;
 import dev.friendai.features.speech.tts.TtsPresets;
+import dev.friendai.foundation.diagnostics.SecretRotation;
 import dev.friendai.infrastructure.config.ClientConfig;
 import dev.friendai.infrastructure.config.SecretResolver;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -19,50 +18,28 @@ import java.util.function.LongSupplier;
  */
 public final class ClientLogSecrets {
     /** Long enough to cover in-flight speech requests after a settings change; old keys then expire. */
-    static final long GRACE_MILLIS = 120_000L;
-
-    private static final long ACTIVE = Long.MAX_VALUE;
+    static final long GRACE_MILLIS = SecretRotation.DEFAULT_GRACE_MILLIS;
 
     private final Function<String, String> env;
-    private final LongSupplier clock;
-    private Map<String, Long> tracked = new LinkedHashMap<>();
+    private final SecretRotation rotation;
 
     public ClientLogSecrets(Function<String, String> env, LongSupplier clock) {
         this.env = Objects.requireNonNull(env, "env");
-        this.clock = Objects.requireNonNull(clock, "clock");
+        this.rotation = new SecretRotation(Objects.requireNonNull(clock, "clock"), GRACE_MILLIS);
     }
 
     public void refresh(ClientConfig config) {
-        refresh(config, clock.getAsLong());
+        rotation.refresh(configuredKeys(config));
     }
 
     /** Rebuilds the current key set at {@code now}; keys no longer current become pending until the grace expires. */
-    public synchronized void refresh(ClientConfig config, long now) {
-        prune(now);
-        LinkedHashSet<String> fresh = configuredKeys(config);
-        Map<String, Long> next = new LinkedHashMap<>();
-        for (Map.Entry<String, Long> entry : tracked.entrySet()) {
-            if (fresh.contains(entry.getKey())) {
-                next.put(entry.getKey(), ACTIVE);
-            } else {
-                long expires = entry.getValue() == ACTIVE ? now + GRACE_MILLIS : entry.getValue();
-                if (expires > now) next.put(entry.getKey(), expires);
-            }
-        }
-        for (String secret : fresh) {
-            next.putIfAbsent(secret, ACTIVE);
-        }
-        tracked = next;
+    public void refresh(ClientConfig config, long now) {
+        rotation.refresh(configuredKeys(config), now);
     }
 
     /** Current and not-yet-expired replaced secrets, read on every redaction so the writer never caches them. */
-    public synchronized List<String> secrets() {
-        prune(clock.getAsLong());
-        return List.copyOf(tracked.keySet());
-    }
-
-    private void prune(long now) {
-        tracked.entrySet().removeIf(entry -> entry.getValue() != ACTIVE && entry.getValue() <= now);
+    public List<String> secrets() {
+        return rotation.secrets();
     }
 
     private LinkedHashSet<String> configuredKeys(ClientConfig config) {

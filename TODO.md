@@ -485,7 +485,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A multi-companion test clears the transcript and asserts every companion's history and pending clarification are empty; a short follow-up reply carries no old clarification context; existing single-companion clear tests stay green.
 
-- [ ] **506. Keep rotated server API keys redacted in queued log records.**
+- [x] **506. Keep rotated server API keys redacted in queued log records.**
 
   **Problem and observable result.** `AgentGatewayFactory.reload` replaces `this.config` (`src/main/java/dev/friendai/server/agent/AgentGatewayFactory.java:35,121`) and `configuredSecrets()` reads only the current profile keys. `LogWriterService` redacts later on the writer thread, so an old key still present in queued or in-flight request/error records can be written verbatim to durable JSONL logs after a live config save (rule 7, API keys never in logs). The client already has `ClientLogSecrets` with a bounded grace set for replaced keys (`src/client/java/dev/friendai/client/log/ClientLogSecrets.java`). Audit F03.
 

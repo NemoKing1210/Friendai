@@ -5,6 +5,7 @@ import dev.friendai.agent.llm.provider.ProviderRegistry;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.foundation.diagnostics.ConfigException;
 import dev.friendai.foundation.diagnostics.SecretRedactor;
+import dev.friendai.foundation.diagnostics.SecretRotation;
 import dev.friendai.infrastructure.config.SecretResolver;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.llm.LlmClient;
@@ -15,11 +16,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.UnaryOperator;
 
 /** Builds the configured model gateways and keeps their redacted display metadata. */
 public final class AgentGatewayFactory {
     private final HttpClient httpClient = HttpClient.newHttpClient();
+    private final Function<String, String> env;
+    private final LongSupplier clock;
+    private final SecretRotation rotatedSecrets;
     private final UnaryOperator<String> redactor = SecretRedactor.of(this::configuredSecrets);
     private ServerConfig config;
     private LlmGateway current;
@@ -30,8 +36,20 @@ public final class AgentGatewayFactory {
     private String plannerProfileName = "";
     private String plannerModel = "";
 
+    public AgentGatewayFactory() {
+        this(System::getenv, System::currentTimeMillis);
+    }
+
+    /** Test seam for the environment and the grace clock. */
+    AgentGatewayFactory(Function<String, String> env, LongSupplier clock) {
+        this.env = java.util.Objects.requireNonNull(env, "env");
+        this.clock = java.util.Objects.requireNonNull(clock, "clock");
+        this.rotatedSecrets = new SecretRotation(clock);
+    }
+
     /** Rebuilds both clients from the live config; broken profiles become reportable gateways. */
     public void reload(ServerConfig cfg) {
+        rotatedSecrets.refresh(resolvedSecrets(cfg));
         this.config = cfg;
         this.usable = false;
         ServerConfig.ProfileConfig profile = cfg.profiles.get(cfg.activeProfile);
@@ -44,8 +62,8 @@ public final class AgentGatewayFactory {
         dev.friendai.agent.llm.StreamingHttpTransport streaming =
                 new dev.friendai.infrastructure.llm.HttpStreamingTransport(httpClient, timeout);
         try {
-            current = new LlmClient(
-                    ProviderRegistry.withBuiltins(transport), cfg.toLlmProfile(System::getenv), streaming, timeout);
+            current =
+                    new LlmClient(ProviderRegistry.withBuiltins(transport), cfg.toLlmProfile(env), streaming, timeout);
             usable = true;
         } catch (ConfigException e) {
             current = (system, messages, toolSpecs) -> CompletableFuture.failedFuture(e);
@@ -68,7 +86,7 @@ public final class AgentGatewayFactory {
         try {
             planner = new LlmClient(
                     ProviderRegistry.withBuiltins(plannerTransport),
-                    cfg.toLlmProfile(plannerProfile, System::getenv),
+                    cfg.toLlmProfile(plannerProfile, env),
                     null,
                     plannerTimeout);
             plannerProfileName = plannerProfile;
@@ -119,10 +137,14 @@ public final class AgentGatewayFactory {
     }
 
     private List<String> configuredSecrets() {
+        return rotatedSecrets.secrets();
+    }
+
+    private List<String> resolvedSecrets(ServerConfig cfg) {
         List<String> secrets = new ArrayList<>();
-        if (config != null) {
-            for (ServerConfig.ProfileConfig profile : config.profiles.values()) {
-                secrets.add(SecretResolver.resolve(profile.apiKey, System::getenv));
+        if (cfg != null && cfg.profiles != null) {
+            for (ServerConfig.ProfileConfig profile : cfg.profiles.values()) {
+                if (profile != null) secrets.add(SecretResolver.resolve(profile.apiKey, env));
             }
         }
         return secrets;
