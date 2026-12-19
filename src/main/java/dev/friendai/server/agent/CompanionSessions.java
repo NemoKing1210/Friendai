@@ -283,7 +283,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                             }
                             return Optional.empty();
                         },
-                        gateways.redactor());
+                        gateways.redactor(),
+                        config == null ? 0 : config.memory.compactAtPercent,
+                        config != null && config.memory.compactionEnabled);
             }
         };
         SelfAccess selfAccess = new SelfAccess() {

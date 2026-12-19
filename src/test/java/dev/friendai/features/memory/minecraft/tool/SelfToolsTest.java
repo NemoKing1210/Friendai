@@ -248,8 +248,8 @@ class SelfToolsTest {
     @Test
     void compressMemoryIsADryRunUntilTheOwnerApplies() {
         var me = dev.friendai.features.memory.Subject.player(OWNER);
-        fact(me, "Likes oak", OWNER, "Alex");
-        fact(me, "likes oak!", OWNER, "Alex");
+        fact(me, "Base by the river", OWNER, "Alex");
+        fact(me, "the base by the river is ready", OWNER, "Alex");
         access.book.addFact(
                 me,
                 dev.friendai.features.memory.Category.PROMISE,
@@ -261,7 +261,7 @@ class SelfToolsTest {
         access.book.addFact(
                 me,
                 dev.friendai.features.memory.Category.PROMISE,
-                "promised a house.",
+                "Promised to bring wood",
                 OWNER,
                 "Alex",
                 1_000,
@@ -286,8 +286,8 @@ class SelfToolsTest {
     @Test
     void compressMemoryRefusesATrustedPlayerAndAConfigThatDisablesApplying() {
         var me = dev.friendai.features.memory.Subject.player(OWNER);
-        fact(me, "Likes oak", OWNER, "Alex");
-        fact(me, "likes oak!", OWNER, "Alex");
+        fact(me, "Base by the river", OWNER, "Alex");
+        fact(me, "the base by the river is ready", OWNER, "Alex");
         assertTrue(call("compress_memory", new JsonObject(), TRUSTED_CALLER).error());
         access.compaction = false;
         assertTrue(call("compress_memory", args("apply", true), OWNER_CALLER).error());

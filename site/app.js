@@ -127,7 +127,7 @@ const CATS = [
       "share_items|Pass carried items to a nearby teammate through a real drop and pickup.",
       "request_team_item|Ask a named teammate for carried surplus; the donor walks over and tosses the stack, and the requester must pick it up.",
       "set_companion_chatter|Ask the whole crew to stay quiet or chat again.",
-      "read_log|Read your recent activity log (owner only).", "logs_search|Search the durable log files by level, category, event, turn, task, trace, execution or request (owner only).", "recent_chat|Read recent conversations with a player.", "memory_overview|See facts with ids and how full each book is.", "compress_memory|Merge duplicate facts safely, dry run first (owner only).", "reset_manner|Drop a manner the owner dislikes and never drift back into it (owner only).",
+      "read_log|Read your recent activity log (owner only).", "logs_search|Search the durable log files by level, category, event, turn, task, trace, execution or request (owner only).", "recent_chat|Read recent conversations with a player.", "memory_overview|See facts with ids and how full each book is.", "compress_memory|Merge duplicate or stale facts safely, dry run first (owner only).", "reset_manner|Drop a manner the owner dislikes and never drift back into it (owner only).",
       "~Access levels|GUEST < TRUSTED < OWNER on every tool.", "~Language learning|Learns your language after a few samples.", "~Skills advise only|They never change permissions.",
       "~Opt-in retrieval|Default off; caller-visible facts selected by a local word match within a bounded budget, and only when a word actually relates to the line." ] },
   { id: "places", domain: "mind", name: "Places", icon: "📍", color: COLORS.diamond,

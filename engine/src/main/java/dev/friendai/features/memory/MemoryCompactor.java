@@ -6,7 +6,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -18,6 +17,8 @@ import java.util.UUID;
  */
 public final class MemoryCompactor {
     public static final int DEFAULT_MAX_MERGES = 5;
+    /** At most this many stale facts are scheduled by one plan, oldest first. */
+    public static final int DEFAULT_MAX_STALE_CLEARS = 8;
 
     private MemoryCompactor() {}
 
@@ -28,13 +29,21 @@ public final class MemoryCompactor {
         }
     }
 
-    public record Plan(List<Merge> merges, int before, int after) {
+    /** One stale inferred fact that compaction may drop without a replacement, with why it decayed. */
+    public record Stale(int id, Category category, String text, String reason) {}
+
+    public record Plan(List<Merge> merges, List<Stale> stale, int before, int after) {
         public Plan {
             merges = List.copyOf(merges);
+            stale = List.copyOf(stale);
+        }
+
+        public Plan(List<Merge> merges, int before, int after) {
+            this(merges, List.of(), before, after);
         }
 
         public boolean empty() {
-            return merges.isEmpty();
+            return merges.isEmpty() && stale.isEmpty();
         }
     }
 
@@ -44,17 +53,35 @@ public final class MemoryCompactor {
             List<Integer> newIds,
             List<Merge> applied,
             List<Merge> skipped,
+            List<Stale> cleared,
             int before,
             int after) {
         public Applied {
             newIds = List.copyOf(newIds);
             applied = List.copyOf(applied);
             skipped = List.copyOf(skipped);
+            cleared = List.copyOf(cleared);
         }
     }
 
     public static Plan plan(
             MemoryBook book, UUID owner, Subject filter, MemoryLimits limits, boolean ownerRequested, int maxMerges) {
+        return plan(book, owner, filter, limits, ownerRequested, maxMerges, 0L);
+    }
+
+    /**
+     * Plans safe merges plus bounded deterministic stale clears for {@code now}. Only expired perishable facts
+     * (PLACE/NOTE, and inferred PREFERENCE) qualify; promises are never touched and owner-authored facts require
+     * {@code ownerRequested}.
+     */
+    public static Plan plan(
+            MemoryBook book,
+            UUID owner,
+            Subject filter,
+            MemoryLimits limits,
+            boolean ownerRequested,
+            int maxMerges,
+            long now) {
         List<Fact> facts = book.allFacts().stream()
                 .filter(fact -> filter == null || fact.subject().equals(filter))
                 .sorted(Comparator.comparingInt(Fact::id))
@@ -81,11 +108,96 @@ public final class MemoryCompactor {
             }
             merges.addAll(supersededNotes(group, owner, limits, ownerRequested, claimed, cap - merges.size()));
         }
+        List<Stale> stale = staleClears(book, owner, filter, ownerRequested, claimed, now);
         int after = before;
         for (Merge merge : merges) {
             after -= merge.ids().size() - 1;
         }
-        return new Plan(merges, before, after);
+        after -= stale.size();
+        return new Plan(merges, stale, before, Math.max(0, after));
+    }
+
+    /** True when any subject book has reached the configured full share. */
+    public static boolean atThreshold(MemoryBook book, UUID owner, MemoryLimits limits, int compactAtPercent) {
+        if (book == null || limits == null) {
+            return false;
+        }
+        int percent = Math.max(1, Math.min(100, compactAtPercent));
+        Map<Subject, Integer> counts = new LinkedHashMap<>();
+        for (Fact fact : book.allFacts()) {
+            counts.merge(fact.subject(), 1, Integer::sum);
+        }
+        for (Map.Entry<Subject, Integer> entry : counts.entrySet()) {
+            int max = entry.getKey() instanceof Subject.World ? limits.maxWorldFacts() : limits.maxFactsPerPlayer();
+            int threshold = Math.max(1, Math.min(max, (int) Math.ceil(max * percent / 100.0)));
+            if (entry.getValue() >= threshold) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The plan an automatic compaction runs at the configured threshold. It only drops stale facts no owner
+     * authored (and never promises), so it is safe without a separate owner request; a book below the threshold or
+     * with no stale fact yields an empty plan.
+     */
+    public static Plan autoPlan(MemoryBook book, UUID owner, MemoryLimits limits, long now, int compactAtPercent) {
+        if (!atThreshold(book, owner, limits, compactAtPercent)) {
+            return new Plan(
+                    List.of(),
+                    List.of(),
+                    book == null ? 0 : book.allFacts().size(),
+                    book == null ? 0 : book.allFacts().size());
+        }
+        Set<Integer> claimed = new HashSet<>();
+        int before = book.allFacts().size();
+        List<Stale> stale = staleClears(book, owner, null, false, claimed, now);
+        return new Plan(List.of(), stale, before, Math.max(0, before - stale.size()));
+    }
+
+    private static List<Stale> staleClears(
+            MemoryBook book, UUID owner, Subject filter, boolean ownerRequested, Set<Integer> claimed, long now) {
+        if (now <= 0L || book == null) {
+            return List.of();
+        }
+        List<Fact> candidates = new ArrayList<>();
+        for (Fact fact : book.allFacts()) {
+            if (filter != null && !fact.subject().equals(filter)) {
+                continue;
+            }
+            if (claimed.contains(fact.id()) || !decayable(fact, owner, ownerRequested, now)) {
+                continue;
+            }
+            candidates.add(fact);
+        }
+        candidates.sort(Comparator.comparingLong(Fact::createdAt).thenComparingInt(Fact::id));
+        int cap = Math.min(DEFAULT_MAX_STALE_CLEARS, candidates.size());
+        List<Stale> stale = new ArrayList<>(cap);
+        for (int i = 0; i < cap; i++) {
+            Fact fact = candidates.get(i);
+            claimed.add(fact.id());
+            String reason =
+                    fact.category() == Category.PREFERENCE ? "stale inferred preference" : "stale inferred observation";
+            stale.add(new Stale(fact.id(), fact.category(), fact.text(), reason));
+        }
+        return stale;
+    }
+
+    private static boolean decayable(Fact fact, UUID owner, boolean ownerRequested, long now) {
+        if (fact == null || fact.category() == Category.PROMISE || fact.category() == Category.PROFILE) {
+            return false;
+        }
+        boolean ownerAuthored = owner != null && owner.equals(fact.authorUuid());
+        if (ownerAuthored && !ownerRequested) {
+            return false;
+        }
+        if (fact.category() == Category.PREFERENCE) {
+            return !ownerAuthored
+                    && fact.createdAt() > 0
+                    && now - fact.createdAt() >= FactProvenance.STALE_AFTER_MILLIS;
+        }
+        return FactProvenance.expired(fact, now);
     }
 
     /**
@@ -101,6 +213,13 @@ public final class MemoryCompactor {
         List<Integer> newIds = new ArrayList<>();
         List<Merge> applied = new ArrayList<>();
         List<Merge> skipped = new ArrayList<>();
+        List<Stale> cleared = new ArrayList<>();
+        for (Stale stale : plan.stale()) {
+            if (book.removeFact(stale.id())) {
+                cleared.add(stale);
+                removed++;
+            }
+        }
         for (Merge merge : plan.merges()) {
             Fact replacement;
             try {
@@ -125,6 +244,7 @@ public final class MemoryCompactor {
                 newIds,
                 applied,
                 skipped,
+                cleared,
                 before,
                 book.allFacts().size());
     }
@@ -238,10 +358,6 @@ public final class MemoryCompactor {
     }
 
     private static String normalize(String text) {
-        return (text == null ? "" : text)
-                .toLowerCase(Locale.ROOT)
-                .replaceAll("[^\\p{L}\\p{N}]+", " ")
-                .strip()
-                .replaceAll("\\s+", " ");
+        return MemoryBook.duplicateKey(text);
     }
 }

@@ -757,9 +757,10 @@ loop are kernel code in `world/food/`.
     character cap applies to the rendered rows with their labels, ids and author suffixes counted.
 - `features/memory/` — pure memory models, policy, actions, prompt, and menu views.
   - `MemoryAudit` renders the counts line (also shown in the prompt's memory block) and the model-facing overview;
-    `MemoryCompactor` plans and applies deterministic merges (exact duplicates, superseded and near-duplicate notes)
-    that never touch a promise, never drop a fact without a replacement text and never merge away an owner-authored
-    fact unless the owner asked. The full memory block is budgeted row by row under `memory.retrievalMaxChars`, and
+    `MemoryCompactor` plans and applies deterministic merges (shared duplicate key, superseded and near-duplicate
+    notes) and bounded stale clears for expired perishable or inferred preference facts; it never touches a promise,
+    never drops a fact without a replacement text and never removes or merges away an owner-authored fact unless the
+    owner asked. At `compactAtPercent` a safe stale plan runs automatically before remembering a new fact. The full memory block is budgeted row by row under `memory.retrievalMaxChars`, and
     its prompt section ranks below records, rules and the speaker line, so a full book never crowds them out. An
     automatic event turn with no player text builds its retrieval query from the active goal and event lines; a blank
     query falls back to the bounded full renderer.

@@ -404,7 +404,7 @@ const RU = {
   "Search the durable log files by level, category, event, turn, task, trace, execution or request (owner only).": "Искать в файлах логов по уровню, категории, событию, ходу, задаче, трассе, исполнению или запросу (только владелец).",
   "Read recent conversations with a player.": "Прочитать недавние разговоры с игроком.",
   "See facts with ids and how full each book is.": "Факты с id и заполненность каждой книги.",
-  "Merge duplicate facts safely, dry run first (owner only).": "Безопасно слить дубликаты фактов, сначала пробный запуск (только владелец).",
+  "Merge duplicate or stale facts safely, dry run first (owner only).": "Безопасно слить дубликаты или устаревшие факты, сначала пробный запуск (только владелец).",
   "Talk to a named nearby teammate and ask a question when a reply is useful.": "Обратиться к товарищу поблизости по имени и задать вопрос, когда нужен ответ.",
   "Pass carried items to a nearby teammate through a real drop and pickup.": "Бросить предметы из сумки ближайшему товарищу, чтобы он их подобрал.",
   "Ask a named teammate for carried surplus; the donor walks over and tosses the stack, and the requester must pick it up.": "Попросить названного напарника поделиться переносимым излишком; даритель подходит и бросает стопку, а проситель должен её подобрать.",

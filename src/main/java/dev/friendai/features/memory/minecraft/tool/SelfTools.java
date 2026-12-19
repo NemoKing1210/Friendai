@@ -143,7 +143,7 @@ public final class SelfTools implements FeatureToolContributor {
         registry.registerTool(
                 callerTool(
                         "compress_memory",
-                        "Propose safe merges of duplicate or superseded facts, or apply them when the owner agrees. A dry run "
+                        "Propose safe merges of duplicate or superseded facts and stale inferred observations, or apply them when the owner agrees. A dry run "
                                 + "is the default and lists every merge and its replacement text; promises are never merged "
                                 + "and no fact is lost without a replacement.",
                         SchemaBuilder.object()
@@ -257,9 +257,9 @@ public final class SelfTools implements FeatureToolContributor {
         if (apply && !self.compactionEnabled()) return ToolResult.error("Compaction is disabled in the server config.");
         MemoryLimits limits = self.memoryLimits();
         MemoryCompactor.Plan plan =
-                MemoryCompactor.plan(book, owner, filter, limits, true, MemoryCompactor.DEFAULT_MAX_MERGES);
+                MemoryCompactor.plan(book, owner, filter, limits, true, MemoryCompactor.DEFAULT_MAX_MERGES, self.now());
         if (plan.empty()) {
-            return ToolResult.ok("No safe merges found; "
+            return ToolResult.ok("No safe merges or stale facts found; "
                     + MemoryAudit.counts(book, owner, caller, limits, self.compactAtPercent())
                     + " Forget a fact by id if space is needed.");
         }
@@ -282,10 +282,16 @@ public final class SelfTools implements FeatureToolContributor {
             lines.add("[" + joinIds(merge.ids()) + "] " + merge.category().name() + ": \"" + clean.apply(merge.text())
                     + "\" (" + merge.reason() + ")");
         }
+        for (MemoryCompactor.Stale stale : plan.stale()) {
+            lines.add("[" + stale.id() + "] " + stale.category().name() + ": \"" + clean.apply(stale.text()) + "\" ("
+                    + stale.reason() + ")");
+        }
         TextBudget.Fit fit = TextBudget.fit(lines, maxChars);
         StringBuilder text = new StringBuilder("Dry run: ")
                 .append(plan.merges().size())
-                .append(" merge(s), facts ")
+                .append(" merge(s), ")
+                .append(plan.stale().size())
+                .append(" stale clear(s), facts ")
                 .append(plan.before())
                 .append(" -> ")
                 .append(plan.after())
@@ -314,6 +320,10 @@ public final class SelfTools implements FeatureToolContributor {
             int newId = i < applied.newIds().size() ? applied.newIds().get(i) : 0;
             lines.add("[" + joinIds(merge.ids()) + "] -> [" + newId + "] "
                     + merge.category().name() + ": \"" + clean.apply(merge.text()) + "\"");
+        }
+        for (MemoryCompactor.Stale stale : applied.cleared()) {
+            lines.add("[" + stale.id() + "] " + stale.category().name() + ": \"" + clean.apply(stale.text()) + "\" ("
+                    + stale.reason() + ")");
         }
         if (!lines.isEmpty()) text.append('\n').append(TextBudget.join(TextBudget.fit(lines, maxChars)));
         return text.toString();

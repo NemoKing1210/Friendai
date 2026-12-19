@@ -135,6 +135,28 @@ class MemoryActionsTest {
     }
 
     @Test
+    void rememberAutoCompactsStaleInferredFactsAtTheThreshold() {
+        MemoryLimits two = new MemoryLimits(160, 2, 2);
+        long now = FactProvenance.STALE_AFTER_MILLIS + 1;
+        book.addFact(Subject.player(O), Category.PREFERENCE, "Likes redstone", O, "Steve", 0, two);
+        book.addFact(Subject.player(O), Category.NOTE, "temporary observation", B, "Bob", 0, two);
+        MemoryActions auto = new MemoryActions(book, O, ownerCaller, two, now, directory, text -> text, 50, true);
+
+        String result = auto.remember("me", "NOTE", "Fresh observation");
+
+        assertTrue(result.contains("Remembered"), result);
+        assertEquals(2, book.facts(Subject.player(O)).size(), "one stale fact freed a slot for the new fact");
+        assertTrue(
+                book.facts(Subject.player(O)).stream()
+                        .anyMatch(fact -> fact.text().equals("Likes redstone")),
+                "owner-authored fact stays");
+        assertTrue(
+                book.facts(Subject.player(O)).stream()
+                        .noneMatch(fact -> fact.text().equals("temporary observation")),
+                "stale inferred note was cleared");
+    }
+
+    @Test
     void anonymousGuestCannotWriteInsteadOfCrashing() {
         var anonymous = new Caller(null, "", AccessLevel.GUEST);
         var e = assertThrows(

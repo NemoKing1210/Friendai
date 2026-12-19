@@ -138,6 +138,17 @@ class MemoryBookTest {
     }
 
     @Test
+    void duplicateTextWithDifferentPunctuationUpdatesInPlace() {
+        var b = new MemoryBook();
+        int id = b.addFact(Subject.player(A), Category.NOTE, "Likes oak!", A, "S", 1, L)
+                .id();
+        var f = b.addFact(Subject.player(A), Category.PREFERENCE, "likes, oak", B, "Bob", 9, L);
+        assertEquals(id, f.id());
+        assertEquals("likes, oak", f.text());
+        assertEquals(1, b.facts(Subject.player(A)).size());
+    }
+
+    @Test
     void fullSubjectIsRejectedButUpdateStillWorks() {
         var limits = new MemoryLimits(160, 2, 30);
         var b = new MemoryBook();

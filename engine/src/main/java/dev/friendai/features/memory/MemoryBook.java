@@ -430,8 +430,8 @@ public final class MemoryBook {
     }
 
     /**
-     * Adds a fact, or replaces the same subject's fact with the same text (case-insensitive) in place.
-     * Throws {@link IllegalArgumentException} with a message written for the model.
+     * Adds a fact, or replaces the same subject's fact with the same text key (case, whitespace and punctuation
+     * folded) in place. Throws {@link IllegalArgumentException} with a message written for the model.
      */
     public Fact addFact(
             Subject subject,
@@ -443,8 +443,10 @@ public final class MemoryBook {
             MemoryLimits limits) {
         String normalized = normalize(text);
         checkText(normalized, limits);
+        String key = duplicateKey(normalized);
         Optional<Fact> duplicate = facts.values().stream()
-                .filter(f -> f.subject().equals(subject) && f.text().equalsIgnoreCase(normalized))
+                .filter(f ->
+                        f.subject().equals(subject) && duplicateKey(f.text()).equals(key))
                 .findFirst();
         if (duplicate.isPresent()) {
             Fact old = duplicate.get();
@@ -483,10 +485,11 @@ public final class MemoryBook {
         }
         String normalized = normalize(text);
         checkText(normalized, limits);
+        String key = duplicateKey(normalized);
         Optional<Fact> duplicate = facts.values().stream()
                 .filter(f -> f.id() != id
                         && f.subject().equals(existing.subject())
-                        && f.text().equalsIgnoreCase(normalized))
+                        && duplicateKey(f.text()).equals(key))
                 .findFirst();
         if (duplicate.isPresent()) {
             int otherId = duplicate.get().id();
@@ -505,6 +508,18 @@ public final class MemoryBook {
 
     private static String normalize(String text) {
         return text == null ? "" : text.strip().replaceAll("\\s+", " ");
+    }
+
+    /**
+     * The comparison key shared with compaction: lowercase with punctuation and runs of whitespace collapsed to
+     * one space. Display text keeps its original punctuation; only duplicate detection folds it.
+     */
+    static String duplicateKey(String text) {
+        return (text == null ? "" : text)
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^\\p{L}\\p{N}]+", " ")
+                .strip()
+                .replaceAll("\\s+", " ");
     }
 
     private static void checkText(String normalized, MemoryLimits limits) {

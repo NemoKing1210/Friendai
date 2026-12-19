@@ -21,6 +21,8 @@ public final class MemoryActions {
     private final long now;
     private final PlayerDirectory online;
     private final java.util.function.UnaryOperator<String> redactor;
+    private final int compactAtPercent;
+    private final boolean autoCompaction;
 
     /** A resolved subject plus the name to record for it, when it is a player the book does not know yet. */
     private record Resolved(Subject subject, String name, UUID ensureUuid, String ensureName) {}
@@ -38,6 +40,19 @@ public final class MemoryActions {
             long now,
             PlayerDirectory online,
             java.util.function.UnaryOperator<String> redactor) {
+        this(book, owner, caller, limits, now, online, redactor, 0, false);
+    }
+
+    public MemoryActions(
+            MemoryBook book,
+            UUID owner,
+            Caller caller,
+            MemoryLimits limits,
+            long now,
+            PlayerDirectory online,
+            java.util.function.UnaryOperator<String> redactor,
+            int compactAtPercent,
+            boolean autoCompaction) {
         this.book = book;
         this.owner = owner;
         this.caller = caller;
@@ -45,6 +60,8 @@ public final class MemoryActions {
         this.now = now;
         this.online = online;
         this.redactor = redactor == null ? text -> text : redactor;
+        this.compactAtPercent = compactAtPercent;
+        this.autoCompaction = autoCompaction;
     }
 
     public String remember(String subjectName, String categoryName, String text) {
@@ -62,10 +79,22 @@ public final class MemoryActions {
         }
         UUID authorUuid = caller.access() == AccessLevel.OWNER ? owner : caller.uuid();
         String authorName = caller.access() == AccessLevel.OWNER ? ownerName() : caller.name();
+        autoCompactIfDue();
         Fact fact =
                 book.addFact(resolved.subject(), category, redactor.apply(text), authorUuid, authorName, now, limits);
         return "Remembered [" + fact.id() + "] about " + label(fact.subject()) + ": "
                 + fact.category().name() + ": " + fact.text();
+    }
+
+    /** Safe stale-fact decay at the configured fill threshold; never removes owner-authored facts or promises. */
+    private void autoCompactIfDue() {
+        if (!autoCompaction || !MemoryCompactor.atThreshold(book, owner, limits, compactAtPercent)) {
+            return;
+        }
+        MemoryCompactor.Plan plan = MemoryCompactor.autoPlan(book, owner, limits, now, compactAtPercent);
+        if (!plan.empty()) {
+            MemoryCompactor.apply(book, plan, owner, ownerName(), now, limits);
+        }
     }
 
     public String forget(int id) {

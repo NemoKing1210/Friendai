@@ -134,6 +134,84 @@ class MemoryCompactorTest {
     }
 
     @Test
+    void applyingAPunctuationDuplicateOnAFullBookUpdatesInPlace() {
+        MemoryLimits two = new MemoryLimits(160, 2, 30);
+        MemoryBook full = loaded(
+                pref(Subject.player(OWNER), "Likes redstone!", OWNER),
+                pref(Subject.player(OWNER), "likes  REDSTONE", OWNER));
+        MemoryCompactor.Plan plan = MemoryCompactor.plan(full, OWNER, null, two, true, 5);
+        assertEquals(1, plan.merges().size(), plan.toString());
+
+        MemoryCompactor.Applied applied = MemoryCompactor.apply(full, plan, OWNER, "owner", NOW, two);
+
+        assertEquals(1, applied.added());
+        assertEquals(1, applied.removed());
+        assertEquals(1, applied.after());
+        assertEquals(1, full.facts(Subject.player(OWNER)).size());
+    }
+
+    private static MemoryBook loadedAt(long createdAt, Spec... specs) {
+        MemoryFile file = new MemoryFile();
+        file.nextId = specs.length + 1;
+        for (int i = 0; i < specs.length; i++) {
+            Spec spec = specs[i];
+            MemoryFile.FactEntry entry = new MemoryFile.FactEntry();
+            entry.id = i + 1;
+            entry.subject = spec.subject().key();
+            entry.category = spec.category().name();
+            entry.text = spec.text();
+            entry.authorUuid = spec.author().toString();
+            entry.authorName = spec.author().equals(OWNER) ? "owner" : "Gus";
+            entry.createdAt = createdAt;
+            file.facts.add(entry);
+        }
+        return MemoryBook.fromFile(file);
+    }
+
+    @Test
+    void staleInferredFactsDecayAtTheThresholdWhileOwnerFactsAndPromisesStay() {
+        long old = NOW - FactProvenance.STALE_AFTER_MILLIS - 1;
+        Spec ownerPlace = new Spec(Subject.player(OWNER), Category.PLACE, "my old base", OWNER);
+        Spec inferredNote = note(Subject.player(OWNER), "temporary observation", GUS);
+        Spec promise = new Spec(Subject.player(OWNER), Category.PROMISE, "I will bring wood", GUS);
+        MemoryLimits limits = new MemoryLimits(160, 3, 30);
+        MemoryBook book = loadedAt(old, ownerPlace, inferredNote, promise);
+
+        MemoryCompactor.Plan auto = MemoryCompactor.autoPlan(book, OWNER, limits, NOW, 100);
+        assertEquals(1, auto.stale().size(), auto.toString());
+        assertEquals(2, auto.stale().get(0).id(), "only the inferred stale note is decayed");
+        assertTrue(
+                auto.stale().get(0).reason().contains("stale"),
+                auto.stale().get(0).toString());
+
+        MemoryCompactor.Applied applied = MemoryCompactor.apply(book, auto, OWNER, "owner", NOW, limits);
+        assertEquals(1, applied.cleared().size());
+        assertEquals(2, applied.after());
+        assertTrue(book.fact(1).isPresent(), "the owner-authored place stays without an explicit request");
+        assertTrue(book.fact(3).isPresent(), "a promise is never touched");
+        assertTrue(book.fact(2).isEmpty(), "the stale inferred note freed its slot");
+        assertTrue(book.addFact(Subject.player(OWNER), Category.NOTE, "fresh observation", OWNER, "owner", NOW, limits)
+                        .id()
+                > 0);
+
+        MemoryCompactor.Plan explicit = MemoryCompactor.plan(book, OWNER, null, limits, true, 5, NOW);
+        assertTrue(
+                explicit.stale().stream().anyMatch(stale -> stale.id() == 1),
+                "an explicit request may clear an owner-authored stale place");
+        assertTrue(explicit.stale().stream().noneMatch(stale -> stale.id() == 3), "never a promise");
+    }
+
+    @Test
+    void staleFactsBelowTheThresholdDoNotRunAutomatically() {
+        long old = NOW - FactProvenance.STALE_AFTER_MILLIS - 1;
+        MemoryLimits limits = new MemoryLimits(160, 10, 30);
+        MemoryBook book = loadedAt(old, note(Subject.player(OWNER), "old observation", GUS));
+        assertTrue(
+                MemoryCompactor.autoPlan(book, OWNER, limits, NOW, 50).empty(),
+                "one fact of ten is below the 50% threshold");
+    }
+
+    @Test
     void aSubjectFilterLeavesOtherBooksAlone() {
         MemoryBook book = loaded(
                 pref(Subject.player(OWNER), "Likes redstone", OWNER),
