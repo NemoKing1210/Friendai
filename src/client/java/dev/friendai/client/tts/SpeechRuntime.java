@@ -78,8 +78,10 @@ public final class SpeechRuntime {
         thread.setDaemon(true);
         return thread;
     });
-    private static final HttpClient HTTP =
-            HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS).build();
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .followRedirects(HttpClient.Redirect.ALWAYS)
+            .build();
     private static final TtsClient TTS = TtsClient.withBuiltins(new VoiceHttp(HTTP, Duration.ofSeconds(20)));
     private static final SpeechOutput OUTPUT = new SpeechOutput();
     private static final VoiceModelManager MODELS = new VoiceModelManager(
@@ -803,7 +805,7 @@ public final class SpeechRuntime {
                 TtsClip varied = VoiceVariation.apply(clip, VoiceVariation.forSlot(plan.voiceSlot()));
                 long playbackStart = System.nanoTime();
                 try {
-                    OUTPUT.play(
+                    SpeechBackend.Outcome outcome = OUTPUT.play(
                             varied,
                             plan.backend(),
                             new SpeechBackend.Request(
@@ -813,16 +815,17 @@ public final class SpeechRuntime {
                                     plan.companionId(),
                                     plan.range()),
                             permit);
+                    boolean completed = outcome == SpeechBackend.Outcome.COMPLETED;
                     logTimedSpeech(
                             LogLevel.INFO,
                             LogEvents.SPEECH_PLAY,
-                            "playback completed",
+                            completed ? "playback completed" : "playback cancelled",
                             plan,
                             queueWaitNanos,
                             engineNanos,
                             synthesisNanos,
                             Math.max(0L, System.nanoTime() - playbackStart),
-                            "completed",
+                            completed ? "completed" : "cancelled",
                             "playback");
                 } catch (RuntimeException failure) {
                     logTimedSpeech(

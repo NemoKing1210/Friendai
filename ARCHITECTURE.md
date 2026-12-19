@@ -1579,7 +1579,9 @@ scope and rejects stale session work. Client config is `config/friendai-client.j
   - Search narrowing, the Basic/Advanced split, reset scope and the reported validation line are decided by the pure
     `features/settings/SettingsModel`; the screen translates a widget into a `SettingsModel.Row` and asks it.
   - UI-independent `ClientConfigurationCoordinator`/`IntegratedServerConfiguration` own validated config persistence
-    and integrated-server apply.
+    and integrated-server apply. A saved client voice change is diffed by `VoiceConfigChanges`: recognition changes
+    restart `VoiceRuntime` and drop the outbox, synthesis/streaming changes restart `SpeechRuntime`, wake changes
+    re-arm `WakeWordHandler`, and logging or social saves leave both runtimes running.
   - `test/client/SettingsScreenTests` exercises the actual widgets through `runClientGameTest`, using loopback HTTP
     and an isolated game directory.
 - `client/render/` — `CompanionRenderer` (humanoid/player model with the companion's synced 128x128 bundled skin or a
@@ -1617,11 +1619,13 @@ synthesis under the same generation and permit so the worker returns to the next
 companion of the clip that starts playing is marked in `client/render/SpeakingIndicator` for the microphone badge,
 shifting the mark away from any earlier speaker and fading it out when the queue drains, `PlaybackPresence` decides
 each tick that only a spatial reply depends on the companion body), `SpeechBackend` (the playback contract: a blocking `play` under a
-`PlaybackGate` permit, with a default `finish()` for a drained queue), `SpeechOutput` (routes each clip to the backend
-`PlaybackBackends.choose` names, owns the one gate both backends play under, forwards `finish()`, and falls back to
-the built-in line), `SpeechPlayback` (the built-in backend: writes to a `SourceDataLine` kept open across consecutive
-compatible clips of the same sample rate, spatial mode and device, draining and closing it on `finish()` or queue
-drain while `stop()` still closes it immediately; applies the volume and the output device), `SpeechKeybind` (the **Stop speaking** key).
+`PlaybackGate` permit returning whether the clip completed or a stop cancelled it, with a default `finish()` for a
+drained queue), `SpeechOutput` (routes each clip to the backend `PlaybackBackends.choose` names, owns the one gate
+both backends play under, forwards `finish()`, and falls back to the built-in line), `SpeechPlayback` (the built-in
+backend: writes to a `SourceDataLine` kept open across consecutive compatible clips of the same sample rate, spatial
+mode and device, draining and closing it on `finish()` or queue drain while `stop()` still closes it immediately;
+applies the volume and the output device), `SpeechKeybind` (the **Stop speaking** key). A stopped clip is logged with
+outcome `cancelled`, while `SpeechRuntime` logs `completed` only when the backend reports the whole clip played.
 - `client/voicechat/` — `VoiceChatPlayback`, the optional backend: it feeds `VoiceFrames` to a Simple Voice Chat
 entity channel at the `FramePacer` schedule; `VoiceChatMicrophone`, the wake word's `Capture` when the mod is
 installed: while the setting allows it and voice chat is connected, unmuted and enabled it listens to the player's

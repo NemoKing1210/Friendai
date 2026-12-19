@@ -12,7 +12,9 @@ import dev.friendai.client.voice.VoiceRuntime;
 import dev.friendai.client.voice.VoiceSubmission;
 import dev.friendai.client.voice.WakeWordHandler;
 import dev.friendai.foundation.session.ClientSessionId;
+import dev.friendai.infrastructure.config.ClientConfig;
 import dev.friendai.infrastructure.config.ServerConfig;
+import dev.friendai.infrastructure.config.VoiceConfigChanges;
 import dev.friendai.protocol.ClientRequest;
 import dev.friendai.protocol.ProtocolCapabilities;
 import dev.friendai.protocol.ProtocolClientRequestGate;
@@ -34,11 +36,13 @@ public final class ClientRuntime implements AutoCloseable {
     private WakeWordHandler wakeWord;
     private ClientSessionId protocolSessionId;
     private ProtocolClientRequestGate protocolGate;
+    private VoiceConfigChanges.Snapshot voiceSettings;
 
     public ClientRuntime() {
         Path configDirectory = FabricLoader.getInstance().getConfigDir();
         configuration = new ClientConfigurationCoordinator(
                 configDirectory, this::applyIntegratedServer, this::onClientConfigChanged);
+        voiceSettings = VoiceConfigChanges.Snapshot.of(configuration.load().voice);
         // Downloads and reusable workers belong to this client process, not to one server connection.
         lifecycle.ownApplication(VoiceRuntime::close);
         lifecycle.ownApplication(SpeechRuntime::close);
@@ -195,10 +199,26 @@ public final class ClientRuntime implements AutoCloseable {
         lifecycle.close();
     }
 
-    private void onClientConfigChanged(dev.friendai.infrastructure.config.ClientConfig config) {
+    private void onClientConfigChanged(ClientConfig config) {
         dev.friendai.client.FriendaiClient.applyClientLogConfig(config);
-        VoiceRuntime.invalidate();
-        SpeechRuntime.invalidate();
+        VoiceConfigChanges.Changes changes = VoiceConfigChanges.changes(voiceSettings, config.voice);
+        voiceSettings = VoiceConfigChanges.Snapshot.of(config.voice);
+        if (changes.recognition()) {
+            // Only a changed recognizer drops the queued text and the recording it heard.
+            VoiceRuntime.invalidate();
+        }
+        if (changes.wake()) {
+            WakeWordHandler listener;
+            synchronized (this) {
+                listener = wakeWord;
+            }
+            if (listener != null) {
+                listener.rearm();
+            }
+        }
+        if (changes.speech()) {
+            SpeechRuntime.invalidate();
+        }
     }
 
     private void applyIntegratedServer(ServerConfig config) {

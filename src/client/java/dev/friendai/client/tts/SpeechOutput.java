@@ -30,11 +30,18 @@ final class SpeechOutput {
         return gate.permit();
     }
 
-    /** Blocks until the clip has played or was stopped; {@code configured} is the owner's backend choice. */
-    void play(TtsClip clip, String configured, SpeechBackend.Request request, PlaybackGate.Permit permit) {
-        if (!viaVoiceChat(clip, configured, request, permit)) {
-            builtin.play(clip, request, permit);
+    /**
+     * Blocks until the clip has played or was stopped; {@code configured} is the owner's backend choice.
+     *
+     * @return whether the clip played out or a stop cut it off
+     */
+    SpeechBackend.Outcome play(
+            TtsClip clip, String configured, SpeechBackend.Request request, PlaybackGate.Permit permit) {
+        SpeechBackend.Outcome voiceChatOutcome = viaVoiceChat(clip, configured, request, permit);
+        if (voiceChatOutcome != SpeechBackend.Outcome.NOT_TAKEN) {
+            return voiceChatOutcome;
         }
+        return builtin.play(clip, request, permit);
     }
 
     /** Lets the last clip play out and releases any device line kept open between consecutive clips. */
@@ -55,20 +62,23 @@ final class SpeechOutput {
         stop();
     }
 
-    private boolean viaVoiceChat(
+    private SpeechBackend.Outcome viaVoiceChat(
             TtsClip clip, String configured, SpeechBackend.Request request, PlaybackGate.Permit permit) {
         if (voiceChat == null || voiceChatFailed) {
-            return false;
+            return SpeechBackend.Outcome.NOT_TAKEN;
         }
         try {
             boolean positional = request.spatial() != null && request.companionId() != null;
             String chosen = PlaybackBackends.choose(configured, voiceChat.ready(), positional);
-            return PlaybackBackends.VOICECHAT.equals(chosen) && voiceChat.play(clip, request, permit);
+            if (!PlaybackBackends.VOICECHAT.equals(chosen)) {
+                return SpeechBackend.Outcome.NOT_TAKEN;
+            }
+            return voiceChat.play(clip, request, permit);
         } catch (RuntimeException | LinkageError e) {
             // An incompatible build of the optional mod must cost the voice-chat path, never the reply.
             voiceChatFailed = true;
             LOGGER.warn("Voice chat playback failed; using the built-in output from now on: {}", e.toString());
-            return false;
+            return SpeechBackend.Outcome.NOT_TAKEN;
         }
     }
 }

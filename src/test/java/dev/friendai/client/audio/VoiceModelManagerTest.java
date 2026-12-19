@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -150,6 +151,38 @@ class VoiceModelManagerTest {
         assertTrue(second.cancel(true));
         assertEquals(manager.dir(model), first.get(10, TimeUnit.SECONDS));
         assertTrue(manager.isInstalled(model));
+    }
+
+    @Test
+    void aStalledDownloadTimesOutAndCanBeRetried() throws Exception {
+        byte[] archive = tarBz2(files(
+                "vits-piper-test-voice/", new byte[0],
+                "vits-piper-test-voice/test-voice.onnx", new byte[] {1, 2},
+                "vits-piper-test-voice/tokens.txt", new byte[] {3},
+                "vits-piper-test-voice/espeak-ng-data/phontab", new byte[] {4}));
+        VoiceModel model = model(archive);
+        VoiceModelManager timed = new VoiceModelManager(dir, HttpClient.newHttpClient(), Duration.ofMillis(150));
+        server.enqueueDelayed(200, archive, 2_000);
+
+        ExecutionException timeout = assertThrows(
+                ExecutionException.class,
+                () -> timed.download(model, progress -> {}).get(5, TimeUnit.SECONDS));
+
+        Throwable cause = timeout.getCause();
+        while (!(cause instanceof UserFacingException) && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        assertTrue(cause instanceof UserFacingException, "a stalled request fails with a user-facing error");
+        assertEquals(
+                "friendai.voice.tts.error.network",
+                ((UserFacingException) cause).userMessage().key());
+        assertNoStagingFiles();
+        assertFalse(Files.exists(timed.dir(model)));
+
+        server.enqueue(200, archive);
+        assertEquals(timed.dir(model), timed.download(model, progress -> {}).get(10, TimeUnit.SECONDS));
+        assertTrue(timed.isInstalled(model), "the failed timed-out install is forgotten before the retry");
+        assertEquals(2, server.requests().size(), "the retry starts a fresh request");
     }
 
     @Test

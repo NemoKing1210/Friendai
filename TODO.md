@@ -661,7 +661,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Client-thread time at release no longer scales with recording length (measured), a failed mic open in the test reports `no_mic` and sends no provider request, and existing speech tests pass.
 
-- [ ] **528. Fix voice/config runtime lifecycle: playback outcome, download timeout, selective invalidation and shared HttpClient.**
+- [x] **528. Fix voice/config runtime lifecycle: playback outcome, download timeout, selective invalidation and shared HttpClient.**
 
   **Problem and observable result.** `SpeechOutput.play` returns `void` and discards the backend boolean; a reply cut off by stop/PTT/disconnect is logged and summarized as `outcome=completed` with full duration (`SpeechRuntime.java:726`). `VoiceModelManager.start` has no HTTP timeout (`src/client/java/dev/friendai/client/audio/VoiceModelManager.java:119`), so a stalled connection leaves the future/`inFlight` stuck and retry joins it forever. `ClientRuntime.onClientConfigChanged` always calls `VoiceRuntime.invalidate()` and `SpeechRuntime.invalidate()` (`ClientRuntime.java:198`), cutting playback, cancelling cloud synthesis and dropping the outbox when only unrelated settings changed. `FriendaiConfigScreen.providerCategory` creates a new `HttpClient`/`HttpTransport`/`ProviderRegistry` on every rebuild (`FriendaiConfigScreen.java:706`), leaking selector/executor resources until GC. Audit F56, F57, F59, F60.
 

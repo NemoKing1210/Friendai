@@ -43,17 +43,17 @@ public final class VoiceChatPlayback implements SpeechBackend {
     }
 
     @Override
-    public boolean play(TtsClip clip, Request request, PlaybackGate.Permit permit) {
+    public Outcome play(TtsClip clip, Request request, PlaybackGate.Permit permit) {
         VoicechatClientApi api = FriendaiVoicechatPlugin.clientApi();
         if (api == null || api.isDisabled() || request.companionId() == null) {
-            return false;
+            return Outcome.NOT_TAKEN;
         }
         VoiceFrames frames;
         try {
             frames = VoiceFrames.of(clip, request.volume());
         } catch (IllegalArgumentException unusableSampleRate) {
             // The built-in path owns the report for a clip no device can play.
-            return false;
+            return Outcome.NOT_TAKEN;
         }
         // The channel id is the entity's own id: the mod looks the entity up by it and plays from its eyes.
         ClientEntityAudioChannel channel = api.createEntityAudioChannel(request.companionId());
@@ -73,7 +73,7 @@ public final class VoiceChatPlayback implements SpeechBackend {
             // Holds the slot of the last frame, so the next clip continues without a gap or an overlap.
             waitForTurn(pacer);
         }
-        return true;
+        return finished ? Outcome.COMPLETED : Outcome.CANCELLED;
     }
 
     /** Sleeps until the next frame is due. False when the thread was interrupted and should stop sending. */

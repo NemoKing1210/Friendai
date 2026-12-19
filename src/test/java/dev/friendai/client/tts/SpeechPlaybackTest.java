@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.Control;
 import javax.sound.sampled.DataLine;
@@ -35,8 +36,10 @@ class SpeechPlaybackTest {
         byte[] first = samples(8_000, 100, 1_000);
         byte[] second = samples(8_000, 100, 2_000);
 
-        playback.play(new TtsClip(first, 8_000), 1.0, null, null, permit);
-        playback.play(new TtsClip(second, 8_000), 1.0, null, null, permit);
+        assertEquals(
+                SpeechBackend.Outcome.COMPLETED, playback.play(new TtsClip(first, 8_000), 1.0, null, null, permit));
+        assertEquals(
+                SpeechBackend.Outcome.COMPLETED, playback.play(new TtsClip(second, 8_000), 1.0, null, null, permit));
 
         assertEquals(1, opened.size(), "the second sentence reuses the open line");
         FakeLine line = opened.getFirst();
@@ -114,8 +117,10 @@ class SpeechPlaybackTest {
             return line;
         });
         PlaybackGate.Permit permit = playback.permit();
+        AtomicReference<SpeechBackend.Outcome> stoppedOutcome = new AtomicReference<>();
         Thread player = new Thread(
-                () -> playback.play(new TtsClip(samples(8_000, 4_000, 300), 8_000), 1.0, null, null, permit),
+                () -> stoppedOutcome.set(
+                        playback.play(new TtsClip(samples(8_000, 4_000, 300), 8_000), 1.0, null, null, permit)),
                 "speech-playback-test");
         player.start();
         assertTrue(blocking.writeEntered.await(2, TimeUnit.SECONDS), "the write reached the device");
@@ -125,15 +130,24 @@ class SpeechPlaybackTest {
         player.join(2_000);
 
         assertFalse(player.isAlive(), "stop releases the blocked device write");
+        assertEquals(
+                SpeechBackend.Outcome.CANCELLED,
+                stoppedOutcome.get(),
+                "a clip cut off by stop reports cancelled, never completed");
         assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 1_000, "stop returns promptly");
         assertFalse(blocking.isOpen(), "stop closes the line");
         assertEquals(1, blocking.closeCount);
 
-        playback.play(new TtsClip(samples(8_000, 100, 100), 8_000), 1.0, null, null, permit);
+        assertEquals(
+                SpeechBackend.Outcome.CANCELLED,
+                playback.play(new TtsClip(samples(8_000, 100, 100), 8_000), 1.0, null, null, permit),
+                "a revoked permit reports cancelled");
         assertEquals(1, opened.size(), "the revoked permit does not open a line");
 
         PlaybackGate.Permit fresh = playback.permit();
-        playback.play(new TtsClip(samples(8_000, 100, 100), 8_000), 1.0, null, null, fresh);
+        assertEquals(
+                SpeechBackend.Outcome.COMPLETED,
+                playback.play(new TtsClip(samples(8_000, 100, 100), 8_000), 1.0, null, null, fresh));
         assertEquals(2, opened.size(), "a fresh permit after stop opens a line again");
         assertTrue(opened.get(1).isOpen());
         playback.finish();

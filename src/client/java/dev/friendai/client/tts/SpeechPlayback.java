@@ -71,9 +71,8 @@ public final class SpeechPlayback implements SpeechBackend {
     }
 
     @Override
-    public boolean play(TtsClip clip, Request request, PlaybackGate.Permit permit) {
-        play(clip, request.volume(), request.device(), request.spatial(), permit);
-        return true;
+    public Outcome play(TtsClip clip, Request request, PlaybackGate.Permit permit) {
+        return play(clip, request.volume(), request.device(), request.spatial(), permit);
     }
 
     /** Names of the audio outputs that can play what we synthesize. */
@@ -114,14 +113,17 @@ public final class SpeechPlayback implements SpeechBackend {
      * reuse the open line; a stop after the permit was taken rejects the clip before the device opens and again
      * before every block, so a slow device opening cannot publish an obsolete clip.
      */
-    public void play(
+    public Outcome play(
             TtsClip clip,
             double volume,
             String deviceName,
             Supplier<SpatialAudio.Mix> spatial,
             PlaybackGate.Permit permit) {
-        if (clip == null || clip.pcm16le().length == 0 || !gate.stillOpen(permit)) {
-            return;
+        if (clip == null || clip.pcm16le().length == 0) {
+            return Outcome.NOT_TAKEN;
+        }
+        if (!gate.stillOpen(permit)) {
+            return Outcome.CANCELLED;
         }
         boolean spatialized = spatial != null;
         String device = deviceName == null || deviceName.isBlank() ? null : deviceName;
@@ -163,7 +165,7 @@ public final class SpeechPlayback implements SpeechBackend {
                 // The device can take a moment to open; a stop during that window must not let the clip play.
                 if (!gate.stillOpen(permit)) {
                     closeQuietly(opened);
-                    return;
+                    return Outcome.CANCELLED;
                 }
                 stopLocked();
                 line = opened;
@@ -203,7 +205,7 @@ public final class SpeechPlayback implements SpeechBackend {
             while (offset < pcm.length) {
                 synchronized (lock) {
                     if (line != opened || !gate.stillOpen(permit)) {
-                        return;
+                        return Outcome.CANCELLED;
                     }
                 }
                 int length = Math.min(blockBytes, pcm.length - offset) & ~1;
@@ -238,12 +240,14 @@ public final class SpeechPlayback implements SpeechBackend {
                 }
                 offset += length;
                 if (written <= 0) {
-                    return;
+                    return Outcome.CANCELLED;
                 }
             }
             keepOpen = true;
+            return Outcome.COMPLETED;
         } catch (IllegalStateException e) {
             // Stopped from another thread: the line was closed under us.
+            return Outcome.CANCELLED;
         } finally {
             if (!keepOpen) {
                 closeIfCurrent(opened);

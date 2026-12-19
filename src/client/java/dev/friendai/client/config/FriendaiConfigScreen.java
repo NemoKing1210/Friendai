@@ -74,6 +74,13 @@ public final class FriendaiConfigScreen {
     private static final String DEFAULT_TRANSFER_FILE = "friendai-settings-export.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
+    /** One provider registry and HTTP client for the settings screen; rebuilding a tab must not create another. */
+    private static final ProviderRegistry PROVIDER_REGISTRY = ProviderRegistry.withBuiltins(new HttpTransport(
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(),
+            Duration.ofSeconds(30),
+            1,
+            Duration.ofMillis(300)));
+
     /** The open session and its unsaved draft; every screen method works through it. */
     private static final SettingsDraftSession draft = new SettingsDraftSession();
 
@@ -703,8 +710,7 @@ public final class FriendaiConfigScreen {
             Screen parent, ServerConfig server, boolean revealKey, VoiceDraft voiceDraft) {
         ServerConfig.ProfileConfig p =
                 server.profiles.computeIfAbsent(server.activeProfile, k -> new ServerConfig.ProfileConfig());
-        ProviderRegistry registry = ProviderRegistry.withBuiltins(
-                new HttpTransport(HttpClient.newHttpClient(), Duration.ofSeconds(30), 1, Duration.ofMillis(300)));
+        ProviderRegistry registry = PROVIDER_REGISTRY;
         List<String> providerIds =
                 registry.presets().stream().map(ProviderPreset::id).toList();
 

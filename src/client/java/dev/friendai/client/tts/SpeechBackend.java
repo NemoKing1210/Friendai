@@ -19,15 +19,26 @@ public interface SpeechBackend {
      */
     record Request(double volume, String device, Supplier<SpatialAudio.Mix> spatial, UUID companionId, int range) {}
 
+    /** What became of one clip handed to a backend. */
+    enum Outcome {
+        /** This backend could not take the clip after all and nothing of it was heard; another backend may play it. */
+        NOT_TAKEN,
+        /** The whole clip was written to the output. */
+        COMPLETED,
+        /** A stop revoked the permit before the clip finished, so the rest of it was not heard. */
+        CANCELLED
+    }
+
     /** True while this backend can take a clip at all. */
     boolean ready();
 
     /**
      * Plays a clip admitted by {@code permit} and blocks until it has played or the permit was revoked.
      *
-     * @return false when this backend could not take the clip after all and nothing of it was heard
+     * @return {@link Outcome#COMPLETED} when the clip played out, {@link Outcome#CANCELLED} when a stop cut it off,
+     *     or {@link Outcome#NOT_TAKEN} when this backend could not take the clip and nothing of it was heard
      */
-    boolean play(TtsClip clip, Request request, PlaybackGate.Permit permit);
+    Outcome play(TtsClip clip, Request request, PlaybackGate.Permit permit);
 
     /** Called when no consecutive clip is queued any more; releases any line kept open between clips. */
     default void finish() {}

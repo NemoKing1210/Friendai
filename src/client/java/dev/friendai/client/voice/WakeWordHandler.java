@@ -274,6 +274,11 @@ public final class WakeWordHandler {
         }
     }
 
+    /** Closes the current listener and detector so the next tick opens them with the changed wake settings. */
+    public void rearm() {
+        disarm();
+    }
+
     /** Drops the microphone and everything captured so far; a running transcript becomes stale. */
     public void onDisconnect(ClientSessionId disconnected) {
         boolean ours;

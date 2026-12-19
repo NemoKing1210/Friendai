@@ -131,7 +131,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `foundation/teaching` | Dependency-free teaching outcome capability | `TeachingContext` |
 | `foundation/text` | User-facing message contract, language detection/memory, text budget | `UserMessage`, `UserFacingException`, `LanguageDetector`, `LanguageMemory`, `TextBudget` |
 | `infrastructure/appearance` | Skin HTTP fetch | `SkinFetcher` |
-| `infrastructure/config` | Versioned config stores, migrations, server/client config, voice config, secrets | `ConfigStores`, `ConfigStore`, `ConfigMigration`, `ServerConfig`, `ClientConfig`, `VoiceConfig`, `VoiceDraft`, `SecretResolver` |
+| `infrastructure/config` | Versioned config stores, migrations, server/client config, voice config, secrets | `ConfigStores`, `ConfigStore`, `ConfigMigration`, `ServerConfig`, `ClientConfig`, `VoiceConfig`, `VoiceDraft`, `VoiceConfigChanges`, `SecretResolver` |
 | `infrastructure/llm` | HTTP streaming transport | `HttpStreamingTransport` |
 | `infrastructure/persistence` | Owner file store, writer, codecs | `OwnerFileStore`, `OwnerStoreWriter`, `OwnerFilePolicy`, `OwnerFileOperations` |
 | `infrastructure/persistence/appearance` | Skin file store | `SkinStore` |

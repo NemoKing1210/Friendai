@@ -18,9 +18,11 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.DoubleConsumer;
@@ -44,16 +46,25 @@ public final class VoiceModelManager {
         void installing(double fraction);
     }
 
+    /** Bounds one download request; a stalled connection fails and the next attempt can try again. */
+    private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(30);
+
     private final Path dir;
     private final HttpClient http;
+    private final Duration requestTimeout;
     /** One running install per voice; a second caller joins it instead of deleting its staging directory. */
     private final Map<String, CompletableFuture<Path>> inFlight = new ConcurrentHashMap<>();
 
     private final AtomicLong operations = new AtomicLong();
 
     public VoiceModelManager(Path dir, HttpClient http) {
+        this(dir, http, REQUEST_TIMEOUT);
+    }
+
+    VoiceModelManager(Path dir, HttpClient http, Duration requestTimeout) {
         this.dir = dir;
         this.http = http;
+        this.requestTimeout = requestTimeout;
     }
 
     public Path dir(VoiceModel model) {
@@ -116,8 +127,10 @@ public final class VoiceModelManager {
         Path archive = dir.resolve(model.id() + "." + operation + ".tar.bz2");
         Path part = dir.resolve(model.id() + "." + operation + ".tar.bz2.part");
         Path partDir = dir.resolve(model.id() + "." + operation + ".part");
-        HttpRequest request =
-                HttpRequest.newBuilder(URI.create(model.url())).GET().build();
+        HttpRequest request = HttpRequest.newBuilder(URI.create(model.url()))
+                .timeout(requestTimeout)
+                .GET()
+                .build();
         return http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())
                 .thenApplyAsync(response -> {
                     if (response.statusCode() != 200) {
@@ -125,6 +138,16 @@ public final class VoiceModelManager {
                         throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.network"));
                     }
                     return save(model, response.body(), stage, part, archive, partDir);
+                })
+                .exceptionally(error -> {
+                    Throwable cause = error.getCause() != null ? error.getCause() : error;
+                    if (cause instanceof UserFacingException user) {
+                        throw user;
+                    }
+                    if (cause instanceof IOException) {
+                        throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.network"));
+                    }
+                    throw error instanceof CompletionException completion ? completion : new CompletionException(cause);
                 });
     }
 
