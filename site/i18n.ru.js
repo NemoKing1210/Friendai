@@ -697,7 +697,7 @@ const RU = {
   "Tasks and tools per skill.": "Задачи и инструменты каждого навыка.",
   "CompanionEntity and manager.": "CompanionEntity и менеджер.",
   "Protocol and commands.": "Протокол и команды.",
-  "Two, so hostiles target it.": "Два — чтобы враждебные мобы целились в него.",
+  "Nine, so hostiles target it.": "Девять — чтобы враждебные мобы целились в него.",
   "Client side": "Клиентская сторона",
   "Reads only data the server syncs.": "Читает только данные, синхронизированные сервером.",
   "Humanoid model, skin, armour, thought and speaking marks.": "Гуманоидная модель, скин, броня, метки мыслей и речи.",

@@ -1230,7 +1230,7 @@ const toolCount = (c) => c.items.filter((s) => !s.startsWith("~")).length;
 function buildStats() {
   const tools = new Set();
   CATS.forEach((c) => c.items.forEach((s) => { if (!s.startsWith("~")) tools.add(parseItem(s).label); }));
-  const stats = [[tools.size, "tools"], [CATS.length, "categories"], ["115", "GameTest classes"], ["6", "CI shards"], ["5", "LLM protocols"], ["3", "access levels"]];
+  const stats = [[tools.size, "tools"], [CATS.length, "categories"], ["132", "GameTest classes"], ["6", "CI shards"], ["5", "LLM protocols"], ["3", "access levels"]];
   const box = $("#stats");
   box.textContent = "";
   stats.forEach(([v, l]) => {

@@ -6,6 +6,14 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.360.2] - 2026-12-20
+
+### Fixed
+
+- Choosing the opt-in OpenRouter microphone option now reuses the active dialogue profile's key, shows where the audio is sent, and refuses an incompatible dialogue profile before recording.
+- Foundation orders now clear natural cover above the target surface too, and a large site is surveyed across ticks instead of freezing the server tick.
+- Minecarts now coast on vanilla rails after a push instead of having their motion overwritten every tick, and arrival also checks the vertical position.
+
 ## [0.360.1] - 2026-12-20
 
 ### Fixed
