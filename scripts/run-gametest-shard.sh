@@ -73,7 +73,9 @@ for class_id in $classes; do
     log="$log_dir/$class_id.log"
     echo "::group::$class_id"
     status=0
-    ./gradlew runGameTest -Dfabric-api.gametest.filter="friendai-gametest:${class_id}_*" \
+    # Explicit --daemon overrides a CI GRADLE_OPTS daemon=false, so every class after the first reuses one warm
+    # Gradle daemon and its configuration cache instead of paying a cold JVM per class.
+    ./gradlew --daemon runGameTest -Dfabric-api.gametest.filter="friendai-gametest:${class_id}_*" \
         --console=plain --stacktrace >"$log" 2>&1 </dev/null || status=$?
     complete=$(grep -aoE '[0-9]+ GAME TESTS COMPLETE' "$log" | head -1 | grep -oE '^[0-9]+' || true)
     count_failed=$(grep -aoE '[0-9]+ required tests failed' "$log" | head -1 | grep -oE '^[0-9]+' || true)

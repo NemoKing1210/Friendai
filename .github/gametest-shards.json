@@ -23,14 +23,13 @@
 				"LoggingTests",
 				"LiveCompanionTests",
 				"LiveUnderstandingTests",
-				"TickBudgetTests"
+				"TickBudgetTests",
+				"ActionDebugTests"
 			]
 		},
 		{
 			"name": "build-mining",
 			"classes": [
-				"BuildTests",
-				"MineBlocksTests",
 				"ExcavationTests",
 				"MiningTests",
 				"TreeFellingTests",
@@ -38,9 +37,7 @@
 				"PlacedBlockTests",
 				"PlaceTests",
 				"ClearTests",
-				"StorageTests",
 				"CraftingTests",
-				"CookingTests",
 				"BrewingTests",
 				"TerrainMapTests",
 				"CompanionCoordinationTests",
@@ -50,7 +47,10 @@
 				"LightAreaTests",
 				"InteractTests",
 				"BucketTests",
-				"UseBlockTests"
+				"UseBlockTests",
+				"CreativeQueueTests",
+				"SettingsCommandTests",
+				"SoakTests"
 			]
 		},
 		{
@@ -76,7 +76,8 @@
 				"EnchantSkillTests",
 				"AnvilSkillTests",
 				"GrindstoneSkillTests",
-				"InventoryWindowTests"
+				"InventoryWindowTests",
+				"BuildTests"
 			]
 		},
 		{
@@ -95,7 +96,15 @@
 				"FireTests",
 				"SelfCareTests",
 				"RecoveryTests",
-				"ThreatClassificationTests"
+				"ThreatClassificationTests",
+				"CompanionSiblingTests",
+				"CompanionViewTargetTests",
+				"CreativeFlightTests",
+				"CreativeModeTests",
+				"CreativeToolsTests",
+				"MineBlocksTests",
+				"PauseWorkTests",
+				"StorageTests"
 			]
 		},
 		{
@@ -121,7 +130,8 @@
 				"SpeechTests",
 				"AudienceTests",
 				"VoiceTests",
-				"LocalOrderTests"
+				"LocalOrderTests",
+				"CookingTests"
 			]
 		},
 		{
@@ -130,31 +140,21 @@
 				"PathingTests",
 				"NavigatorStateTests",
 				"MovementDebugTests",
-				"ActionDebugTests",
 				"CompanionEntityTests",
 				"CompanionDeathTests",
 				"CompanionChunkLoadingTests",
 				"CompanionControlTests",
-				"CompanionSiblingTests",
 				"CompanionRosterTests",
 				"CompanionRosterActionTests",
-				"CompanionViewTargetTests",
 				"ConfigurationApplyTests",
-				"CreativeModeTests",
 				"CreativeSurvivalTests",
-				"CreativeToolsTests",
 				"CreativeMaterialTests",
-				"CreativeFlightTests",
 				"CreativeCommandTests",
-				"CreativeQueueTests",
 				"AnimalTests",
 				"FarmingTests",
 				"MenuHandsTests",
 				"SkinRenameTests",
-				"PauseWorkTests",
 				"MovementHandoffTests",
-				"SettingsCommandTests",
-				"SoakTests",
 				"SocialBondTests",
 				"SocialOpeningTests",
 				"MetricsSoakTests",

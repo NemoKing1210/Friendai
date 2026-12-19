@@ -154,6 +154,10 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # The shard script loops one Gradle invocation per class; a persistent daemon lets those invocations share one
+    # warm JVM and configuration cache instead of paying a cold start for every class.
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=true
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}

@@ -17,11 +17,14 @@ JSON
 cat >"$work/gradlew" <<'SH'
 #!/bin/sh
 filter=""
+daemon=0
 for arg in "$@"; do
     case "$arg" in
+        --daemon) daemon=1 ;;
         -Dfabric-api.gametest.filter=*) filter=${arg#*=} ;;
     esac
 done
+[ "$daemon" -eq 1 ] || { echo "shard script must reuse the Gradle daemon with --daemon" >&2; exit 3; }
 class=${filter#friendai-gametest:}
 class=${class%_*}
 echo "$class" >>"$FAKE_LOG"

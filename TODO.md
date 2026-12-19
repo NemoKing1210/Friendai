@@ -701,7 +701,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `./gradlew test --tests '*LangFilesTest' --info` skips `:engine:test`; an unfiltered `./gradlew test` still runs both; docs match.
 
-- [ ] **533. Reuse the Gradle daemon across shard classes and pin build dependencies.**
+- [x] **533. Reuse the Gradle daemon across shard classes and pin build dependencies.**
 
   **Problem and observable result.** `scripts/run-gametest-shard.sh:76` runs one cold `./gradlew runGameTest` per GameTest class (130 classes) while CI sets `GRADLE_OPTS=-Dorg.gradle.daemon=false` (`.github/workflows/ci.yml:19`), paying a cold Gradle/configuration-cache miss per class; shard sizes are unbalanced (`misc` 32 vs `combat` 14 classes). `gradle.properties:13` uses `loom_version=1.18-SNAPSHOT` and `engine/build.gradle:31` uses `junit-jupiter:5.11.+` with unversioned `junit-platform-launcher` and no dependency verification, so builds can resolve different code without a source change. Audit F67, F68.
 
