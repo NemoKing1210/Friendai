@@ -19,7 +19,7 @@ public final class ServerTickPipeline {
 
     private static final int REPORT_INTERVAL_TICKS = 400;
     /** The periodic stores checked one per tick so their snapshot captures never share a tick. */
-    private static final int PERIODIC_STORE_COUNT = 6;
+    private static final int PERIODIC_STORE_COUNT = 8;
 
     private int flushRotation;
 
@@ -166,6 +166,8 @@ public final class ServerTickPipeline {
             case 2 -> services.knowledge().flushIfDue();
             case 3 -> services.places().flushIfDue();
             case 4 -> services.placed().flushIfDue();
+            case 6 -> services.petBondStore().flushIfDue();
+            case 7 -> services.horseBondStore().flushIfDue();
             default -> services.trading().flushIfDue();
         }
     }

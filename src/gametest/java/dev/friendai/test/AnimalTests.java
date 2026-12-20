@@ -2,16 +2,24 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.animals.HorseBond;
+import dev.friendai.features.animals.PetBonds;
+import dev.friendai.features.animals.minecraft.task.AdoptPetTask;
 import dev.friendai.features.animals.minecraft.task.BreedTask;
 import dev.friendai.features.animals.minecraft.task.FishCheckpoints;
 import dev.friendai.features.animals.minecraft.task.FishTask;
 import dev.friendai.features.animals.minecraft.task.HoneyTask;
+import dev.friendai.features.animals.minecraft.task.HorseStatusTask;
 import dev.friendai.features.animals.minecraft.task.LeadTask;
 import dev.friendai.features.animals.minecraft.task.MilkTask;
+import dev.friendai.features.animals.minecraft.task.MountedFollowTask;
+import dev.friendai.features.animals.minecraft.task.PetOrderTask;
+import dev.friendai.features.animals.minecraft.task.PetStatusTask;
 import dev.friendai.features.animals.minecraft.task.ShearTask;
 import dev.friendai.features.animals.minecraft.task.TameTask;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
+import dev.friendai.task.Task;
 import dev.friendai.task.TaskStatus;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -19,10 +27,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.animal.cow.Cow;
+import net.minecraft.world.entity.animal.feline.Cat;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.rabbit.Rabbit;
 import net.minecraft.world.entity.animal.sheep.Sheep;
@@ -60,6 +71,16 @@ public class AnimalTests {
         ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 600, () -> false);
         runner.setEventSink(result);
         return runner;
+    }
+
+    private static Result runOne(CompanionEntity c, Task task, String name) {
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(task, name);
+        for (int i = 0; i < 10 && result.status == null; i++) {
+            runner.tick();
+        }
+        return result;
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
@@ -338,6 +359,14 @@ public class AnimalTests {
             h.assertValueEqual(horse.getOwnerReference().getUUID(), owner.getUUID(), "owner");
             h.assertValueEqual(c.inventory().countItem(Items.SADDLE), 0, "exactly one saddle consumed");
             h.assertTrue(horse.getPassengers().isEmpty(), "the fake rider dismounts after taming");
+            var bond = GameTestSupport.runtime(h.getLevel().getServer())
+                    .horseBonds()
+                    .bond(owner.getUUID())
+                    .orElseThrow();
+            h.assertValueEqual(bond.entityUuid(), horse.getUUID(), "the bonded horse");
+            h.assertTrue(bond.saddled(), "the bond records the saddle");
+            h.assertValueEqual(
+                    bond.dimension(), h.getLevel().dimension().identifier().toString(), "the bonded dimension");
         });
     }
 
@@ -889,6 +918,437 @@ public class AnimalTests {
             h.assertTrue(second.summary.startsWith("caught 2"), "summary was " + second.summary);
             h.assertValueEqual(nonRodCount(c), 2, "one catch before reload plus one after, never two more");
             h.assertValueEqual(restored[0].saveData(), "v1|2|2", "restored task finishes its own remaining count");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void companionAdoptsWildCatWithBait(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 2);
+        c.setOwner(owner.getUUID());
+        Cat cat = h.spawn(EntityTypes.CAT, 6, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.COD, 64));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new AdoptPetTask(PetBonds.Kind.CAT), "tame_animal");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertTrue(cat.isTame(), "cat not tamed");
+            h.assertTrue(cat.getOwner() == c, "the companion must own its pet");
+            h.assertFalse(cat.isOrderedToSit(), "an adopted pet follows instead of sitting");
+            PetBonds.Bond bond = GameTestSupport.runtime(h.getLevel().getServer())
+                    .petBonds()
+                    .bond(owner.getUUID(), PetBonds.Kind.CAT)
+                    .orElseThrow();
+            h.assertValueEqual(bond.entityUuid(), cat.getUUID(), "bonded entity");
+            h.assertValueEqual(bond.owner(), owner.getUUID(), "bond owner");
+            h.assertValueEqual(bond.state(), PetBonds.State.FOLLOW, "bond state");
+            h.assertTrue(bond.companionId() != null, "the bond keeps the companion identity");
+            h.assertTrue(c.inventory().countItem(Items.COD) < 64, "bait was consumed on the attempt");
+            h.assertTrue(result.summary.contains("adopted a cat"), "summary was " + result.summary);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void companionRefusesAPlayerOwnedPet(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer other =
+                GameTestSupport.onlinePlayer(h, "pet-owner", 8, 2, 8, true).player();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 2);
+        c.setOwner(owner.getUUID());
+        Cat cat = h.spawn(EntityTypes.CAT, 6, 2, 4);
+        cat.tame(other);
+        c.inventory().addItem(new ItemStack(Items.COD, 8));
+        Result result = runOne(c, new AdoptPetTask(PetBonds.Kind.CAT), "tame_animal");
+        h.assertValueEqual(result.status, TaskStatus.FAILED, "status");
+        h.assertTrue(result.summary.contains("owned pets are left alone"), "summary was " + result.summary);
+        h.assertValueEqual(cat.getOwnerReference().getUUID(), other.getUUID(), "the pet keeps its owner");
+        h.assertTrue(cat.isTame(), "the pet is still tamed");
+        h.assertValueEqual(c.inventory().countItem(Items.COD), 8, "no bait was spent");
+        h.assertTrue(
+                GameTestSupport.runtime(h.getLevel().getServer())
+                        .petBonds()
+                        .bond(owner.getUUID(), PetBonds.Kind.CAT)
+                        .isEmpty(),
+                "no bond was recorded for a player's pet");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void petOrdersStatusAndForgetUpdateTheBond(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 2);
+        c.setOwner(owner.getUUID());
+        Cat cat = h.spawn(EntityTypes.CAT, 6, 2, 4);
+        cat.setTame(true, true);
+        cat.setOwner(c);
+        long now = 10L;
+        PetBonds.Bond initial = new PetBonds.Bond(
+                PetBonds.Kind.CAT,
+                cat.getUUID(),
+                owner.getUUID(),
+                c.companionId().orElse(null),
+                h.getLevel().dimension().identifier().toString(),
+                cat.getBlockX(),
+                cat.getBlockY(),
+                cat.getBlockZ(),
+                PetBonds.State.FOLLOW,
+                now);
+        var service = GameTestSupport.runtime(h.getLevel().getServer()).petBonds();
+        service.record(owner.getUUID(), initial, now);
+
+        Result sit = runOne(c, new PetOrderTask(PetBonds.Kind.CAT, "sit"), "tame_animal");
+        h.assertValueEqual(sit.status, TaskStatus.SUCCESS, "sit status " + sit.summary);
+        h.assertTrue(cat.isOrderedToSit(), "sit stops following");
+        h.assertValueEqual(
+                service.bond(owner.getUUID(), PetBonds.Kind.CAT).orElseThrow().state(),
+                PetBonds.State.SIT,
+                "sit state");
+
+        Result call = runOne(c, new PetOrderTask(PetBonds.Kind.CAT, "call"), "tame_animal");
+        h.assertValueEqual(call.status, TaskStatus.SUCCESS, "call status " + call.summary);
+        h.assertFalse(cat.isOrderedToSit(), "call frees the pet to follow");
+        h.assertValueEqual(
+                service.bond(owner.getUUID(), PetBonds.Kind.CAT).orElseThrow().state(),
+                PetBonds.State.FOLLOW,
+                "call state");
+
+        Result home = runOne(c, new PetOrderTask(PetBonds.Kind.CAT, "home"), "tame_animal");
+        h.assertValueEqual(home.status, TaskStatus.SUCCESS, "home status " + home.summary);
+        PetBonds.Bond homeBond =
+                service.bond(owner.getUUID(), PetBonds.Kind.CAT).orElseThrow();
+        h.assertValueEqual(homeBond.state(), PetBonds.State.HOME, "home state");
+        h.assertValueEqual(homeBond.x(), cat.getBlockX(), "home anchor x");
+
+        Result status = runOne(c, new PetStatusTask(PetBonds.Kind.CAT), "tame_animal");
+        h.assertValueEqual(status.status, TaskStatus.SUCCESS, "status " + status.summary);
+        h.assertTrue(
+                status.summary.contains(PetBonds.location(homeBond).orElseThrow()), "status was " + status.summary);
+        h.assertTrue(status.summary.contains("home"), "status was " + status.summary);
+
+        Result forget = runOne(c, new PetOrderTask(PetBonds.Kind.CAT, "forget"), "tame_animal");
+        h.assertValueEqual(forget.status, TaskStatus.SUCCESS, "forget status " + forget.summary);
+        h.assertTrue(service.bond(owner.getUUID(), PetBonds.Kind.CAT).isEmpty(), "bond removed");
+        h.assertValueEqual(cat.getOwnerReference().getUUID(), owner.getUUID(), "forgetting hands the pet to the owner");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void petBondTickRebindsAndAppliesState(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 2);
+        c.setOwner(owner.getUUID());
+        Cat cat = h.spawn(EntityTypes.CAT, 6, 2, 4);
+        cat.setTame(true, true);
+        long now = 10L;
+        var service = GameTestSupport.runtime(h.getLevel().getServer()).petBonds();
+        service.record(
+                owner.getUUID(),
+                new PetBonds.Bond(
+                        PetBonds.Kind.CAT,
+                        cat.getUUID(),
+                        owner.getUUID(),
+                        c.companionId().orElse(null),
+                        h.getLevel().dimension().identifier().toString(),
+                        cat.getBlockX(),
+                        cat.getBlockY(),
+                        cat.getBlockZ(),
+                        PetBonds.State.SIT,
+                        now),
+                now);
+        service.tick(c);
+        h.assertTrue(cat.getOwner() == c, "a stale or absent owner link is bound to the companion");
+        h.assertTrue(cat.isOrderedToSit(), "the stored sit state is applied");
+        PetBonds.Bond refreshed =
+                service.bond(owner.getUUID(), PetBonds.Kind.CAT).orElseThrow();
+        h.assertValueEqual(refreshed.x(), cat.getBlockX(), "last seen x");
+        h.assertValueEqual(refreshed.state(), PetBonds.State.SIT, "state kept");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void bondedPetFollowsTheCompanion(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        Cat cat = h.spawn(EntityTypes.CAT, 13, 2, 2);
+        cat.setTame(true, true);
+        cat.setOwner(c);
+        cat.setOrderedToSit(false);
+        cat.setInSittingPose(false);
+        double start = cat.distanceTo(c);
+        h.succeedWhen(() -> {
+            h.assertTrue(cat.distanceTo(c) < start - 2.0, "the cat did not follow: " + cat.distanceTo(c));
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void horseStatusAndMountedFollow(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "mounted-owner", 12, 2, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        var horse = h.spawn(EntityTypes.HORSE, 4, 2, 2);
+        horse.setTamed(true);
+        horse.setOwner(owner);
+        horse.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+        long now = 10L;
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        HorseBond.Bond bond = new HorseBond.Bond(
+                horse.getUUID(),
+                owner.getUUID(),
+                h.getLevel().dimension().identifier().toString(),
+                horse.getBlockX(),
+                horse.getBlockY(),
+                horse.getBlockZ(),
+                true,
+                now);
+        runtime.horseBonds().record(owner.getUUID(), bond, now);
+        Result status = runOne(c, new HorseStatusTask(), "tame_animal");
+        h.assertValueEqual(status.status, TaskStatus.SUCCESS, "status " + status.summary);
+        h.assertTrue(status.summary.contains(HorseBond.location(bond).orElseThrow()), "status was " + status.summary);
+
+        double startDistance = horse.distanceTo(owner);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new MountedFollowTask(), "tame_animal");
+        h.succeedWhen(() -> {
+            if (result.status == null) runner.tick();
+            String diag = " c=" + c.position() + " veh=" + c.getVehicle() + " horse=" + horse.position()
+                    + " vel=" + horse.getDeltaMovement() + " owner=" + owner.position()
+                    + " water=" + horse.isInWater() + " ground=" + horse.onGround()
+                    + " hurt=" + horse.hurtTime + " health=" + horse.getHealth()
+                    + " zza=" + horse.zza + " xxa=" + horse.xxa + " speed=" + horse.getSpeed()
+                    + " yaw=" + horse.getYRot() + " tamed=" + horse.isTamed() + " saddled=" + horse.isSaddled()
+                    + " driver=" + horse.getControllingPassenger();
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS,
+                    "not finished: " + result.status + " " + result.summary + diag);
+            h.assertTrue(result.summary.contains("rode my horse"), "summary was " + result.summary + diag);
+            h.assertTrue(c.getVehicle() == null, "companion dismounts on arrival" + diag);
+            h.assertTrue(horse.distanceTo(owner) < startDistance - 1.0, "the horse really moved" + diag);
+            h.assertTrue(c.distanceTo(owner) <= 6.0, "companion came near the owner" + diag);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void mountedFollowDismountsWhenHurtAndWalks(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "hurt-owner", 9, 2, 2, true).player();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        var horse = h.spawn(EntityTypes.HORSE, 4, 2, 2);
+        horse.setTamed(true);
+        horse.setOwner(owner);
+        horse.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        runtime.horseBonds()
+                .record(
+                        owner.getUUID(),
+                        new HorseBond.Bond(
+                                horse.getUUID(),
+                                owner.getUUID(),
+                                h.getLevel().dimension().identifier().toString(),
+                                horse.getBlockX(),
+                                horse.getBlockY(),
+                                horse.getBlockZ(),
+                                true,
+                                10L),
+                        10L);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new MountedFollowTask(), "tame_animal");
+        boolean[] hurt = {false};
+        h.succeedWhen(() -> {
+            if (result.status == null) {
+                if (!hurt[0] && c.getVehicle() == horse) {
+                    hurt[0] = true;
+                    horse.hurtServer(h.getLevel(), h.getLevel().damageSources().generic(), 1.0F);
+                }
+                runner.tick();
+            }
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("hurt"), "summary was " + result.summary);
+            h.assertTrue(result.summary.contains("walked to the owner"), "summary was " + result.summary);
+            h.assertTrue(c.getVehicle() == null, "companion dismounted");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void mountedFollowDismountsInWaterAndWalks(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "water-owner", 10, 2, 2, true).player();
+        h.setBlock(4, 2, 2, Blocks.WATER);
+        h.setBlock(4, 3, 2, Blocks.WATER);
+        h.setBlock(5, 2, 2, Blocks.WATER);
+        h.setBlock(5, 3, 2, Blocks.WATER);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        var horse = h.spawn(EntityTypes.HORSE, 4, 2, 2);
+        horse.setTamed(true);
+        horse.setOwner(owner);
+        horse.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        runtime.horseBonds()
+                .record(
+                        owner.getUUID(),
+                        new HorseBond.Bond(
+                                horse.getUUID(),
+                                owner.getUUID(),
+                                h.getLevel().dimension().identifier().toString(),
+                                horse.getBlockX(),
+                                horse.getBlockY(),
+                                horse.getBlockZ(),
+                                true,
+                                10L),
+                        10L);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new MountedFollowTask(), "tame_animal");
+        h.succeedWhen(() -> {
+            if (result.status == null) runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("water"), "summary was " + result.summary);
+            h.assertTrue(result.summary.contains("walked to the owner"), "summary was " + result.summary);
+            h.assertTrue(c.getVehicle() == null, "companion dismounted");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void mountedFollowJumpsASingleBlockStep(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "jump-owner", 11, 2, 2, true).player();
+        h.setBlock(6, 2, 2, Blocks.STONE);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        var horse = h.spawn(EntityTypes.HORSE, 4, 2, 2);
+        horse.setTamed(true);
+        horse.setOwner(owner);
+        horse.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+        GameTestSupport.runtime(h.getLevel().getServer())
+                .horseBonds()
+                .record(
+                        owner.getUUID(),
+                        new HorseBond.Bond(
+                                horse.getUUID(),
+                                owner.getUUID(),
+                                h.getLevel().dimension().identifier().toString(),
+                                horse.getBlockX(),
+                                horse.getBlockY(),
+                                horse.getBlockZ(),
+                                true,
+                                10L),
+                        10L);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new MountedFollowTask(), "tame_animal");
+        h.succeedWhen(() -> {
+            if (result.status == null) runner.tick();
+            String diag = " c=" + c.position() + " veh=" + c.getVehicle() + " horse=" + horse.position()
+                    + " vel=" + horse.getDeltaMovement() + " owner=" + owner.position()
+                    + " water=" + horse.isInWater() + " ground=" + horse.onGround()
+                    + " health=" + horse.getHealth();
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS,
+                    "not finished: " + result.status + " " + result.summary + diag);
+            h.assertTrue(result.summary.contains("rode my horse"), "summary was " + result.summary + diag);
+            h.assertTrue(c.distanceTo(owner) <= 6.0, "companion crossed the step" + diag);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void mountedFollowFallsBackToWalkingAtATallObstacle(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "tall-owner", 11, 2, 2, true).player();
+        h.setBlock(6, 2, 2, Blocks.STONE);
+        h.setBlock(6, 3, 2, Blocks.STONE);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        var horse = h.spawn(EntityTypes.HORSE, 4, 2, 2);
+        horse.setTamed(true);
+        horse.setOwner(owner);
+        horse.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+        GameTestSupport.runtime(h.getLevel().getServer())
+                .horseBonds()
+                .record(
+                        owner.getUUID(),
+                        new HorseBond.Bond(
+                                horse.getUUID(),
+                                owner.getUUID(),
+                                h.getLevel().dimension().identifier().toString(),
+                                horse.getBlockX(),
+                                horse.getBlockY(),
+                                horse.getBlockZ(),
+                                true,
+                                10L),
+                        10L);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new MountedFollowTask(), "tame_animal");
+        h.succeedWhen(() -> {
+            if (result.status == null) runner.tick();
+            String diag = " c=" + c.position() + " veh=" + c.getVehicle() + " horse=" + horse.position()
+                    + " vel=" + horse.getDeltaMovement() + " owner=" + owner.position()
+                    + " water=" + horse.isInWater() + " ground=" + horse.onGround()
+                    + " health=" + horse.getHealth();
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS,
+                    "not finished: " + result.status + " " + result.summary + diag);
+            h.assertTrue(result.summary.contains("tall obstacle"), "summary was " + result.summary + diag);
+            h.assertTrue(result.summary.contains("walked to the owner"), "summary was " + result.summary + diag);
+            h.assertTrue(c.getVehicle() == null, "companion dismounted" + diag);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void mountedFollowStopDismountsTheCompanion(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "stop-owner", 12, 2, 2, true).player();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        var horse = h.spawn(EntityTypes.HORSE, 4, 2, 2);
+        horse.setTamed(true);
+        horse.setOwner(owner);
+        horse.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+        GameTestSupport.runtime(h.getLevel().getServer())
+                .horseBonds()
+                .record(
+                        owner.getUUID(),
+                        new HorseBond.Bond(
+                                horse.getUUID(),
+                                owner.getUUID(),
+                                h.getLevel().dimension().identifier().toString(),
+                                horse.getBlockX(),
+                                horse.getBlockY(),
+                                horse.getBlockZ(),
+                                true,
+                                10L),
+                        10L);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new MountedFollowTask(), "tame_animal");
+        boolean[] stopped = {false};
+        h.succeedWhen(() -> {
+            if (!stopped[0] && c.getVehicle() == horse) {
+                stopped[0] = true;
+                runner.stopAll("owner said stop");
+            }
+            if (result.status == null) runner.tick();
+            h.assertTrue(stopped[0], "never mounted the horse");
+            h.assertValueEqual(result.cancelled, 1, "the ride was cancelled");
+            h.assertTrue(c.getVehicle() == null, "a stop dismounts the companion");
         });
     }
 

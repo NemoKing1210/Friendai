@@ -11,6 +11,8 @@ import dev.friendai.execution.settings.ResourceSearchSettings;
 import dev.friendai.execution.settings.TaskRuntimeSettings;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.acquisition.WorkAllowance;
+import dev.friendai.features.animals.minecraft.HorseBondService;
+import dev.friendai.features.animals.minecraft.PetBondService;
 import dev.friendai.features.creative.CreativeAction;
 import dev.friendai.features.creative.CreativeActionContext;
 import dev.friendai.features.knowledge.ResourceKnowledge;
@@ -477,6 +479,16 @@ public record TaskContext(
     /** Bounded per-owner cave and ore sightings remembered by the companion. */
     public SightingBook sightings() {
         return runtime().sightings();
+    }
+
+    /** Companion-owned pet bonds, backed by this server's owner books. */
+    public PetBondService petBonds() {
+        return runtime().petBonds();
+    }
+
+    /** Companion-owned horse bond, backed by this server's owner book. */
+    public HorseBondService horseBonds() {
+        return runtime().horseBonds();
     }
 
     public dev.friendai.features.inventory.minecraft.storage.StorageIndexService storage() {

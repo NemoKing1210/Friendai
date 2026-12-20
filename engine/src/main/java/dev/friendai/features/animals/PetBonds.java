@@ -1,5 +1,6 @@
 package dev.friendai.features.animals;
 
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -41,6 +42,7 @@ public final class PetBonds {
             Kind kind,
             UUID entityUuid,
             UUID owner,
+            CompanionId companionId,
             String dimension,
             int x,
             int y,
@@ -55,12 +57,29 @@ public final class PetBonds {
             state = state == null ? State.FOLLOW : state;
         }
 
+        public Bond(
+                Kind kind,
+                UUID entityUuid,
+                UUID owner,
+                String dimension,
+                int x,
+                int y,
+                int z,
+                State state,
+                long updatedAtMillis) {
+            this(kind, entityUuid, owner, null, dimension, x, y, z, state, updatedAtMillis);
+        }
+
         public Bond withPosition(String dimension, int x, int y, int z, long now) {
-            return new Bond(kind, entityUuid, owner, dimension, x, y, z, state, now);
+            return new Bond(kind, entityUuid, owner, companionId, dimension, x, y, z, state, now);
         }
 
         public Bond withState(State next, long now) {
-            return new Bond(kind, entityUuid, owner, dimension, x, y, z, next, now);
+            return new Bond(kind, entityUuid, owner, companionId, dimension, x, y, z, next, now);
+        }
+
+        public Bond withCompanionId(CompanionId id) {
+            return new Bond(kind, entityUuid, owner, id, dimension, x, y, z, state, updatedAtMillis);
         }
     }
 

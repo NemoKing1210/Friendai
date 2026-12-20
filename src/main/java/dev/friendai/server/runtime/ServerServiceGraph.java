@@ -7,6 +7,8 @@ import dev.friendai.entity.CompanionChunkLoader;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.features.animals.minecraft.HorseBondService;
+import dev.friendai.features.animals.minecraft.PetBondService;
 import dev.friendai.features.knowledge.KnowledgeLimits;
 import dev.friendai.features.memory.CompanionProfileRepository;
 import dev.friendai.features.memory.MemoryViewers;
@@ -32,7 +34,9 @@ import dev.friendai.foundation.places.PlaceLimits;
 import dev.friendai.infrastructure.config.ConfigStore;
 import dev.friendai.infrastructure.config.ConfigStores;
 import dev.friendai.infrastructure.config.ServerConfig;
+import dev.friendai.infrastructure.persistence.HorseBondStore;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
+import dev.friendai.infrastructure.persistence.PetBondStore;
 import dev.friendai.infrastructure.persistence.appearance.SkinStore;
 import dev.friendai.infrastructure.persistence.autonomy.FreeTimeStore;
 import dev.friendai.infrastructure.persistence.cartography.TerrainStore;
@@ -90,6 +94,10 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
     private final PlacedStore placed;
     private final PlaceService placeService;
     private final PlacedService placedService;
+    private final PetBondStore petBondStore;
+    private final HorseBondStore horseBondStore;
+    private final PetBondService petBondService;
+    private final HorseBondService horseBondService;
     private final TradeStore trading;
     private final MerchantLeases merchantLeases;
     private final TradeSessionGuard tradeSessionGuard;
@@ -207,6 +215,12 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
             terrainStore.save(owner, grid);
         });
         this.placedService = new PlacedService(placed::book);
+        this.petBondStore =
+                resources.own(new PetBondStore(worldPath.resolve("friendai").resolve("pets"), writer));
+        this.horseBondStore =
+                resources.own(new HorseBondStore(worldPath.resolve("friendai").resolve("horses"), writer));
+        this.petBondService = new PetBondService(petBondStore::book);
+        this.horseBondService = new HorseBondService(horseBondStore::book);
         this.trading =
                 resources.own(new TradeStore(worldPath.resolve("friendai").resolve("trading"), writer));
         this.merchantLeases = new MerchantLeases();
@@ -345,6 +359,8 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
         sources.put("knowledge", knowledge.statuses());
         sources.put("places", places.statuses());
         sources.put("placed", placed.statuses());
+        sources.put("pets", petBondStore.statuses());
+        sources.put("horses", horseBondStore.statuses());
         sources.put("trading", trading.statuses());
         return sources;
     }
@@ -428,6 +444,22 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
 
     public PlacedService placedService() {
         return placedService;
+    }
+
+    public PetBondStore petBondStore() {
+        return petBondStore;
+    }
+
+    public HorseBondStore horseBondStore() {
+        return horseBondStore;
+    }
+
+    public PetBondService petBondService() {
+        return petBondService;
+    }
+
+    public HorseBondService horseBondService() {
+        return horseBondService;
     }
 
     private PlaceSettings placeSettings() {

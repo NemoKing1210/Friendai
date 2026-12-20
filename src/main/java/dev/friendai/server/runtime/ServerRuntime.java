@@ -414,6 +414,14 @@ public final class ServerRuntime implements AutoCloseable {
         return services.placedService();
     }
 
+    public dev.friendai.features.animals.minecraft.PetBondService petBonds() {
+        return services.petBondService();
+    }
+
+    public dev.friendai.features.animals.minecraft.HorseBondService horseBonds() {
+        return services.horseBondService();
+    }
+
     public PlacedStore placedStore() {
         return services.placed();
     }

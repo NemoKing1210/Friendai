@@ -1,6 +1,7 @@
 package dev.friendai.features.animals.minecraft.task;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.animals.HorseBond;
 import dev.friendai.features.animals.minecraft.Animals;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
@@ -119,6 +120,7 @@ public final class TameTask implements Task {
                     horse.ejectPassengers();
                     c.companion().hands().player().stopRiding();
                     saddleEquipped = horse.isSaddled();
+                    recordHorseBond(c, horse);
                 }
                 tamed++;
             }
@@ -310,6 +312,23 @@ public final class TameTask implements Task {
         if (one.isEmpty()) return false;
         c.companion().hands().interact(horse, one);
         return horse.isSaddled();
+    }
+
+    /** Remembers the one stable companion horse bond; real ownership still points at the owner player. */
+    private static void recordHorseBond(TaskContext c, AbstractHorse horse) {
+        UUID owner = c.companion().ownerUuid();
+        if (owner == null) return;
+        long now = System.currentTimeMillis();
+        HorseBond.Bond bond = new HorseBond.Bond(
+                horse.getUUID(),
+                owner,
+                c.level().dimension().identifier().toString(),
+                horse.getBlockX(),
+                horse.getBlockY(),
+                horse.getBlockZ(),
+                horse.isSaddled(),
+                now);
+        c.horseBonds().record(owner, bond, now);
     }
 
     private TaskStatus fail(String text) {

@@ -277,6 +277,7 @@ public class CompanionEntity extends PathfinderMob {
     private int hungerWatchTicks;
     private int stationWatchTicks;
     private int ownerPickupTicks;
+    private int petWatchTicks;
     private int orbScanTicks;
     private int automaticBedSearchTicks;
     /** How many players have the companion's inventory window open; the runner stands still while it is above zero. */
@@ -746,6 +747,11 @@ public class CompanionEntity extends PathfinderMob {
             }
             if (++stationWatchTicks % STATION_WATCH_INTERVAL == 0) {
                 fetchBackLeftStations();
+            }
+            if (++petWatchTicks % 20 == 0 && ownerUuid != null) {
+                ServerRuntimeRegistry.getOrCreate(level().getServer())
+                        .petBonds()
+                        .tick(this);
             }
         }
     }

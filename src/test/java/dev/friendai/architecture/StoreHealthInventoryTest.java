@@ -41,6 +41,8 @@ class StoreHealthInventoryTest {
             Map.entry("KnowledgeStore", List.of("knowledge")),
             Map.entry("PlaceStore", List.of("places")),
             Map.entry("PlacedStore", List.of("placed")),
+            Map.entry("PetBondStore", List.of("pets")),
+            Map.entry("HorseBondStore", List.of("horses")),
             Map.entry("TradeStore", List.of("trading")),
             Map.entry("SkillService", List.of("skills", "skills-server")));
 
