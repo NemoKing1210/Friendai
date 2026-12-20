@@ -95,4 +95,46 @@ class ProgressionLadderTest {
                         .map(ProgressionLadder.Stage::name)
                         .toList());
     }
+
+    @Test
+    void anIronEquippedCompanionMissingLogsKeepsItsStage() {
+        // Full iron gear but no logs at all: the stage must be the current gear stage, not a fall back to WOOD.
+        LadderView view = ProgressionLadder.evaluate(Facts.base()
+                .pickaxe(Tier.IRON)
+                .axe(Tier.IRON)
+                .sword(Tier.IRON)
+                .armor(Tier.IRON, 2)
+                .shield()
+                .bucket()
+                .craftingTable()
+                .furnace()
+                .stock(StockKind.LOGS, 0)
+                .build());
+
+        assertEquals("DIAMOND", view.stage(), "iron gear with no wood is still past WOOD, on the next diamond step");
+        assertTrue(
+                view.missingStock().stream().noneMatch(line -> line.startsWith("logs")),
+                "the attained stage never re-lists wood stock: " + view.missingStock());
+    }
+
+    @Test
+    void actionableStockOnlyAsksForWhatTheMissionNeeds() {
+        AutonomyFacts facts = Facts.base()
+                .pickaxe(Tier.IRON)
+                .axe(Tier.IRON)
+                .sword(Tier.IRON)
+                .armor(Tier.IRON, 2)
+                .shield()
+                .bucket()
+                .craftingTable()
+                .furnace()
+                .stock(StockKind.DIAMOND, 1)
+                .build();
+
+        // A mission needs 3 diamonds; only the shortfall is asked for, never an earlier stage's wood target.
+        var actionable = ProgressionLadder.actionableStock(facts, java.util.Map.of(StockKind.DIAMOND, 3));
+
+        assertEquals(2, actionable.get(StockKind.DIAMOND), "only the mission shortfall is actionable");
+        assertTrue(!actionable.containsKey(StockKind.LOGS), "incidental wood stock is not demanded");
+    }
 }

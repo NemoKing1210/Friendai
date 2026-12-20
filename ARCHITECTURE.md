@@ -381,7 +381,9 @@ plan; there is no second scheduler.
     `SelfFacts` with own hunger, XP, gear wear, bed/table/anvil at home and portal materials, and `TradeRef` trade
     places; `NeedsAssessor` agenda out (at most six needs, reflex or director) covering self-care, base, ladder, farm,
     trade, enchanting and nether needs; `ProgressionLadder` (wood → stone → iron → diamond as data, with the missing
-    gear item ids a fallback asks for); `ShiftPolicy` (once a second: reflex, director, fallback template or wait; an
+    gear item ids a fallback asks for; the stage is chosen by gear alone, so an iron-equipped companion with no logs
+    stays on its own stage and reports only that stage's stock, and `actionableStock` asks only for a mission's real
+    shortfall plus the reached stage's own reserve, never an earlier stage's fixed list); `ShiftPolicy` (once a second: reflex, director, fallback template or wait; an
     expired shift closes; `FALLBACK_ORDER` builds the base and storage before ladder stock; owner work on that
     body, an active owner goal plan it carries and the quiet spell after a line addressed to it come first),
     `ShiftBudget` (director shifts per hour online and offline per companion, doubling backoff), `IdleStartPolicy`, `DefaultActivityPolicy` (the idle fallback follows the owner

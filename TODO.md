@@ -1316,7 +1316,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 459, 564; prerequisite for 584, 585 and 587.
 
-- [ ] **587. Separate achieved progression from replenishable safety reserves.**
+- [x] **587. Separate achieved progression from replenishable safety reserves.**
 
   **Priority:** P1. **Depends on:** 586.
 
