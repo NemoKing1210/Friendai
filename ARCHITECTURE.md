@@ -890,6 +890,11 @@ loop are kernel code in `world/food/`.
   secrets, URLs, coordinates and control text), records accepted facts through `MemoryActions` as ordinary owner
   facts with conversation provenance, and leaves the journal pending on a failed/empty/stale response. The journal is
   transient memory, not a second persisted store.
+  - Every line is tagged with the companion it belongs to, and one pass reads one companion's exchange only, so two
+    bodies' interleaved talk cannot become one owner's fact or one body's trait change.
+  - A proposed owner fact must be grounded in the owner's own lines of that exchange (`supportedBy`, lexical and
+    deliberately conservative); a fact drawn only from the companion's small talk or a guest remark is dropped and
+    counted in the pass's log line, never stored.
 
 - `features/memory/StandingAgreements` keeps the owner's `PROMISE` facts in the prompt whatever the message is about:
   keyword retrieval would never match an unrelated order, so the block is rendered before any retrieved facts, with

@@ -1092,7 +1092,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 509, 510 and 540; coordinate with 592 for supersession.
 
-- [ ] **571. Ground automatic memory extraction in the correct conversation.**
+- [x] **571. Ground automatic memory extraction in the correct conversation.**
 
   **Priority:** P0. **Depends on:** none.
 

@@ -141,6 +141,8 @@ final class ConversationExtractionCoordinator {
     }
 
     void observePlayer(CompanionSession session, UUID owner, String text) {
+        // A player line is scoped to the companion it was addressed to: the same owner talking to two bodies holds two
+        // separate exchanges, and neither may lend its words to the other's facts.
         observe(session, owner, dev.friendai.features.memory.transcript.Speaker.PLAYER, text);
     }
 
@@ -156,7 +158,8 @@ final class ConversationExtractionCoordinator {
             String text) {
         if (!enabled() || text == null || text.isBlank()) return;
         OwnerState state = states.computeIfAbsent(owner, ignored -> new OwnerState());
-        state.journal.record(speaker, ConversationExtraction.maskSensitive(redactor.apply(text)));
+        String companion = session == null ? "" : session.id().toString();
+        state.journal.record(speaker, ConversationExtraction.maskSensitive(redactor.apply(text)), companion);
         condense(session, owner, state);
     }
 
@@ -167,7 +170,10 @@ final class ConversationExtractionCoordinator {
 
     private void condense(CompanionSession session, UUID owner, OwnerState state) {
         if (state.inFlight || !state.journal.due()) return;
-        List<ConversationExtraction.Line> batch = state.journal.snapshot();
+        // One pass reads one companion's exchange at a time. The journal still holds the other bodies' lines, so
+        // neither the transcript nor the traits it proposes can mix two companions into one owner fact.
+        String companion = session == null ? "" : session.id().toString();
+        List<ConversationExtraction.Line> batch = exchangeOf(state.journal.snapshot(), companion);
         if (batch.isEmpty()) return;
         StringBuilder transcript = new StringBuilder();
         for (ConversationExtraction.Line line : batch) {
@@ -186,6 +192,20 @@ final class ConversationExtractionCoordinator {
         gateway.completeJson(SYSTEM, List.of(Message.user(transcript.toString())), 1)
                 .whenComplete((response, error) -> executor.execute(
                         () -> complete(owner, state, generation, companionId, batch, response, error)));
+    }
+
+    /**
+     * The lines of the batch that belong to one companion's exchange: its own lines plus the owner player lines in
+     * that same exchange. A player line is tagged with the companion it was addressed to, so an untagged line (older
+     * data) counts for every body, and another body's line is never lent to this one.
+     */
+    static List<ConversationExtraction.Line> exchangeOf(List<ConversationExtraction.Line> snapshot, String companion) {
+        List<ConversationExtraction.Line> batch = new ArrayList<>();
+        for (ConversationExtraction.Line line : snapshot) {
+            boolean sameBody = line.companion().isEmpty() || companion.equals(line.companion());
+            if (sameBody) batch.add(line);
+        }
+        return batch;
     }
 
     private void complete(
@@ -233,8 +253,23 @@ final class ConversationExtractionCoordinator {
                 redactor,
                 cfg.memory.compactAtPercent,
                 cfg.memory.compactionEnabled);
+        // Only the owner's own lines of this exchange are evidence: a fact the model cannot tie back to something
+        // the owner said is an inference about someone else's words and is dropped instead of stored. Lines the
+        // journal did not tag (older data, or a legacy caller) are owner evidence too, since only an owner line ever
+        // entered untagged.
+        List<String> ownerEvidence = new ArrayList<>();
+        for (ConversationExtraction.Line line : batch) {
+            if (line.speaker() == dev.friendai.features.memory.transcript.Speaker.PLAYER) {
+                ownerEvidence.add(line.text());
+            }
+        }
         int stored = 0;
+        int unsupported = 0;
         for (ConversationExtraction.FactProposal fact : update.facts()) {
+            if (!ConversationExtraction.supportedBy(fact.text(), ownerEvidence)) {
+                unsupported++;
+                continue;
+            }
             try {
                 actions.rememberFromConversation(fact.category(), fact.text());
                 stored++;
@@ -246,11 +281,13 @@ final class ConversationExtractionCoordinator {
         int topicsStored = applyOwnTopics(owner, book, actions, update.topics());
         state.journal.acknowledge(batch);
         LOGGER.info(
-                "Conversation memory extraction stored {} fact(s), {} manner update(s) and {} topic(s) for {}",
+                "Conversation memory extraction stored {} fact(s), {} manner update(s) and {} topic(s) for {}"
+                        + (unsupported > 0 ? " ({} unsupported dropped)" : ""),
                 stored,
                 traitChanged ? 1 : 0,
                 topicsStored,
-                owner);
+                owner,
+                unsupported);
     }
 
     /** Applies at most one positive manner step and immediate drops; rejected manners never grow back. */

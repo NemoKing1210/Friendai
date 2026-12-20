@@ -1,12 +1,14 @@
 package dev.friendai.server.agent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.LlmGateway;
+import dev.friendai.features.memory.ConversationExtraction;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.memory.Subject;
 import dev.friendai.features.social.OwnTopics;
@@ -63,6 +65,75 @@ class ConversationExtractionCoordinatorTest {
                     memory.book(owner).facts(Subject.player(owner)).stream()
                             .anyMatch(fact -> fact.text().contains("oak")),
                     "the retried line is condensed");
+        }
+    }
+
+    @Test
+    void anInterleavedCompanionNeverLendsItsWordsToTheOtherOnesFacts() {
+        // Two bodies talk to the same owner; the first body's lines and the second body's lines must never share a
+        // transcript, or one companion's speech becomes evidence for the owner's preference.
+        String first = "body-first";
+        String second = "body-second";
+        var journal = new dev.friendai.features.memory.ConversationExtraction.Journal();
+        journal.record(dev.friendai.features.memory.transcript.Speaker.PLAYER, "I love jungle wood.", second);
+        journal.record(dev.friendai.features.memory.transcript.Speaker.COMPANION, "It is raining today.", second);
+        journal.record(dev.friendai.features.memory.transcript.Speaker.PLAYER, "What do you think?", first);
+        journal.record(dev.friendai.features.memory.transcript.Speaker.COMPANION, "I prefer the first body.", first);
+
+        var forSecond = ConversationExtractionCoordinator.exchangeOf(journal.snapshot(), second);
+        var forFirst = ConversationExtractionCoordinator.exchangeOf(journal.snapshot(), first);
+
+        assertTrue(
+                forSecond.stream().anyMatch(line -> line.text().contains("jungle wood")),
+                "the second body keeps its own exchange: " + forSecond);
+        assertTrue(
+                forSecond.stream().noneMatch(line -> line.text().contains("first body")),
+                "the first body's reply never enters the second's transcript: " + forSecond);
+        assertTrue(
+                forFirst.stream().anyMatch(line -> line.text().contains("What do you think?")),
+                "the first body keeps its own exchange: " + forFirst);
+        assertTrue(
+                forFirst.stream().noneMatch(line -> line.text().contains("jungle wood")),
+                "the second body's owner line is not lent to the first: " + forFirst);
+    }
+
+    @Test
+    void anOwnerFactNeedsTheOwnersOwnWords() {
+        assertTrue(
+                ConversationExtraction.supportedBy("The owner loves jungle wood.", List.of("I love jungle wood.")),
+                "an owner line supports its fact");
+        assertFalse(
+                ConversationExtraction.supportedBy("The owner hates obsidian.", List.of("I love jungle wood.")),
+                "a stray word from nowhere proves nothing");
+        assertFalse(
+                ConversationExtraction.supportedBy("The owner loves jungle wood.", List.of()),
+                "an empty exchange supports no owner fact");
+    }
+
+    @Test
+    void aGuestRemarkNeverBecomesAnOwnerFact() {
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.memory.conversationExtraction = true;
+        UUID owner = UUID.randomUUID();
+        AtomicReference<LlmGateway> gateway = new AtomicReference<>();
+        try (MemoryStore memory = new MemoryStore(temp, () -> 1_000L)) {
+            ConversationExtractionCoordinator coordinator = new ConversationExtractionCoordinator(
+                    Runnable::run, memory, session -> gateway.get(), text -> text, () -> cfg, id -> "Owner");
+            CompanionSession session = new CompanionSession(CompanionId.create(), owner, new MemoryBook());
+            coordinator.onOwnerJoined(owner);
+            gateway.set((system, messages, tools) -> CompletableFuture.completedFuture(new LlmResponse(
+                    "{\"facts\":[{\"category\":\"PREFERENCE\",\"text\":\"The owner hates obsidian.\"}]}",
+                    List.of(),
+                    StopReason.END,
+                    new Usage(1, 1))));
+
+            // A guest's reply reaches the companion, but the extraction journal is the owner's conversation, and
+            // this line never entered it as owner evidence.
+            coordinator.observeReply(session, owner, "Haha, I hate obsidian, the owner said so.");
+
+            assertTrue(
+                    memory.book(owner).facts(Subject.player(owner)).isEmpty(),
+                    "the companion's own line is not evidence for an owner fact");
         }
     }
 

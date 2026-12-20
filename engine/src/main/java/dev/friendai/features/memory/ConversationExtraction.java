@@ -7,6 +7,7 @@ import dev.friendai.features.memory.transcript.Speaker;
 import dev.friendai.foundation.social.Traits;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -29,10 +30,19 @@ public final class ConversationExtraction {
 
     private ConversationExtraction() {}
 
-    public record Line(Speaker speaker, String text) {
+    /**
+     * One journaled line: who spoke, their text, and which companion's conversation it was. A companion line belongs
+     * to the exchange it answered, so two companions' interleaved replies can never be folded into one owner's facts.
+     */
+    public record Line(Speaker speaker, String text, String companion) {
         public Line {
             if (speaker == null) throw new IllegalArgumentException("speaker is required");
             text = text == null ? "" : text;
+            companion = companion == null ? "" : companion.strip();
+        }
+
+        public Line(Speaker speaker, String text) {
+            this(speaker, text, "");
         }
     }
 
@@ -71,10 +81,15 @@ public final class ConversationExtraction {
         private boolean sessionStartDue;
 
         public void record(Speaker speaker, String text) {
+            record(speaker, text, "");
+        }
+
+        /** Records one line, tagging a companion line with the body that said it. */
+        public void record(Speaker speaker, String text, String companion) {
             if (text == null || text.isBlank()) return;
             String clean = text.strip().replaceAll("\\s+", " ");
             if (clean.length() > MAX_LINE_CHARS) clean = clean.substring(0, MAX_LINE_CHARS);
-            pending.add(new Line(speaker, clean));
+            pending.add(new Line(speaker, clean, companion));
             if (speaker == Speaker.PLAYER) playerLines++;
             while (pending.size() > MAX_PENDING_LINES) {
                 pending.remove(0);
@@ -134,6 +149,100 @@ public final class ConversationExtraction {
                 || URL.matcher(text).find()
                 || COORDINATES.matcher(text).find();
     }
+
+    /**
+     * Whether a proposed fact is grounded in evidence the owner actually gave: an extractor that invents a preference
+     * from the companion's own small talk or from a guest remark must not write it as an owner fact. A fact is
+     * accepted when it shares a content word with at least one owner line of the exchange; the check is deliberately
+     * lexical and conservative, so an unsupported inference is dropped rather than stored.
+     *
+     * @param ownerLines the owner's own lines in this exchange, already masked for credentials, oldest first
+     */
+    public static boolean supportedBy(String factText, List<String> ownerLines) {
+        if (factText == null || factText.isBlank()) return false;
+        if (ownerLines == null || ownerLines.isEmpty()) return false;
+        Set<String> factTokens = contentTokens(factText);
+        if (factTokens.isEmpty()) return false;
+        for (String line : ownerLines) {
+            if (line == null) continue;
+            Set<String> lineTokens = contentTokens(line);
+            for (String token : factTokens) {
+                if (lineTokens.contains(token)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Lower-cased word tokens, without the function words a preference or a greeting shares with everything. */
+    static Set<String> contentTokens(String text) {
+        Set<String> tokens = new java.util.LinkedHashSet<>();
+        for (String raw : text.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+            if (raw.length() < 2 || STOPWORDS.contains(raw)) continue;
+            tokens.add(raw);
+        }
+        return tokens;
+    }
+
+    private static final Set<String> STOPWORDS = Set.of(
+            "the",
+            "and",
+            "you",
+            "your",
+            "are",
+            "was",
+            "were",
+            "have",
+            "has",
+            "had",
+            "for",
+            "with",
+            "that",
+            "this",
+            "from",
+            "about",
+            "they",
+            "them",
+            "their",
+            "not",
+            "but",
+            "all",
+            "any",
+            "can",
+            "will",
+            "would",
+            "should",
+            "could",
+            "just",
+            "like",
+            "likes",
+            "liked",
+            "also",
+            "more",
+            "most",
+            "some",
+            "such",
+            "when",
+            "what",
+            "who",
+            "how",
+            "why",
+            "where",
+            "there",
+            "here",
+            "then",
+            "than",
+            "over",
+            "under",
+            "very",
+            "really",
+            "please",
+            "want",
+            "wants",
+            "wanted",
+            "owner",
+            "companion",
+            "player",
+            "minecraft");
 
     /**
      * Parses the strict response object {@code {"facts":[{"category":"NOTE","text":"..."}]}}. Any malformed object,
