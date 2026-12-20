@@ -1307,7 +1307,9 @@ public final class ObtainPlanner {
                     sim.mineBudget.put(source.block(), available - blocks);
                 }
                 attempt.add(new ObtainStep.Mine(source.block(), blocks, source.tool()));
-                attempt.cost += 4 * blocks;
+                // Break time by the carried tool's tier, plus the source's fixed start: a worn or weak tool costs
+                // more of the same unit than a fresh one for the identical yield.
+                attempt.cost += RouteCost.SOURCE_START_TICKS + blocks * RouteCost.breakTicks(source.tool());
                 if (source.block().equals(item)) {
                     attempt.cost += SELF_SOURCE_PENALTY;
                 }
@@ -1353,7 +1355,11 @@ public final class ObtainPlanner {
                 Attempt attempt = new Attempt();
                 attempt.add(new ObtainStep.VisitResource(resource.siteId(), resource.dimension(), source.block()));
                 attempt.conditional = true;
-                attempt.cost += (int) Math.ceil(resource.estimatedTripCost());
+                // The remembered site already carries a trip estimate; the break cost of what it holds is added so a
+                // far site with a harder block loses to a nearer soft one, and a worn tool is not free.
+                attempt.cost += (int) Math.ceil(resource.estimatedTripCost())
+                        + RouteCost.SOURCE_START_TICKS
+                        + Math.max(1, resource.lastObservedBlocks()) * RouteCost.breakTicks(source.tool());
                 int estimatedSupply = (int) Math.floor(blocks * source.perBlock());
                 return new Candidate(this, attempt, sim, 0, resource, estimatedSupply);
             }
@@ -1406,7 +1412,8 @@ public final class ObtainPlanner {
                 int blocks = Math.max(1, (int) Math.ceil(want / source.perBlock()));
                 Attempt attempt = new Attempt();
                 attempt.add(new ObtainStep.Harvest(blocks, source.crop()));
-                attempt.cost += 4 * blocks;
+                // A crop is cut faster than stone: use the hand rate for the plant.
+                attempt.cost += RouteCost.SOURCE_START_TICKS + blocks * RouteCost.breakTicks(null);
                 return new Candidate(this, attempt, sim, want);
             }
         }

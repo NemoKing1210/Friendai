@@ -488,7 +488,11 @@ contributor.
   failed material family, source and short cause; `WorldFacts.attemptedSources` carries its counts into the planner),
   `WorldScan.groundItems` (visible, past-pickup-delay drops) feeds `ObtainStep.Pickup`, so a reachable pile of the
   item is the cheapest source: the pickup walks to the real drop through `PickupItemsTask` and the normal item
-  physics, and a pile that is gone or stolen is simply not planned,
+  physics, and a pile that is gone or stolen is simply not planned. `RouteCost` turns the flat per-action weights into
+  a bounded elapsed-time estimate in ticks — walk out and back, per-block break time at the carried tool's tier, tool
+  wear against remaining durability (a spare removes the detour), fuel and cook fire, and station placement — so a
+  mine, harvest or remembered visit is ranked by the time it really takes instead of a fixed action count. The
+  estimates are conservative defaults, not measurements of the specific world, and cost no chunk load or pathfind,
   `OreDepths`, `ToolKind`/`ToolNeed`, `SearchScope` (the one rule that resolves a requested scope against the caller
   and the server settings, so the preview and the queued task authorize exactly the same search),
   `StepVerification`/`StepEvidence` (a settled step is judged by its own products and its own block's sites),

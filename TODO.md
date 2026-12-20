@@ -1344,7 +1344,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 454, 455, 467; prerequisite for 589.
 
-- [ ] **589. Rank acquisition routes by predicted real elapsed time.**
+- [x] **589. Rank acquisition routes by predicted real elapsed time.**
 
   **Priority:** P1. **Depends on:** 588, 590, 598.
 
