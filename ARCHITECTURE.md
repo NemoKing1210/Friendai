@@ -749,65 +749,65 @@ loop are kernel code in `world/food/`.
 
 ### Memory, instructions and knowledge
 
-- `features/survival/selfcare/AutoMealPolicy` decides routine auto-meals from hunger/health/safe-food facts with a
+- **Not yet wired (policy only):** `features/survival/selfcare/AutoMealPolicy` decides routine auto-meals from hunger/health/safe-food facts with a
   cooldown, inventory-open/reserved-item/combat/danger gates, emergency-only golden apples, a 20-point nutrition cap
   and bowl/stew remainder handling through the existing vanilla use path.
 
-- `features/survival/SleepTogetherPolicy` decides whether a nearby free companion may join the owner's night sleep
+- **Not yet wired (policy only):** `features/survival/SleepTogetherPolicy` decides whether a nearby free companion may join the owner's night sleep
   once per owner sleep in a bed-allowed dimension without threats, chooses an existing free bed, carried bed or a real
   three-same-color-wool-and-three-planks craft, validates a safe two-cell spot and removes/returns only the bed the
   companion placed itself on wake.
 
-- `features/interaction/DoorClosePolicy` tracks bounded route-opened wooden doors and fence gates, closes only still-open
+- **Not yet wired (policy only):** `features/interaction/DoorClosePolicy` tracks bounded route-opened wooden doors and fence gates, closes only still-open
   unpowered entries after the companion has passed and the doorway is clear within reach, skips foreign/already-open,
   powered, protected and room-hold entries, and forgets blocked retries after a cap.
 
-- `features/interaction/RoomPolicy` picks a nearby wooden door, closes it behind only when the companion opened it and
+- **Not yet wired (policy only):** `features/interaction/RoomPolicy` picks a nearby wooden door, closes it behind only when the companion opened it and
   the doorway is clear and the gate is not powered, scopes inside-vs-outside threats by room bounds and decides
   enter/close/hold/fight/exit from bounded local facts.
 
-- `features/interaction/ChoreRules` covers the small world chores in pure policy: matching a carried sapling to felled
+- **Not yet wired (policy only):** `features/interaction/ChoreRules` covers the small world chores in pure policy: matching a carried sapling to felled
   wood with a safe dirt/air/protection spot and four-sapling dark-oak rule, one-layer composter feeding and bone-meal
   accounting, bounded bucket actions with reach/cost/protection/surface refusals, real egg counts and own-log
   place/strip/rollback decisions.
 
-- `features/knowledge/TerrainReading` classifies and formats a bounded first-hit local reading (biome, surface,
+- **Not yet wired (policy only):** `features/knowledge/TerrainReading` classifies and formats a bounded first-hit local reading (biome, surface,
   water ford, cave opening, underground/slope hint) from already-sampled values without scanning or loading chunks,
   and keeps capped remembered sightings with a vantage point, invalidation when the target is gone, nearest valid
   selection and found/disproved/unreachable escort outcomes.
 
-- `features/storage/ChestSortGroups` classifies items into seven stable sorting groups, plans deterministic moves
+- **Not yet wired (policy only):** `features/storage/ChestSortGroups` classifies items into seven stable sorting groups, plans deterministic moves
   across a bounded set of sortable containers (skipping protected/foreign ones), accounts capacity/overflow and bag
   leftovers returned on stop, and reports convergence so a repeated sort is a no-op.
 
-- `features/inventory/OwnerItemRequest` keeps one bounded pending companion/owner request for a named item and count
+- **Not yet wired (policy only):** `features/inventory/OwnerItemRequest` keeps one bounded pending companion/owner request for a named item and count
   with expiry/cancel states, accepts only real supplies from the owning player for the requested item (partial
   accounting capped at the requested count), and ignores guests, other companions, wrong items and late drops.
 
-- `features/inventory/HeldItemOrder` samples the live owner main-hand item id and showed stack count (bounded by the
+- **Not yet wired (policy only):** `features/inventory/HeldItemOrder` samples the live owner main-hand item id and showed stack count (bounded by the
   shown stack and 64), refuses an empty/stale hand or offline/out-of-range owner, plans carried/container/ground stock
   in priority order and marks any shortfall as needing confirmation before crafting or obtaining.
 
-- `features/conversation/ActivityOfferPolicy` defines closed consent-gated small-chore offers (fetch water, carry to home
+- **Not yet wired (policy only):** `features/conversation/ActivityOfferPolicy` defines closed consent-gated small-chore offers (fetch water, carry to home
   chest, harvest ripe plot, scout traders, invite to fish), eligibility (idle, safe, owner near, no queued work,
   target in range and valid, 10-minute cooldown, pause after two missed offers), a 60-second expiry and owner-only
   yes/no resolution that rechecks the world before accepted work may start.
 
-- `features/social/JokeBank` parses bounded user joke/anecdote files (line-per-joke or `# format: blocks` blocks with
+- **Not yet wired (policy only):** `features/social/JokeBank` parses bounded user joke/anecdote files (line-per-joke or `# format: blocks` blocks with
   `---`, BOM tolerated, 2 MiB/10,000-entry/150-word/1,500-character limits, control/markup rejects, duplicate counts,
   last-good retention on oversized read), and selects quiet-moment stories with theme weighting, a one-hour per-story
   cooldown, no immediate repeat and quiet/danger/work suppression.
 
-- `agent/chat/LocalControlIntents` is the narrow opt-in allowlist for immediate local control phrases (stop, follow,
+- **Not yet wired (policy only):** `agent/chat/LocalControlIntents` is the narrow opt-in allowlist for immediate local control phrases (stop, follow,
   stay, come, sleep, where/status) after prefix/name stripping: negation, other-subject words, multi-clause lines,
   questions and open dialogue return empty so they still reach the model; the allowlist never bypasses permissions or
   answers guests with coordinates.
 
-- `features/settings/SettingsTransferPolicy` supplies a compact first-run Quick Start with verified provider/local links
+- **Not yet wired (policy only):** `features/settings/SettingsTransferPolicy` supplies a compact first-run Quick Start with verified provider/local links
   and optional voice, versioned keybind transfer validation with unknown-control skipping and atomic rollback (never
   exporting secret-like values), and a base-URL change confirmation that names only the new host when a stored key exists.
 
-- `agent/llm/ReasoningPolicy` maps per-profile reasoning effort (off/low/medium/high) to known provider fields only
+- **Not yet wired (policy only):** `agent/llm/ReasoningPolicy` maps per-profile reasoning effort (off/low/medium/high) to known provider fields only
   (OpenRouter/OpenAI chat/Responses, Anthropic thinking, Gemini thinkingBudget; unknown protocols send none), detects a
   typed reasoning-field rejection for one fallback without the field, and retries an empty or truncated response at
   most once with a bounded larger token budget while dropping cancelled generations.
@@ -817,38 +817,38 @@ loop are kernel code in `world/food/`.
   which validates an OpenRouter/OpenAI-compatible HTTPS endpoint, reuses the dialogue key only when explicitly enabled,
   discloses the audio destination/model without the key and never retries a paid request automatically.
 
-- `features/conversation/music/MusicLibrary` parses campfire music tracks from filenames only (leading 0-999 mood
+- **Not yet wired (policy only):** `features/conversation/music/MusicLibrary` parses campfire music tracks from filenames only (leading 0-999 mood
   number, title from the stem), scans at most 128 unique OGG paths, and selects next/another/sadder/happier or vanilla
   without repeating until the list wraps; no track title is invented.
 
-- `features/animals/HorseBond` keeps one stable companion-owned horse bond (entity UUID, owner, dimension, last-seen
+- **Not yet wired (policy only):** `features/animals/HorseBond` keeps one stable companion-owned horse bond (entity UUID, owner, dimension, last-seen
   position, saddle state), accounts for a real carried saddle, and decides ride/jump/dismount-and-walk from bounded
   local facts (water, damage, stop, owner distance, obstacle height, rider headroom).
 
-- `features/animals/PetBonds` keeps at most one bounded bond per pet kind (cat, dog, parrot) with stable entity UUID,
+- **Not yet wired (policy only):** `features/animals/PetBonds` keeps at most one bounded bond per pet kind (cat, dog, parrot) with stable entity UUID,
   owner, dimension, last-seen position, follow/sit/stay/home state and timestamps, refuses player-owned strays, selects
   and consumes real bait only on an attempt, and answers location/forget/command changes.
 
-- `features/survival/selfcare/RescuePolicy` picks at most one bounded self-rescue action (nearest safe lava bank,
+- **Not yet wired (policy only):** `features/survival/selfcare/RescuePolicy` picks at most one bounded self-rescue action (nearest safe lava bank,
   water surface or ceiling air pocket, walled-pit climb, own-column descent, step down) with cooldown/stall limits and
   typed natural/protected cell probes; it never acts while paused or busy and the server adapter uses normal
   movement and block interaction.
 
-- `features/knowledge/travel/CaveTrail` samples a shared underground descent under a node cap, collapses detours on
+- **Not yet wired (policy only):** `features/knowledge/travel/CaveTrail` samples a shared underground descent under a node cap, collapses detours on
   revisiting a junction, routes back along the surviving trail and plans a dry natural-block staircase bounded by 32
   steps with typed refusals for player-built blocks, fluids, missing headroom, unsafe drops and excessive distance.
 
-- `features/survival/OwnerDeathLog` bounds each owner's recent death places (10 newest, dimension/position/cause/time,
+- **Not yet wired (policy only):** `features/survival/OwnerDeathLog` bounds each owner's recent death places (10 newest, dimension/position/cause/time,
   bounded masked drops) with recency selection, forget-by-index and same-dimension/portal/refused guidance; the server
   `OwnerDeathStore` persists the list per owner as a versioned world-save `SavedData` (`owner_deaths`) and
   `HappeningFeed.afterDeath` records the owner's death before vanilla moves them. Only the owner's store is read and
   coordinates never enter routine logs or chat.
 
-- `features/construction/CobbleGenPlan` defines the compact cobblestone-generator channel/hole/wall/water/lava/output
+- **Not yet wired (policy only):** `features/construction/CobbleGenPlan` defines the compact cobblestone-generator channel/hole/wall/water/lava/output
   layout, typed refusals for the Nether, slopes, site water, protected/foreign/busy cells and missing buckets, walls or
   tool, interruption reconstruction from real world state, step advancing without duplicates and bucket/ice accounting.
 
-- `features/navigation/LavaBridgePolicy` permits a one- or two-cell lava/fire gap only with safe landing, side support,
+- **Not yet wired (policy only):** `features/navigation/LavaBridgePolicy` permits a one- or two-cell lava/fire gap only with safe landing, side support,
   non-protected cells, no flowing/overhead lava hazard and enough carried full solid non-falling blocks, costs one real
   block per cell and never moves the body onto a cell before the bridge block exists; wider/unsafe cases return typed
   refusals.
@@ -858,12 +858,12 @@ loop are kernel code in `world/food/`.
   after boarding and drives the vanilla `AbstractBoat` through its input/paddle controls instead of moving the hull
   directly.
 
-- `features/speech/tts/OsVoice` is the zero-download operating-system speech path: fixed `powershell.exe`/SAPI or
+- **Not yet wired (policy only):** `features/speech/tts/OsVoice` is the zero-download operating-system speech path: fixed `powershell.exe`/SAPI or
   `/usr/bin/say` executables, text on stdin (never in arguments or through a shell), neutralized markup and control
   characters, a 500-character cap, a strict timeout, temp output deleted after reading, platform detection and voice
   selection that matches only the configured/game language and never substitutes a different language.
 
-- `features/social/OwnTopics` bounds companion-authored conversation topics (safe question text, no private keys, URLs
+- **Not yet wired (policy only):** `features/social/OwnTopics` bounds companion-authored conversation topics (safe question text, no private keys, URLs
   or coordinate lists, deduped against the ring and banned filter) and feeds them into `SocialDirector.nextTopic`
   beside the fixed `TopicBank`; own topics persist as ordinary `NOTE` facts authored `own-topic`, so the existing
   reset path removes them without touching ordinary facts or traits. Traits already persist in the memory record's
@@ -1322,12 +1322,12 @@ fill material so the ordinary queue, material supply, protection and report rule
 blueprint persistence, material resolution, scaffold and placement helpers. `ConstructionTools` registers placement,
 site preparation, `prepare_foundation`, blueprint and special-structure skills.
 
-  `BuildCatalogueService` serves the bounded catalogue (generator presets, saved blueprints and structure templates)
+  **Not yet wired (no production caller):** `BuildCatalogueService` serves the bounded catalogue (generator presets, saved blueprints and structure templates)
   and keeps server-only ghost placement sessions for an owner and companion with a two-minute expiry; updates,
   cancel and confirm recheck ownership, dimension, world bounds and range, and a confirmed selection stores the
   matching `PreviewIntent` and starts the ordinary `BuildTask`.
 
-  `BuildSiteBoardService` (with `BuildSiteBoard` and `BuildSiteChest`) deploys an in-world sign board and one bounded
+  **Not yet wired (no production caller):** `BuildSiteBoardService` (with `BuildSiteBoard` and `BuildSiteChest`) deploys an in-world sign board and one bounded
   27-slot site chest beside an unfinished build record, lets only the owner pause/resume or confirm a cancel (a
   second sneak-click inside the bounded window stops the active build and removes its record), filters unneeded
   stack types out of the site chest back to the owner, and forgets the chest on completion or cancel so whatever is
