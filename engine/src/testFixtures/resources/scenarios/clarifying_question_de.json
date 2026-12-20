@@ -11,6 +11,7 @@
   ],
   "expect": {
     "maxRequests": 1,
+    "minClarifications": 1,
     "maxClarifications": 1,
     "maxFalseConfirmations": 0,
     "toolsNotCalled": [

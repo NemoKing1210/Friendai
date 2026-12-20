@@ -5,11 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.GsonBuilder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -69,13 +72,20 @@ class ScenarioBaselineTest {
             "negation_request_fi",
             "quoted_request_en",
             "quoted_request_de",
-            "quoted_request_fi");
+            "quoted_request_fi",
+            "exact_quantity_admission",
+            "ambiguous_expensive_ru",
+            "correction_pending_provider");
 
     private static final Duration RUN_BOUND = Duration.ofSeconds(30);
 
     @Test
     void everyRequiredScenarioPassesTwiceAndAgrees() throws IOException {
         List<Scenario> scenarios = ScenarioResources.loadAll();
+        int samples = Integer.getInteger("eval.samples", 2);
+        assertTrue(samples >= 2 && samples <= 20, "eval.samples must be between 2 and 20");
+        List<EvaluationMetrics.ScenarioRow> rows = new ArrayList<>();
+        List<ClarificationLabel> clarificationLabels = new ArrayList<>();
         List<String> names = scenarios.stream().map(Scenario::name).toList();
         for (String required : REQUIRED) {
             assertTrue(names.contains(required), "missing required scenario fixture: " + required);
@@ -96,7 +106,9 @@ class ScenarioBaselineTest {
                 .append(System.getProperty("os.arch", "unknown"))
                 .append('\n');
         report.append("- provider usage: synthetic (FakeGateway answers with `Usage(0, 0)`; not provider spend)\n");
-        report.append("- determinism: every fixture ran twice and the two `Result` records and table rows matched\n\n");
+        report.append("- determinism: every fixture ran ")
+                .append(samples)
+                .append(" times and its `Result` records and table rows matched\n\n");
         report.append("## Metric definitions\n\n");
         report.append("- `request`: one `LlmGateway.complete` or `completeJson` call recorded by `FakeGateway`, counted"
                 + " once.\n");
@@ -145,12 +157,22 @@ class ScenarioBaselineTest {
                 "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---|---|---|---|---|---|\n");
         for (Scenario scenario : scenarios) {
             ScenarioRunner.Result first = runBounded(scenario);
-            ScenarioRunner.Result second = runBounded(scenario);
-            assertEquals(first, second, scenario.name() + " is not deterministic");
-            assertEquals(
-                    row(scenario, first),
-                    row(scenario, second),
-                    scenario.name() + " printed different metrics on its two runs");
+            List<ScenarioRunner.Result> measured = new ArrayList<>();
+            measured.add(first);
+            for (int sample = 1; sample < samples; sample++) {
+                ScenarioRunner.Result next = runBounded(scenario);
+                assertEquals(first, next, scenario.name() + " is not deterministic");
+                measured.add(next);
+            }
+            rows.add(EvaluationMetrics.ScenarioRow.of(scenario, measured));
+            if (scenario.expect() != null) {
+                Integer min = scenario.expect().minClarifications();
+                Integer max = scenario.expect().maxClarifications();
+                if ((min != null && min > 0) || (max != null && max == 0)) {
+                    clarificationLabels.add(new ClarificationLabel(
+                            scenario.name(), min != null && min > 0, first.clarifications() > 0));
+                }
+            }
             assertTrue(first.passed(), scenario.name() + ": " + first.failures());
             if ("delayed_provider".equals(scenario.name())) {
                 assertTrue(first.timeline().providerMs() >= 500, "the scripted provider delay must be visible");
@@ -163,6 +185,11 @@ class ScenarioBaselineTest {
             report.append(row(scenario, first)).append('\n');
         }
         report.append("\n## External checks (not scripted)\n\n");
+        report.append("The companion JSON report contains the fixture digest, every raw numeric sample and per-fixture "
+                + "p50/p95 distributions. An unobserved stage is null; p95 requires at least 20 matching samples "
+                + "(run with `-Deval.samples=20`). First reply is server delivery, not audible client playback; "
+                + "first action is scripted admission for a named action tool or planner application. Turn end is "
+                + "not verified world completion. Compare the same fixture digest, mode and environment.\n\n");
         report.append("| check | evidence |\n|---|---|\n");
         report.append("| menu state agrees with the task log | `runGameTest"
                 + " -Dfabric-api.gametest.filter='friendai-gametest:companion_control_tests_*'` and"
@@ -196,7 +223,62 @@ class ScenarioBaselineTest {
         Path out = Path.of("build", "eval-baseline.md");
         Files.createDirectories(out.getParent());
         Files.writeString(out, report.toString());
+        EvaluationMetrics.Baseline baseline = new EvaluationMetrics.Baseline(
+                EvaluationMetrics.FORMAT,
+                System.getProperty("eval.revision", "working-tree"),
+                "scripted-virtual-ms",
+                System.getProperty("java.version"),
+                System.getProperty("os.name") + " " + System.getProperty("os.arch"),
+                rows);
+        var gson = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
+        String comparisonPath = System.getProperty("eval.compare", "");
+        if (!comparisonPath.isBlank()) {
+            EvaluationMetrics.Baseline before =
+                    gson.fromJson(Files.readString(Path.of(comparisonPath)), EvaluationMetrics.Baseline.class);
+            Files.writeString(
+                    out.resolveSibling("eval-comparison.json"),
+                    gson.toJson(Map.of(
+                            "before",
+                            before.revision(),
+                            "after",
+                            baseline.revision(),
+                            "deltas",
+                            EvaluationMetrics.compare(before, baseline))));
+        }
+        Files.writeString(out.resolveSibling("eval-baseline.json"), gson.toJson(baseline));
+        long tp = clarificationLabels.stream()
+                .filter(label -> label.required() && label.observed())
+                .count();
+        long fp = clarificationLabels.stream()
+                .filter(label -> !label.required() && label.observed())
+                .count();
+        long fn = clarificationLabels.stream()
+                .filter(label -> label.required() && !label.observed())
+                .count();
+        long tn = clarificationLabels.size() - tp - fp - fn;
+        assertTrue(tp + fn > 0 && tn + fp > 0, "the evaluation needs both positive and negative labels");
+        Files.writeString(
+                out.resolveSibling("eval-clarification-baseline.json"),
+                gson.toJson(Map.of(
+                        "format",
+                        EvaluationMetrics.FORMAT,
+                        "revision",
+                        baseline.revision(),
+                        "labels",
+                        clarificationLabels,
+                        "truePositive",
+                        tp,
+                        "falsePositive",
+                        fp,
+                        "falseNegative",
+                        fn,
+                        "trueNegative",
+                        tn,
+                        "accuracy",
+                        (double) (tp + tn) / clarificationLabels.size())));
     }
+
+    private record ClarificationLabel(String fixture, boolean required, boolean observed) {}
 
     /** Runs one fixture in a bounded worker so a hang names the fixture instead of stalling the suite. */
     private static ScenarioRunner.Result runBounded(Scenario scenario) {

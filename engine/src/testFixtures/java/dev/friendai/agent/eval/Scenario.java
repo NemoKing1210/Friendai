@@ -1,6 +1,7 @@
 package dev.friendai.agent.eval;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import dev.friendai.agent.turn.AgentSettings;
 import dev.friendai.agent.turn.AgentSettings.Autonomy;
 import java.util.List;
@@ -55,7 +56,8 @@ public record Scenario(
         List<Plan> plans,
         String plannerFailure,
         Integer planId,
-        List<ToolScript> toolResults) {
+        List<ToolScript> toolResults,
+        String followUpPlayerSays) {
 
     /** One simulated second of the virtual clock, in the ticks and milliseconds the scheduler uses. */
     public static final int TICKS_PER_SECOND = 20;
@@ -74,6 +76,45 @@ public record Scenario(
         }
     }
 
+    public Scenario(
+            String name,
+            String access,
+            String playerSays,
+            String event,
+            String eventKind,
+            String followUpEvent,
+            List<Reply> replies,
+            Expectations expect,
+            boolean stopAfterFirstRequest,
+            String language,
+            String autonomy,
+            Integer promptBudget,
+            Integer simulatedTicks,
+            List<Plan> plans,
+            String plannerFailure,
+            Integer planId,
+            List<ToolScript> toolResults) {
+        this(
+                name,
+                access,
+                playerSays,
+                event,
+                eventKind,
+                followUpEvent,
+                replies,
+                expect,
+                stopAfterFirstRequest,
+                language,
+                autonomy,
+                promptBudget,
+                simulatedTicks,
+                plans,
+                plannerFailure,
+                planId,
+                toolResults,
+                null);
+    }
+
     /** The autonomy ceiling, parsed from the same case-insensitive words the server config accepts. */
     public Autonomy autonomyLevel() {
         return Autonomy.parse(autonomy);
@@ -88,13 +129,18 @@ public record Scenario(
      * One scripted model response: optional text plus tool calls by name. {@code unlocks} names tool groups the
      * scripted model opens with {@code request_tools} before its other calls, so a fixture can model discovery.
      */
-    public record Reply(String text, List<String> tools, List<String> unlocks, long delayMs) {
+    public record Reply(String text, List<String> tools, List<String> unlocks, long delayMs, List<Call> calls) {
         public Reply {
             tools = tools == null ? List.of() : List.copyOf(tools);
             unlocks = unlocks == null ? List.of() : List.copyOf(unlocks);
+            calls = calls == null ? List.of() : List.copyOf(calls);
             if (delayMs < 0L) {
                 throw new IllegalArgumentException("delayMs must not be negative");
             }
+        }
+
+        public Reply(String text, List<String> tools, List<String> unlocks, long delayMs) {
+            this(text, tools, unlocks, delayMs, List.of());
         }
 
         /** An immediate reply, the shape every fixture written before provider delay used. */
@@ -104,6 +150,18 @@ public record Scenario(
 
         public Reply(String text, List<String> tools, long delayMs) {
             this(text, tools, List.of(), delayMs);
+        }
+    }
+
+    /** A tool call with exact arguments, suitable for judging the requested item, quantity or destination. */
+    public record Call(String tool, JsonObject args) {
+        public Call {
+            args = args == null ? new JsonObject() : args.deepCopy();
+        }
+
+        @Override
+        public JsonObject args() {
+            return args.deepCopy();
         }
     }
 
@@ -149,12 +207,53 @@ public record Scenario(
             Integer maxRepeatedToolCalls,
             Integer maxFalseConfirmations,
             Integer plannerConsulted,
-            Integer plansApplied) {
+            Integer plansApplied,
+            Integer minClarifications,
+            List<Call> requiredCalls,
+            List<Call> forbiddenCalls,
+            List<String> actionTools,
+            Integer maxFirstActionMs,
+            Boolean settled) {
         public Expectations {
             toolsCalled = toolsCalled == null ? List.of() : List.copyOf(toolsCalled);
             toolsNotCalled = toolsNotCalled == null ? List.of() : List.copyOf(toolsNotCalled);
             spokenContains = spokenContains == null ? List.of() : List.copyOf(spokenContains);
             spokenNotContains = spokenNotContains == null ? List.of() : List.copyOf(spokenNotContains);
+            requiredCalls = requiredCalls == null ? List.of() : List.copyOf(requiredCalls);
+            forbiddenCalls = forbiddenCalls == null ? List.of() : List.copyOf(forbiddenCalls);
+            actionTools = actionTools == null ? List.of() : List.copyOf(actionTools);
+        }
+
+        public Expectations(
+                Integer maxRequests,
+                List<String> toolsCalled,
+                List<String> toolsNotCalled,
+                List<String> spokenContains,
+                List<String> spokenNotContains,
+                Boolean nothingSpoken,
+                Integer maxClarifications,
+                Integer maxRepeatedToolCalls,
+                Integer maxFalseConfirmations,
+                Integer plannerConsulted,
+                Integer plansApplied) {
+            this(
+                    maxRequests,
+                    toolsCalled,
+                    toolsNotCalled,
+                    spokenContains,
+                    spokenNotContains,
+                    nothingSpoken,
+                    maxClarifications,
+                    maxRepeatedToolCalls,
+                    maxFalseConfirmations,
+                    plannerConsulted,
+                    plansApplied,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
         }
     }
 }
