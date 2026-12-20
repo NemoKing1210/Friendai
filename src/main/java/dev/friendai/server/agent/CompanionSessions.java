@@ -662,6 +662,34 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
 
     /** One companion's session by identity, created empty when it has none yet; the body supplies its owner. */
+
+    /**
+     * The item ids the live primary goal's own checks name, so perception can keep a rare required item in the
+     * inventory line even when bulk stacks would fill it. Bounded to a small set and read from the goal board only.
+     */
+    private java.util.Set<String> goalCriticalItems(UUID owner) {
+        var primary = goals.board(owner).primary().orElse(null);
+        if (primary == null) return java.util.Set.of();
+        java.util.LinkedHashSet<String> items = new java.util.LinkedHashSet<>();
+        for (var criterion : primary.criteria()) {
+            if (items.size() >= 6) break;
+            criterion.check().ifPresent(guard -> {
+                String item = itemOfGuard(guard);
+                if (!item.isBlank()) items.add(item);
+            });
+        }
+        return java.util.Set.copyOf(items);
+    }
+
+    /** The item a guard checks, for the guards that name one; empty for every other guard. */
+    private static String itemOfGuard(dev.friendai.execution.queue.Guard guard) {
+        if (guard instanceof dev.friendai.execution.queue.Guard.HasItem has) return has.item();
+        if (guard instanceof dev.friendai.execution.queue.Guard.Possesses has) return has.item();
+        if (guard instanceof dev.friendai.execution.queue.Guard.PickedUp has) return has.item();
+        if (guard instanceof dev.friendai.execution.queue.Guard.HandedOver has) return has.item();
+        return "";
+    }
+
     private CompanionSession sessionForId(CompanionId id) {
         UUID owner = CompanionManager.get(server)
                 .findById(id)
@@ -1769,7 +1797,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         endsFreeTime(owner, companion, tools.bind(companion)),
                         debugObserver,
                         companion.executionCoordinator()),
-                new CompanionPerception(companion, perceptionContext),
+                new CompanionPerception(companion, perceptionContext).withGoalItems(this::goalCriticalItems),
                 effective,
                 scheduler,
                 AccessResolver.of(owner, p -> memory.book(owner).isTrusted(p)),

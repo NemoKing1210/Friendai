@@ -1486,7 +1486,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 488, 547; prerequisite for 589.
 
-- [ ] **599. Perceive the facts needed for the current goal.**
+- [x] **599. Perceive the facts needed for the current goal.**
 
   **Priority:** P1. **Depends on:** none.
 

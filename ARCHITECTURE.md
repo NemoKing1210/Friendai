@@ -1143,7 +1143,10 @@ and the root skill-teaching adapter.
     knowledge tools and perception. The "since last look" delta keeps a baseline per consumer scope: a model turn
     advances its own defined at `PerceptionBuilder.brief`, while the menu and the `perceive` tool build under a
     separate `SCOPE_MENU`, so a menu refresh cannot consume the change the next model turn would report, and two
-    principals watching one body each keep their own baseline.
+    principals watching one body each keep their own baseline. The inventory line shows the ten most numerous items, but
+    `PerceptionBuilder.brief` also takes the live goal's own item ids (from `CompanionPerception.withGoalItems`,
+    reading the primary goal's item guards): those stay in the line with their real count, or an explicit zero, so a
+    rare goal ingredient behind ten bulk stacks is never silently omitted.
   - `perception/resource/` retains resource-observation adapters: `ObservationScheduler` anchors its one-millisecond
     soft deadline at the start of the tick, so filtering, sorting and enqueuing the companion sweeps share the sight
     budget instead of preceding it, and reports the scheduling phase separately as `TickMetrics.setupNanos`.

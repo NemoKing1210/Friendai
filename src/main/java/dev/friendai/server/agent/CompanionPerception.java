@@ -15,16 +15,35 @@ import dev.friendai.server.agent.perception.PerceptionContext;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /** The brain's view of one companion's world, including where the speaker stands and looks. */
 public final class CompanionPerception implements PerceptionSource {
     private final CompanionEntity companion;
     private final Supplier<PerceptionContext> context;
+    /** The id-guarded items the live goal or order still needs; empty when there is no goal or none is item-shaped. */
+    private java.util.function.Function<UUID, java.util.Set<String>> goalItems = owner -> java.util.Set.of();
 
     public CompanionPerception(CompanionEntity companion, Supplier<PerceptionContext> context) {
         this.companion = companion;
         this.context = context;
+    }
+
+    /** Supplies the items the current goal or order needs, so a rare one stays in the inventory line. */
+    public CompanionPerception withGoalItems(java.util.function.Function<UUID, java.util.Set<String>> goalItems) {
+        this.goalItems = goalItems == null ? owner -> java.util.Set.of() : goalItems;
+        return this;
+    }
+
+    private java.util.Set<String> goalItemsFor(UUID principal) {
+        UUID owner = companion.ownerUuid();
+        if (owner == null) return java.util.Set.of();
+        try {
+            return goalItems.apply(owner);
+        } catch (RuntimeException ignored) {
+            return java.util.Set.of();
+        }
     }
 
     @Override
@@ -35,15 +54,17 @@ public final class CompanionPerception implements PerceptionSource {
 
     @Override
     public String describe(Caller caller) {
-        return withCrew(
-                withLastDeath(PerceptionBuilder.brief(companion, caller == null ? null : caller.uuid(), context.get())
-                        .toPromptText()));
+        UUID principal = caller == null ? null : caller.uuid();
+        return withCrew(withLastDeath(PerceptionBuilder.brief(
+                        companion, principal, context.get(), java.util.Optional.empty(), goalItemsFor(principal))
+                .toPromptText()));
     }
 
     @Override
     public String describe(Caller caller, Optional<UtteranceReferent> referent) {
+        UUID principal = caller == null ? null : caller.uuid();
         return withCrew(withLastDeath(
-                PerceptionBuilder.brief(companion, caller == null ? null : caller.uuid(), context.get(), referent)
+                PerceptionBuilder.brief(companion, principal, context.get(), referent, goalItemsFor(principal))
                         .toPromptText()));
     }
 

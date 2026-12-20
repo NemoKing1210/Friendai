@@ -143,6 +143,50 @@ public class PerceptionTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void aRareGoalItemStaysBesideTenBulkStacks(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        // Ten bulk stacks fill a plain top-ten inventory, plus one rare goal ingredient and one rare missing item.
+        for (var bulk : java.util.List.of(
+                Items.COBBLESTONE,
+                Items.STONE,
+                Items.DIRT,
+                Items.SAND,
+                Items.GRAVEL,
+                Items.OAK_LOG,
+                Items.OAK_PLANKS,
+                Items.IRON_ORE,
+                Items.COAL,
+                Items.TORCH)) {
+            c.inventory().addItem(new ItemStack(bulk, 64));
+        }
+        c.inventory().addItem(new ItemStack(Items.NETHERITE_INGOT, 1));
+        var state = GameTestSupport.runtime(c.level().getServer());
+        var context = new PerceptionContext(
+                state.resourceCandidates(),
+                state.settings(),
+                state.freeTime(),
+                dev.friendai.server.agent.perception.TeammateSource.managers(),
+                dev.friendai.server.agent.perception.PlayerRelation.of(state.trustAccess()));
+
+        String plain = PerceptionBuilder.brief(c, null, context).toPromptText();
+        String goalAware = PerceptionBuilder.brief(
+                        c,
+                        null,
+                        context,
+                        java.util.Optional.empty(),
+                        java.util.Set.of("minecraft:netherite_ingot", "minecraft:diamond"))
+                .toPromptText();
+
+        h.assertTrue(!plain.contains("netherite_ingot") || !plain.contains("diamond"), plain);
+        h.assertTrue(goalAware.contains("netherite_ingot×1"), "the carried goal item stays visible: " + goalAware);
+        h.assertTrue(
+                goalAware.contains("diamond×0"),
+                "a goal item the companion lacks is shown as zero, not omitted: " + goalAware);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void perceptionReportsChangesSinceLastLookOnce(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

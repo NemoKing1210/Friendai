@@ -86,12 +86,28 @@ public final class PerceptionBuilder {
     private static final String SCOPE_MENU = "menu";
 
     public static PerceptionSnapshot brief(CompanionEntity c, PerceptionContext context) {
-        return build(c, BRIEF_RADIUS, null, context, null);
+        return build(c, BRIEF_RADIUS, null, context, null, java.util.Set.of());
     }
 
     /** The brief snapshot with the view of {@code principal} (or the owner when null or offline). */
     public static PerceptionSnapshot brief(CompanionEntity c, UUID principal, PerceptionContext context) {
-        return build(c, BRIEF_RADIUS, OwnerFocusBuilder.of(c, principal), context, principal);
+        return build(c, BRIEF_RADIUS, OwnerFocusBuilder.of(c, principal), context, principal, java.util.Set.of());
+    }
+
+    /**
+     * The same brief snapshot with the items the current goal or order still needs. A rare required item stays in the
+     * inventory line even when ten bulk stacks would otherwise fill it, so the model does not have to query again or
+     * plan a redundant acquisition. The set is small and already scoped by the caller.
+     */
+    public static PerceptionSnapshot brief(
+            CompanionEntity c, UUID principal, PerceptionContext context, java.util.Set<String> goalItems) {
+        return build(
+                c,
+                BRIEF_RADIUS,
+                OwnerFocusBuilder.of(c, principal),
+                context,
+                principal,
+                goalItems == null ? java.util.Set.of() : goalItems);
     }
 
     /**
@@ -100,7 +116,24 @@ public final class PerceptionBuilder {
      */
     public static PerceptionSnapshot brief(
             CompanionEntity c, UUID principal, PerceptionContext context, Optional<UtteranceReferent> referent) {
-        return build(c, BRIEF_RADIUS, OwnerFocusBuilder.of(c, principal, referent), context, principal);
+        return build(
+                c, BRIEF_RADIUS, OwnerFocusBuilder.of(c, principal, referent), context, principal, java.util.Set.of());
+    }
+
+    /** The referent-aware brief snapshot that also keeps the goal's own items in the inventory line. */
+    public static PerceptionSnapshot brief(
+            CompanionEntity c,
+            UUID principal,
+            PerceptionContext context,
+            Optional<UtteranceReferent> referent,
+            java.util.Set<String> goalItems) {
+        return build(
+                c,
+                BRIEF_RADIUS,
+                OwnerFocusBuilder.of(c, principal, referent),
+                context,
+                principal,
+                goalItems == null ? java.util.Set.of() : goalItems);
     }
 
     /** The detailed snapshot, shared by every consumer that asks in the same tick with the same context. */
@@ -121,7 +154,17 @@ public final class PerceptionBuilder {
 
     private static PerceptionSnapshot build(
             CompanionEntity c, int blockRadius, OwnerFocus focus, PerceptionContext context, UUID principal) {
-        return build(c, blockRadius, SCOPE_MODEL, focus, context, principal);
+        return build(c, blockRadius, SCOPE_MODEL, focus, context, principal, java.util.Set.of());
+    }
+
+    private static PerceptionSnapshot build(
+            CompanionEntity c,
+            int blockRadius,
+            OwnerFocus focus,
+            PerceptionContext context,
+            UUID principal,
+            java.util.Set<String> goalItems) {
+        return build(c, blockRadius, SCOPE_MODEL, focus, context, principal, goalItems);
     }
 
     /**
@@ -135,6 +178,17 @@ public final class PerceptionBuilder {
             OwnerFocus focus,
             PerceptionContext context,
             UUID principal) {
+        return build(c, blockRadius, scope, focus, context, principal, java.util.Set.of());
+    }
+
+    private static PerceptionSnapshot build(
+            CompanionEntity c,
+            int blockRadius,
+            String scope,
+            OwnerFocus focus,
+            PerceptionContext context,
+            UUID principal,
+            java.util.Set<String> goalItems) {
         ServerLevel level = (ServerLevel) c.level();
         BlockPos pos = c.blockPosition();
         String biome = BiomeLookup.label(level.getBiome(pos));
@@ -168,7 +222,7 @@ public final class PerceptionBuilder {
                 ownerDistance,
                 top(blocks.counts()),
                 top(visible.counts()),
-                inventory(c),
+                inventory(c, goalItems),
                 equipmentText(c),
                 task,
                 focus,
@@ -397,7 +451,7 @@ public final class PerceptionBuilder {
                 counts, NearbyDrops.summarize(sightings, c.getYRot()), NearbyPlayers.summarize(playerSightings));
     }
 
-    private static Map<String, Integer> inventory(CompanionEntity c) {
+    private static Map<String, Integer> inventory(CompanionEntity c, java.util.Set<String> goalItems) {
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (int i = 0; i < c.inventory().getContainerSize(); i++) {
             ItemStack stack = c.inventory().getItem(i);
@@ -405,7 +459,30 @@ public final class PerceptionBuilder {
                 counts.merge(shortName(BuiltInRegistries.ITEM.getKey(stack.getItem())), stack.getCount(), Integer::sum);
             }
         }
-        return top(counts);
+        if (goalItems == null || goalItems.isEmpty()) return top(counts);
+        // The goal's own items are exact: an id the goal names is present with its real count, or shown as zero so a
+        // missing rare ingredient is explicit rather than merely absent from a truncated list.
+        Map<String, Integer> selected = new LinkedHashMap<>();
+        for (String item : goalItems) {
+            if (item == null || item.isBlank()) continue;
+            String name = shortNameOf(item);
+            selected.put(name, counts.getOrDefault(name, 0));
+        }
+        // Fill the remaining room with the most numerous other items, so the line still shows the bulk at a glance.
+        counts.entrySet().stream()
+                .filter(entry -> !selected.containsKey(entry.getKey()))
+                .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder())
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .limit(Math.max(0, TOP - selected.size()))
+                .forEach(entry -> selected.put(entry.getKey(), entry.getValue()));
+        return selected;
+    }
+
+    /** A goal's item id in the same short form the inventory uses, with or without the namespace. */
+    private static String shortNameOf(String item) {
+        String id = item.strip();
+        Identifier parsed = Identifier.tryParse(id);
+        return parsed == null ? id : shortName(parsed);
     }
 
     private static Map<String, Integer> top(Map<String, Integer> counts) {
