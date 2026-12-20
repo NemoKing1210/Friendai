@@ -169,13 +169,33 @@ public final class SocialDirector {
 
     /** The owner said something: no unprompted line for the cadence's quiet window. */
     public void ownerSpoke(UUID owner, long gameTime) {
+        ownerSpoke(owner, gameTime, "");
+    }
+
+    /**
+     * The owner's own words, so the answer window can tell a real reaction from an unrelated order. The old form keeps
+     * working and teaches nothing about the subject, exactly as if the line did not engage it.
+     */
+    public void ownerSpoke(UUID owner, long gameTime, String latestOwnerLine) {
         activityOf(owner).ownerSpoke();
         cadence.computeIfAbsent(owner, ignored -> new ConversationCadence()).ownerSpoke((int) gameTime);
         PendingTopic pending = pendingTopic.remove(owner);
         if (pending != null && gameTime - pending.raisedAt() <= ANSWER_WINDOW_TICKS) {
-            // The owner came back to the subject we raised: that is what a preference is made of.
-            tasteOf(owner).answered(pending.topic());
-            persist(owner);
+            // Only an actual reaction to the subject counts: an unrelated order that arrived while the question waited
+            // is not engagement, and an explicit refusal teaches the opposite.
+            switch (dev.friendai.features.social.SocialRelevance.response(latestOwnerLine, pending.topic())) {
+                case ENGAGED -> {
+                    tasteOf(owner).answered(pending.topic());
+                    persist(owner);
+                }
+                case REJECTED -> {
+                    tasteOf(owner).ignored(pending.topic());
+                    persist(owner);
+                }
+                case UNRELATED -> {
+                    // Teach nothing: the window expired without a real answer.
+                }
+            }
         }
     }
 

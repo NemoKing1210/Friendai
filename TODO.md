@@ -1428,7 +1428,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 495, 526–528, 558, 561; coordinate with 578.
 
-- [ ] **595. Learn social preferences from relevant answers and explicit rejection.**
+- [x] **595. Learn social preferences from relevant answers and explicit rejection.**
 
   **Priority:** P2. **Depends on:** 571, 592.
 
