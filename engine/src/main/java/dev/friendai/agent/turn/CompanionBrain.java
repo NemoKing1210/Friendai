@@ -2736,7 +2736,7 @@ public final class CompanionBrain {
                         result = ToolResult.error("Tool " + call.name() + " failed: " + e.getMessage());
                     }
                     assignmentIssued |= attemptedAssignment;
-                    repeatedCalls.record(call, result);
+                    repeatedCalls.record(call, result, RepeatedCallGuard.observesOnly(call.name()));
                 }
             }
             ToolResult finalResult = result;

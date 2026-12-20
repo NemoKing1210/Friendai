@@ -8,18 +8,20 @@ import dev.friendai.execution.tool.ToolResult;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Remembers which exact calls failed in this turn, so a model that repeats one cannot run it again and again.
  *
  * <p>A call is identified by its tool name plus its canonical arguments: object keys are sorted, arrays keep their
- * order and numbers keep their literal form, so two spellings of the same request are one key while a changed
- * argument is a different call. Arguments that did not parse fall back to their raw text.
+ * order, and every value keeps its JSON type and exact text, so {@code "1"} (a string) and {@code 1} (a number) or
+ * two strings with different quotes are different calls while two spellings of the same request are one key.
+ * Arguments that did not parse fall back to their raw text.
  *
  * <p>The first identical repeat still executes — a transient fault is worth one retry — and every later copy reuses
- * the recorded error with a bounded explanation. Any successful call clears the whole ledger, because the world has
- * changed and the previous failure may no longer describe it; a different tool or different arguments never consult
- * another call's record.
+ * the recorded error with a bounded explanation. A successful call that changes the world clears the whole ledger,
+ * because the previous failure may no longer describe it; a read-only observation does not, since looking again
+ * does not repair a failed action. A changed argument is always a different call.
  */
 public final class RepeatedCallGuard {
 
@@ -50,13 +52,17 @@ public final class RepeatedCallGuard {
                 + " change. Earlier result: " + bounded(failure.result().content())));
     }
 
-    /** Records one executed outcome: an error counts toward the allowance, a success clears every record. */
-    public void record(ToolCall call, ToolResult result) {
+    /**
+     * Records one executed outcome. An error counts toward the allowance. A success clears every record only when it
+     * could have changed what the failed call observed; {@code observation} is true for a read-only tool, whose
+     * success leaves the world as it was.
+     */
+    public void record(ToolCall call, ToolResult result, boolean observation) {
         if (result == null) {
             return;
         }
         if (!result.error()) {
-            failures.clear();
+            if (!observation) failures.clear();
             return;
         }
         String key = key(call);
@@ -70,6 +76,11 @@ public final class RepeatedCallGuard {
         failures.put(key, new Failure(result, previous.retries() + 1));
     }
 
+    /** Records one executed outcome as if it could change the world; kept for callers without tool metadata. */
+    public void record(ToolCall call, ToolResult result) {
+        record(call, result, false);
+    }
+
     /** Starts a turn with no memory of an earlier one. */
     public void clear() {
         failures.clear();
@@ -78,6 +89,61 @@ public final class RepeatedCallGuard {
     /** How many distinct failing calls the ledger currently holds; for tests and diagnostics. */
     public int tracked() {
         return failures.size();
+    }
+
+    /**
+     * Tools that only report what is already there. They are grouped together because one group's answer is not
+     * evidence that a failed action elsewhere became possible; the world revision is what invalidates a failure.
+     */
+    private static final Set<String> OBSERVATION_TOOLS = Set.of(
+            "look_around",
+            "get_inventory",
+            "show_inventory",
+            "queue_show",
+            "plan_help",
+            "find_place",
+            "look_at",
+            "recent_chat",
+            "recall",
+            "known_trades",
+            "team_status",
+            "check_container",
+            "check_containers",
+            "find_trees",
+            "find_blocks",
+            "find_placed",
+            "find_stored_item",
+            "player_view",
+            "describe_block",
+            "survey_area",
+            "survey_underground",
+            "find_target",
+            "find_structure",
+            "search_structure",
+            "known_resources",
+            "read_terrain",
+            "terrain_sightings",
+            "owner_deaths",
+            "blueprint_help",
+            "list_blueprints",
+            "list_skills",
+            "skill_help",
+            "logs_search",
+            "read_log",
+            "memory_overview",
+            "get_food_rules",
+            "find_traders",
+            "inspect_trader",
+            "plan_obtain",
+            "plan_farm",
+            "plan_trade",
+            "plan_special",
+            "plan_brew",
+            "plan_validate");
+
+    /** Whether one tool call only reports facts and cannot change what a failed call would act on. */
+    public static boolean observesOnly(String tool) {
+        return tool != null && OBSERVATION_TOOLS.contains(tool);
     }
 
     /**
@@ -120,7 +186,7 @@ public final class RepeatedCallGuard {
 
     private static void canonical(JsonElement element, StringBuilder out) {
         if (element == null || element.isJsonNull()) {
-            out.append("null");
+            out.append("n;");
             return;
         }
         if (element.isJsonObject()) {
@@ -128,14 +194,11 @@ public final class RepeatedCallGuard {
             var names = new java.util.ArrayList<>(object.keySet());
             java.util.Collections.sort(names);
             out.append('{');
-            boolean first = true;
             for (String name : names) {
-                if (!first) {
-                    out.append(',');
-                }
-                first = false;
-                out.append(name).append(':');
+                // A JSON-quoted, length-prefixed key cannot be confused with a value or with the next name.
+                out.append(quoted(name)).append(':');
                 canonical(object.get(name), out);
+                out.append(';');
             }
             out.append('}');
             return;
@@ -144,15 +207,40 @@ public final class RepeatedCallGuard {
             JsonArray array = element.getAsJsonArray();
             out.append('[');
             for (int i = 0; i < array.size(); i++) {
-                if (i > 0) {
-                    out.append(',');
-                }
                 canonical(array.get(i), out);
+                out.append(';');
             }
             out.append(']');
             return;
         }
-        out.append(element.getAsString());
+        var primitive = element.getAsJsonPrimitive();
+        if (primitive.isBoolean()) {
+            // A boolean keeps its own tag so true is never read as the string "true".
+            out.append('b').append(primitive.getAsBoolean() ? '1' : '0').append(';');
+            return;
+        }
+        if (primitive.isNumber()) {
+            // The literal text is kept verbatim, so 1, 1.0 and "1" are three different values.
+            out.append('d').append(primitive.getAsString()).append(';');
+            return;
+        }
+        out.append(quoted(primitive.getAsString())).append(';');
+    }
+
+    /** A JSON-style quoted string, so an embedded quote or comma cannot merge two values into one key. */
+    private static String quoted(String value) {
+        StringBuilder out = new StringBuilder(value.length() + 2);
+        out.append('s').append('"');
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                default -> out.append(c);
+            }
+        }
+        out.append('"');
+        return out.toString();
     }
 
     private static String bounded(String text) {

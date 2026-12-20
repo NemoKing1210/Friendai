@@ -223,9 +223,11 @@ ordered server bootstrap is `server/agent/tools/FriendaiTools`.
     turn like any failure and drops the unanswered tail of the history.
   - `RepeatedCallGuard` keys each call by tool name and the whole canonical arguments — a short call by its literal
     text, a long one by a SHA-256 digest of the whole text, so a plan corrected past 512 characters is a different
-    call and reaches tool validation: an identical call that already failed runs once more, any further copy reuses
-    the recorded error as an ordinary ordered tool result, and a successful call clears the record because the world
-    changed.
+    call and reaches tool validation. Every value keeps its JSON type and exact text and object keys are quoted, so a
+    number is never the string of itself and a delimiter inside a string cannot merge two values. An identical call
+    that already failed runs once more, any further copy reuses the recorded error as an ordinary ordered tool result,
+    and a successful call clears the record because the world changed — except a read-only observation from
+    `observesOnly`, whose success leaves the world as it was.
   - The planner is consulted at most once per turn, before the first model request; setting a goal or failing a
     `queue_add` never triggers a second consultation.
   - `BrainObserver` is the passive hook; `onReply` reports the text a player actually heard, `BrainObservers` fans one

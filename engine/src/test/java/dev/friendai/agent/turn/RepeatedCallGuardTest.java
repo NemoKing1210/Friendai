@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.execution.tool.ToolResult;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -130,5 +131,79 @@ class RepeatedCallGuardTest {
         ToolCall corrected = call("queue_add", prefix + "{\"tool\":\"go_to\",\"args\":{\"x\":2}}]}");
 
         assertTrue(guard.blocked(corrected).isEmpty(), "a correction past the old prefix must reach tool validation");
+    }
+
+    @Test
+    void aStringAndANumberAreDifferentArguments() {
+        assertNotEquals(
+                RepeatedCallGuard.key(call("go_to", "{\"count\":1}")),
+                RepeatedCallGuard.key(call("go_to", "{\"count\":\"1\"}")),
+                "a JSON number and the string \"1\" are different requests");
+        assertNotEquals(
+                RepeatedCallGuard.key(call("go_to", "{\"flag\":true}")),
+                RepeatedCallGuard.key(call("go_to", "{\"flag\":\"true\"}")),
+                "a boolean and its text are different requests");
+        assertNotEquals(
+                RepeatedCallGuard.key(call("go_to", "{\"count\":1}")),
+                RepeatedCallGuard.key(call("go_to", "{\"count\":1.0}")),
+                "numbers keep their literal form");
+    }
+
+    @Test
+    void delimiterCharactersCannotMergeTwoValues() {
+        assertNotEquals(
+                RepeatedCallGuard.key(call("go_to", "{\"a\":\"x,y\",\"b\":\"z\"}")),
+                RepeatedCallGuard.key(call("go_to", "{\"a\":\"x\",\"b\":\"y,z\"}")),
+                "a comma inside a string is not a separator");
+        assertNotEquals(
+                RepeatedCallGuard.key(call("go_to", "{\"a\":\"x\\\"y\"}")),
+                RepeatedCallGuard.key(call("go_to", "{\"a\":\"x\\\\\\\"y\"}")),
+                "an escaped quote cannot forge another value");
+    }
+
+    @Test
+    void arrayOrderIsPartOfTheIdentity() {
+        assertNotEquals(
+                RepeatedCallGuard.key(call("go_to", "{\"items\":[1,2]}")),
+                RepeatedCallGuard.key(call("go_to", "{\"items\":[2,1]}")),
+                "array order is meaningful");
+    }
+
+    @Test
+    void aReadOnlyObservationDoesNotClearAFailedAction() {
+        RepeatedCallGuard guard = new RepeatedCallGuard();
+        ToolCall failing = call("mine_blocks", "{\"type\":\"minecraft:stone\"}");
+        guard.record(failing, fail("no such block nearby"));
+        guard.record(failing, fail("no such block nearby"));
+        assertTrue(guard.blocked(failing).isPresent());
+
+        assertTrue(RepeatedCallGuard.observesOnly("look_around"), "looking is read-only");
+        guard.record(call("look_around", "{}"), ToolResult.ok("a stone cliff to the east"), true);
+
+        assertEquals(1, guard.tracked(), "an observation leaves the failure ledger in place");
+        assertTrue(guard.blocked(failing).isPresent(), "looking around did not make the failed call possible");
+    }
+
+    @Test
+    void aMutatingSuccessStillClearsTheLedger() {
+        RepeatedCallGuard guard = new RepeatedCallGuard();
+        ToolCall failing = call("mine_blocks", "{\"type\":\"minecraft:stone\"}");
+        guard.record(failing, fail("no such block nearby"));
+        guard.record(failing, fail("no such block nearby"));
+
+        guard.record(call("place_block", "{}"), ToolResult.ok("placed"), false);
+
+        assertEquals(0, guard.tracked(), "a world change invalidates an older failure");
+    }
+
+    @Test
+    void theObservationClassificationCoversReadingToolsOnly() {
+        for (String tool : List.of(
+                "look_around", "get_inventory", "queue_show", "find_blocks", "check_containers", "survey_area")) {
+            assertTrue(RepeatedCallGuard.observesOnly(tool), tool);
+        }
+        for (String tool : List.of("mine_blocks", "place_block", "go_to", "queue_add", "give_items", "stay")) {
+            assertTrue(!RepeatedCallGuard.observesOnly(tool), tool + " changes the world or runs a task");
+        }
     }
 }

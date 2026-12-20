@@ -1134,7 +1134,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 452–457, 524; coordinate with 574 and 580.
 
-- [ ] **574. Prevent repeated-call loops and false duplicate matches.**
+- [x] **574. Prevent repeated-call loops and false duplicate matches.**
 
   **Priority:** P0. **Depends on:** none.
 

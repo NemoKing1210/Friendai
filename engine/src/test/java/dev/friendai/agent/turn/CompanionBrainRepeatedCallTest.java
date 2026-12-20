@@ -130,4 +130,41 @@ class CompanionBrainRepeatedCallTest {
 
         assertEquals(List.of("stay", "stay", "stay"), tools.executed, "a new turn starts with a clean ledger");
     }
+
+    @Test
+    void aReadOnlyObservationBetweenFailuresDoesNotReopenTheFailingCall() {
+        failStay(2);
+        tools.offers("look_around");
+        gateway.enqueue(
+                calls("", call("c1", "stay"), call("c2", "stay"), call("c3", "look_around"), call("c4", "stay")));
+        gateway.enqueue(text("Looking did not help."));
+
+        say("stay here");
+
+        assertEquals(
+                List.of("stay", "stay", "look_around"),
+                tools.executed,
+                "looking around does not make the failed stay possible again");
+        List<Message> results = toolMessages(gateway.requests.get(1));
+        assertEquals(4, results.size(), "every call keeps its own ordered tool message");
+        assertTrue(
+                results.get(3).text().contains("not run again"),
+                "the repeated stay reuses its recorded failure: "
+                        + results.get(3).text());
+    }
+
+    @Test
+    void aWorldChangingSuccessBetweenFailuresLetsTheCallTryAgain() {
+        failStay(2);
+        tools.offers("jump");
+        gateway.enqueue(calls("", call("c1", "stay"), call("c2", "stay"), call("c3", "jump"), call("c4", "stay")));
+        gateway.enqueue(text("The world changed."));
+
+        say("stay here");
+
+        assertEquals(
+                List.of("stay", "stay", "jump", "stay"),
+                tools.executed,
+                "a real world change invites a retry of the earlier call");
+    }
 }
