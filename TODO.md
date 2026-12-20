@@ -1472,7 +1472,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 546 and 563 (verify current runtime), 488, 566; prerequisite for 601.
 
-- [ ] **598. Exclude unavailable or protected sources before planning acquisition.**
+- [x] **598. Exclude unavailable or protected sources before planning acquisition.**
 
   **Priority:** P1. **Depends on:** none.
 

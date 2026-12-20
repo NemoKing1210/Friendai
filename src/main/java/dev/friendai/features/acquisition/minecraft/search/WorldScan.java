@@ -159,6 +159,10 @@ public final class WorldScan {
         BlockPos origin = companion.blockPosition();
         for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, new AABB(origin).inflate(radius))) {
             if (entity == companion || entity instanceof Player) continue;
+            // A protected animal (a villager, the owner's own pet, a named mob, a species the owner has not ordered)
+            // is not an acquisition source: the hunt would only skip it. Counting it made an autonomous plan choose
+            // a hunt that could never start.
+            if (Threats.isProtected(entity, companion, false)) continue;
             Vec3 eye = companion.getEyePosition();
             Vec3 target = entity.getBoundingBox().getCenter();
             if (eye.distanceToSqr(target) > (double) radius * radius) continue;

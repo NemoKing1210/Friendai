@@ -1578,6 +1578,24 @@ public class ObtainTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void scanSkipsProtectedAnimalsAsAcquisitionSources(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        // A visible cow and a visible villager: the villager is protected, so the planner must see only the cow.
+        h.spawn(net.minecraft.world.entity.EntityTypes.COW, 5, 2, 5);
+        h.spawn(net.minecraft.world.entity.EntityTypes.VILLAGER, 7, 2, 7);
+
+        WorldFacts world = WorldScan.scan(h.getLevel(), c, 16, false, false);
+
+        h.assertValueEqual(world.mobsNearby().getOrDefault("minecraft:cow", 0), 1, "the cow is an acquisition source");
+        h.assertValueEqual(
+                world.mobsNearby().getOrDefault("minecraft:villager", 0),
+                0,
+                "a protected villager is not counted as a source the hunt would skip");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void scanWithoutContainers(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

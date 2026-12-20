@@ -509,6 +509,10 @@ contributor.
   - Every pass is measured: `Work` also counts the candidate providers actually simulated, and `ObtainTask` times the
     bounded snapshot (`WorldScan` reads evidence within 64 blocks, 16 for containers and 24 for mobs) and the search
     separately, publishing `planWork` and `planMs` in the `step_selected` decision and the task's debug status.
+    A living entity the hunt would refuse — `Threats.isProtected`, which covers the owner's own pets, named mobs,
+    villagers and the species an autonomous order may not touch — is not counted as a mob source at all, so an
+    automated plan cannot choose a hunt that can never start; an owner's explicit order widens the rule only where
+    the hunt itself would.
   - A pass whose evidence still holds is reused instead of searched again: `WorldFacts.samePlanEvidence` compares
     everything the planner reads but the age of an observation, `ObtainTask` keeps its last pass for the step that
     follows a settled one when the bag and the excluded sites did not change, and `BatchObtainTask` both answers a
