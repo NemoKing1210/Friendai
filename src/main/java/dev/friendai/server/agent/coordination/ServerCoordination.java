@@ -498,6 +498,9 @@ public final class ServerCoordination {
     }
 
     private final Map<UUID, ObjectiveRun> sharedObjectives = new LinkedHashMap<>();
+    /** Bounded, expiring claims on crew stock, so two simultaneous orders cannot promise the same items twice. */
+    private final dev.friendai.agent.coordination.CrewReservations crewReservations =
+            new dev.friendai.agent.coordination.CrewReservations();
     /** One bounded owner-order forward per owner and text, so chat and voice relays cannot duplicate work. */
     private final Map<UUID, ForwardedOrder> forwardedOrders = new LinkedHashMap<>();
 
@@ -2438,7 +2441,10 @@ public final class ServerCoordination {
                             BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
                 }
             }
-            bodies.add(new dev.friendai.agent.coordination.CrewStock.BodyStock(id, carried, Map.of()));
+            // A body's own shares are reduced by what any open objective already reserved, so a second order sees the
+            // remainder instead of the same stack counted twice.
+            bodies.add(new dev.friendai.agent.coordination.CrewStock.BodyStock(
+                    id, carried, crewReservations.reservedBySource(owner, id.toString(), now)));
             try {
                 for (var record : runtime.storage().records(body)) {
                     if (body.level().getGameTime() - record.lastSeenTick() > 2_400L) continue;
@@ -2451,7 +2457,8 @@ public final class ServerCoordination {
                 // Remembered storage is optional context; a damaged book never hides carried facts.
             }
         }
-        var snapshot = new dev.friendai.agent.coordination.CrewStock.Snapshot(bodies, observed, Map.of());
+        var snapshot = new dev.friendai.agent.coordination.CrewStock.Snapshot(
+                bodies, observed, crewReservations.reservedBySource(owner, "storage", now));
         if (bodies.isEmpty() && observed.isEmpty()) return "";
         StringBuilder text = new StringBuilder("Crew stock (distinct bags; not yet delivered):");
         int lines = 0;
@@ -2504,6 +2511,8 @@ public final class ServerCoordination {
             }
         }
         sharedObjectives.put(owner, run);
+        // Every quantity a branch asks for is claimed from real stock up front, so a second order sees the remainder.
+        reserveObjective(owner, run, sender);
         emitTeam(TeamLogEvents.objective(
                 owner, null, sessionOf(owner), run.team, "shared", objective, branches.size(), 0));
         dispatchObjective(owner);
@@ -2525,6 +2534,7 @@ public final class ServerCoordination {
     public boolean stopSharedObjective(UUID owner) {
         ObjectiveRun run = owner == null ? null : sharedObjectives.remove(owner);
         if (run == null) return false;
+        crewReservations.releaseScope(owner, "objective:" + run.team);
         run.board.stop();
         for (JobKey key : run.jobs.keySet()) {
             runtime.companions()
@@ -2533,6 +2543,29 @@ public final class ServerCoordination {
         }
         return true;
     }
+
+    /**
+     * Claims each quantitative branch's requested items from the owner's real crew stock, so two simultaneous
+     * objectives cannot commit the same stack twice. A branch whose item cannot be read or has no quantity claims
+     * nothing; the claim expires on the reservation book's own clock if the branch never settles.
+     */
+    private void reserveObjective(UUID owner, ObjectiveRun run, ServerPlayer sender) {
+        if (owner == null || run == null) return;
+        long now = runtime.server().getTickCount();
+        long expiresAt = now + OBJECTIVE_RESERVATION_TICKS;
+        String scope = "objective:" + run.team;
+        for (var branch : run.branches) {
+            if (branch.requested() <= 0) continue;
+            String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
+            if (item.isBlank()) continue;
+            // The claim is owner-scoped on shared storage, the one bucket the snapshot subtracts regardless of which
+            // body ends up carrying the items; the actual physical transfer stays on the ordinary handover path.
+            crewReservations.reserve(owner, scope, "storage", item, branch.requested(), expiresAt);
+        }
+    }
+
+    /** How long one objective's stock claim lives before the book drops it, if the objective never settles it. */
+    private static final long OBJECTIVE_RESERVATION_TICKS = 20 * 60 * 20L;
 
     private void dispatchObjective(UUID owner) {
         ObjectiveRun run = sharedObjectives.get(owner);
@@ -2712,6 +2745,8 @@ public final class ServerCoordination {
                 !success));
         dispatchObjective(owner);
         if (run.board.complete() || branches.stream().allMatch(row -> row.terminal())) {
+            // Every branch settled: its stock claim is released, so the next order sees the real remainder.
+            crewReservations.releaseScope(owner, "objective:" + run.team);
             emitTeam(TeamLogEvents.objective(
                     owner, null, sessionOf(owner), run.team, "shared", run.board.objective(), branches.size(), 0));
         }

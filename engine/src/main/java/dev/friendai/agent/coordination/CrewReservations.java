@@ -1,0 +1,117 @@
+package dev.friendai.agent.coordination;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Bounded, expiring claims on crew stock, so two simultaneous orders cannot promise the same items twice.
+ *
+ * <p>A reservation names one source (a body or shared storage), one item and a quantity, belongs to a scope (the
+ * objective or job that made it), and expires in ticks. The snapshot a planner reads subtracts every live reservation
+ * before advertising stock, so the second order sees the remainder; a reservation is released when its scope ends,
+ * settles, or expires. This is in-memory runtime state, not persisted: a reload starts with no claims and the next
+ * plan re-measures the real stock.
+ *
+ * <p>Pure and server-thread owned: the caller measures real stock and passes it in; nothing here scans a world or
+ * moves an item. The actual transfer still goes through the ordinary drop/pickup or container path.
+ */
+public final class CrewReservations {
+    /** The most live reservations one owner keeps; bounded so a long session cannot grow the book. */
+    public static final int MAX_PER_OWNER = 48;
+
+    /** One claim: who holds it, from where, what and how much, and when it lapses. */
+    public record Reservation(UUID owner, String scope, String source, String item, int count, long expiresAt) {
+        public Reservation {
+            scope = scope == null ? "" : scope;
+            source = source == null ? "" : source;
+            item = item == null || item.isBlank() ? null : item;
+            count = Math.max(0, count);
+        }
+
+        public boolean live(long now) {
+            return item != null && count > 0 && now < expiresAt;
+        }
+    }
+
+    private final Map<UUID, List<Reservation>> byOwner = new LinkedHashMap<>();
+
+    /**
+     * Reserves {@code count} of {@code item} from {@code source} for {@code scope}. A later reservation for the same
+     * scope, source and item adds to the existing count rather than creating a duplicate row, so re-planning a branch
+     * does not multiply its claim.
+     */
+    public void reserve(UUID owner, String scope, String source, String item, int count, long expiresAt) {
+        if (owner == null || item == null || item.isBlank() || count <= 0) return;
+        List<Reservation> list = byOwner.computeIfAbsent(owner, ignored -> new ArrayList<>());
+        for (int i = 0; i < list.size(); i++) {
+            Reservation existing = list.get(i);
+            if (existing.scope().equals(scope == null ? "" : scope)
+                    && existing.source().equals(source == null ? "" : source)
+                    && existing.item().equals(item)) {
+                list.set(
+                        i,
+                        new Reservation(
+                                owner,
+                                existing.scope(),
+                                existing.source(),
+                                item,
+                                existing.count() + count,
+                                Math.max(existing.expiresAt(), expiresAt)));
+                return;
+            }
+        }
+        if (list.size() >= MAX_PER_OWNER) {
+            // Drop the oldest expired claim first; if none is expired, refuse rather than grow unbounded.
+            list.removeIf(entry -> !entry.live(Long.MAX_VALUE));
+            if (list.size() >= MAX_PER_OWNER) return;
+        }
+        list.add(new Reservation(owner, scope, source, item, count, expiresAt));
+    }
+
+    /** Every live reservation for one owner, expired ones pruned. */
+    public List<Reservation> live(UUID owner, long now) {
+        List<Reservation> list = byOwner.get(owner);
+        if (list == null) return List.of();
+        list.removeIf(entry -> !entry.live(now));
+        if (list.isEmpty()) {
+            byOwner.remove(owner);
+            return List.of();
+        }
+        return List.copyOf(list);
+    }
+
+    /** The reserved quantity per item that one source holds live; for a body's own shares or shared storage. */
+    public Map<String, Integer> reservedBySource(UUID owner, String source, long now) {
+        Map<String, Integer> totals = new LinkedHashMap<>();
+        for (Reservation reservation : live(owner, now)) {
+            if (reservation.source().equals(source == null ? "" : source)) {
+                totals.merge(reservation.item(), reservation.count(), Integer::sum);
+            }
+        }
+        return Map.copyOf(totals);
+    }
+
+    /** Releases every reservation that belongs to {@code scope}, on completion, failure, cancellation or stop. */
+    public int releaseScope(UUID owner, String scope) {
+        List<Reservation> list = byOwner.get(owner);
+        if (list == null) return 0;
+        int before = list.size();
+        list.removeIf(entry -> entry.scope().equals(scope == null ? "" : scope));
+        if (list.isEmpty()) byOwner.remove(owner);
+        return before - list.size();
+    }
+
+    /** Releases every reservation the owner holds, for a stop or a shutdown. */
+    public void releaseAll(UUID owner) {
+        byOwner.remove(owner);
+    }
+
+    /** How many live reservations one owner holds; for diagnostics and tests. */
+    public int size(UUID owner) {
+        List<Reservation> list = byOwner.get(owner);
+        return list == null ? 0 : list.size();
+    }
+}

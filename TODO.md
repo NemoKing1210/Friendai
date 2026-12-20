@@ -1302,7 +1302,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 459, 501, 538; coordinate with 581.
 
-- [ ] **586. Reserve and allocate shared crew materials.**
+- [x] **586. Reserve and allocate shared crew materials.**
 
   **Priority:** P1. **Depends on:** 569.
 

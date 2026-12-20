@@ -256,6 +256,11 @@ plan; there is no second scheduler.
     consumes the offer and starts one `HandoffRun`: the giving companion walks within throw reach, faces the receiver
     and places the exact quantity in the world as ordinary drops, and the receiving companion collects exactly those
     drop ids through the normal pickup path and reports its own receipt.
+  - `CrewReservations` bounds and expires claims on crew stock per owner: a shared objective claims each quantitative
+    branch's requested items from real stock at admission, the `CrewStock` snapshot subtracts live claims before it
+    advertises anything, and the claim is released when every branch settles or the objective is stopped. Two
+    simultaneous orders therefore cannot commit the same stack twice; the physical transfer still uses the ordinary
+    handover path.
   - A shared objective's branch advances only on a receipt that proves it: `BranchEvidence` reads the branch role,
     tool, expected item and work result and credits the measured count (complete, partial or none), never the
     requested amount. A quantity tool with no receipt, a zero measurement or another item blocks the branch instead of
