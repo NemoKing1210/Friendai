@@ -1372,7 +1372,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 454, 456, 457, 460, 553; prerequisite for 589.
 
-- [ ] **591. Improve multilingual and contextual memory retrieval.**
+- [x] **591. Improve multilingual and contextual memory retrieval.**
 
   **Priority:** P2. **Depends on:** 570, 571, 572.
 

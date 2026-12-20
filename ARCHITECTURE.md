@@ -937,6 +937,10 @@ loop are kernel code in `world/food/`.
 - `features/memory/retrieval/` — opt-in bounded retrieval: `LexicalEmbedder` (hashed bag-of-words, no dependency or
   off-device data), `RetrievalIndex` (versioned derived cache), `RetrievalDigest` (stable key), `MemoryRetrieval`
   (visibility before scoring, redaction, top-k/char caps, epoch-guarded publish) and the existing ranking rule.
+  `TokenNorm` folds a word to a comparison form — common English plural/verb endings and common Russian case endings,
+  never past a short stem — and both the token gate and the embedder use it, so an inflection or a plural can meet the
+  fact it derives from. The fold changes the vector space, so `LexicalEmbedder.ID` is `lexical-bow-v2` and a stored
+  `v1` index simply misses and rebuilds.
   - The default is `off`; a fact must share a content word with the message and reach both an absolute score floor and
     a share of the best score, so a greeting or a shared function word selects nothing.
   - `MemoryRetrieval.lookup` reports `OFF`, `UNAVAILABLE`, `NO_MATCH` or `SELECTED`: a disabled, missing or stale

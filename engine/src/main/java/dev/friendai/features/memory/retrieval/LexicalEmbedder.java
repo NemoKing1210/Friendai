@@ -17,7 +17,7 @@ import java.util.Locale;
  */
 public final class LexicalEmbedder implements Embedder {
     /** Versioned backend name persisted with the derived index and used in cache keys. */
-    public static final String ID = "lexical-bow-v1";
+    public static final String ID = "lexical-bow-v2";
 
     /** Vector width; a bucket collision costs a little precision and no correctness. */
     public static final int DIMENSIONS = 128;
@@ -40,7 +40,7 @@ public final class LexicalEmbedder implements Embedder {
                 index++;
             }
             if (index - start >= 2) {
-                long digest = RetrievalDigest.of(lower.substring(start, index));
+                long digest = RetrievalDigest.of(TokenNorm.fold(lower.substring(start, index)));
                 counts[(int) Math.floorMod(digest, DIMENSIONS)]++;
                 tokens++;
             }

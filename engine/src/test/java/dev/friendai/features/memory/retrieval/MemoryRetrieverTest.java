@@ -238,7 +238,7 @@ class MemoryRetrieverTest {
                         .isEmpty(),
                 "an edited fact moves the key");
         assertTrue(
-                cache.get(key("owner", "OWNER:owner", facts, 11L, "lexical-bow-v2", LexicalEmbedder.DIMENSIONS))
+                cache.get(key("owner", "OWNER:owner", facts, 11L, "lexical-bow-v3", LexicalEmbedder.DIMENSIONS))
                         .isEmpty(),
                 "another backend never reuses the vectors");
         assertTrue(

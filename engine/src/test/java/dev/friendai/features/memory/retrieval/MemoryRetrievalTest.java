@@ -120,6 +120,38 @@ class MemoryRetrievalTest {
     }
 
     @Test
+    void anInflectedOrPluralWordStillSelectsTheFact() {
+        MemoryBook book = new MemoryBook();
+        book.ensurePlayer(OWNER, "Ann");
+        // The stored preference is singular; the question asks with a plural, which lexical overlap alone would miss.
+        // Only the plural/singular difference is shared: no other token of the query appears in the fact.
+        book.addFact(Subject.player(OWNER), Category.PREFERENCE, "Keeps one emerald", OWNER, "Ann", 0, LIMITS);
+        book.addFact(Subject.WORLD, Category.PLACE, "The cave mouth is by the river", OWNER, "Ann", 0, LIMITS);
+
+        String block = MemoryRetrieval.prompt(
+                book, OWNER, owner(), "where are my emeralds?", settings(2), new RetrievalCache(), null);
+
+        assertTrue(block.contains("Keeps one emerald"), "a plural query still meets the singular fact: " + block);
+        assertFalse(block.contains("cave mouth"), block);
+    }
+
+    @Test
+    void aRussianInflectionStillSelectsTheFact() {
+        MemoryBook book = new MemoryBook();
+        book.ensurePlayer(OWNER, "Ann");
+        // The fact is in one case, the question in another: only the inflection differs between "сундуке" and "сундук".
+        book.addFact(Subject.player(OWNER), Category.PREFERENCE, "Держит изумруд в сундуке", OWNER, "Ann", 0, LIMITS);
+        book.addFact(Subject.WORLD, Category.PLACE, "Озеро к северу от базы", OWNER, "Ann", 0, LIMITS);
+
+        String block = MemoryRetrieval.prompt(
+                book, OWNER, owner(), "где мой изумруды в сундук?", settings(2), new RetrievalCache(), null);
+
+        assertTrue(
+                block.contains("Держит изумруд в сундуке"),
+                "the inflected Russian query still meets the fact: " + block);
+    }
+
+    @Test
     void selectedRowsNameTheirSubjectApartFromTheAuthor() {
         MemoryBook book = new MemoryBook();
         book.ensurePlayer(OWNER, "Ann");

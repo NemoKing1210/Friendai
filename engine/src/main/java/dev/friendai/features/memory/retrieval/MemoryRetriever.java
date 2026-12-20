@@ -64,7 +64,8 @@ public final class MemoryRetriever {
         java.util.Set<String> tokens = new java.util.LinkedHashSet<>();
         for (String token : text.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
             if (token.length() >= 2 && !STOPWORDS.contains(token)) {
-                tokens.add(token);
+                // Fold to a comparison form so an inflection or a plural can still meet its base word.
+                tokens.add(TokenNorm.fold(token));
             }
         }
         return java.util.Set.copyOf(tokens);
