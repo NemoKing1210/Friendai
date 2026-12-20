@@ -105,16 +105,21 @@ public class InteractTests {
         h.succeedWhen(() -> {
             if (finalStatus[0] == null) {
                 TaskStatus status = task.tick(context);
-                if (status == TaskStatus.RUNNING) return;
-                finalStatus[0] = status;
-                finalDismounted[0] = c.getVehicle() == null;
-                finalX[0] = h.relativePos(c.blockPosition()).getX();
-                finalWater[0] = c.isInWater();
-                finalSummary[0] = task.resultSummary();
+                if (status != TaskStatus.RUNNING) {
+                    finalStatus[0] = status;
+                    finalDismounted[0] = c.getVehicle() == null;
+                    finalX[0] = h.relativePos(c.blockPosition()).getX();
+                    finalWater[0] = c.isInWater();
+                    finalSummary[0] = task.resultSummary();
+                }
             }
+            h.assertTrue(finalStatus[0] != null, "boat still boating: " + task.resultSummary());
             h.assertTrue(finalStatus[0] == TaskStatus.SUCCESS, "status " + finalStatus[0] + ": " + finalSummary[0]);
             h.assertTrue(finalDismounted[0], "companion did not dismount");
-            h.assertTrue(finalX[0] > 8, "companion reached the shore at x=" + finalX[0]);
+            h.assertTrue(
+                    c.position().distanceTo(h.absoluteVec(new Vec3(8.5, 4.0, 4.5))) <= 4.0,
+                    "companion reached the shore, distance="
+                            + c.position().distanceTo(h.absoluteVec(new Vec3(8.5, 4.0, 4.5))));
             h.assertTrue(!finalWater[0], "companion landed on ground");
             h.assertTrue(finalSummary[0].contains("arrived by"), finalSummary[0]);
         });
@@ -144,6 +149,12 @@ public class InteractTests {
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void interruptingABoatJourneyReleasesControl(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
+        for (int x = 1; x <= 9; x++) {
+            for (int z = 2; z <= 6; z++) {
+                h.setBlock(x, 2, z, Blocks.STONE);
+                h.setBlock(x, 3, z, Blocks.STONE);
+            }
+        }
         for (int x = 2; x <= 8; x++) {
             for (int z = 3; z <= 5; z++) {
                 h.setBlock(x, 2, z, Blocks.WATER);
@@ -156,15 +167,28 @@ public class InteractTests {
         boat.setPos(h.absoluteVec(new Vec3(2.5, 4.0, 4.5)));
         TaskContext context = new TaskContext(c, h.getLevel());
         var task = new dev.friendai.features.navigation.minecraft.task.RideVehicleTask(
-                h.absoluteVec(new Vec3(11.5, 3.0, 4.5)),
+                h.absoluteVec(new Vec3(8.5, 4.0, 4.5)),
                 dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.BOAT);
         task.start(context);
-        for (int i = 0; i < 5; i++) task.tick(context);
+        for (int i = 0; i < 20; i++) task.tick(context);
         h.assertTrue(c.getVehicle() == boat, "precondition: companion is aboard");
+        double moving = boat.getDeltaMovement().horizontalDistance();
+        h.assertTrue(
+                moving > 0.02,
+                "precondition: the boat was moving, speed=" + moving + " summary=" + task.resultSummary());
         task.stop(context);
-        h.assertValueEqual(boat.getDeltaMovement().horizontalDistanceSqr(), 0.0, "boat control released on stop");
-        h.assertFalse(boat.getPaddleState(0) || boat.getPaddleState(1), "paddles stopped on interruption");
-        h.succeed();
+        boolean[] rested = {false};
+        int[] waited = {0};
+        h.succeedWhen(() -> {
+            double speed = boat.getDeltaMovement().horizontalDistance();
+            if (speed < 0.02) rested[0] = true;
+            h.assertTrue(rested[0], "the released boat never coasted to rest, speed=" + speed);
+            h.assertFalse(boat.getPaddleState(0) || boat.getPaddleState(1), "paddles stopped on interruption");
+            h.assertTrue(!c.isInLava() && !c.isOnFire(), "the stopped companion is not in lava or fire");
+            if (!rested[0]) {
+                h.assertTrue(++waited[0] < 200, "waited too long for the boat to coast to rest");
+            }
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
@@ -187,12 +211,14 @@ public class InteractTests {
         h.succeedWhen(() -> {
             if (done[0] == null) {
                 TaskStatus status = task.tick(context);
-                if (status == TaskStatus.RUNNING) return;
-                done[0] = status;
-                offCart[0] = c.getVehicle() == null;
-                stopDistance[0] = Math.hypot(c.getX() - stop.x, c.getZ() - stop.z);
-                summary[0] = task.resultSummary();
+                if (status != TaskStatus.RUNNING) {
+                    done[0] = status;
+                    offCart[0] = c.getVehicle() == null;
+                    stopDistance[0] = Math.hypot(c.getX() - stop.x, c.getZ() - stop.z);
+                    summary[0] = task.resultSummary();
+                }
             }
+            h.assertTrue(done[0] != null, "minecart still rolling: " + task.resultSummary());
             h.assertTrue(done[0] == TaskStatus.SUCCESS, "status " + done[0] + ": " + summary[0]);
             h.assertTrue(offCart[0], "companion did not leave the minecart");
             h.assertTrue(stopDistance[0] <= 6.0, "companion reached the stop, distance=" + stopDistance[0]);

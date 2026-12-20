@@ -1,0 +1,287 @@
+package dev.friendai.test;
+
+import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.navigation.minecraft.task.NavigationCheckpoints;
+import dev.friendai.features.navigation.minecraft.task.RideVehicleTask;
+import dev.friendai.server.execution.ExecutionCoordinator;
+import dev.friendai.server.execution.TaskEventSink;
+import dev.friendai.task.TaskContext;
+import dev.friendai.task.TaskState;
+import dev.friendai.task.TaskStatus;
+import dev.friendai.task.inventory.InventoryOps;
+import dev.friendai.task.inventory.ItemMatcher;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.animal.cow.Cow;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/** Player-like boat handling: launch, river crossing around an island, dock, retrieve, checkpoint, stop, passenger. */
+public class BoatTests {
+    private static final ItemMatcher OAK_BOAT =
+            ItemMatcher.parse("minecraft:oak_boat").orElseThrow();
+
+    private static final class Outcome implements TaskEventSink {
+        TaskStatus status;
+        String summary;
+
+        @Override
+        public void onFinished(int id, String toolName, TaskStatus status, String summary) {
+            this.status = status;
+            this.summary = summary;
+        }
+
+        @Override
+        public void onCancelled(int id, String toolName, String reason) {
+            status = TaskStatus.FAILED;
+            summary = reason;
+        }
+
+        @Override
+        public void onJobFinished(long jobId, long planId, String toolName, TaskStatus status, String summary) {
+            this.status = status;
+            this.summary = summary;
+        }
+    }
+
+    private static void waterArena(GameTestHelper h, boolean withIsland) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 0; x <= 12; x++) {
+            for (int z = 0; z <= 11; z++) {
+                h.setBlock(x, 2, z, Blocks.STONE);
+                h.setBlock(x, 3, z, Blocks.STONE);
+            }
+        }
+        for (int x = 2; x <= 10; x++) {
+            for (int z = 2; z <= 9; z++) {
+                h.setBlock(x, 2, z, Blocks.WATER);
+                h.setBlock(x, 3, z, Blocks.WATER);
+            }
+        }
+        if (withIsland) {
+            for (int x = 5; x <= 6; x++) {
+                for (int z = 5; z <= 6; z++) {
+                    h.setBlock(x, 2, z, Blocks.STONE);
+                    h.setBlock(x, 3, z, Blocks.STONE);
+                }
+            }
+        }
+    }
+
+    private static CompanionEntity boatOwner(GameTestHelper h, int x, int z) {
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, x, 4, z);
+        c.setPos(h.absoluteVec(new Vec3(x + 0.5, 4.0, z + 0.5)));
+        c.inventory().addItem(new ItemStack(Items.OAK_BOAT));
+        return c;
+    }
+
+    private static RideVehicleTask task(GameTestHelper h, Vec3 destination, RideVehicleTask.Role role) {
+        return new RideVehicleTask(h.absoluteVec(destination), RideVehicleTask.Kind.BOAT, role);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void launchesRowsAroundIslandDocksAndRetrievesTheBoat(GameTestHelper h) {
+        waterArena(h, true);
+        CompanionEntity c = boatOwner(h, 1, 5);
+        Vec3 destination = new Vec3(10.5, 4.0, 6.5);
+        RideVehicleTask task = task(h, destination, RideVehicleTask.Role.HELM);
+        Outcome out = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 180, () -> false);
+        runner.setEventSink(out);
+        runner.start(task, "ride_to");
+        TaskTrace.of(h, runner, c).succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(out.status != null, "still boating: " + task.resultSummary());
+            h.assertTrue(out.status == TaskStatus.SUCCESS, "boat trip failed: " + out.summary);
+            h.assertTrue(out.summary.contains("arrived by"), out.summary);
+            h.assertTrue(out.summary.contains("retrieved"), out.summary);
+            h.assertValueEqual(InventoryOps.count(c.inventory(), OAK_BOAT), 1, "boat item came back once");
+            h.assertTrue(!c.isInWater() && !c.isInLava() && !c.isOnFire(), "companion stepped onto the east bank");
+            h.assertTrue(
+                    c.position().distanceTo(h.absoluteVec(destination)) <= 4.0,
+                    "companion landed on the bank at the dock, at " + h.relativePos(c.blockPosition()));
+            h.assertTrue(
+                    h.getLevel().getBlockState(c.blockPosition().below()).isSolid(), "companion stands on solid bank");
+            AbstractBoat leftover = h
+                    .getLevel()
+                    .getEntitiesOfClass(
+                            AbstractBoat.class,
+                            new AABB(h.absoluteVec(destination), h.absoluteVec(destination)).inflate(4.0),
+                            boat -> boat.isAlive() && !boat.isRemoved())
+                    .stream()
+                    .findFirst()
+                    .orElse(null);
+            h.assertTrue(leftover == null, "the retrieved boat was broken and picked up");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void resumesBoatJourneyFromCheckpoint(GameTestHelper h) {
+        waterArena(h, true);
+        CompanionEntity c = boatOwner(h, 1, 5);
+        Vec3 destination = new Vec3(10.5, 4.0, 6.5);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        RideVehicleTask first = task(h, destination, RideVehicleTask.Role.HELM);
+        first.start(context);
+        RideVehicleTask[] active = {first};
+        Vec3 start = c.position();
+        boolean[] reloaded = {false};
+        TaskStatus[] finalStatus = {null};
+        String[] finalSummary = {""};
+        h.succeedWhen(() -> {
+            if (!reloaded[0]) {
+                TaskStatus status = active[0].tick(context);
+                h.assertTrue(
+                        status == TaskStatus.RUNNING, "boat ended before checkpoint: " + active[0].resultSummary());
+                if (c.getVehicle() instanceof AbstractBoat && c.position().distanceTo(start) > 1.5) {
+                    String saved = active[0].saveData();
+                    h.assertTrue(saved != null, "a moving boat has a checkpoint");
+                    RideVehicleTask restored =
+                            (RideVehicleTask) NavigationCheckpoints.rideTo(new TaskState("ride_to", saved), context)
+                                    .orElseThrow();
+                    restored.start(context);
+                    active[0] = restored;
+                    reloaded[0] = true;
+                }
+                h.assertTrue(reloaded[0], "the boat never started moving with a checkpoint");
+                return;
+            }
+            TaskStatus status = active[0].tick(context);
+            if (status != TaskStatus.RUNNING) {
+                finalStatus[0] = status;
+                finalSummary[0] = active[0].resultSummary();
+            }
+            h.assertTrue(finalStatus[0] != null, "restored boat still running: " + active[0].resultSummary());
+            h.assertTrue(finalStatus[0] == TaskStatus.SUCCESS, "restored boat failed: " + finalSummary[0]);
+            h.assertValueEqual(InventoryOps.count(c.inventory(), OAK_BOAT), 1, "boat retrieved once after resume");
+            h.assertTrue(c.getVehicle() == null, "companion disembarked after resumed dock");
+            h.assertTrue(!c.isInWater() && !c.isInLava(), "companion landed safely");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void stopReleasesControlAndBoatCoastsToRest(GameTestHelper h) {
+        waterArena(h, false);
+        CompanionEntity c = boatOwner(h, 1, 4);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        RideVehicleTask task = task(h, new Vec3(10.5, 4.0, 4.5), RideVehicleTask.Role.HELM);
+        task.start(context);
+        int[] stage = {0};
+        int[] waited = {0};
+        AbstractBoat[] boatRef = {null};
+        double[] speedAtStop = {0.0};
+        h.succeedWhen(() -> {
+            if (stage[0] == 0) {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.RUNNING, "boat ended before stopping: " + task.resultSummary());
+                if (c.getVehicle() instanceof AbstractBoat boat
+                        && boat.getDeltaMovement().horizontalDistanceSqr() > 0.01) {
+                    boatRef[0] = boat;
+                    speedAtStop[0] = boat.getDeltaMovement().horizontalDistance();
+                    task.stop(context);
+                    stage[0] = 1;
+                }
+            }
+            h.assertTrue(stage[0] >= 1, "boat never reached rowing speed");
+            if (stage[0] == 1) {
+                h.assertTrue(boatRef[0] != null && boatRef[0].isAlive(), "the coasting boat stays in the world");
+                double speed = boatRef[0].getDeltaMovement().horizontalDistance();
+                if (speed < 0.02) {
+                    h.assertTrue(speedAtStop[0] > 0.1, "it was actually moving before stop");
+                    h.assertTrue(!c.isInLava() && !c.isOnFire(), "stopping keeps the companion safe");
+                    h.assertTrue(
+                            c.getVehicle() == null || c.getVehicle() == boatRef[0],
+                            "stopping leaves the companion either on a safe bank or in the boat");
+                    if (c.getVehicle() == null) h.assertTrue(!c.isInWater(), "a disembarked companion is on land");
+                    stage[0] = 2;
+                }
+                h.assertTrue(++waited[0] < 120, "the boat never coasted to rest, speed=" + speed);
+            }
+            h.assertTrue(stage[0] == 2, "still coasting");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void passengerTakesFreeSeatInOwnerBoatAndLeavesOnStop(GameTestHelper h) {
+        waterArena(h, false);
+        var online = GameTestSupport.onlinePlayer(h, "boat-owner", 1.5, 4.0, 4.5, true);
+        var boat = h.spawn(EntityTypes.OAK_BOAT, 2, 4, 4);
+        boat.setPos(h.absoluteVec(new Vec3(2.5, 4.0, 4.5)));
+        h.assertTrue(online.player().startRiding(boat), "precondition: the owner is at the helm");
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 1, 4, 4);
+        c.setPos(h.absoluteVec(new Vec3(1.5, 4.0, 4.5)));
+        c.setOwner(online.id());
+        TaskContext context = new TaskContext(c, h.getLevel());
+        RideVehicleTask task = task(h, new Vec3(10.5, 4.0, 4.5), RideVehicleTask.Role.PASSENGER);
+        task.start(context);
+        int[] stage = {0};
+        TaskStatus[] finalStatus = {null};
+        String[] finalSummary = {""};
+        h.succeedWhen(() -> {
+            if (stage[0] == 0) {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.RUNNING, "passenger ended before boarding: " + task.resultSummary());
+                if (c.getVehicle() == boat) {
+                    h.assertValueEqual(boat.getPassengers().size(), 2, "the owner and the companion share the boat");
+                    h.assertTrue(boat.getPassengers().contains(online.player()), "the owner stays in the boat");
+                    h.assertTrue(boat.getFirstPassenger() == online.player(), "the owner remains at the helm");
+                    online.player().stopRiding();
+                    stage[0] = 1;
+                }
+                h.assertTrue(stage[0] == 1, "companion never took the free seat");
+                return;
+            }
+            TaskStatus status = task.tick(context);
+            if (status != TaskStatus.RUNNING) {
+                finalStatus[0] = status;
+                finalSummary[0] = task.resultSummary();
+            }
+            h.assertTrue(finalStatus[0] != null, "passenger task still running: " + task.resultSummary());
+            h.assertTrue(finalStatus[0] == TaskStatus.SUCCESS, "passenger task failed: " + finalSummary[0]);
+            h.assertTrue(finalSummary[0].contains("stopped"), finalSummary[0]);
+            h.assertTrue(c.getVehicle() == null, "companion stepped out when the owner stopped");
+            h.assertTrue(!c.isInWater() && !c.isInLava(), "companion landed on the bank");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void passengerRefusesABoatWithNoFreeSeat(GameTestHelper h) {
+        waterArena(h, false);
+        var online = GameTestSupport.onlinePlayer(h, "full-boat-owner", 1.5, 4.0, 4.5, true);
+        var boat = h.spawn(EntityTypes.OAK_BOAT, 2, 4, 4);
+        boat.setPos(h.absoluteVec(new Vec3(2.5, 4.0, 4.5)));
+        h.assertTrue(online.player().startRiding(boat), "precondition: owner is at the helm");
+        Cow cow = h.spawn(EntityTypes.COW, 2, 5, 4);
+        h.assertTrue(cow.startRiding(boat), "precondition: the second seat is occupied");
+        h.assertValueEqual(boat.getPassengers().size(), 2, "boat is full");
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 1, 4, 4);
+        c.setOwner(online.id());
+        TaskContext context = new TaskContext(c, h.getLevel());
+        RideVehicleTask task = task(h, new Vec3(10.5, 4.0, 4.5), RideVehicleTask.Role.PASSENGER);
+        task.start(context);
+        h.assertTrue(task.tick(context) == TaskStatus.FAILED, "a full boat must refuse a passenger");
+        h.assertTrue(task.resultSummary().contains("no free seat"), task.resultSummary());
+        h.assertTrue(c.getVehicle() == null, "the companion did not board a full boat");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void landlockedGoalIsRefusedBeforeTheBoatIsSpent(GameTestHelper h) {
+        waterArena(h, false);
+        CompanionEntity c = boatOwner(h, 1, 5);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        RideVehicleTask task = task(h, new Vec3(0.5, 4.0, 0.5), RideVehicleTask.Role.HELM);
+        task.start(context);
+        h.assertTrue(task.tick(context) == TaskStatus.FAILED, "a landlocked goal must be refused");
+        h.assertTrue(task.resultSummary().contains("no water route"), task.resultSummary());
+        h.assertTrue(task.resultSummary().contains("goal_not_water"), task.resultSummary());
+        h.assertValueEqual(InventoryOps.count(c.inventory(), OAK_BOAT), 1, "the carried boat was not consumed");
+        h.succeed();
+    }
+}

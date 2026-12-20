@@ -52,7 +52,9 @@
 				"UseBlockTests",
 				"CreativeQueueTests",
 				"SettingsCommandTests",
-				"SoakTests"
+				"SoakTests",
+				"BoatTests",
+				"CobbleGenTests"
 			]
 		},
 		{

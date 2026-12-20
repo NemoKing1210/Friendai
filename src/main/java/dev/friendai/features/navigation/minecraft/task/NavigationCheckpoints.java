@@ -4,6 +4,7 @@ import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskState;
 import java.util.Optional;
+import java.util.UUID;
 import net.minecraft.world.phys.Vec3;
 
 /** Checkpoint decoding for the navigation tasks; contributed beside their definitions. */
@@ -35,6 +36,26 @@ public final class NavigationCheckpoints {
 
     public static Optional<Task> jump(TaskState state, TaskContext context) {
         return Optional.of(new JumpTask());
+    }
+
+    public static Optional<Task> rideTo(TaskState state, TaskContext context) {
+        if (state == null || state.data() == null || state.data().isBlank()) return Optional.empty();
+        try {
+            String[] p = state.data().split("\\|", -1);
+            if (p.length != 8 || !"v1".equals(p[0])) return Optional.empty();
+            double x = Double.parseDouble(p[1]);
+            double y = Double.parseDouble(p[2]);
+            double z = Double.parseDouble(p[3]);
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) return Optional.empty();
+            RideVehicleTask.Kind kind = RideVehicleTask.Kind.parse(p[4]);
+            RideVehicleTask.Role role = RideVehicleTask.Role.parse(p[5]);
+            if (!(p[6].equals("true") || p[6].equals("false"))) return Optional.empty();
+            boolean ownBoat = Boolean.parseBoolean(p[6]);
+            UUID vehicleId = p[7].isBlank() ? null : UUID.fromString(p[7]);
+            return Optional.of(new RideVehicleTask(new Vec3(x, y, z), kind, role, ownBoat, vehicleId));
+        } catch (RuntimeException invalid) {
+            return Optional.empty();
+        }
     }
 
     public static Optional<Task> travelThroughPortal(TaskState state, TaskContext context) {

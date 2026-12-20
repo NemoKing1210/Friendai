@@ -91,6 +91,8 @@ final class ConstructionToolSupport {
                 "- Use clear_area to empty a plot before building: it clears vegetation and snow by default, takes water sources when it carries an empty bucket, and breaks solid blocks only with blocks=true. Chests, lava and protected places are never touched.";
             case "prepare_foundation" ->
                 "- Use prepare_foundation for an uneven building site: request a bounded dirt or cobblestone rectangle and the companion clears cover, grades shallow dips and places the top layer; steep drops, water above, foreign blocks and protected places are refused with a typed reason.";
+            case "build_cobblestone_generator" ->
+                "- Use build_cobblestone_generator when the owner asks for a cobblestone generator: it needs a carried lava bucket, a water bucket or ice, four solid blocks and a pickaxe, builds on flat natural ground, returns empty buckets and collects real cobblestone; the Nether, slopes, water, protected or foreign blocks and missing materials are refused.";
             default -> "";
         };
         return new ToolMeta(name, group, false, hint, List.of(), cost);

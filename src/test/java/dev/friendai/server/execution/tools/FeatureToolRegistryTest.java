@@ -243,6 +243,7 @@ class FeatureToolRegistryTest {
                 "light_area",
                 "clear_area",
                 "prepare_foundation",
+                "build_cobblestone_generator",
                 "blueprint_help",
                 "preview_structure",
                 "build_structure",

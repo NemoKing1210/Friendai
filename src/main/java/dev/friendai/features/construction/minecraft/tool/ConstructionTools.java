@@ -23,6 +23,7 @@ public final class ConstructionTools implements FeatureToolContributor {
     @Override
     public void register(FeatureToolRegistry registry) {
         BuildingTools.register(registry);
+        BuildingTools.registerCobbleGenerator(registry);
         BuildTools.register(registry, obtainFactory, placed);
         FoundationTools.register(registry, obtainFactory);
         StructureTools.register(registry, obtainFactory);

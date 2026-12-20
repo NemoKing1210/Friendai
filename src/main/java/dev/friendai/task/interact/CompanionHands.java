@@ -337,6 +337,49 @@ public final class CompanionHands {
         }
     }
 
+    /**
+     * Breaks one block at {@code pos} through the fake player's own survival break path, so vanilla block rules
+     * such as ice melting into water when broken over a solid floor apply. Protection and reach are the caller's
+     * checks; anything the break drops is swept by the caller like any other block drop.
+     */
+    public boolean breakBlock(BlockPos pos) {
+        if (!canInteract(pos)) return false;
+        ServerLevel level = level();
+        FakePlayer hands = handsPlayer();
+        sync(hands, Vec3.atCenterOf(pos));
+        hands.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        try {
+            return hands.gameMode.destroyBlock(pos);
+        } finally {
+            returnItems(hands);
+        }
+    }
+
+    /**
+     * Uses a boat item toward water from just ahead of the companion's feet. The fake player is the actor and,
+     * unlike the companion entity beside it, must not be blocked by the companion's own bounding box when vanilla
+     * checks entities in the line of sight.
+     */
+    public InteractionResult useBoatItem(ItemStack stack, Vec3 aim) {
+        ServerLevel level = level();
+        FakePlayer hands = handsPlayer();
+        Vec3 feet = companion.position();
+        Vec3 flat = new Vec3(aim.x - feet.x, 0.0, aim.z - feet.z);
+        if (flat.lengthSqr() > 1.0e-4) {
+            Vec3 shifted = feet.add(flat.normalize().scale(0.65));
+            sync(hands, shifted, aim);
+        } else {
+            sync(hands, aim);
+        }
+        ItemStack held = stack.copy();
+        hands.setItemInHand(InteractionHand.MAIN_HAND, held);
+        try {
+            return hands.gameMode.useItem(hands, level, held, InteractionHand.MAIN_HAND);
+        } finally {
+            returnItems(hands);
+        }
+    }
+
     /** The outcome of reeling the active hook: the rod remainder (empty when it broke) and whether vanilla reeled. */
     public record FishingReel(ItemStack rod, boolean retrieved) {}
 
@@ -699,7 +742,10 @@ public final class CompanionHands {
     }
 
     private void sync(FakePlayer hands, Vec3 lookAt) {
-        Vec3 feet = companion.position();
+        sync(hands, companion.position(), lookAt);
+    }
+
+    private void sync(FakePlayer hands, Vec3 feet, Vec3 lookAt) {
         hands.snapTo(feet.x, feet.y, feet.z);
         hands.setDeltaMovement(Vec3.ZERO);
         Vec3 eye = hands.getEyePosition();

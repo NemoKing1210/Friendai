@@ -38,6 +38,8 @@
 			"dev.friendai.test.ProtectionTests",
 			"dev.friendai.test.MiningTests",
 			"dev.friendai.test.InteractTests",
+			"dev.friendai.test.BoatTests",
+			"dev.friendai.test.CobbleGenTests",
 			"dev.friendai.test.PlaceBlockTests",
 			"dev.friendai.test.PlacedBlockTests",
 			"dev.friendai.test.BucketTests",

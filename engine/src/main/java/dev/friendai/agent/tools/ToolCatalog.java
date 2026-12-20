@@ -241,7 +241,7 @@ public final class ToolCatalog {
         hint(
                 metas,
                 "ride_to",
-                "- Use ride_to to board a real empty boat or minecart near you, travel to the destination and dismount safely; it refuses an occupied seat.");
+                "- Use ride_to to row a real boat (from carried stock or an empty boat nearby) or ride a minecart to the destination and dismount safely; it launches from the bank, docks and retrieves your own boat, and refuses an occupied seat or a landlocked goal. Use role=passenger to take a free seat in the boat the owner is rowing.");
         hint(metas, "jump", "- Use jump for a single hop; put several jump steps in one plan for repeats.");
         group(
                 metas,
@@ -269,7 +269,8 @@ public final class ToolCatalog {
                 "use_block",
                 "light_area",
                 "clear_area",
-                "prepare_foundation");
+                "prepare_foundation",
+                "build_cobblestone_generator");
         group(
                 metas,
                 ToolGroup.STORAGE,
@@ -601,6 +602,10 @@ public final class ToolCatalog {
                 metas,
                 "prepare_foundation",
                 "- Use prepare_foundation for an uneven building site: request a bounded dirt or cobblestone rectangle and the companion clears cover, grades shallow dips and places the top layer; steep drops, water above, foreign blocks and protected places are refused with a typed reason.");
+        hint(
+                metas,
+                "build_cobblestone_generator",
+                "- Use build_cobblestone_generator when the owner asks for a cobblestone generator: it needs a carried lava bucket, a water bucket or ice, four solid blocks and a pickaxe, builds on flat natural ground, returns empty buckets and collects real cobblestone; the Nether, slopes, water, protected or foreign blocks and missing materials are refused.");
         hint(
                 metas,
                 "set_follow_mode",

@@ -40,7 +40,7 @@ public final class MovementTools implements FeatureToolContributor {
                     + " portal within 16 blocks or a remembered one, builds and lights a nether portal from 10 obsidian"
                     + " and flint and steel when none is near (never for the End), and records the portal before leaving.";
     private static final String RIDE_HINT =
-            "- Use ride_to to board a real empty boat or minecart near you, travel to the destination and dismount safely; it refuses an occupied seat.";
+            "- Use ride_to to row a real boat (from carried stock or an empty boat nearby) or ride a minecart to the destination and dismount safely; it launches from the bank, docks and retrieves your own boat, and refuses an occupied seat or a landlocked goal. Use role=passenger to take a free seat in the boat the owner is rowing.";
     private static final String JUMP_HINT =
             "- Use jump for a single hop; put several jump steps in one plan for repeats.";
 
@@ -106,19 +106,29 @@ public final class MovementTools implements FeatureToolContributor {
                         AccessLevel.OWNER)
                 .withCheckpoint("travel_through_portal", NavigationCheckpoints::travelThroughPortal));
         registry.registerTask(task(
-                "ride_to",
-                "Board a real empty boat or minecart near you, travel to the given destination, and dismount on safe ground.",
-                SchemaBuilder.object()
-                        .number("x", "Destination X coordinate")
-                        .number("y", "Destination Y coordinate")
-                        .number("z", "Destination Z coordinate")
-                        .enumeration("vehicle", "Kind of vehicle to board", "boat", "minecart")
-                        .required("x", "y", "z")
-                        .build(),
-                MovementTools::rideTo,
-                false,
-                new TaskToolDefinition.QueueTraits(true, null),
-                RIDE_HINT));
+                        "ride_to",
+                        "Travel by boat or minecart to the destination. A boat can be launched from carried stock on "
+                                + "a nearby bank or boarded empty nearby, is rowed along a real water route, docks "
+                                + "through vanilla rules and is broken and picked up again after landing; the "
+                                + "passenger role takes only a free seat in the boat the owner is rowing. A "
+                                + "landlocked goal is refused with a typed no-water-route reason.",
+                        SchemaBuilder.object()
+                                .number("x", "Destination X coordinate")
+                                .number("y", "Destination Y coordinate")
+                                .number("z", "Destination Z coordinate")
+                                .enumeration("vehicle", "Kind of vehicle to board", "boat", "minecart")
+                                .enumeration(
+                                        "role",
+                                        "helm rows the vessel; passenger rides in the boat the owner rows",
+                                        "helm",
+                                        "passenger")
+                                .required("x", "y", "z")
+                                .build(),
+                        MovementTools::rideTo,
+                        false,
+                        new TaskToolDefinition.QueueTraits(true, null),
+                        RIDE_HINT)
+                .withCheckpoint("ride_to", NavigationCheckpoints::rideTo));
         registry.registerTask(task(
                         "jump",
                         "Jump once from the ground. Use it when the player asks you to jump or hop; for several jumps in a row, put several jump steps in one plan.",
@@ -219,11 +229,17 @@ public final class MovementTools implements FeatureToolContributor {
     }
 
     static Task rideTo(CompanionEntity companion, JsonObject args) {
-        RideVehicleTask.Kind kind = args.has("vehicle")
+        RideVehicleTask.Kind kind = args.has("vehicle") && !args.get("vehicle").isJsonNull()
                 ? RideVehicleTask.Kind.parse(args.get("vehicle").getAsString())
                 : RideVehicleTask.Kind.ANY;
+        RideVehicleTask.Role role = args.has("role") && !args.get("role").isJsonNull()
+                ? RideVehicleTask.Role.parse(args.get("role").getAsString())
+                : RideVehicleTask.Role.HELM;
+        if (role == RideVehicleTask.Role.PASSENGER && kind == RideVehicleTask.Kind.MINECART) {
+            throw new IllegalArgumentException("role passenger is only for boats");
+        }
         return new RideVehicleTask(
-                point(args, companion.level().getMinY(), companion.level().getMaxY()), kind);
+                point(args, companion.level().getMinY(), companion.level().getMaxY()), kind, role);
     }
 
     static Task goTo(CompanionEntity companion, JsonObject args) {

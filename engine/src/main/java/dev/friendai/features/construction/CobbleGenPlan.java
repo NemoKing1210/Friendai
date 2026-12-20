@@ -72,6 +72,24 @@ public final class CobbleGenPlan {
 
     private CobbleGenPlan() {}
 
+    /** The fixed compact shape relative to the anchor (the air cell above the site's ground corner). */
+    public static Plan layout() {
+        List<Cell> cells = List.of(
+                new Cell(0, -1, 0, Role.LAVA_CELL),
+                new Cell(1, -1, 0, Role.CHANNEL),
+                new Cell(2, -1, 0, Role.CHANNEL),
+                new Cell(3, -1, 0, Role.OUTPUT),
+                // The water cell sits directly beside the dead-end output, reached after three lava steps.
+                new Cell(4, -1, 0, Role.WATER_SOURCE),
+                // A one-block hole beside the water cell keeps the flow contained and collects stray drips.
+                new Cell(5, -1, 0, Role.HOLE),
+                new Cell(0, 0, -1, Role.WALL),
+                new Cell(1, 0, -1, Role.WALL),
+                new Cell(2, 0, -1, Role.WALL),
+                new Cell(3, 0, -1, Role.WALL));
+        return new Plan(cells, REQUIRED_WALLS);
+    }
+
     /** Plan cells relative to the anchor (surface block in front of the companion). */
     public static Result plan(SiteFacts facts) {
         if (facts == null) return new Refused(Refusal.NOT_FLAT);
@@ -87,18 +105,7 @@ public final class CobbleGenPlan {
         if (!facts.hasWaterBucket() && !facts.hasIce()) return new Refused(Refusal.MISSING_WATER_OR_ICE);
         if (facts.solidBlocks() < REQUIRED_WALLS) return new Refused(Refusal.MISSING_WALLS);
         if (!facts.hasPickaxe()) return new Refused(Refusal.MISSING_TOOL);
-        List<Cell> cells = List.of(
-                new Cell(0, 0, 0, Role.CHANNEL),
-                new Cell(1, 0, 0, Role.CHANNEL),
-                new Cell(2, -1, 0, Role.HOLE),
-                new Cell(2, 0, 0, Role.OUTPUT),
-                new Cell(0, 0, 1, Role.LAVA_CELL),
-                new Cell(1, 0, 1, Role.WATER_SOURCE),
-                new Cell(0, 0, -1, Role.WALL),
-                new Cell(1, 0, -1, Role.WALL),
-                new Cell(2, 0, -1, Role.WALL),
-                new Cell(2, 0, 1, Role.WALL));
-        return new Planned(new Plan(cells, REQUIRED_WALLS));
+        return new Planned(layout());
     }
 
     /** Reconstructs what interrupted work already committed from real world observations; never repeats a cell. */

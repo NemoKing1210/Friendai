@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.features.construction.minecraft.task.ClearAreaTask;
+import dev.friendai.features.construction.minecraft.task.CobbleGenCheckpoints;
+import dev.friendai.features.construction.minecraft.task.CobbleGenTask;
 import dev.friendai.features.construction.minecraft.task.LightAreaTask;
 import dev.friendai.features.construction.minecraft.task.PlaceBlockTask;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
@@ -82,6 +84,36 @@ final class BuildingTools {
                         boolArg(a, "water", true),
                         boolArg(a, "blocks", false)),
                 true);
+    }
+
+    static void registerCobbleGenerator(FeatureToolRegistry registry) {
+        ConstructionToolSupport.registerTask(
+                registry,
+                ToolGroup.BUILDING,
+                "build_cobblestone_generator",
+                "Build a compact cobblestone generator on flat natural ground near the owner or at the given "
+                        + "surface corner, using a carried lava bucket, water bucket or ice, four solid carried "
+                        + "blocks as walls and a pickaxe. It digs the channel and water hole, places the walls, "
+                        + "pours the fluids, mines generated cobblestone until the requested count is collected, "
+                        + "returns both empty buckets and leaves you on safe ground. Refuses the Nether, slopes, "
+                        + "water at the site, protected or foreign blocks and missing materials or a pickaxe.",
+                SchemaBuilder.object()
+                        .integer("x", "Generator ground-corner X")
+                        .integer("y", "Generator ground-corner Y (the surface block)")
+                        .integer("z", "Generator ground-corner Z")
+                        .integer("count", "How many cobblestone to collect (default 1)", 1, 16)
+                        .build(),
+                (c, a) -> {
+                    int target = a.has("count") && !a.get("count").isJsonNull()
+                            ? a.get("count").getAsInt()
+                            : CobbleGenTask.DEFAULT_TARGET;
+                    return optionalPos(a)
+                            .map(pos -> new CobbleGenTask(pos, target))
+                            .orElseGet(CobbleGenTask::new);
+                },
+                true,
+                CobbleGenTask.TYPE,
+                CobbleGenCheckpoints::build);
     }
 
     private static Optional<BlockPos> optionalPos(JsonObject args) {
