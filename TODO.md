@@ -1246,7 +1246,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 452–455, 459, 501, 524; prerequisite for 582 and 601.
 
-- [ ] **582. Schedule work using deadlines and remaining cost.**
+- [x] **582. Schedule work using deadlines and remaining cost.**
 
   **Priority:** P1. **Depends on:** 581.
 

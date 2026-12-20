@@ -107,13 +107,49 @@ public final class QueuePolicy {
     }
 
     public static Optional<Job> next(JobQueue queue, GuardFacts facts) {
+        return next(queue, facts, job -> 0L, 0L);
+    }
+
+    /**
+     * The same selection with each pending job's goal deadline, so a due goal can break a tie inside one static
+     * priority. Urgency never outranks an explicit higher priority, never changes readiness (a held, stopped or blocked
+     * job is not offered), and never interrupts the running job: only the choice among ready jobs changes.
+     *
+     * @param deadlineOf the goal deadline for a job in ticks, or 0 when it has none
+     */
+    public static Optional<Job> next(
+            JobQueue queue, GuardFacts facts, java.util.function.ToLongFunction<Job> deadlineOf, long now) {
         Map<Long, PlanStatus> statuses = statuses(queue);
         Job best = null;
+        long bestUrgency = Long.MAX_VALUE;
         for (Job job : queue.jobs()) {
             if (!ready(queue, job, facts, statuses)) continue;
-            if (best == null || SELECTION.compare(job, best) < 0) best = job;
+            if (best == null) {
+                best = job;
+                bestUrgency = urgencyOf(deadlineOf, job, now);
+                continue;
+            }
+            // Static priority is strict: an explicit higher priority is never displaced by urgency.
+            if (job.priority() != best.priority()) {
+                if (job.priority() > best.priority()) {
+                    best = job;
+                    bestUrgency = urgencyOf(deadlineOf, job, now);
+                }
+                continue;
+            }
+            long urgency = urgencyOf(deadlineOf, job, now);
+            // Within one priority, a more urgent deadline wins; equal urgency keeps the older queue order.
+            if (urgency < bestUrgency || (urgency == bestUrgency && job.order() < best.order())) {
+                best = job;
+                bestUrgency = urgency;
+            }
         }
         return Optional.ofNullable(best);
+    }
+
+    private static long urgencyOf(java.util.function.ToLongFunction<Job> deadlineOf, Job job, long now) {
+        long deadline = deadlineOf == null ? 0L : deadlineOf.applyAsLong(job);
+        return UrgencyPolicy.rank(new UrgencyPolicy.Facts(deadline, job.queuedTick(), -1L, true), false, now);
     }
 
     public static PlanStatus planStatus(JobQueue queue, long id) {

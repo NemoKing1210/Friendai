@@ -71,4 +71,39 @@ class QueuePolicyTest {
         assertFalse(Job.needsDecision(q.job(job).orElseThrow()));
         assertEquals(PlanStatus.FAILED, q.planStatus(1));
     }
+
+    @Test
+    void aDueDeadlineBreaksATieWithinOnePriority() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        long first = q.addPlan("first", List.of(step("a")), new PlanOptions(0, FailurePolicy.ASK, 0))
+                .jobIds()
+                .getFirst();
+        long second = q.addPlan("second", List.of(step("b")), new PlanOptions(0, FailurePolicy.ASK, 0))
+                .jobIds()
+                .getFirst();
+        // Same priority: without a deadline the older job ranks first; with a near deadline on the newer one it wins.
+        assertEquals(first, QueuePolicy.next(q, FACTS).orElseThrow().id());
+        long now = q.clock();
+        long chosen = QueuePolicy.next(q, FACTS, job -> job.id() == second ? now + 5 : 0L, now)
+                .orElseThrow()
+                .id();
+        assertEquals(second, chosen, "the due goal breaks the same-priority tie");
+    }
+
+    @Test
+    void urgencyNeverDisplacesAHigherPriority() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        long high = q.addPlan("high", List.of(step("a")), new PlanOptions(5, FailurePolicy.ASK, 0))
+                .jobIds()
+                .getFirst();
+        long low = q.addPlan("low", List.of(step("b")), new PlanOptions(0, FailurePolicy.ASK, 0))
+                .jobIds()
+                .getFirst();
+        long now = q.clock();
+        // The low job is overdue, but the higher priority still wins.
+        long chosen = QueuePolicy.next(q, FACTS, job -> job.id() == low ? now - 100 : 0L, now)
+                .orElseThrow()
+                .id();
+        assertEquals(high, chosen, "an explicit higher priority is never displaced by a deadline");
+    }
 }
