@@ -12,6 +12,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A shared crew objective now advances a step only from what the worker really produced: a crafting or gathering branch that reports nothing, reports zero or produces a different item blocks instead of passing its quantity on, so a dependent job never starts on an unproven amount. Crafting now reports its real produced count.
 - The companion menu's Log tab and the durable log now show when a plan request actually starts and a warning when a slow planner is still waiting well before its deadline, instead of only recording it when an answer finally arrives.
 
+### Added
+
+- A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
+
 ### Fixed
 
 - A standing request from you ("never spend diamonds on tools") is now in the companion's prompt for every later order, even one about something else, until you withdraw it with forget.

@@ -2509,10 +2509,73 @@ public final class CompanionBrain {
         String text = trimWrappingQuotes(spoken == null ? "" : spoken);
         if (text.isEmpty()) return;
         if (endsWithQuestionMark(text)) {
-            pendingClarifications.remember(turnCaller.uuid(), turnAudience, text, scheduler.nowMillis());
+            rememberTypedClarification(text);
         } else {
             pendingClarifications.clear(turnCaller.uuid(), turnAudience);
         }
+    }
+
+    /**
+     * A question the companion asked is bound to what it is missing, so a short answer resolves the right one and a
+     * bare "yes" cannot approve work nobody named. A plan waiting for this caller becomes an approval tied to its id;
+     * a question offering "x or y" becomes a choice over those options; anything else stays an ordinary question.
+     */
+    private void rememberTypedClarification(String text) {
+        UUID caller = turnCaller.uuid();
+        PendingPlan waiting = pendingPlans.get(caller);
+        if (waiting != null && refersToPendingPlan(text, waiting)) {
+            pendingClarifications.remember(
+                    caller,
+                    turnAudience,
+                    PendingClarifications.Kind.APPROVAL,
+                    text,
+                    "plan:" + waiting.id(),
+                    List.of(new PendingClarifications.Slot("approval", List.of("yes", "no", "approve", "cancel"))),
+                    scheduler.nowMillis());
+            return;
+        }
+        List<String> options = offeredOptions(text);
+        if (options.size() >= 2) {
+            pendingClarifications.remember(
+                    caller,
+                    turnAudience,
+                    PendingClarifications.Kind.CHOICE,
+                    text,
+                    "",
+                    List.of(new PendingClarifications.Slot("choice", options)),
+                    scheduler.nowMillis());
+            return;
+        }
+        pendingClarifications.remember(caller, turnAudience, text, scheduler.nowMillis());
+    }
+
+    /** True when the reply names the waiting proposal, so its approval question is the one a "yes" answers. */
+    private static boolean refersToPendingPlan(String text, PendingPlan plan) {
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("#" + plan.id()) || lower.contains("proposal") || lower.contains("plan");
+    }
+
+    /**
+     * The options a question offers, from an "x or y" (or two or more) phrasing. Only a short list of short options
+     * is taken; a long sentence with an "or" inside is an ordinary question.
+     */
+    static List<String> offeredOptions(String text) {
+        if (text == null || text.length() > 160) return List.of();
+        String body = text.strip();
+        if (body.endsWith("?")) body = body.substring(0, body.length() - 1);
+        String[] parts = body.split("(?i)\\s+or\\s+");
+        if (parts.length < 2 || parts.length > 4) return List.of();
+        List<String> options = new ArrayList<>();
+        for (String part : parts) {
+            String option = part.strip();
+            // The first part may carry the question's lead-in ("do you want oak"); keep only its last few words.
+            int space = option.lastIndexOf(' ');
+            if (parts.length > 1 && option.length() > 24 && space > 0) option = option.substring(space + 1);
+            option = option.replaceAll("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$", "");
+            if (option.isBlank() || option.length() > 40) return List.of();
+            options.add(option);
+        }
+        return options.size() >= 2 ? List.copyOf(options) : List.of();
     }
 
     /** Strips surrounding whitespace and quote marks so a question mark just inside a closing quote is seen. */

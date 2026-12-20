@@ -1833,7 +1833,12 @@ that starts or stops a task before the model sees it. Explicit stop works withou
 choice, releases the shift before stopping the current task, and cancels the in-flight model turn. Commands and the
 menu use the tool registry with the caller's normal access. A bounded `PendingClarifications` record keeps the
 companion's last unanswered questions per owner and `Audience`, so a short reply is interpreted against the right
-earlier question even after another turn intervenes. The input channel becomes the turn's `Audience`
+earlier question even after another turn intervenes. Each question is typed (`CHOICE`, `TARGET`, `APPROVAL`,
+`SOCIAL`) and may carry slots with their accepted options and the intent id it belongs to, so a reply resolves the
+question whose option it names, an unrelated status line or a bare "yes" leaves a choice open rather than approving
+work nobody named, and a plan awaiting approval is bound to that plan's id. Only an untyped question is cleared by the
+companion's own next statement; a typed decision survives until it is answered, superseded by id, or expires. The
+input channel becomes the turn's `Audience`
 (`AudienceOrigin`: typed chat is `PUBLIC`, push-to-talk and the wake word are `PRIVATE`) and rides the existing
 `PlayerSaid` event; a guest line never calls `SocialDirector.ownerSpoke`, it counts as a guest message.
 2. `CompanionRouting.route` runs `CompanionPicker.pick` first, because the name that counts is the recipient's (a

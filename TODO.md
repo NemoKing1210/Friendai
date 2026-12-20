@@ -1542,7 +1542,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 554, 555, 567, 568; coordinate with 579.
 
-- [ ] **603. Bind clarifications to an outstanding intent and its missing information.**
+- [x] **603. Bind clarifications to an outstanding intent and its missing information.**
 
   **Priority:** P1. **Depends on:** none.
 

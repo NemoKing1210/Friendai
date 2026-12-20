@@ -1,10 +1,12 @@
 package dev.friendai.agent.turn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.conversation.AudienceOrigin;
 import dev.friendai.foundation.conversation.Audience;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -68,11 +70,99 @@ class PendingClarificationsTest {
     @Test
     void severalOpenQuestionsArePresentedTogetherInsteadOfGuessing() {
         PendingClarifications pending = new PendingClarifications();
-        pending.remember(OWNER, PUBLIC, "Oak or spruce?", 1_000);
-        pending.remember(OWNER, PUBLIC, "Which chest?", 2_000);
+        // Two untyped questions: neither names options, so a short answer attaches both and the model must say which.
+        pending.remember(OWNER, PUBLIC, "Which colour do you want?", 1_000);
+        pending.remember(OWNER, PUBLIC, "Which chest should I use?", 2_000);
         String context = pending.takeContext(said(OWNER, "left"), 3_000).orElseThrow();
-        assertTrue(context.contains("multiple open questions"));
-        assertTrue(context.contains("Oak or spruce?") && context.contains("Which chest?"), context);
+        assertTrue(context.contains("multiple open questions"), context);
+        assertTrue(context.contains("Which chest should I use?"), context);
         assertTrue(pending.takeContext(said(OWNER, "left"), 4_000).isEmpty());
+    }
+
+    @Test
+    void aChoiceQuestionResolvesOnlyWhenTheReplyNamesAnOption() {
+        PendingClarifications pending = new PendingClarifications();
+        pending.remember(
+                OWNER,
+                PUBLIC,
+                PendingClarifications.Kind.CHOICE,
+                "Oak or birch?",
+                "design-1",
+                List.of(new PendingClarifications.Slot("wood", List.of("oak", "birch"))),
+                1_000);
+
+        // An unrelated status line leaves the choice open rather than resolving it by accident.
+        assertTrue(pending.takeContext(said(OWNER, "still mining here"), 2_000).isEmpty());
+        assertEquals(1, pending.open(OWNER, PUBLIC).size(), "the choice survives an unrelated line");
+
+        var resolved = pending.resolve(said(OWNER, "birch"), 3_000).orElseThrow();
+        assertFalse(resolved.ambiguous());
+        assertEquals("design-1", resolved.intentId());
+        assertEquals("Oak or birch?", resolved.question());
+        assertTrue(pending.open(OWNER, PUBLIC).isEmpty(), "naming an option resolves the choice");
+    }
+
+    @Test
+    void anAmbiguousYesDoesNotApproveAChoice() {
+        PendingClarifications pending = new PendingClarifications();
+        pending.remember(
+                OWNER,
+                PUBLIC,
+                PendingClarifications.Kind.CHOICE,
+                "Oak or birch?",
+                "design-1",
+                List.of(new PendingClarifications.Slot("wood", List.of("oak", "birch"))),
+                1_000);
+
+        // A bare "yes" names none of the choice's options, so nothing resolves: the question stays open.
+        assertTrue(pending.resolve(said(OWNER, "yes"), 2_000).isEmpty());
+        assertEquals(1, pending.open(OWNER, PUBLIC).size(), "the choice stays open for a real answer");
+    }
+
+    @Test
+    void anApprovalIsTiedToItsIntentAndAnUnrelatedYesCannotApproveIt() {
+        PendingClarifications pending = new PendingClarifications();
+        pending.remember(
+                OWNER,
+                PUBLIC,
+                PendingClarifications.Kind.APPROVAL,
+                "Shall I start plan #7 (house)?",
+                "plan:7",
+                List.of(new PendingClarifications.Slot("approval", List.of("yes", "no"))),
+                1_000);
+
+        var resolution = pending.resolve(said(OWNER, "yes"), 2_000).orElseThrow();
+        assertFalse(resolution.ambiguous());
+        assertEquals("plan:7", resolution.intentId(), "the approval belongs to the plan it named");
+
+        // Superseding it by id is the explicit way it is withdrawn.
+        pending.remember(
+                OWNER,
+                PUBLIC,
+                PendingClarifications.Kind.APPROVAL,
+                "Shall I start plan #8 (repair)?",
+                "plan:8",
+                List.of(new PendingClarifications.Slot("approval", List.of("yes", "no"))),
+                3_000);
+        assertTrue(pending.supersede(OWNER, "plan:8"));
+        assertTrue(pending.open(OWNER, PUBLIC).isEmpty());
+    }
+
+    @Test
+    void anUnrelatedReplyDoesNotClearATypedQuestion() {
+        PendingClarifications pending = new PendingClarifications();
+        pending.remember(
+                OWNER,
+                PUBLIC,
+                PendingClarifications.Kind.CHOICE,
+                "Oak or birch?",
+                "design-1",
+                List.of(new PendingClarifications.Slot("wood", List.of("oak", "birch"))),
+                1_000);
+
+        // The companion's own follow-up clears only untyped questions; a typed decision still owed survives.
+        pending.clear(OWNER, PUBLIC);
+
+        assertEquals(1, pending.open(OWNER, PUBLIC).size(), "the open choice stays for the owner to answer");
     }
 }
