@@ -55,4 +55,34 @@ class ConversationSummaryTest {
         assertTrue(merged.contains("latest order"), merged);
         assertFalse(merged.contains("old order 0"), merged);
     }
+
+    @Test
+    void aDecisionSurvivesNewerSmallTalkThatOutgrowsTheRecencyCap() {
+        java.util.List<dev.friendai.agent.llm.model.Message> evicted = new java.util.ArrayList<>();
+        evicted.add(dev.friendai.agent.llm.model.Message.user("we'll go with oak for the floor"));
+        // Far more chit-chat than fits, so plain recency would drop the decision line first.
+        for (int i = 0; i < 40; i++) {
+            evicted.add(dev.friendai.agent.llm.model.Message.user("just a chatty line number " + i + " about nothing"));
+        }
+
+        String summary = ConversationSummary.merge("", evicted);
+
+        assertTrue(summary.contains("[decision]"), summary);
+        assertTrue(summary.contains("oak for the floor"), "the decision survives trimming: " + summary);
+        assertTrue(
+                summary.length() <= ConversationSummary.MAX_CHARS,
+                "the whole summary stays bounded: " + summary.length());
+    }
+
+    @Test
+    void anOpenQuestionAndACommitmentAreKept() {
+        String summary = ConversationSummary.merge(
+                "",
+                java.util.List.of(
+                        dev.friendai.agent.llm.model.Message.user("oak or birch?"),
+                        dev.friendai.agent.llm.model.Message.user("I'll bring the iron by night")));
+
+        assertTrue(summary.contains("[open_question]"), summary);
+        assertTrue(summary.contains("[commitment]"), summary);
+    }
 }

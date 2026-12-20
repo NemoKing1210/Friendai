@@ -54,25 +54,41 @@ public final class ConversationSummary {
      * fit {@link #MAX_CHARS}. Blank lines, tool calls and tool results are ignored.
      */
     public static String merge(String existing, List<Message> evicted) {
-        List<String> lines = new ArrayList<>();
+        List<String> recency = new ArrayList<>();
         String old = body(existing);
         if (!old.isEmpty()) {
             for (String line : old.split("\n")) {
                 String stripped = line.strip();
-                if (!stripped.isEmpty()) lines.add(stripped);
+                // A thread line is kept by its own section, not re-parsed as recency, so it is not duplicated and a
+                // decision cannot be pushed out by newer small talk.
+                if (!stripped.isEmpty() && !stripped.startsWith("- [")) recency.add(stripped);
             }
         }
         if (evicted != null) {
             for (Message message : evicted) {
                 String line = digestLine(message);
                 if (line == null) continue;
-                if (!lines.isEmpty() && lines.get(lines.size() - 1).equals(line)) continue;
-                lines.add(line);
+                if (!recency.isEmpty() && recency.get(recency.size() - 1).equals(line)) continue;
+                recency.add(line);
             }
         }
+        // Durable threads first: a decision, a commitment, an open question or a referent survives newest-line
+        // trimming, and only then do recency lines fill what room is left.
+        List<ConversationThreads.Thread> threads = ConversationThreads.extract(recency);
+        String threadBlock = ConversationThreads.render(threads);
+        int remaining = Math.max(0, MAX_CHARS - threadBlock.length());
+        String recencyBlock = fitRecency(recency, remaining);
+        if (threadBlock.isEmpty()) return recencyBlock;
+        if (recencyBlock.isEmpty()) return threadBlock.strip();
+        return threadBlock + recencyBlock;
+    }
+
+    /** Newest recency lines that fit, oldest dropped first. */
+    private static String fitRecency(List<String> lines, int maxChars) {
+        if (maxChars <= 0) return "";
         while (!lines.isEmpty()) {
             String joined = String.join("\n", lines);
-            if (joined.length() <= MAX_CHARS) return joined;
+            if (joined.length() <= maxChars) return joined;
             lines.remove(0);
         }
         return "";

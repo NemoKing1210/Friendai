@@ -167,6 +167,10 @@ ordered server bootstrap is `server/agent/tools/FriendaiTools`.
     tool result, and a tool result longer than `ToolResultText.MAX_CHARS` is cut in the middle as it enters the
     history — beginning, end and a count of what was left out — while the observers and `RepeatedCallGuard` still see
     it whole.
+  - Trimming keeps the conversation's durable threads: `ConversationThreads` extracts a decision, a commitment, an
+    open question or a referent ("the second one") by an explicit marker, and `ConversationSummary.merge` renders
+    those ahead of its newest-lines recency digest inside the same 1,200-character bound, so the line a later "build
+    the second one" refers to survives even when newer small talk would have pushed it out.
   - A successful `queue_add` with no failed calls or other queue mutation ends the turn when a reply survives
     ReplyGuard, or silently when an event-only recovery queued a replacement; a batch containing a player message
     still needs an answer.

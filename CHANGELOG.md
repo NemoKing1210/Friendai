@@ -14,6 +14,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- A long conversation keeps its decisions, promises and open questions through trimming and a restart, so a later "the second one" still points at the right earlier choice.
 - A work order you give while the companion's small talk is waiting no longer counts as you liking that topic, and telling it to drop a subject is now recorded as a real refusal.
 - Remembered facts are now easier to recall when you ask in a different form — "where are my emeralds?" finds a note about one emerald, and a Russian question in another case still finds the fact.
 - A goal the world already proves complete — every checkable criterion holds — now closes on its own when the work finishes, without waiting for the companion to say so, and a partially met or free-form goal stays open.

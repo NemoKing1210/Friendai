@@ -1400,7 +1400,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 509, 513, 540, 541; prerequisite for 595.
 
-- [ ] **593. Keep long conversations coherent across trimming and restart.**
+- [x] **593. Keep long conversations coherent across trimming and restart.**
 
   **Priority:** P2. **Depends on:** 572, 603.
 
