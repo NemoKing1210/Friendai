@@ -52,7 +52,7 @@ public final class AbandonBuildTask implements Task {
                 continue;
             }
             store.deleteInProgress(record.id());
-            dev.friendai.server.construction.BuildSiteBoardService.retire(c.level(), record.id());
+            c.retireSiteBoard(record.id());
             if (count > 0) {
                 dropped.append(", ");
             }

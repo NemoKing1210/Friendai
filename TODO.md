@@ -743,8 +743,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure unit tests pin rectangle geometry, grade limits, water/slope/foreign-block refusals and material counts; a GameTest builds a platform on uneven natural terrain, gathers missing dirt/cobblestone, leaves player-placed blocks/containers untouched, refuses a site with fluid or a steep drop with a typed reason, and resumes/cancels through the existing queue; `BuildTests` stay green, docs/changelog/site updated.
 
-- [ ] **538. Add an in-world build site board with pause/resume/cancel and a site material chest.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **538. Add an in-world build site board with pause/resume/cancel and a site material chest.**
 
   **Problem and observable result.** The owner can only watch a build through the Tasks tab or the short `preview_structure` particle outline; there is no persistent board listing needed vs carried materials, no in-world pause/resume/cancel control, and no place at the site where the owner can drop missing blocks and get leftovers back. After the change a confirmed build shows a bounded board/easel with its material rows and owner-only actions, and a site chest beside it accepts the items the remaining build needs and leaves the rest as a normal leftover chest when the build ends. Inspired by AI-Companion's `CompanionBuildBoard`/`CompanionSiteChest`/`CompanionBuildStorage` (server-authoritative reimplementation).
 
@@ -754,8 +753,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Root/server tests pin chest filtering, leftover behavior, pause/resume/cancel transitions and ownership; GameTests confirm an owner can pause/resume/cancel through the board while a build runs, a sibling/stranger cannot open the site chest, items supplied at the chest are consumed by the build, and leftovers remain in a reachable chest; existing `BuildTests`/`BuildCheckpoints`/close tests pass; docs/changelog/site and `MANUAL_CHECKLIST.md` updated.
 
-- [ ] **539. Add a client build catalogue with block-by-block ghost placement.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **539. Add a client build catalogue with block-by-block ghost placement.**
 
   **Problem and observable result.** Building is currently tool/model-driven: `preview_structure` sends only END_ROD footprint dots for 10 seconds (`PreviewOutline.java:13`), and the owner must describe a change in chat to move, rotate or accept it. After the change the owner can open a build catalogue from the companion menu/keybind, browse generators, saved blueprints and structure templates with dimensions/materials/thumbnails, place a translucent block ghost in the world, rotate/nudge/raise it, and confirm or cancel with keyboard/mouse before the companion starts the normal `build_structure` order. Inspired by AI-Companion's `CompanionBuildingsScreen`, `CompanionGhostPlacement`, `CompanionBuildGhost` and `CompanionBuildThumbnails`; unlike theirs, placement must work through server-validated requests in multiplayer, not a singleplayer client shortcut.
 
@@ -775,8 +773,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure unit tests pin cadence, batch acknowledgement/retry, strict JSON validation, rejection/masking of secrets and oversized/invalid items, dedupe/weight integration and the memory-off gate; a scripted gateway test condenses a transcript into facts visible through the Memory tab and refuses a response containing a key/coordinate; a failed request leaves pending lines and a later retry succeeds; docs/persistence table/settings/translations/changelog/site updated and `LangFilesTest` passes.
 
-- [ ] **541. Let companion character traits and own topics adapt over time.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **541. Let companion character traits and own topics adapt over time.**
 
   **Problem and observable result.** Our personality is chosen from fixed `PersonaPresets` or owner-authored text, and `TopicBank` has a fixed set of eight subject intents; the companion does not learn a companion-specific voice or its own conversation topics from how the owner talks. After the change an opt-in (or memory-pass-driven) update can nudge bounded traits (for example humour, warmth, curiosity, energy, slang, teasing) one step at a time, soften traits the owner explicitly rejects immediately, and propose bounded own topics that pass the existing topic/safety filters; trait levels and topics appear in the prompt and can be reset in the menu. Inspired by AI-Companion's `CompanionPersonality` traits and `CompanionSoul` topics/taste.
 
@@ -786,8 +783,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin trait bounds, one-step drift, immediate drops, topic validation, reset and prompt rendering; owner-record migration/round-trip tests pass and an unsupported version stays untouched; a scripted condensation moves a trait and adds a safe topic, rejects a banned/private topic; prompt goldens updated; `LangFilesTest`, docs/site/changelog updated.
 
-- [ ] **542. Add operating-system voices as a zero-download local TTS fallback.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **542. Add operating-system voices as a zero-download local TTS fallback.**
 
   **Problem and observable result.** Local synthesis currently requires downloading a Piper voice and only ships Russian and English options; players on the other six interface languages have no offline voice without a cloud key. After the change Windows SAPI/OneCore and macOS `/usr/bin/say` can synthesize replies in the selected/configured language using an installed system voice, with no network, no API key and no model download; when no suitable voice exists the companion stays silent, shows one hint per session, and falls back to configured cloud/Piper behavior. Inspired by AI-Companion's `WindowsVoice` and `MacOsVoice`; added to our existing `TtsPresets`/`VoiceRuntime` instead of a parallel speech runtime.
 
@@ -797,8 +793,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin voice selection filtering, command/stdin construction without shell interpolation, markup neutralization, timeout and temp cleanup; `VoiceSettingsCategory` exposes the toggle/provider and `LangFilesTest` passes; manual checks on Windows and macOS verify a Russian/English (and, where installed, another locale) reply plays through the normal output and stop/push-to-talk cuts it off; a missing voice produces one hint and falls back without crashing; docs/changelog/README language table updated; what could not be automated is recorded in `MANUAL_CHECKLIST.md`.
 
-- [ ] **543. Replace straight-line boat steering with player-like boat handling and water routes.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **543. Replace straight-line boat steering with player-like boat handling and water routes.**
 
   **Problem and observable result.** `RideVehicleTask` boards a nearby boat/minecart and then moves it directly along the target vector with `boat.move(...)`, zeroed velocity and fake paddle state (`RideVehicleTask.java:192-216`), ignoring vanilla boat physics, shoreline, currents and obstacles; it fails only on a stall timeout. There is also no way for the companion to launch its own boat from inventory, take the owner as a passenger, follow a coast/river route, dock at a bank or navigate by named place/marker. After the change boating behaves like a player: the companion places/takes a boat from carried stock, rows with real input controls along a bounded water path, docks safely, supports a passenger/helm role with the owner, and reports a typed refusal when no water route exists. Inspired by AI-Companion's `CompanionBoatRide`, `CompanionBoatCrossing`, `CompanionBoatRoute`, `CompanionCoastRoute` and `CompanionBoatChannelRoute`.
 
@@ -808,8 +803,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests cover water path search, coast set-back, dock selection, obstacle avoidance, launch/retrieve item accounting and refusal reasons; a GameTest in a water arena crosses a river around an island to a dock using vanilla boat physics, launches/retrieves the boat, carries a companion passenger, resumes after reload and stops promptly on `stop`; a land target returns a typed no-water-route refusal; existing `PathingTests`/`MovementHandoffTests` stay green; `MANUAL_CHECKLIST.md` covers feel/visibility with a real client and `CHANGELOG.md`/docs updated.
 
-- [ ] **544. Remember the owner's death places and guide them back, with a recovery view.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **544. Remember the owner's death places and guide them back, with a recovery view.**
 
   **Problem and observable result.** Our death record only covers the companion's own death drops (`DeathRecord`, `RecoverDropsTask`); when the owner dies there is no remembered place, no answer to "where did I die?"/"take me to where I died", and no UI listing recent owner death places. After the change the server records a bounded list of the owner's recent deaths (dimension, position, cause/time, and a bounded description of drops when observable), the companion can answer and guide the owner to the last or a selected death place through the normal navigator, waits for the owner, crosses dimensions only through an allowed portal route, and the menu shows a recovery view with forget controls. Owner-only data; never exposed to guests and never dumped into public chat/logs as coordinates without an explicit query. Inspired by AI-Companion's `CompanionDeathSpots`, `CompanionDeathTrip`, `CompanionDeathBoard` and `CompanionDeathRecoveryScreen`.
 
@@ -819,8 +813,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests cover list cap/eviction, select by recency, forget, dimension refusal and redaction; GameTests record an owner death, answer a query with the right place, guide the owner to the spot and wait when the owner lags, refuse an unreachable/other-dimension death, and keep owner data inaccessible to a guest; client menu smoke test lists/forgets an entry; docs/persistence table/translations/changelog/site and `LangFilesTest` updated.
 
-- [ ] **545. Record a shared cave descent and guide the player out of caves.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **545. Record a shared cave descent and guide the player out of caves.**
 
   **Problem and observable result.** `TrailGraph` remembers executed routes for search and `CaveEntranceDetector` only proves a cave entrance for search budgets, but after descending together the companion cannot reliably lead the owner back to daylight: there is no "find the cave exit" task, no recording of the shared descent with junction cleanup, and no bounded emergency stair cut in natural ground when the way out is blocked. After the change the companion samples the owner's shared descent, collapses detours when revisiting a junction, leads the owner back along the trail (waiting when they lag), tries nearby openings or cuts a safe dry staircase in natural blocks only, and reports a typed refusal when no safe way exists. Inspired by AI-Companion's `CompanionCaveTrail`, `CompanionCaveExit`, `CompanionCaveStairs` and `CompanionCaveSense`.
 
@@ -830,8 +823,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests cover trail sampling, loop/detour collapse, cap, route selection, natural-block stair planning and refusals; a GameTest enters a test cave with the owner, returns along the route to the surface while waiting for a lagging owner, handles a new detour/blocked fork, refuses to cut player-built blocks and cancels safely; existing `TrailGraph`/search tests stay green; docs/settings/changelog/site updated and `MANUAL_CHECKLIST.md` covers a real cave walk.
 
-- [ ] **546. Add automatic self-rescue reflexes for lava, water, breath, pits and columns.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **546. Add automatic self-rescue reflexes for lava, water, breath, pits and columns.**
 
   **Problem and observable result.** `SelfCareReflex` spends a water bucket for a fall, drinks fire-resistance/water-breathing/healing potions and handles some debuffs, and `FireReflex` puts out fire, but there is no movement rescue: a companion that slips into lava only drinks fire resistance and remains in it, one trapped underwater without a potion does not surface or dig for air, and one stuck in a pit or on a pillar/tree without an active task waits instead of climbing/stepping down or cutting stairs to its owner. After the change a narrowly bounded rescue layer before the task runner moves the body to a safe bank/air cell, climbs or descends a column/tree, digs a safe stair/pocket when appropriate, consumes/restores placed blocks and reports diagnostics rather than chat notices. Inspired by AI-Companion's `CompanionLavaExit`, `CompanionWaterExit`, `CompanionBreath`, `CompanionClimbToPlayer` and `CompanionTreeDescent`.
 
@@ -841,8 +833,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests cover lava bank choice, surface/air-pocket choice, pit stair refusal in protected/foreign blocks, column descent and cooldown/stall; GameTests show a companion escaping a lava pool, surfacing or cutting an air pocket after falling into water, climbing out of a walled pit toward an owner above, and descending its own pillar/tree, while an already-safe idle companion does nothing and `FireTests`/`SelfCareTests` stay green; docs/changelog/site updated.
 
-- [ ] **547. Let the companion keep and manage its own pets (cat, dog, parrot).**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **547. Let the companion keep and manage its own pets (cat, dog, parrot).**
 
   **Problem and observable result.** `TameTask` tames a wolf, cat, parrot or horse for the owner and `LeadTask`/`MountTask` move animals around, but the companion has no persistent pet of its own: a tamed cat/dog/parrot belongs to the player, does not follow the companion, and there are no commands to sit/stay, call, leave at home, search for the pet, or ask where it is. After the change the companion can adopt one cat, dog and parrot with real bait from its bag/owner/ground/chests (asking before searching), keeps a stable bond across companion respawn/reload, follows the companion, and supports sit/home/call/status/location orders; a dog defends the companion and a parrot can perch on the companion's shoulder/dance near a jukebox (shoulder/dance may be a bounded second phase if the model/pose work is large). Inspired by AI-Companion's `CompanionPetBonds`, `CompanionPetWork`, `CompanionParrotShoulder` and `CompanionPet`.
 
@@ -852,8 +843,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin bond persistence/versioning/cap, stray detection, bait selection/consumption and command state; GameTests show a companion tames a wild cat/dog/parrot with real bait, the pet follows the companion even when the owner walks away, reload/respawn keeps the same bond without creating a duplicate, sit/home/call/location work, a player-owned pet is left alone, and danger/protection rules hold; shoulder/dance either has its own GameTest or is explicitly deferred with a note; translations/docs/site/changelog updated.
 
-- [ ] **548. Let the companion keep its own horse and follow the owner on horseback.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **548. Let the companion keep its own horse and follow the owner on horseback.**
 
   **Problem and observable result.** `TameTask` can tame a wild horse for the owner and equip a saddle, and `MountTask` can make the companion sit on an entity, but the horse is not tracked as the companion's horse and there is no mounted-follow task: the owner cannot ask the companion to tame a horse, ride after them, dismount, or ask where its horse is. After the change the companion tames and remembers one horse, rides it following the owner using a rider-clearance route and safe jumps, falls back to walking/dismounting when riding is impossible, and reports the horse's last known location and dimension; the bond survives reload/respawn. Inspired by AI-Companion's `CompanionHorse`, `CompanionHorseBonds` and `CompanionHorseRoute`.
 
@@ -863,8 +853,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests cover horse bond versioning/cap/reload, saddle accounting and route/jump decisions; GameTests tame a wild horse to the companion, mount with a real saddle, follow an owner over a small ledge/obstacle and fall back to walking when blocked, dismount on damage/water/stop, and survive reload/respawn with the same bond; `AnimalTests`/`PathingTests` stay green; docs/translations/changelog/site and `MANUAL_CHECKLIST.md` for riding feel updated.
 
-- [ ] **549. Add campfire sitting evenings, a guitar/music library and a player `/sit` command.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **549. Add campfire sitting evenings, a guitar/music library and a player `/sit` command.**
 
   **Problem and observable result.** The companion can `sit`/`stand` and emote, but there is no music or evening ritual: standing by a lit campfire does nothing, the owner cannot ask for a song or a different mood, and there is no bundled or custom music folder; the player also has no `/sit`. After the change a free companion can sit at a lit campfire (or place its own from the bag, or sit beside the owner without one), play bundled and user-supplied `.ogg` tracks from a configured folder through the normal positional audio, change tracks by mood ("sadder", "happier", "another", "vanilla"), stop on any order/`stop`/danger/fire going out, and `/sit` toggles the player onto the block underfoot. Inspired by AI-Companion's `CompanionCampfire`, `CompanionMusicLibrary`, `CompanionMusicPack` and `CompanionSeat`; optional and bounded, with the companion's personal instrument not entering inventory.
 
@@ -874,8 +863,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests cover track mood/title parsing, selection/no-repeat/at-end behavior, folder limits and stop triggers; a GameTest sits the companion at a placed campfire, changes tune, stops on danger/order and removes/restores its own campfire, and `/sit` toggles a player seat on a block; client smoke/manual check with a sound device confirms positional playback, custom folder reload and stop behavior; docs/changelog/site/translations updated and `MANUAL_CHECKLIST.md` covers audio/licensing checks.
 
-- [ ] **550. Add a bounded joke/anecdote bank with a user-editable file and quiet-moment cadence.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **550. Add a bounded joke/anecdote bank with a user-editable file and quiet-moment cadence.**
 
   **Problem and observable result.** The companion has social topics and happenings but no story/joke bank or custom joke file; nothing lets the owner add their own short stories, choose a cadence, or hear a context-appropriate story during a quiet pause. After the change an optional deterministic subsystem reads built-in stories plus a user file (line-per-joke or `# format: blocks` separated by `---`), validates and reloads it without restarting the world, skips invalid/duplicate/oversized entries with a status summary, chooses a story with recent event/biome/activity weighting, never repeats the same story within an hour or twice in a row, respects danger/work/speaking/quiet settings, and optionally plays a short "Attention, joke" introduction through the existing speech path. Inspired by AI-Companion's `CompanionJokeBank`, `CompanionJokes`, `CompanionJokeContext` and `CompanionJokeFiles`.
 
@@ -885,8 +873,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin parser limits, block format, dedupe, invalid-entry counts, cooldown/no-repeat/theme weighting, danger/quiet suppression and file-reload failure retention; a director/GameTest shows a joke fires only in a quiet eligible window and respects toggles; a client/manual check confirms custom file reload and speech output; translations (all locales), `LangFilesTest`, docs/changelog/site updated; what audio pause behavior cannot be automated is listed in `MANUAL_CHECKLIST.md`.
 
-- [ ] **551. Add consent-gated activity offers for small chores.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **551. Add consent-gated activity offers for small chores.**
 
   **Problem and observable result.** Our autonomy starts free-time shifts and the social director may ask questions, but there is no narrow "offer one concrete small chore and wait for a yes/no answer" flow tied to real places/chests/farms/traders. After the change an idle companion near the owner can occasionally offer a bounded chore (fetch water from a remembered well place, carry carried resources to the home chest, harvest a ripe plot, scout nearby traders, and optionally invite the owner to fish), wait up to a minute for yes/no, validate the world again at acceptance, and enqueue the ordinary task; decline, timeout, two ignored offers or any danger suppress it cleanly. Inspired by AI-Companion's `CompanionActivityOffers` and `CompanionActivityOfferSession`.
 
@@ -896,8 +883,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin eligibility, offer kinds/targets, expiry, cooldown, two-missed pause and yes/no matching; a scripted/GameTest flow offers a chore, accepts "yes" and starts the bounded task, declines/timeouts with no queue change, suppresses offers in combat/danger/near owner limits, and keeps the offer owner-only; `LangFilesTest`, docs/settings-inventory/changelog/site updated; no per-tick allocation or model call spam (rule 12).
 
-- [ ] **552. Add a "bring more like the item in my hand" order.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **552. Add a "bring more like the item in my hand" order.**
 
   **Problem and observable result.** The owner can ask for an item by name/count through the model, but there is no direct order that samples the item and stack count in the owner's main hand, searches the companion's bag/containers/nearby ground and offers to craft the shortfall. After the change saying a short phrase such as "bring more like these" (or the model calls a small tool) captures the owner's held item/count at that moment, checks real carried/container stock, and either hands over the items by the normal drop/pickup path or asks before crafting/obtaining the missing amount. Works with the model and, if the local-order layer item 561 is approved, as a direct offline phrase. Inspired by AI-Companion's sample-order flow (`CompanionLocalCommands` "принеси ещё таких"/`CompanionWorkItems`).
 
@@ -907,8 +893,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit/root tests pin sampling from the live owner hand, stale/empty hand refusal, stock search priority, confirmation-before-craft and count/stack bounds; a GameTest owner holds a stack, asks for more, the companion gathers/crafts and delivers by real drop/pickup while confirming receipt; a hand change or offline owner before execution fails with a typed result; docs/changelog/translations updated if a new user-facing phrase/label is added.
 
-- [ ] **553. Add local terrain answers and guided routes to remembered cave/ore sightings.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **553. Add local terrain answers and guided routes to remembered cave/ore sightings.**
 
   **Problem and observable result.** Perception now exposes biome, time, underground state, nearby blocks/mobs/drops and `survey_underground`, and the knowledge atlas remembers resource observations, but there is no compact local terrain reading for questions like "look around", "where can I descend?", "where is a ford?", "where is a cave entrance?" or "which biome is this?", and no dedicated "show me where you saw the cave/iron" escort task that walks the owner to the remembered vantage point and waits for them. After the change the companion can answer these from bounded first-sight facts without a model call where safe, and can lead the owner to a remembered sighting, refreshing visibility on arrival and refusing disproved/unreachable entries. Inspired by AI-Companion's `TerrainQuestions`/`TerrainReading`/`TerrainSight` and `LandmarkMemory`/`LandmarkGuide`.
 
@@ -918,8 +903,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin terrain classification/format, sighting invalidation/caps and escort target selection; a GameTest with an ore/cave landmark guides an owner to the remembered viewpoint, waits when the owner lags, and refuses a removed/unreachable sighting; perception/survey tests confirm no hidden blocks or chunk loads are reported; terrain output stays bounded and cheap per call; docs/site/changelog updated.
 
-- [ ] **554. Add the missing small world chores (replant, compost, buckets, eggs, stripping).**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **554. Add the missing small world chores (replant, compost, buckets, eggs, stripping).**
 
   **Problem and observable result.** The companion can farm/replant crops, milk, shear, harvest honey, fish and use a water bucket, but several ordinary player chores are missing: it leaves a felled tree's stump bare instead of replanting a carried sapling; has no composter order; its bucket only handles water (no lava, fish/mob or powder snow); and it cannot collect eggs or strip a log it placed itself. After the change each chore is a small bounded task/tool with real item costs, vanilla interaction and protection rules, reusing existing helpers rather than adding one subsystem per item. Inspired by AI-Companion's `CompanionReplant`, `CompanionComposting` and `CompanionChores`.
 
@@ -929,8 +913,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin sapling matching/placement/refusal, composter layer/bone-meal accounting, bucket action reach/cost and protection refusals, and strip placement/rollback; GameTests show a felled tree replanted when a matching sapling is carried, composter produced bone meal, a real lava/fish/powder bucket action, eggs collected from a test chicken/mat and own-log strip; existing `FarmingTests`/`AnimalTests`/`BucketTests`/`InteractTests` stay green; translations/docs/changelog/site updated.
 
-- [ ] **555. Add room-entry behavior: come inside, close the door behind, stay while the owner is inside.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **555. Add room-entry behavior: come inside, close the door behind, stay while the owner is inside.**
 
   **Problem and observable result.** The companion opens wooden doors and gates while walking a route (`PathExecutor.java:530-576`), but it does not understand "come inside" as a social/shelter state: it does not close an opened door behind itself, has no threshold to wait inside while the owner is in a room, and may keep reacting to monsters outside or wander back out. After the change a bounded `enter_room` task/order walks to the owner's room through a real wooden door, opens it if needed, closes it behind the companion (or leaves a door that was already open open), waits inside until the owner leaves or gives a new order, and fights only threats that are inside; it respects protection, redstone gates and unstoppable blockers. Inspired by AI-Companion's `CompanionRoomEntry` and `CompanionGateGoal`.
 
@@ -940,8 +923,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests pin room detection, door open/close decisions, inside/outside threat classification and exit conditions; a GameTest builds a room with a zombie outside and one inside, enters/closes/waits, defends the inside threat, ignores the outside one and exits on order or owner leaving; existing `PathingTests`/`CombatTests` stay green; docs/changelog/site and `MANUAL_CHECKLIST.md` updated.
 
-- [ ] **556. Add sleeping together with the owner and a portable/self-placed bed.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **556. Add sleeping together with the owner and a portable/self-placed bed.**
 
   **Problem and observable result.** Nightime auto-bed-rest searches for an existing bed (`CompanionEntity.tickAutomaticBedRest`, `SleepTask.findNearbyBeds`), but the companion never joins when the owner goes to sleep, and if no bed exists nearby it simply fails even when it carries a bed or three same-color wool plus planks. After the change, when the owner sleeps nearby at night the companion tries once to take a free bed; otherwise it takes a carried bed, or crafts a real bed from matching wool and planks, places it in a safe spot, sleeps, and wakes with the owner/morning while retrieving or leaving its own bed cleanly. Inspired by AI-Companion's `CompanionSleep` and `CompanionBeds`.
 
@@ -965,8 +947,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit tests pin request shape/auth headers/error mapping for each new protocol, OpenRouter fallback provider eligibility/opt-in/key masking, and no-retry behavior on failures; settings/config migration and `LangFilesTest` pass; settings screen fields validate and persist across reload; manual/live provider calls remain unverified and are stated in the report/`MANUAL_CHECKLIST.md`; docs/changelog/site updated.
 
-- [ ] **559. Add per-profile reasoning effort control and a bounded empty-response retry.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **559. Add per-profile reasoning effort control and a bounded empty-response retry.**
 
   **Problem and observable result.** Our profiles expose temperature and max tokens but not a reasoning/thinking effort switch; some providers/models spend latency/tokens thinking or reject unknown reasoning fields, and an empty or truncated response ends the turn. After the change a profile can request a reasoning/effort level (including off/none where the wire format supports it), the client understands the provider-specific field and retries once without it when the provider rejects that field, and one empty/truncated response is retried once with a larger bounded token budget (never more than two attempts for the turn). This complements TODO 519 (shared budget/Retry-After) and TODO 520 (streaming protocols) rather than duplicating them. Inspired by AI-Companion's reasoning/effort handling (`OpenRouterClient`, `OpenAiResponses`) and empty-answer retry.
 
@@ -976,8 +957,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit/protocol tests pin request bodies per provider for each effort level, rejection fallback once, empty/truncated retry once with a capped budget and cancellation dropping late responses; config migration/round-trip and settings inventory tests pass; docs/changelog/translations/`LangFilesTest` updated; any provider behavior that could not be tested live is listed in `MANUAL_CHECKLIST.md`.
 
-- [ ] **560. Add first-run Quick Start, keybind transfer and a base-URL change warning to settings.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **560. Add first-run Quick Start, keybind transfer and a base-URL change warning to settings.**
 
   **Problem and observable result.** The YACL settings screen has search, profiles and settings import/export, but a new player must read the README to know how to get a key, choose a provider/model and talk to the companion; exported settings do not include the mod's keybindings; and changing a provider base URL while a key is stored gives no warning that the stored key may be sent to the new host. After the change the settings screen has a compact Quick Start guide with verified links/steps (OpenAI/OpenRouter/local server/voice optional), export/import covers mod keybindings as validated non-secret entries with atomic rollback, and changing a base URL with a stored key requires confirmation (keys remain omitted from export). Inspired by AI-Companion's `CompanionQuickStartGuide` and `CompanionSettingsFile`.
 
@@ -987,8 +967,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Unit/screen tests cover transfer export/import validation, keybind round-trip, rollback on bad entries, secret omission and base-URL confirmation; a client smoke/manual check opens Quick Start links and the confirm dialog; `LangFilesTest`, docs/changelog/site updated; any GUI behavior not automated is added to `MANUAL_CHECKLIST.md`.
 
-- [ ] **561. Add an opt-in offline local control-intent layer for short orders.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **561. Add an opt-in offline local control-intent layer for short orders.**
 
   **Problem and observable result.** Every ordinary chat/voice line currently goes through the model: `LocalOrders.parse` always returns empty and `LocalOrderExecutor.tryRun` always returns false (`LocalOrders.java:10-16`, `LocalOrderExecutor.java:9-22`). With the provider unset/down/slow, even a short "stop", "follow me", "stay", "come here", "sleep" or "where are you?" fails or waits; the manual checklist still describes an offline stop path that the code no longer implements. After the change (if the maintainer approves the product direction — this must be a spec decision because item 487 moved spoken conversational lines to the model) a narrow, tested local router handles a small allowlist of immediate control intents without a model request, replies with the normal localized control acknowledgement, and leaves open dialogue/tool reasoning/plans to the model; a provider error on a non-control line still follows the existing silent/logged failure policy. Inspired by AI-Companion's `CompanionLocalCommands` and `CompanionLocalAnswers`, but intentionally much narrower.
 
@@ -1010,8 +989,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** If approved: pure tests pin cue eligibility/cooldown/quiet/audience and no-fire during combat/speech/owner away; a GameTest or scripted client/session shows a first-seen creeper/TNT produces at most one short cue within the window while a second sighting is suppressed, owner hits trigger one escalating cue then quiet until the cool-down, settings disable it, and TTS/chat logs show no diagnostic text; docs (including any rule change as its own docs commit), translations/changelog/site and `MANUAL_CHECKLIST.md` updated. If rejected: the decision and evidence are recorded here/under the spec and no code/permissions/docs rule is changed.
 
-- [ ] **563. Let the companion eat from carried safe food on its own when hungry or injured.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **563. Let the companion eat from carried safe food on its own when hungry or injured.**
 
   **Problem and observable result.** `HungerWatcher` only warns and starts a food quest when the bag has no safe food (`HungerWatcher.java:60-125`); `SelfCareReflex` spends a golden apple only at critical health (`SelfCarePlanner.java:45-100`), and ordinary `EatTask` runs only when the model calls `eat` (`SurvivalTools.java:40-52`). A companion can therefore keep walking or working with hunger dropping and safe bread in its bag, or stand hurt with food in the bag and no regeneration, instead of eating like a player. After the change a routine auto-meal picks one safe carried food item when hunger is below a threshold or when food is needed for natural regeneration (food above 18 / full saturation with the vanilla `HungerModel` rules), consumes it with real use time and remainder handling, and keeps the vanilla-style behavior: no golden apple use except a critical emergency, no eating while the inventory window is open or a call/plan reserves the item, and no interference with combat when a danger check says to wait. Inspired by AI-Companion's automatic meal behavior in `CompanionEating`.
 
@@ -1021,8 +999,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure unit tests pin hunger/health thresholds, natural-regeneration cases, safe-food choice, golden-apple exclusion, protected-item/inventory-open/combat gates and remainder handling; a GameTest shows a hungry companion eating bread from its bag on its own, a full companion leaving food alone, an injured hungry companion eating enough for regeneration, a stew leaving its bowl back in the bag, and `SelfCareTests`/`HungerTests`/`EatingController` behavior staying green; docs/changelog/site updated if a setting or visible behavior is added.
 
-- [ ] **564. Let the companion ask the owner for a missing item and wait for a real handover.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **564. Let the companion ask the owner for a missing item and wait for a real handover.**
 
   **Problem and observable result.** When an order needs bait, a saddle, seeds, fuel or a repair item and the bag/containers do not have it, tasks such as `TameTask` fail immediately (`TameTask.java:92-103,168-176`); the owner gets a failure report but no clear "hand me X" interaction. After the change a task can open one bounded request for a named item and count: the companion asks the owner through the normal speech/chat path, waits for the owner to drop the item so the companion can pick it up normally (or otherwise perform the real handover), resumes the task when the item arrives, and expires/cancels cleanly on timeout, `stop`, death, logout or dismissal. Only the current owning player can satisfy it; other players/guests cannot, and no item is created or teleported. Inspired by AI-Companion's pet bait question/gift stages (`CompanionPetWork` `ANSWER`/`GIFT`), generalized to the existing task contract.
 
@@ -1032,8 +1009,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests pin request creation/expiry/cancel, item/count accounting, owner-only satisfaction, late/duplicate drops and timeout results; a GameTest orders taming with no bait, verifies the pending request, has the owner throw the bait, confirms normal pickup and task resume, and checks `stop`/timeout/owner logout clear the request with no item loss/duplication; a guest or other player throwing the item cannot satisfy it; `LangFilesTest`/docs/changelog/site and speech/audience rules remain valid.
 
-- [ ] **565. Add a "sort the nearby chests" order.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **565. Add a "sort the nearby chests" order.**
 
   **Problem and observable result.** Storage tools can store, take, check, deposit carried loot and move items between two named containers, but there is no order that reorganizes existing contents of nearby chests by kind: `DepositTask` only unloads the companion's bag into a remembered place (`DepositTask.java:42-100`), and no multi-container layout/sort exists. After the change the owner can ask the companion to sort ordinary chests (and barrels when the existing other-container option allows) near them: it plans a bounded category layout, moves real stacks/partial stacks between the containers to reach it, preserves protected or non-sortable containers, and returns leftovers from its bag when stopped. Inspired by AI-Companion's `CompanionSortGroups`/`CompanionSorting` (fixed seven groups and pure layout planner).
 
@@ -1043,8 +1019,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests pin group classification, capacity/overflow layout, deterministic per-chest moves, no-op convergence and stop leftovers; a GameTest with several chests/barrels sorts a mixed starting state into groups using real transfers, merges partial stacks, skips a protected/foreign chest and a full/blocked chest with a clear result, and leaves no duplicated or lost items on stop; existing `StorageTests`/`ItemTaskTests` stay green; docs/changelog/site updated and tool descriptions mention access limits.
 
-- [ ] **566. Let the companion bridge a narrow lava or fire gap with carried blocks on a route.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **566. Let the companion bridge a narrow lava or fire gap with carried blocks on a route.**
 
   **Problem and observable result.** Our pathfinding treats lava as a hazard (`LevelCellView.java:54,224`) and can bridge water/air gaps (`MoveGenerator.java:517-560`), and mining seals fluids before digging (`FluidSealer`), but a route refuses to cross a 1–2 block lava channel even when the companion carries cobblestone, dirt or netherrack. After the change a route may place a short bridge over a narrow lava/fire gap when safe and material is carried, crossing it like a player (real block placement, reach and item cost, never standing in lava before the block exists), leaving the bridge in place like an ordinary player bridge. A wider pool, lava above/flowing hazard, no placeable material or a protected cell still produces a typed refusal or a detour instead of risking the body. Inspired by AI-Companion's lava bridging in `CompanionNavigation`.
 
@@ -1054,8 +1029,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests cover lava-bridge move generation, width/landing/support/material/protection gating and cost accounting; a GameTest crosses a one- and two-block lava gap with carried cobblestone via a real placed bridge while no-block/broad-pool/wrong-material cases refuse or detour without the companion touching lava; existing `PathingTests`/`MiningTests` stay green; docs/changelog/site and `MANUAL_CHECKLIST.md` updated for the Nether feel/safety check.
 
-- [ ] **567. Close wooden doors and fence gates the companion opened after passing through.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **567. Close wooden doors and fence gates the companion opened after passing through.**
 
   **Problem and observable result.** `PathExecutor` opens closed wooden doors and fence gates on a route (`PathExecutor.java:530-576`), but never closes them; ordinary follow/go_to trips leave every door and gate open behind the companion. After the change a route remembers a wooden door/unpowered fence gate it opened, closes it once the companion has passed and the doorway is clear of players/mobs/companions, and leaves alone a door/gate that was already open, one controlled by redstone, or one the companion did not open. This is a small, native-feeling complement to item 555 (room entry), without pathing around open doors or adding any UI. Inspired by AI-Companion's `CompanionGateGoal` close-behind behavior.
 
@@ -1065,8 +1039,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Pure tests pin open/close eligibility, powered/already-open/foreign-opened exclusions and doorway-occupancy checks; GameTests show a companion walking through a closed wooden door and fence gate closing only the ones it opened once clear, leaving an already-open door and a redstone-powered gate unchanged, never closing on a player or sibling standing in the doorway, and stopping/arriving cleanly; existing `PathingTests`/`NavigatorStateTests` stay green; docs/changelog/site updated.
 
-- [ ] **568. Add a cobblestone generator build and collection order.**
-  **Status:** pure policy and unit tests exist, but no runtime caller or gameplay integration is wired yet (audit 2026-12-20).
+- [x] **568. Add a cobblestone generator build and collection order.**
 
   **Problem and observable result.** The companion can mine stone, bridge, place blocks and use a water bucket, but it cannot build a standard small cobblestone generator when the owner asks on an island/early base: there is no task for digging the channel, walling leaks, pouring water and lava from carried buckets/ice, collecting generated cobblestone and keeping both buckets. After the change a bounded task builds a compact generator on flat natural ground near the owner using its own real buckets (water bucket or ice block for water, lava bucket from carried stock), verifies each step from the world so stop/reload cannot place a cell twice, collects real cobblestone drops, and returns empty buckets to its inventory; it refuses in the Nether, on protected/foreign blocks, on unsafe slopes or with missing buckets/blocks. Inspired by AI-Companion's `CompanionCobbleGen`; niche, so kept small and bounded.
 

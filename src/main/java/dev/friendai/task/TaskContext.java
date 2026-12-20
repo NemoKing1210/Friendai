@@ -481,6 +481,16 @@ public record TaskContext(
         return runtime().sightings();
     }
 
+    /** Deploys the in-world site board and material chest for a persisted build, if not present. */
+    public void ensureSiteBoard(dev.friendai.features.construction.minecraft.build.BlueprintStore.InProgress record) {
+        dev.friendai.server.construction.BuildSiteBoardService.ensure(level, record);
+    }
+
+    /** Retires the site board and chest state for a finished or cancelled build. */
+    public void retireSiteBoard(String buildId) {
+        dev.friendai.server.construction.BuildSiteBoardService.retire(level, buildId);
+    }
+
     /** Companion-owned pet bonds, backed by this server's owner books. */
     public PetBondService petBonds() {
         return runtime().petBonds();

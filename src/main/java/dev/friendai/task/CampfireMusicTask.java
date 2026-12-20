@@ -1,11 +1,9 @@
-package dev.friendai.features.conversation.minecraft.music;
+package dev.friendai.task;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.server.agent.chat.CampfireMusicService;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
-import dev.friendai.task.Task;
-import dev.friendai.task.TaskContext;
-import dev.friendai.task.TaskStatus;
 import dev.friendai.world.targeting.Threats;
 import java.util.Optional;
 import net.minecraft.core.BlockPos;

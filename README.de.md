@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.360.2-blue)
+![Version](https://img.shields.io/badge/version-0.361.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai-Symbol" width="128" align="right">
@@ -76,7 +76,7 @@ Der Gefährte hält die Chunks um sich herum geladen, arbeitet also weiter, wenn
 
 ## Konfigurations-Upgrades
 
-Unterstützte ältere Konfigurationsdateien werden automatisch aktualisiert: Server-Schemas von 3–25 auf 26 und Client-Schemas von 1–10 auf 11. Anbieterprofile, API-Schlüssel, Modelle, Geräte und ausdrücklich gesetzte Einstellungen bleiben erhalten; neue Felder bekommen geprüfte Standardwerte. Umbenannte Einstellungen werden ausdrücklich umgewandelt. Unbekannte Erweiterungsfelder überstehen Upgrades und spätere Speicherungen, auch bei neu geordneten Routing-Regeln. Tragen mehrere bearbeitete Array-Einträge zusätzliche Felder und wird dadurch ihre Identität mehrdeutig, wird das Speichern abgelehnt, statt zu raten, welchem Eintrag diese Felder gehören; bearbeite diese Datei direkt, während Spiel bzw. Server gestoppt sind.
+Unterstützte ältere Konfigurationsdateien werden automatisch aktualisiert: Server-Schemas von 3–26 auf 27 und Client-Schemas von 1–10 auf 11. Anbieterprofile, API-Schlüssel, Modelle, Geräte und ausdrücklich gesetzte Einstellungen bleiben erhalten; neue Felder bekommen geprüfte Standardwerte. Umbenannte Einstellungen werden ausdrücklich umgewandelt. Unbekannte Erweiterungsfelder überstehen Upgrades und spätere Speicherungen, auch bei neu geordneten Routing-Regeln. Tragen mehrere bearbeitete Array-Einträge zusätzliche Felder und wird dadurch ihre Identität mehrdeutig, wird das Speichern abgelehnt, statt zu raten, welchem Eintrag diese Felder gehören; bearbeite diese Datei direkt, während Spiel bzw. Server gestoppt sind.
 
 Vor dem Ersetzen prüft der Mod das Ergebnis und speichert die exakten ursprünglichen Bytes neben der Datei als `<filename>.v<old-version>.<unique-id>.bak`. Backups werden nie von einem weiteren Upgrade überschrieben. Schreibvorgänge erfolgen durch atomares Ersetzen; Konfigurationsdateien sind auf 8 MiB begrenzt. Schlägt ein Upgrade, ein Backup oder ein Ersetzen fehl, bleibt das Original unversehrt und schreibgeschützt, während im Speicher Standardwerte verwendet werden. Behebe das Problem und öffne den Server-Einstellungsbildschirm erneut oder starte Spiel bzw. Server neu, um es noch einmal zu versuchen.
 

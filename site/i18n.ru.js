@@ -1452,3 +1452,23 @@ Object.assign(RU, {
   "Release": "Релиз",
   "100 ticks": "100 тиков"
 });
+
+Object.assign(RU, {
+  "Bring more of the item in the owner's main hand from carried stock, containers or nearby ground, asking before crafting a shortfall.": "Принести ещё предмет из основной руки владельца из сумки, контейнеров или с земли, сначала спросив перед изготовлением недостающего.",
+  "Ask the owner for a missing item and wait for their real drop or inventory handover.": "Попросить у владельца недостающий предмет и дождаться его реальной передачи из рук или выпадения.",
+  "Sort nearby chests and barrels by item group, merging partial stacks without losing items.": "Разложить ближайшие сундуки и бочки по группам предметов, объединяя неполные стопки без потерь.",
+  "Walk through a door to the owner, close it behind and guard the room while the owner stays inside.": "Пройти через дверь к владельцу, закрыть её за собой и охранять комнату, пока владелец внутри.",
+  "Replant a felled tree's sapling on safe dirt.": "Посадить саженец срубленного дерева на подходящую землю.",
+  "Feed a carried compostable item into a nearby composter.": "Положить принесённый компостируемый предмет в ближайший компостер.",
+  "Collect laid eggs within reach.": "Собрать снесённые яйца в пределах досягаемости.",
+  "Strip a log the companion placed itself, returning the stripped item on cancel.": "Окорить бревно, поставленное самим компаньоном, вернув окорированный предмет при отмене.",
+  "Follow the recorded cave descent back to the surface using natural blocks only.": "Пройти по записанному спуску в пещеру обратно на поверхность, используя только природные блоки.",
+  "Report a bounded local terrain reading: biome, water, cave, descent and slope hints.": "Кратко описать рядом находящуюся местность: биом, воду, пещеру, спуск и уклон.",
+  "Remember a nearby cave or ore sighting for a later route.": "Запомнить замеченную рядом пещеру или руду для последующего маршрута.",
+  "List remembered sightings with distance and status.": "Показать запомненные находки с расстоянием и статусом.",
+  "Walk the owner back to a remembered sighting and report found, disproved or unreachable.": "Отвести владельца к запомненной находке и сообщить, найдена она, опровергнута или недостижима.",
+  "List the owner's recent death places.": "Показать недавние места гибели владельца.",
+  "Forget one of the owner's recorded death places.": "Забыть одно из записанных мест гибели владельца.",
+  "Guide the owner back to a recent death place.": "Отвести владельца к недавнему месту его гибели.",
+  "Build a compact cobblestone generator from carried lava and water buckets or ice, wall blocks and a pickaxe, then collect real cobblestone.": "Построить компактный генератор булыжника из ведер лавы и воды или льда, блоков для стен и кирки, затем собрать настоящий булыжник."
+});

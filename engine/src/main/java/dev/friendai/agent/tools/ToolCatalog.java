@@ -286,6 +286,27 @@ public final class ToolCatalog {
                 "- When an item may be in the chests here but you have not looked in them for a while, use"
                         + " check_containers before deciding to craft, mine or hunt it.");
         metas.add(new ToolMeta("move_items", ToolGroup.STORAGE, false, "", List.of(), Cost.MEDIUM));
+        metas.add(new ToolMeta(
+                "bring_like_held",
+                ToolGroup.INVENTORY,
+                false,
+                "- Use bring_like_held when the owner says to bring more of the item in their hand. It samples the live main hand and never brings more than that stack; a shortfall requires confirmed:true after the owner agrees to craft or obtain it.",
+                List.of(),
+                Cost.MEDIUM));
+        metas.add(new ToolMeta(
+                "request_owner_item",
+                ToolGroup.INVENTORY,
+                false,
+                "- Use request_owner_item when a task needs an item the owner can hand over; it waits for the owner's real drop or inventory transfer and clears on timeout or stop.",
+                List.of(),
+                Cost.LOW));
+        metas.add(new ToolMeta(
+                "sort_chests",
+                ToolGroup.STORAGE,
+                false,
+                "- Use sort_chests when the owner asks to tidy nearby chests by kind; it only touches accessible ordinary containers within the radius and never opens protected or locked ones.",
+                List.of(),
+                Cost.HIGH));
         metas.add(new ToolMeta("find_stored_item", ToolGroup.STORAGE, false, "", List.of(), Cost.LOW));
         group(metas, ToolGroup.CRAFTING, Cost.MEDIUM, "craft_item", "get_recipe");
         group(metas, ToolGroup.COOKING, Cost.MEDIUM, "smelt_items", "cook_food", "collect_smelted");

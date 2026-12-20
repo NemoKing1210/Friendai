@@ -2227,13 +2227,13 @@ public final class BuildTask implements Task {
     private void deleteInProgress(TaskContext c) {
         inProgressStarted = false;
         checkpoints(c).deleteInProgress(id);
-        dev.friendai.server.construction.BuildSiteBoardService.retire(c.level(), id);
+        c.retireSiteBoard(id);
     }
 
     /** Ensures a build that reaches persistence has its site board and chest deployed; never breaks the build. */
     private static void ensureSiteBoard(TaskContext c, BlueprintStore.InProgress record) {
         try {
-            dev.friendai.server.construction.BuildSiteBoardService.ensure(c.level(), record);
+            c.ensureSiteBoard(record);
         } catch (RuntimeException failure) {
             LOGGER.warn("Build {} could not deploy its site board", record.id(), failure);
         }
@@ -2255,7 +2255,7 @@ public final class BuildTask implements Task {
         } catch (RuntimeException ignored) {
             // A record left behind is stale data, never a failed build: the build itself is over.
         }
-        dev.friendai.server.construction.BuildSiteBoardService.retire(c.level(), id);
+        c.retireSiteBoard(id);
     }
 
     /**

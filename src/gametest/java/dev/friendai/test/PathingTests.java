@@ -319,9 +319,10 @@ public class PathingTests {
         h.succeedWhen(() -> {
             h.assertTrue(out.status == TaskStatus.SUCCESS, "go_to did not finish: " + out.why());
             BlockState door = h.getBlockState(new BlockPos(8, 2, 8));
+            h.assertTrue(door.is(Blocks.OAK_DOOR), "the door disappeared: " + door + "; paths: " + out.debug);
             h.assertTrue(
-                    door.is(Blocks.OAK_DOOR) && door.getValue(DoorBlock.OPEN),
-                    "the door did not open: " + door + "; paths: " + out.debug);
+                    !door.getValue(DoorBlock.OPEN),
+                    "the door should close behind the companion: " + door + "; paths: " + out.debug);
         });
     }
 

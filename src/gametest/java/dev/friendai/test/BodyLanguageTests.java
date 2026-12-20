@@ -2,7 +2,6 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
-import dev.friendai.features.conversation.minecraft.music.CampfireMusicTask;
 import dev.friendai.features.interaction.minecraft.task.EmoteTask;
 import dev.friendai.features.interaction.minecraft.task.SitTask;
 import dev.friendai.features.interaction.minecraft.task.TurnTask;
@@ -19,6 +18,7 @@ import dev.friendai.protocol.control.CampfireMusicProtocolCodec;
 import dev.friendai.protocol.control.CampfireMusicView;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.runtime.ServerRuntime;
+import dev.friendai.task.CampfireMusicTask;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BreakAction;

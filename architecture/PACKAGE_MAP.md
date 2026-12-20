@@ -156,6 +156,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `presentation/companion` | Menu snapshot/view state, log buffer, tab models | `CompanionViewState`, `CompanionSnapshot`, `QueueRows`, `MemoryTabModel`, `PlacesTabModel`, `TaskRecordText` |
 | `presentation/layout` | Menu layout geometry and theme | `CompanionInventoryLayout`, `MenuStripLayout`, `SideNavLayout`, `MenuTheme` |
 | `protocol` | Version-1 frame bootstrap codecs, handshake, request sequencing, view codec | `ProtocolFrameCodec`, `ProtocolBootstrapCodec`, `ProtocolServerSession`, `ProtocolClientSession`, `ClientRequest`, `ProtocolViewCodec` |
+| `protocol/build` | Build catalogue and ghost-placement request/view codecs | `BuildRequest`, `BuildCatalogueView`, `BuildGhostView`, `BuildProtocolViewCodec` |
 | `protocol/control` | Control-family requests and view codecs | `ControlRequest`, `CompanionSnapshotView`, `RosterPageProtocolCodec`, `TeamPlanProtocolCodec`, `TerrainMapProtocolCodec` |
 | `protocol/debug` | Debug views and codecs | `DebugRequest`, `ActionDebugView`, `MovementDebugView`, `PromptProtocolViewCodec` |
 | `protocol/instructions` | Instruction skill request and view codec | `InstructionRequest`, `InstructionActions`, `SkillProtocolViewCodec` |
@@ -172,6 +173,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | Package | Owns | Entry classes |
 |---|---|---|
 | `(root)` | Mod entry point | `FriendaiMod` |
+| `build` | Server build request handler and client ghost-placement state/controller | `BuildRequestHandler`, `BuildGhostState`, `BuildGhostController` |
 | `command` | `/friendai` command tree and subcommands | `FriendaiCommands`, `PlaceCommand`, `CoordinationCommand`, `SkillCommands`, `CompanionCommandExecutor` |
 | `common` | Minecraft components from `UserMessage` | `Components` |
 | `debug` | World log writers, diagnostic service and access, battle-debug work sets | `LogWriterService`, `LogPaths`, `DiagnosticService`, `DiagnosticCollector`, `DebugService`, `WorkSet` |
@@ -217,6 +219,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `features/fire/minecraft/tool` | Fire tool contributor | `FireTools` |
 | `features/instructions/minecraft/tool` | Instruction skill tool contributor and access | `SkillTools`, `SkillToolAccess` |
 | `features/interaction` | Pure small-chore and room-entry rules: sapling replant, composter, buckets, eggs, own-log strip, doors/threats | `ChoreRules`, `RoomPolicy`, `DoorClosePolicy` |
+| `features/interaction/minecraft` | Door/room runtime controllers, chore tools and player seat service | `DoorCloseController`, `RoomGuard`, `PlayerSeatService`, `ChoreTools` |
 | `features/interaction/minecraft/task` | Interaction, body, bucket and command tasks | `ApproachTask`, `ReachEntityTask`, `UseBlockTask`, `InteractEntityTask`, `ExecuteCommandTask`, `EmoteTask`, `OpenVaultTask` |
 | `features/interaction/minecraft/tool` | Body, interaction and command tool contributors | `BodyTools`, `InteractionTools`, `CommandTools` |
 | `features/inventory/minecraft/storage` | Server-thread storage access and query service | `StorageAccess`, `StorageIndexService` |
@@ -228,6 +231,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `features/mining/minecraft/task` | Mining, felling and excavation tasks with checkpoints | `MineBlockAtTask`, `MineBlocksTask`, `MineBlocksCheckpoints`, `FellTreeTask`, `FellLogsTask`, `ExcavateTask`, `ExcavationCheckpoints`, `TreeCheckpoints` |
 | `features/mining/minecraft/tool` | Gathering, block info and excavation tool contributors | `GatheringTools`, `BlockInfoTools`, `ExcavationTools` |
 | `features/navigation` | Pure bounded water-surface boat route, boat accounting and narrow lava/fire bridge policy | `WaterRoute`, `LavaBridgePolicy` |
+| `features/navigation/minecraft` | Runtime lake/fire bridge helper | `LavaBridgeRuntime` |
 | `features/navigation/minecraft/nav` | Resource journey adapter | `ResourceJourney` |
 | `features/navigation/minecraft/task` | Movement, travel and approach tasks | `GoToTask`, `FollowTask`, `FlyToTask`, `CircleTask`, `ApproachEntityTask`, `TravelThroughPortalTask`, `StayTask`, `NavigationCheckpoints` |
 | `features/navigation/minecraft/tool` | Movement, relative movement and flight tool contributors | `MovementTools`, `RelativeMovementTools`, `FlightTools` |

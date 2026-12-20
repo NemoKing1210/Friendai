@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.360.2-blue)
+![Version](https://img.shields.io/badge/version-0.361.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Icono de Friendai" width="128" align="right">
@@ -76,7 +76,7 @@ El compañero mantiene cargados los chunks a su alrededor, así que sigue trabaj
 
 ## Actualizaciones de la configuración
 
-Los archivos de configuración antiguos compatibles se actualizan automáticamente: los esquemas del servidor de 3–25 a 26 y los esquemas del cliente de 1–10 a 11. Se conservan los perfiles de proveedor, las claves de API, los modelos, los dispositivos y los ajustes explícitos; los campos nuevos reciben valores predeterminados validados. Los ajustes renombrados se convierten de forma explícita. Los campos de extensión desconocidos sobreviven a las actualizaciones y a los guardados posteriores, incluidas las reglas de enrutamiento reordenadas. Si varias entradas de array editadas llevan campos adicionales y su identidad se vuelve ambigua, se rechaza el guardado en lugar de adivinar a qué entrada pertenecen esos campos; edita ese archivo directamente con el juego o el servidor detenido.
+Los archivos de configuración antiguos compatibles se actualizan automáticamente: los esquemas del servidor de 3–26 a 27 y los esquemas del cliente de 1–10 a 11. Se conservan los perfiles de proveedor, las claves de API, los modelos, los dispositivos y los ajustes explícitos; los campos nuevos reciben valores predeterminados validados. Los ajustes renombrados se convierten de forma explícita. Los campos de extensión desconocidos sobreviven a las actualizaciones y a los guardados posteriores, incluidas las reglas de enrutamiento reordenadas. Si varias entradas de array editadas llevan campos adicionales y su identidad se vuelve ambigua, se rechaza el guardado en lugar de adivinar a qué entrada pertenecen esos campos; edita ese archivo directamente con el juego o el servidor detenido.
 
 Antes de reemplazar, el mod valida el resultado y guarda los bytes originales exactos junto al archivo como `<filename>.v<old-version>.<unique-id>.bak`. Ninguna actualización sobrescribe las copias de seguridad. Las escrituras usan reemplazo atómico; los archivos de configuración están limitados a 8 MiB. Si falla una actualización, una copia de seguridad o un reemplazo, el original queda intacto y de solo lectura mientras se usan los valores predeterminados en memoria. Corrige el problema y vuelve a abrir la pantalla de ajustes del servidor o reinicia el juego o el servidor para reintentar.
 

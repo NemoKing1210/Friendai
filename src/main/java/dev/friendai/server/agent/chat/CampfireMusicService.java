@@ -1,4 +1,4 @@
-package dev.friendai.features.conversation.minecraft.music;
+package dev.friendai.server.agent.chat;
 
 import dev.friendai.FriendaiMod;
 import dev.friendai.entity.CompanionEntity;

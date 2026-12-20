@@ -6,6 +6,25 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.361.0] - 2026-12-20
+
+### Added
+
+- The operating-system voice path is now a selectable offline speech provider on Windows and macOS, with language-matched system voices, a one-time hint when none matches, and fallback to an installed same-language Piper voice.
+- Settings now offer a first-run Quick Start group with verified links, validated keybind export/import with rollback and no secrets, and a base-URL change confirmation that names only the new host.
+- Each dialogue profile can set a reasoning effort (off, low, medium, high) that maps only to known provider fields, falls back once when a provider rejects the field, and retries an empty or truncated reply once with a bounded larger budget.
+- An opt-in local control-intent mode runs short addressed stop, follow, stay, come, sleep and where orders without a model request while leaving negated, multi-clause, guest and open lines to the model.
+- Companions can browse a build catalogue, place a bounded ghost preview, confirm it to start a real build, and use an in-world site board and material chest that pause, resume or cancel the build and keep only relevant materials.
+- Boats can be launched from carried stock or nearby, rowed along water routes with vanilla controls, used as a passenger with the owner at the helm, retrieved after docking, and resumed after a reload.
+- A cobblestone generator order builds the compact channel, walls, water and lava layout with real buckets or ice, collects real cobblestone, returns empty buckets and reconstructs interrupted work without duplicates.
+- Companions eat safe carried food on their own when hungry or injured, rescue themselves from lava, water, pits, columns and ledges, and may join the owner's night sleep using an existing, carried or crafted bed and clean up the bed they placed.
+- Room entry closes only doors the companion opened, keeps threats inside separate from outside, and exits on owner leave or new orders; small chores cover sapling replanting, composters, buckets, eggs and own-log stripping; a narrow lava or fire gap can be bridged with carried solid blocks before stepping.
+- Companions can sort nearby chests into seven item groups with partial-stack merging, bring more of the item in the owner's hand, and request a missing item from the owner through a real handover.
+- Companions can bond with one pet per cat, dog and parrot and with one horse, using real bait and saddles, remembering location and state, accepting pet orders, and following the owner on horseback with safe dismount fallbacks.
+- Owner death places are recorded and can be listed, forgotten or guided to through a recovery view; shared cave descents can be followed back to the surface; local terrain readings answer biome, water, cave and slope questions, and remembered cave or ore sightings can be guided to with clear outcomes.
+- Campfire evenings now offer `/sit` and a bounded music library with positional playback; a user-editable joke bank supplies quiet-moment stories; consent-gated chore offers ask before starting work; and companion traits and own conversation topics adapt from conversation and persist.
+- Conversation memory extraction updates bounded traits and safe own topics, and the opt-in OpenRouter microphone option reuses the active dialogue profile key and discloses its destination.
+
 ## [0.360.2] - 2026-12-20
 
 ### Fixed

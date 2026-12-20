@@ -2,8 +2,6 @@
 
 Things automated tests cannot cover. Tick an item only after you have actually done it, and record the model and date.
 
-> **Status (2026-12-20):** Sections below whose feature is marked *not yet wired* in `ARCHITECTURE.md` (reopened `TODO.md` items 538–568) cannot be tested in game yet; the pure policy exists and is unit-tested, but its gameplay adapter is still open.
-
 ## Providers — "Test connection" for each preset
 
 | Preset | Model | Date | Result |

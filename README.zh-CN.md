@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.360.2-blue)
+![Version](https://img.shields.io/badge/version-0.361.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai 图标" width="128" align="right">
@@ -76,7 +76,7 @@
 
 ## 配置升级
 
-受支持的旧版配置文件会自动升级：服务端结构版本 3–25 升级到 26，客户端结构版本 1–10 升级到 11。服务商配置档、API 密钥、模型、设备和显式设置都会保留；新增字段会获得经过校验的默认值。被改名的设置会被显式转换。未知的扩展字段会在升级和之后的保存中保留下来，包括重新排序过的路由规则。如果多个被编辑过的数组条目都携带额外字段、其身份变得无法确定，则会拒绝保存，而不是去猜测这些字段属于哪一条目；请在游戏/服务器停止时直接编辑该文件。
+受支持的旧版配置文件会自动升级：服务端结构版本 3–26 升级到 27，客户端结构版本 1–10 升级到 11。服务商配置档、API 密钥、模型、设备和显式设置都会保留；新增字段会获得经过校验的默认值。被改名的设置会被显式转换。未知的扩展字段会在升级和之后的保存中保留下来，包括重新排序过的路由规则。如果多个被编辑过的数组条目都携带额外字段、其身份变得无法确定，则会拒绝保存，而不是去猜测这些字段属于哪一条目；请在游戏/服务器停止时直接编辑该文件。
 
 在替换之前，模组会校验结果，并把原始字节原样保存为文件旁边的 `<filename>.v<old-version>.<unique-id>.bak`。备份不会因另一次升级而被覆盖。写入采用原子替换；配置文件大小限制为 8 MiB。如果升级、备份或替换失败，原文件会保持完好并变为只读，同时在内存中使用默认值。解决问题后，重新打开服务器设置界面或重启游戏/服务器即可重试。
 

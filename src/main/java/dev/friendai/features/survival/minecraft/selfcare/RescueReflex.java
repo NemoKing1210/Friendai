@@ -126,8 +126,12 @@ public final class RescueReflex {
                 companion.owner().filter(player -> player.level() == level).orElse(null);
         int ownerY = owner == null ? feetY : owner.blockPosition().getY();
         boolean idle = companion.idle();
+        boolean urgent =
+                companion.isInLava() || companion.isEyeInFluid(FluidTags.WATER) || companion.getAirSupply() <= 40;
         boolean walledPit = idle && isWalledPit(level, feet);
         boolean onOwnColumn = idle && !walledPit && isOnOwnColumn(level, feet);
+        // Non-emergency rescue never interrupts a task (flight, climbing, mining); real hazards may.
+        boolean busy = !urgent && !idle;
         return new RescuePolicy.Facts(
                 companion.isInLava(),
                 companion.isEyeInFluid(FluidTags.WATER),
@@ -138,7 +142,7 @@ public final class RescueReflex {
                 false,
                 walledPit,
                 onOwnColumn,
-                false,
+                busy,
                 cooldown,
                 stallTicks);
     }

@@ -172,9 +172,14 @@ class FeatureToolRegistryTest {
                 "check_containers",
                 "deposit_items",
                 "find_stored_item",
-                "move_items");
+                "move_items",
+                "bring_like_held",
+                "request_owner_item",
+                "sort_chests");
         Set<String> taskNames = Set.of(
                 "give_items",
+                "bring_like_held",
+                "request_owner_item",
                 "drop_items",
                 "pickup_items",
                 "equip_item",
@@ -184,7 +189,8 @@ class FeatureToolRegistryTest {
                 "check_container",
                 "check_containers",
                 "deposit_items",
-                "move_items");
+                "move_items",
+                "sort_chests");
         Set<String> runtimeNames =
                 tools.specs().stream().map(spec -> spec.name()).collect(java.util.stream.Collectors.toSet());
         Set<String> metadataNames = registry.catalogMetadata().stream()

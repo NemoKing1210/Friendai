@@ -167,7 +167,7 @@ public final class BodyTools implements FeatureToolContributor {
                             .contains(tune)) {
                         throw new IllegalArgumentException("tune must be next, another, sadder, happier or vanilla");
                     }
-                    return new dev.friendai.features.conversation.minecraft.music.CampfireMusicTask(tune);
+                    return new dev.friendai.task.CampfireMusicTask(tune);
                 },
                 false,
                 new TaskToolDefinition.QueueTraits(true, null));
