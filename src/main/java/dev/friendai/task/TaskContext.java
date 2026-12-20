@@ -386,6 +386,11 @@ public record TaskContext(
         return runtime().observations();
     }
 
+    /** The one transient pending owner-item request per companion, as this task may use it. */
+    public OwnerItemRequestPort ownerItemRequests() {
+        return runtime().ownerItemRequests();
+    }
+
     public FreeTimeService freeTime() {
         return runtime().freeTime();
     }

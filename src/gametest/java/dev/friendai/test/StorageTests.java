@@ -18,6 +18,7 @@ import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.inventory.minecraft.task.CheckContainerTask;
 import dev.friendai.features.inventory.minecraft.task.MoveItemsTask;
+import dev.friendai.features.inventory.minecraft.task.SortChestsTask;
 import dev.friendai.features.inventory.minecraft.task.StoreItemsTask;
 import dev.friendai.features.inventory.minecraft.task.TakeItemsTask;
 import dev.friendai.features.knowledge.ContainerFreshness;
@@ -2640,6 +2641,67 @@ public class StorageTests {
                                         && observation.location().pos().z() == pos.getZ())
                         .findFirst()
                         .orElseThrow();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void sortChestsMergesPartialStacksSkipsProtectedAndSecondPassMovesNothing(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 3);
+        h.setBlock(5, 2, 3, Blocks.CHEST);
+        h.setBlock(9, 2, 3, Blocks.CHEST);
+        h.setBlock(6, 2, 7, Blocks.CHEST);
+        Container first = mergedAt(h, 5, 2, 3);
+        Container second = mergedAt(h, 9, 2, 3);
+        Container protectedChest = containerAt(h, 6, 2, 7);
+        first.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+        first.setItem(1, new ItemStack(Items.BREAD, 4));
+        first.setChanged();
+        second.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+        second.setItem(1, new ItemStack(Items.OAK_LOG, 8));
+        second.setChanged();
+        protectedChest.setItem(0, new ItemStack(Items.DIAMOND, 1));
+        protectedChest.setChanged();
+        BlockPos protectedPos = h.absolutePos(new BlockPos(6, 2, 7));
+        c.hands().overrideProtection(protectedPos::equals);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new SortChestsTask(8), "sort_chests");
+        TaskTrace trace = TaskTrace.of(h, runner, c);
+        int[] phase = {0};
+        trace.succeedWhen(() -> {
+            runner.tick();
+            if (phase[0] == 0) {
+                h.assertTrue(
+                        result.status == TaskStatus.SUCCESS,
+                        "not finished: " + result.status + " " + result.summary + trace.digest(10));
+                h.assertTrue(
+                        result.summary.contains("2 containers"), "two sortable chests expected: " + result.summary);
+                h.assertTrue(
+                        result.summary.contains("skipped 1"),
+                        "one protected chest expected skipped: " + result.summary);
+                h.assertValueEqual(first.countItem(Items.COBBLESTONE), 20, "partial stacks merged in the first chest");
+                h.assertValueEqual(first.countItem(Items.BREAD), 4, "bread stays in the first chest");
+                h.assertValueEqual(first.countItem(Items.OAK_LOG), 8, "log moved into the first chest");
+                h.assertValueEqual(second.countItem(Items.COBBLESTONE), 0, "the second chest gave up its stock");
+                h.assertValueEqual(second.countItem(Items.OAK_LOG), 0, "the second chest gave up its log");
+                h.assertValueEqual(protectedChest.countItem(Items.DIAMOND), 1, "the protected chest was untouched");
+                h.assertTrue(
+                        result.summary.contains("skipped"), "the summary names skipped containers: " + result.summary);
+                phase[0] = 1;
+                result.status = null;
+                result.summary = "";
+                runner.start(new SortChestsTask(8), "sort_chests");
+                h.assertTrue(false, "first pass done, second pass started");
+            }
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS,
+                    "second pass not finished: " + result.status + " " + result.summary + trace.digest(10));
+            h.assertTrue(
+                    result.summary.contains("moved 0 items"), "the second pass must move nothing: " + result.summary);
+            h.assertValueEqual(first.countItem(Items.COBBLESTONE), 20, "sorted chest unchanged after the second pass");
+            h.assertValueEqual(second.countItem(Items.COBBLESTONE), 0, "second chest still empty");
+            h.assertValueEqual(protectedChest.countItem(Items.DIAMOND), 1, "protected chest still untouched");
+        });
     }
 
     /** Locks a chest the way the existing refusal fixture does, after its contents were recorded. */

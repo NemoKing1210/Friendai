@@ -49,14 +49,59 @@ class InventoryToolsTest {
                 > 0);
     }
 
+    @Test
+    void bringLikeHeldAndRequestOwnerItemExposeBoundedSchemas() {
+        Map<String, Tool<CompanionEntity>> tools = inventoryTools();
+        JsonObject bringSchema = tools.get("bring_like_held").schema();
+        JsonObject bringProperties = bringSchema.getAsJsonObject("properties");
+        assertTrue(bringProperties.has("count"));
+        assertEquals(1, bringProperties.getAsJsonObject("count").get("minimum").getAsInt());
+        assertEquals(64, bringProperties.getAsJsonObject("count").get("maximum").getAsInt());
+        assertEquals(
+                "boolean",
+                bringProperties.getAsJsonObject("confirmed").get("type").getAsString());
+        assertTrue(ArgValidator.validate(bringSchema, json("{}")).isEmpty());
+        assertTrue(!ArgValidator.validate(bringSchema, json("{\"count\":65}")).isEmpty());
+
+        JsonObject requestSchema = tools.get("request_owner_item").schema();
+        JsonObject requestProperties = requestSchema.getAsJsonObject("properties");
+        assertEquals(
+                1, requestProperties.getAsJsonObject("count").get("minimum").getAsInt());
+        assertEquals(
+                64, requestProperties.getAsJsonObject("count").get("maximum").getAsInt());
+        assertEquals(
+                5,
+                requestProperties
+                        .getAsJsonObject("timeout_seconds")
+                        .get("minimum")
+                        .getAsInt());
+        assertEquals(
+                120,
+                requestProperties
+                        .getAsJsonObject("timeout_seconds")
+                        .get("maximum")
+                        .getAsInt());
+        assertTrue(ArgValidator.validate(requestSchema, json("{\"item\":\"minecraft:bone\",\"count\":3}"))
+                .isEmpty());
+        assertTrue(!ArgValidator.validate(requestSchema, json("{\"item\":\"minecraft:bone\"}"))
+                .isEmpty());
+        assertTrue(!ArgValidator.validate(
+                        requestSchema, json("{\"item\":\"minecraft:bone\",\"count\":3,\"timeout_seconds\":4}"))
+                .isEmpty());
+    }
+
     private static Tool<CompanionEntity> giveItems() {
+        return inventoryTools().get("give_items");
+    }
+
+    private static Map<String, Tool<CompanionEntity>> inventoryTools() {
         Map<String, Tool<CompanionEntity>> tools = new LinkedHashMap<>();
         FeatureToolRegistry registry = new FeatureToolRegistry(new ToolRegistry<>(), definition -> {
             tools.put(definition.name(), TaskToolRuntime.tool(definition, NO_ACCESS));
             return tools.get(definition.name());
         });
         new InventoryTools().register(registry);
-        return tools.get("give_items");
+        return tools;
     }
 
     private static JsonObject json(String text) {

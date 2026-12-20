@@ -5,6 +5,7 @@ import dev.friendai.features.animals.minecraft.Animals;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.inventory.OwnerItemWait;
 import dev.friendai.world.movement.Approach;
 import java.util.HashSet;
 import java.util.List;
@@ -27,6 +28,7 @@ import net.minecraft.world.phys.Vec3;
 public final class TameTask implements Task {
     private static final int RADIUS = 16;
     private static final int ATTEMPT_INTERVAL = 20;
+    private static final int REQUEST_TIMEOUT_TICKS = 600;
     private final String target;
     private final int count;
     private final String id;
@@ -44,6 +46,7 @@ public final class TameTask implements Task {
     private int tamed;
     private boolean saddleEquipped;
     private int mountedTicks;
+    private OwnerItemWait itemWait;
 
     public TameTask(String target, int count) {
         this.target = target;
@@ -89,18 +92,21 @@ public final class TameTask implements Task {
         if (finished) {
             return TaskStatus.SUCCESS;
         }
+        if (itemWait != null) {
+            OwnerItemWait.State state = itemWait.tick(c);
+            if (state == OwnerItemWait.State.WAITING) return TaskStatus.RUNNING;
+            String waitSummary = itemWait.summary();
+            itemWait = null;
+            if (state == OwnerItemWait.State.FAILED) {
+                return fail(waitSummary);
+            }
+        }
         if (!preflightDone) {
+            String missing = missingPreflightItem(c.companion());
+            if (missing != null) {
+                return awaitItem(c, missing, preflightFailure());
+            }
             preflightDone = true;
-            if (isHorse() && c.companion().inventory().countItem(Items.SADDLE) == 0) {
-                summary = "I have no minecraft:saddle to ready a " + target;
-                failed = true;
-                return TaskStatus.FAILED;
-            }
-            if (!isHorse() && findFood(c.companion()) == null) {
-                summary = "I have no " + foodPhrase + " to tame a " + target;
-                failed = true;
-                return TaskStatus.FAILED;
-            }
         }
         if (tamed >= count) {
             return finish(c);
@@ -167,11 +173,17 @@ public final class TameTask implements Task {
         }
         Item food = findFood(c.companion());
         if (food == null) {
-            return fail("ran out of " + foodPhrase + " before the " + target + " trusted me (tamed " + tamed + ")");
+            return awaitItem(
+                    c,
+                    missingFoodItem(),
+                    "ran out of " + foodPhrase + " before the " + target + " trusted me (tamed " + tamed + ")");
         }
         ItemStack one = takeOne(c.companion(), food);
         if (one.isEmpty()) {
-            return fail("ran out of " + foodPhrase + " before the " + target + " trusted me (tamed " + tamed + ")");
+            return awaitItem(
+                    c,
+                    missingFoodItem(),
+                    "ran out of " + foodPhrase + " before the " + target + " trusted me (tamed " + tamed + ")");
         }
         c.companion().hands().interact(animal, one);
         cooldown = ATTEMPT_INTERVAL;
@@ -186,7 +198,63 @@ public final class TameTask implements Task {
 
     @Override
     public void stop(TaskContext c) {
+        if (itemWait != null) {
+            itemWait.cancel(c);
+            itemWait = null;
+        }
         c.companion().getNavigation().stop();
+    }
+
+    @Override
+    public void onTerminal(TaskContext c) {
+        if (itemWait != null) {
+            itemWait.cancel(c);
+            itemWait = null;
+        }
+    }
+
+    private String missingPreflightItem(CompanionEntity companion) {
+        if (isHorse()) {
+            return companion.inventory().countItem(Items.SADDLE) == 0 ? "minecraft:saddle" : null;
+        }
+        if (findFood(companion) != null) return null;
+        return missingFoodItem();
+    }
+
+    private String missingFoodItem() {
+        return switch (target) {
+            case "wolf" -> "minecraft:bone";
+            case "cat" -> "minecraft:cod";
+            default -> "minecraft:wheat_seeds";
+        };
+    }
+
+    private TaskStatus awaitItem(TaskContext c, String itemId, String missingMessage) {
+        if (!ownerOnline(c)) return fail(missingMessage);
+        if (itemWait == null) {
+            itemWait = new OwnerItemWait(itemId, 1, REQUEST_TIMEOUT_TICKS);
+            itemWait.open(
+                    c,
+                    "I need 1 " + itemId + " from you to tame a " + target
+                            + ". Drop it near me and I will pick it up.");
+            if (itemWait.terminal()) {
+                String waitSummary = itemWait.summary();
+                itemWait = null;
+                return fail(waitSummary);
+            }
+        }
+        return TaskStatus.RUNNING;
+    }
+
+    private String preflightFailure() {
+        if (isHorse()) return "I have no minecraft:saddle to ready a " + target;
+        return "I have no " + foodPhrase + " to tame a " + target;
+    }
+
+    private static boolean ownerOnline(TaskContext c) {
+        if (c.companion().ownerUuid() == null) return false;
+        var owner = c.owner().orElse(null);
+        return owner != null && owner.level() == c.level();
     }
 
     @Override

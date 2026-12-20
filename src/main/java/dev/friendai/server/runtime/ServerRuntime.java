@@ -84,6 +84,9 @@ public final class ServerRuntime implements AutoCloseable {
     /** Bounded automatic incident capture gate; per-runtime so worlds cannot suppress each other. */
     private final dev.friendai.foundation.diagnostics.IncidentGate incidentGate =
             new dev.friendai.foundation.diagnostics.IncidentGate();
+    /** Transient owner-item requests one companion waits for; cleared on every terminal path. */
+    private final dev.friendai.server.companion.OwnerItemRequests ownerItemRequests =
+            new dev.friendai.server.companion.OwnerItemRequests();
 
     private boolean acceptingWork = true;
     private boolean closed;
@@ -142,6 +145,7 @@ public final class ServerRuntime implements AutoCloseable {
     /** Called by the Fabric entity-unload lifecycle delegate, including during shutdown. */
     public void onEntityUnloaded(Entity entity) {
         if (entity instanceof CompanionEntity companion) {
+            ownerItemRequests.clear(companion);
             if (acceptingWork) socialDirector.flushLoops(this, companion, true, "unload");
             services.observations().unregister(companion);
             services.resources().forget(companion);
@@ -190,6 +194,7 @@ public final class ServerRuntime implements AutoCloseable {
         if (player.level().getServer() != null) {
             dev.friendai.task.EndPresence.releaseOwner(player.level().getServer(), player.getUUID());
         }
+        ownerItemRequests.clearForOwner(player.getUUID());
         if (acceptingWork) services.sessions().onOwnerLeft(player.getUUID());
     }
 
@@ -269,6 +274,10 @@ public final class ServerRuntime implements AutoCloseable {
 
     public ObservationScheduler observations() {
         return services.observations();
+    }
+
+    public dev.friendai.server.companion.OwnerItemRequests ownerItemRequests() {
+        return ownerItemRequests;
     }
 
     public ServerSettings settings() {

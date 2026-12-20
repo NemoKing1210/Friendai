@@ -9,10 +9,14 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.inventory.HeldItemOrder;
+import dev.friendai.features.inventory.minecraft.task.BringHeldItemTask;
 import dev.friendai.features.inventory.minecraft.task.DropItemsTask;
 import dev.friendai.features.inventory.minecraft.task.EquipTask;
 import dev.friendai.features.inventory.minecraft.task.GiveItemsTask;
 import dev.friendai.features.inventory.minecraft.task.PickupItemsTask;
+import dev.friendai.features.inventory.minecraft.task.RequestOwnerItemCheckpoints;
+import dev.friendai.features.inventory.minecraft.task.RequestOwnerItemTask;
 import dev.friendai.features.inventory.minecraft.task.ThrowItemTask;
 import dev.friendai.foundation.body.HungerModel;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
@@ -26,6 +30,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.monster.piglin.Piglin;
@@ -37,7 +42,15 @@ import net.minecraft.world.phys.Vec3;
 
 /** Carrying, throwing, equipping and picking up items. */
 public final class InventoryTools implements FeatureToolContributor {
-    public InventoryTools() {}
+    private final BringHeldItemTask.ObtainFactory obtainFactory;
+
+    public InventoryTools() {
+        this(BringHeldItemTask.ObtainFactory.unavailable());
+    }
+
+    public InventoryTools(BringHeldItemTask.ObtainFactory obtainFactory) {
+        this.obtainFactory = obtainFactory == null ? BringHeldItemTask.ObtainFactory.unavailable() : obtainFactory;
+    }
 
     @Override
     public void register(FeatureToolRegistry registry) {
@@ -57,6 +70,48 @@ public final class InventoryTools implements FeatureToolContributor {
                                 a.has("retain") ? a.get("retain").getAsInt() : 0,
                                 a.has("strict") && a.get("strict").getAsBoolean()))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(task(
+                        "bring_like_held",
+                        "Bring more of the item in the owner's main hand. Captures the live held item and shown stack"
+                                + " count at call time, checks carried stock, then accessible containers, then nearby"
+                                + " ground in that order, and delivers the stack to the owner by a real drop. A shortfall"
+                                + " needs the owner's agreement first: ask them, then call again with confirmed:true to"
+                                + " craft or obtain it. Never brings more than the stack the owner is holding.",
+                        SchemaBuilder.object()
+                                .integer(
+                                        "count",
+                                        "How many to bring, at most the stack the owner is holding; defaults to that stack",
+                                        1,
+                                        HeldItemOrder.MAX_STACK)
+                                .bool(
+                                        "confirmed",
+                                        "Set true only after the owner agreed to craft or obtain a shortfall")
+                                .build(),
+                        (c, a) -> bringLikeHeld(c, a))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
+        registry.registerTask(task(
+                        "request_owner_item",
+                        "Ask the owning player for a missing item and wait for their real handover: they drop it near"
+                                + " you and you pick it up, or they move it into your inventory window. Only the"
+                                + " owner's supply counts; partial handovers accumulate, other players and wrong or"
+                                + " pre-existing drops do not satisfy it, and timeout or stop clears the request.",
+                        SchemaBuilder.object()
+                                .string("item", "Exact item id like minecraft:bone")
+                                .integer("count", "How many to request", 1, 64)
+                                .integer("timeout_seconds", "How long to wait for the owner", 5, 120)
+                                .required("item", "count")
+                                .build(),
+                        (c, a) -> new RequestOwnerItemTask(
+                                itemId(a.get("item").getAsString()),
+                                a.get("count").getAsInt(),
+                                (a.has("timeout_seconds")
+                                                        && !a.get("timeout_seconds")
+                                                                .isJsonNull()
+                                                ? a.get("timeout_seconds").getAsInt()
+                                                : 60)
+                                        * 20))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE)
+                .withCheckpoint(RequestOwnerItemTask.TYPE, RequestOwnerItemCheckpoints::request));
         registry.registerTask(task(
                         "drop_items",
                         "Drop items from the companion's inventory on the ground at its feet.",
@@ -151,6 +206,58 @@ public final class InventoryTools implements FeatureToolContributor {
                 metadata("get_inventory"));
     }
 
+    private Task bringLikeHeld(CompanionEntity companion, JsonObject args) {
+        boolean confirmed = args.has("confirmed")
+                && !args.get("confirmed").isJsonNull()
+                && args.get("confirmed").getAsBoolean();
+        HeldItemOrder.Sample sample = BringHeldItemTask.seededSample(args);
+        if (sample == null) {
+            HeldItemOrder.Result live = BringHeldItemTask.sampleLive(companion, System.currentTimeMillis());
+            var refusal = HeldItemOrder.refusal(live);
+            if (refusal.isPresent()) {
+                throw new IllegalArgumentException(BringHeldItemTask.refusalText(refusal.get()));
+            }
+            HeldItemOrder.Sample captured =
+                    ((HeldItemOrder.Result.Planned) live).plan().sample();
+            sample = captured;
+            int requested = args.has("count") && !args.get("count").isJsonNull()
+                    ? args.get("count").getAsInt()
+                    : captured.shownCount();
+            ItemMatcher matcher = ItemMatcher.parse(captured.itemId())
+                    .orElseThrow(() -> new IllegalArgumentException("unknown item: " + captured.itemId()));
+            ServerLevel level = companion.level() instanceof ServerLevel server ? server : null;
+            BringHeldItemTask.StockPlan stock = BringHeldItemTask.planStock(companion, level, matcher);
+            HeldItemOrder.Result planned = HeldItemOrder.plan(captured, requested, stock.stock(), captured.itemId());
+            var plannedRefusal = HeldItemOrder.refusal(planned);
+            if (plannedRefusal.isPresent()) {
+                throw new IllegalArgumentException(BringHeldItemTask.refusalText(plannedRefusal.get()));
+            }
+            HeldItemOrder.Plan plan = ((HeldItemOrder.Result.Planned) planned).plan();
+            if (plan.needsConfirmation() && !confirmed) {
+                throw new IllegalArgumentException("bringing "
+                        + plan.desiredCount()
+                        + " "
+                        + captured.itemId()
+                        + " needs owner confirmation to craft or obtain a shortfall of "
+                        + plan.shortfall()
+                        + "; ask the owner and call again with confirmed:true");
+            }
+            return new BringHeldItemTask(captured, requested, confirmed, obtainFactory);
+        }
+        int requested = args.has("count") && !args.get("count").isJsonNull()
+                ? args.get("count").getAsInt()
+                : sample.shownCount();
+        return new BringHeldItemTask(sample, requested, confirmed, obtainFactory);
+    }
+
+    private static String itemId(String text) {
+        Identifier id = Identifier.tryParse(text.strip());
+        if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) {
+            throw new IllegalArgumentException("unknown item: " + text);
+        }
+        return id.toString();
+    }
+
     private static TaskToolDefinition task(
             String name, String description, JsonObject schema, TaskToolDefinition.Factory factory) {
         return new TaskToolDefinition(name, description, schema, factory, true, metadata(name));
@@ -197,6 +304,25 @@ public final class InventoryTools implements FeatureToolContributor {
                         List.of(),
                         Cost.LOW);
             case "drop_items", "equip_item" -> new ToolMeta(name, ToolGroup.INVENTORY, false, "", List.of(), Cost.LOW);
+            case "bring_like_held" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.INVENTORY,
+                        false,
+                        "- Use bring_like_held when the owner says to bring more of the item in their hand. It"
+                                + " samples the live main hand and never brings more than that stack; a shortfall"
+                                + " requires confirmed:true after the owner agrees to craft or obtain it.",
+                        List.of(),
+                        Cost.MEDIUM);
+            case "request_owner_item" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.INVENTORY,
+                        false,
+                        "- Use request_owner_item when a task needs an item the owner can hand over; it waits for"
+                                + " the owner's real drop or inventory transfer and clears on timeout or stop.",
+                        List.of(),
+                        Cost.LOW);
             case "pickup_items" ->
                 new ToolMeta(
                         name,

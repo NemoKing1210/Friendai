@@ -74,6 +74,9 @@ public final class TaskToolRuntime {
                 } catch (IllegalArgumentException e) {
                     return ToolResult.error(e.getMessage());
                 }
+                // A task that sampled live state at call time records it in the queued arguments, so activation can
+                // build the same request and detect a stale hand instead of sampling again.
+                task.prepareQueuedArgs(args);
 
                 if (definition.queueTraits().interrupts()) {
                     // An urgent tool call is the owner's request, which the model drives on their behalf.

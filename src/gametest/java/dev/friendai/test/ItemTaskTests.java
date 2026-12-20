@@ -7,9 +7,12 @@ import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.features.inventory.HeldItemOrder;
+import dev.friendai.features.inventory.minecraft.task.BringHeldItemTask;
 import dev.friendai.features.inventory.minecraft.task.DropItemsTask;
 import dev.friendai.features.inventory.minecraft.task.GiveItemsTask;
 import dev.friendai.features.inventory.minecraft.task.PickupItemsTask;
+import dev.friendai.features.inventory.minecraft.task.RequestOwnerItemTask;
 import dev.friendai.features.inventory.minecraft.task.ThrowItemTask;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
@@ -912,5 +915,146 @@ public class ItemTaskTests {
                         .sum();
         h.assertValueEqual(breadOnGround, 0, "no phantom bread entity was spawned");
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void aRequestedOwnerItemWaitsForRealOwnerDropsAndCountsPartials(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "request-owner", 5.5, 2, 2.5, true);
+        var guest = GameTestSupport.onlinePlayer(h, "request-guest", 4.5, 2, 4.5, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.id());
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new RequestOwnerItemTask("minecraft:bone", 3, 240), "request_owner_item");
+        TaskTrace trace = TaskTrace.of(h, runner, c);
+        h.runAfterDelay(5, () -> {
+            var request = GameTestSupport.runtime(h).ownerItemRequests().active(c);
+            h.assertTrue(request != null, "a pending owner item request must be visible");
+            h.assertValueEqual(request.remaining(), 3, "the full request starts open");
+            dropOwned(h, owner.player(), 3.5, 2, 2.5, new ItemStack(Items.BONE, 2));
+            dropOwned(h, guest.player(), 4.0, 2, 3.0, new ItemStack(Items.BONE, 5));
+            h.runAfterDelay(50, () -> {
+                h.assertValueEqual(c.inventory().countItem(Items.BONE), 2, "only the owner's two bones were taken");
+                var partial = GameTestSupport.runtime(h).ownerItemRequests().active(c);
+                h.assertTrue(
+                        partial != null && partial.remaining() == 1, "a partial owner drop keeps the request open");
+                dropOwned(h, owner.player(), 3.5, 2, 2.5, new ItemStack(Items.BONE, 1));
+            });
+        });
+        trace.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS,
+                    "not finished: " + result.status + " " + result.summary + trace.digest(8));
+            h.assertValueEqual(c.inventory().countItem(Items.BONE), 3, "only the requested owner count arrived");
+            h.assertTrue(
+                    GameTestSupport.runtime(h).ownerItemRequests().active(c) == null,
+                    "the terminal request must be cleared");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void bringLikeHeldDeliversTheOwnersHeldStack(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "bring-owner", 8.5, 2, 2.5, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.id());
+        owner.player().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.PRISMARINE_CRYSTALS, 5));
+        int ownerBefore = owner.player().getInventory().countItem(Items.PRISMARINE_CRYSTALS);
+        c.inventory().addItem(new ItemStack(Items.PRISMARINE_CRYSTALS, 5));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new BringHeldItemTask(
+                        new HeldItemOrder.Sample(
+                                "minecraft:prismarine_crystals", 5, h.getLevel().getGameTime()),
+                        5,
+                        false,
+                        BringHeldItemTask.ObtainFactory.unavailable()),
+                "bring_like_held");
+        TaskTrace trace = TaskTrace.of(h, runner, c);
+        trace.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS,
+                    "not finished: " + result.status + " " + result.summary + trace.digest(8));
+            h.assertValueEqual(c.inventory().countItem(Items.PRISMARINE_CRYSTALS), 0, "carried stock delivered");
+            var drops = h.getLevel()
+                    .getEntitiesOfClass(
+                            ItemEntity.class,
+                            new AABB(c.blockPosition()).inflate(16),
+                            drop -> drop.getItem().is(Items.PRISMARINE_CRYSTALS));
+            int onGround =
+                    drops.stream().mapToInt(drop -> drop.getItem().getCount()).sum();
+            int owned = owner.player().getInventory().countItem(Items.PRISMARINE_CRYSTALS);
+            h.assertValueEqual(onGround + (owned - ownerBefore), 5, "the dropped share reaches only the owner");
+            drops.forEach(drop -> {
+                drop.setPickUpDelay(0);
+                drop.playerTouch(owner.player());
+            });
+            h.assertValueEqual(
+                    owner.player().getInventory().countItem(Items.PRISMARINE_CRYSTALS),
+                    ownerBefore + 5,
+                    "owner pickup is the real receipt");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void bringLikeHeldRefusesAChangedHandBeforeExecution(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "stale-owner", 5.5, 2, 2.5, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.id());
+        owner.player().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STONE, 4));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new BringHeldItemTask(
+                        new HeldItemOrder.Sample("minecraft:oak_planks", 4, 1L),
+                        4,
+                        false,
+                        BringHeldItemTask.ObtainFactory.unavailable()),
+                "bring_like_held");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.FAILED, "a changed hand must fail: " + result.summary);
+            h.assertTrue(result.summary.contains("changed"), "typed stale refusal named the change: " + result.summary);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void bringLikeHeldRefusesAnUnconfirmedCraftingShortfall(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "confirm-owner", 5.5, 2, 2.5, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.id());
+        owner.player().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.PRISMARINE_SHARD, 4));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new BringHeldItemTask(
+                        new HeldItemOrder.Sample("minecraft:prismarine_shard", 4, 1L),
+                        4,
+                        false,
+                        BringHeldItemTask.ObtainFactory.unavailable()),
+                "bring_like_held");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.FAILED, "an unconfirmed shortfall must fail: " + result.summary);
+            h.assertTrue(
+                    result.summary.contains("confirmation"), "typed refusal asks for confirmation: " + result.summary);
+        });
+    }
+
+    private static ItemEntity dropOwned(
+            GameTestHelper h, ServerPlayer thrower, double x, double y, double z, ItemStack stack) {
+        Vec3 p = h.absoluteVec(new Vec3(x, y, z));
+        ItemEntity entity = new ItemEntity(h.getLevel(), p.x, p.y, p.z, stack);
+        entity.setDeltaMovement(Vec3.ZERO);
+        entity.setThrower(thrower);
+        entity.setNoPickUpDelay();
+        h.getLevel().addFreshEntity(entity);
+        return entity;
     }
 }

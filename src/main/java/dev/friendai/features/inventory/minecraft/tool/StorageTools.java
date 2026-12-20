@@ -14,6 +14,8 @@ import dev.friendai.features.inventory.minecraft.task.CheckContainerTask;
 import dev.friendai.features.inventory.minecraft.task.DepositTask;
 import dev.friendai.features.inventory.minecraft.task.MoveItemsCheckpoints;
 import dev.friendai.features.inventory.minecraft.task.MoveItemsTask;
+import dev.friendai.features.inventory.minecraft.task.SortChestsCheckpoints;
+import dev.friendai.features.inventory.minecraft.task.SortChestsTask;
 import dev.friendai.features.inventory.minecraft.task.StoreItemsTask;
 import dev.friendai.features.inventory.minecraft.task.TakeItemsTask;
 import dev.friendai.features.storage.StorageText;
@@ -215,6 +217,24 @@ public final class StorageTools implements FeatureToolContributor {
                 // Items may already have left the source before the save, so a reload asks the owner.
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS);
         registry.registerTask(moveItems.withCheckpoint("move_items", MoveItemsCheckpoints::move));
+        registry.registerTask(task(
+                        "sort_chests",
+                        "Sort nearby ordinary chests and barrels by item kind using real transfers: merge partial"
+                                + " stacks, move items to the deterministic group layout and report counts. Up to"
+                                + " eight accessible containers within the radius are used; protected, foreign,"
+                                + " locked, trapped or unreachable containers are skipped, and a blocked or full"
+                                + " target is reported instead of looped on. Leftovers from the companion's bag are"
+                                + " returned on stop, and a second call over the sorted chests moves nothing.",
+                        SchemaBuilder.object()
+                                .integer(
+                                        "radius", "How far around you to sort, in blocks", 4, SortChestsTask.MAX_RADIUS)
+                                .build(),
+                        (c, a) -> new SortChestsTask(
+                                a.has("radius") && !a.get("radius").isJsonNull()
+                                        ? a.get("radius").getAsInt()
+                                        : 8))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS)
+                .withCheckpoint(SortChestsTask.TYPE, SortChestsCheckpoints::sort));
         registry.registerTool(findStoredItem(access), metadata("find_stored_item"));
     }
 
@@ -285,6 +305,16 @@ public final class StorageTools implements FeatureToolContributor {
         }
         if (name.equals("find_stored_item")) {
             return new ToolMeta(name, ToolGroup.STORAGE, false, "", List.of(), Cost.LOW);
+        }
+        if (name.equals("sort_chests")) {
+            return new ToolMeta(
+                    name,
+                    ToolGroup.STORAGE,
+                    false,
+                    "- Use sort_chests when the owner asks to tidy nearby chests by kind; it only touches accessible"
+                            + " ordinary containers within the radius and never opens protected or locked ones.",
+                    List.of(),
+                    Cost.HIGH);
         }
         if (name.equals("check_containers")) {
             return new ToolMeta(

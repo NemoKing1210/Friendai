@@ -130,7 +130,8 @@ public final class FriendaiTools {
                         dependencies.places(),
                         new MinecraftBlockSearchFactory(obtainSubtasks)),
                 new ExcavationTools(mineCollectDrops, dependencies.places()),
-                new InventoryTools(),
+                new InventoryTools((item, count) -> new dev.friendai.features.acquisition.minecraft.task.ObtainTask(
+                        item, count, true, true, obtainSubtasks)),
                 new ObtainTools(obtainSubtasks),
                 new ResourceTools(obtainSubtasks),
                 new ConstructionTools(obtainSubtasks::createForBuild, dependencies.placed()),

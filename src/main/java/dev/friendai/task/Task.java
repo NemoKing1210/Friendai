@@ -131,6 +131,13 @@ public interface Task {
     }
 
     /**
+     * Records server-managed facts a task captured at call time into the queued arguments, so activation can build
+     * the same request without sampling the world a second time. The queue stores the arguments after this call;
+     * the model-facing schema ignores these hidden fields.
+     */
+    default void prepareQueuedArgs(com.google.gson.JsonObject args) {}
+
+    /**
      * A follow-up task that undoes what a cancel cannot undo at once, such as a build's scaffold. The runner starts it
      * in place of the default activity. Null when the task leaves nothing behind.
      */

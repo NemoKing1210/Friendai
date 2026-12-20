@@ -73,4 +73,107 @@ class ChestSortGroupsTest {
                         m -> m.toContainer().equals("a-full") || m.toContainer().equals("b-open")));
         assertTrue(plan.moves().stream().noneMatch(m -> m.toContainer().equals("b-open") && m.count() <= 0));
     }
+
+    @Test
+    void layoutIsDeterministicAndASecondPassIsAConvergedNoOp() {
+        var a = new ChestSortGroups.Container(
+                "a",
+                2,
+                true,
+                List.of(
+                        new ChestSortGroups.Stack("minecraft:stone", 16, 64),
+                        new ChestSortGroups.Stack("minecraft:oak_log", 8, 64)));
+        var b = new ChestSortGroups.Container(
+                "b",
+                2,
+                true,
+                List.of(
+                        new ChestSortGroups.Stack("minecraft:stone", 16, 64),
+                        new ChestSortGroups.Stack("minecraft:bread", 4, 64)));
+        var first = ChestSortGroups.plan(List.of(b, a), List.of());
+        assertFalse(first.moves().isEmpty());
+        assertTrue(first.moves().stream().allMatch(move -> !move.fromContainer().equals(move.toContainer())));
+
+        var state = new java.util.LinkedHashMap<String, List<ChestSortGroups.Stack>>();
+        for (var container : List.of(a, b)) {
+            state.put(container.id(), new java.util.ArrayList<>(container.contents()));
+        }
+        for (var move : first.moves()) {
+            removeFrom(state.get(move.fromContainer()), move.itemId(), move.count());
+            addTo(state.get(move.toContainer()), move.itemId(), move.count());
+        }
+        var after = new java.util.ArrayList<ChestSortGroups.Container>();
+        for (var container : List.of(a, b)) {
+            after.add(
+                    new ChestSortGroups.Container(container.id(), container.slots(), true, state.get(container.id())));
+        }
+        var second = ChestSortGroups.plan(after, List.of());
+        assertTrue(second.converged(), "the second pass must move nothing: " + second.moves());
+        assertEquals(
+                first.moves(), ChestSortGroups.plan(List.of(b, a), List.of()).moves());
+    }
+
+    private static void removeFrom(java.util.List<ChestSortGroups.Stack> stacks, String itemId, int count) {
+        int left = count;
+        for (int i = 0; i < stacks.size() && left > 0; ) {
+            var stack = stacks.get(i);
+            if (!stack.itemId().equals(itemId)) {
+                i++;
+                continue;
+            }
+            int take = Math.min(left, stack.count());
+            left -= take;
+            if (take == stack.count()) {
+                stacks.remove(i);
+            } else {
+                stacks.set(i, new ChestSortGroups.Stack(stack.itemId(), stack.count() - take, stack.maxStack()));
+            }
+        }
+    }
+
+    private static void addTo(java.util.List<ChestSortGroups.Stack> stacks, String itemId, int count) {
+        int left = count;
+        for (int i = 0; i < stacks.size() && left > 0; i++) {
+            var stack = stacks.get(i);
+            if (!stack.itemId().equals(itemId) || stack.count() >= stack.maxStack()) continue;
+            int add = Math.min(left, stack.maxStack() - stack.count());
+            stacks.set(i, new ChestSortGroups.Stack(itemId, stack.count() + add, stack.maxStack()));
+            left -= add;
+        }
+        while (left > 0) {
+            int put = Math.min(left, 64);
+            stacks.add(new ChestSortGroups.Stack(itemId, put, 64));
+            left -= put;
+        }
+    }
+
+    @Test
+    void partialStacksAcrossContainersAreMergedIntoTheEarliestChest() {
+        var a = new ChestSortGroups.Container(
+                "a", 27, true, List.of(new ChestSortGroups.Stack("minecraft:cobblestone", 10, 64)));
+        var b = new ChestSortGroups.Container(
+                "b", 27, true, List.of(new ChestSortGroups.Stack("minecraft:cobblestone", 10, 64)));
+        var plan = ChestSortGroups.plan(List.of(b, a), List.of());
+        assertEquals(1, plan.moves().size());
+        var move = plan.moves().getFirst();
+        assertEquals("minecraft:cobblestone", move.itemId());
+        assertEquals(10, move.count());
+        assertEquals("b", move.fromContainer());
+        assertEquals("a", move.toContainer());
+    }
+
+    @Test
+    void itemsThatDoNotFitBecomeLeftoversWithoutMovingTheProtectedContainer() {
+        var tiny = new ChestSortGroups.Container(
+                "a",
+                1,
+                true,
+                List.of(
+                        new ChestSortGroups.Stack("minecraft:bread", 4, 64),
+                        new ChestSortGroups.Stack("minecraft:cobblestone", 16, 64)));
+        var plan = ChestSortGroups.plan(List.of(tiny), List.of(new ChestSortGroups.Stack("minecraft:bone", 3, 64)));
+        assertTrue(plan.moves().isEmpty());
+        assertTrue(plan.leftovers().stream().anyMatch(s -> s.itemId().equals("minecraft:bone")));
+        assertTrue(plan.leftovers().stream().anyMatch(s -> s.itemId().equals("minecraft:cobblestone")));
+    }
 }
