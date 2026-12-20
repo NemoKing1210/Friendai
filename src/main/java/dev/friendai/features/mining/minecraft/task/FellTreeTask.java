@@ -168,6 +168,10 @@ public final class FellTreeTask implements Task {
     private String summary = "";
     private String refusal = "";
     private boolean finished;
+    /** Whether the one post-felling sapling replant check has run. */
+    private boolean replantChecked;
+
+    private boolean replanted;
 
     /**
      * @param limit how many logs to cut at most, crown first; 0 means the whole tree
@@ -392,6 +396,12 @@ public final class FellTreeTask implements Task {
     public TaskStatus tick(TaskContext c) {
         scanDropWindows(c);
         measurePickup(c);
+        if (!replantChecked && cutCount > 0 && c.level().getGameTime() % 10 == 0) {
+            replantChecked = c.companion().tryReplantFelledTree(c, tree.type(), tree.base(), darkOakGiant());
+            if (replantChecked && c.level().getBlockState(tree.base()).is(BlockTags.SAPLINGS)) {
+                replanted = true;
+            }
+        }
         if (!producedDrops.isEmpty()) {
             // An empty entity filter would mean "take anything" to DropCollector; before the first own drop there is
             // nothing to take, and after it the set is the provenance.
@@ -979,11 +989,18 @@ public final class FellTreeTask implements Task {
         return pendingStatus;
     }
 
+    private boolean darkOakGiant() {
+        return tree.type().contains("dark_oak") || tree.type().contains("giant");
+    }
+
     private String counters(TaskContext c) {
         StringBuilder text = new StringBuilder();
         text.append(" in ").append(c.level().getGameTime() - startTick).append(" ticks");
         if (scaffold != null && scaffold.used() > 0) {
             text.append("; ").append(scaffold.used()).append(" scaffold blocks placed");
+        }
+        if (replanted) {
+            text.append("; replanted 1 matching sapling");
         }
         if (!skipped.isEmpty()) {
             text.append("; ")

@@ -20,6 +20,8 @@ public final class MoveGenerator {
     private static final int MAX_WATER_DROP = 32;
     /** How many steps in a row the companion may swim with its head under water. */
     public static final int MAX_UNDERWATER_RUN = 8;
+    /** The widest lava or fire channel a route may bridge with carried blocks. */
+    public static final int MAX_LAVA_BRIDGE_GAP = 2;
     /** Price multiplier of a swim step that ends with the head under water. */
     public static final double SUBMERGED_FACTOR = 1.3;
     /**
@@ -80,6 +82,7 @@ public final class MoveGenerator {
         digDescend(from, out);
         pillar(from, placedSoFar, placeable, fromFeet, out);
         bridge(from, placedSoFar, placeable, out);
+        lavaBridge(from, placedSoFar, placeable, out);
     }
 
     /**
@@ -491,7 +494,9 @@ public final class MoveGenerator {
             return;
         }
         Pos under = from.pos();
-        if (!view.at(under).placeable()) {
+        if (!view.at(under).placeable()
+                || view.at(under).kind() == Cell.Kind.LAVA
+                || view.at(under).kind() == Cell.Kind.HAZARD) {
             return;
         }
         List<Pos> blocking = new ArrayList<>();
@@ -533,7 +538,9 @@ public final class MoveGenerator {
                 continue;
             }
             Pos support = to.support();
-            if (!view.at(support).placeable()) {
+            if (!view.at(support).placeable()
+                    || view.at(support).kind() == Cell.Kind.LAVA
+                    || view.at(support).kind() == Cell.Kind.HAZARD) {
                 continue;
             }
             if (!standsAfter(to, List.of(), List.of(support))) {
@@ -542,6 +549,92 @@ public final class MoveGenerator {
             double cost = costs.walk() + costs.place() + placePrice;
             emit(from, to, Move.BRIDGE, cost, 0, List.of(), List.of(support), out);
         }
+    }
+
+    /**
+     * Place carried solid blocks across a one- or two-cell lava or fire channel and walk onto the far shore. Only a
+     * channel whose floor cells are placeable hazards (a real source, no protection) and whose landing is dry and
+     * supported is offered; each bridged cell costs one carried block, and no hazard may remain above the crossing.
+     */
+    private void lavaBridge(Node from, int placedSoFar, int placeable, Consumer<PathStep> out) {
+        if (placeable <= 0) {
+            return;
+        }
+        Cell fromSupport = view.at(from.support());
+        if (!supportsStanding(fromSupport) && !fromSupport.placeable()) {
+            return;
+        }
+        for (int[] d : DIRECTIONS) {
+            for (int width = 1; width <= MAX_LAVA_BRIDGE_GAP; width++) {
+                if (placedSoFar + width > placeable) {
+                    continue;
+                }
+                if (!lavaChannel(from, d, width)) {
+                    continue;
+                }
+                Node landing = new Node(from.x() + d[0] * (width + 1), from.y(), from.z() + d[1] * (width + 1));
+                if (!lavaLanding(landing)) {
+                    continue;
+                }
+                List<Pos> places = new ArrayList<>(width);
+                boolean supported = true;
+                for (int k = 1; k <= width; k++) {
+                    Pos cell = new Pos(from.x() + d[0] * k, from.y() - 1, from.z() + d[1] * k);
+                    if (!lavaBridgeSupport(cell, places, from, landing)) {
+                        supported = false;
+                        break;
+                    }
+                    places.add(cell);
+                }
+                if (!supported) {
+                    continue;
+                }
+                double cost = costs.walk() * (width + 1) + (costs.place() + placePrice) * width + costs.lavaNear();
+                emit(from, landing, Move.LAVA_BRIDGE, cost, 0, List.of(), places, out);
+            }
+        }
+    }
+
+    /** Whether the cells between the source and landing form a straight, safe lava/fire channel of {@code width}. */
+    private boolean lavaChannel(Node from, int[] d, int width) {
+        for (int k = 1; k <= width; k++) {
+            int x = from.x() + d[0] * k;
+            int z = from.z() + d[1] * k;
+            Cell support = view.at(x, from.y() - 1, z);
+            if ((support.kind() != Cell.Kind.LAVA && support.kind() != Cell.Kind.HAZARD) || !support.placeable()) {
+                return false;
+            }
+            Cell foot = view.at(x, from.y(), z);
+            Cell head = view.at(x, from.y() + 1, z);
+            if (!enterable(foot) || !enterable(head)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Whether the far shore is dry, standable and clear of hazards directly above it. */
+    private boolean lavaLanding(Node landing) {
+        if (!standable(view, landing) || view.at(landing.pos()).kind() == Cell.Kind.WATER) {
+            return false;
+        }
+        return !view.at(landing.x(), landing.y() + 2, landing.z()).hazard();
+    }
+
+    /** Whether one bridge cell can be placed against a solid neighbour, the shore or a cell already placed. */
+    private boolean lavaBridgeSupport(Pos cell, List<Pos> alreadyPlaced, Node from, Node landing) {
+        for (int[] d : DIRECTIONS) {
+            Pos neighbour = cell.offset(d[0], 0, d[1]);
+            if (neighbour.equals(from.support())
+                    || neighbour.equals(landing.support())
+                    || alreadyPlaced.contains(neighbour)) {
+                return true;
+            }
+            if (supportsStanding(view.at(neighbour))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean supportsStanding(Cell cell) {

@@ -118,6 +118,10 @@ public final class PathExecutor {
     private BreakAction action;
     private boolean jumped;
     private boolean doorOpened;
+    /** The lower/first closed door or gate this step opened, for the close-behind controller. */
+    private @Nullable BlockPos openedDoorAt;
+    /** Whether the live lava bridge step was checked against the policy before its first placement. */
+    private boolean lavaBridgeChecked;
     /** Whether this route turned sprinting on for a run-up, so it can hand the pace back when the leap is over. */
     private boolean runUpSprint;
 
@@ -297,6 +301,11 @@ public final class PathExecutor {
 
     /** Stops navigation and clears the crack overlay; safe to call at any time. */
     public void stop(TaskContext c) {
+        if (openedDoorAt != null) {
+            // A route that stops after opening a door schedules the same bounded close check: occupancy still waits.
+            c.companion().routePassedDoor(openedDoorAt);
+            openedDoorAt = null;
+        }
         if (action != null) {
             action.stop(c);
             action = null;
@@ -337,6 +346,8 @@ public final class PathExecutor {
         leaping = false;
         gapAlignTicks = 0;
         doorOpened = false;
+        openedDoorAt = null;
+        lavaBridgeChecked = false;
         stepTicks = 0;
         placeTicks = 0;
         jumpTicks = 0;
@@ -417,6 +428,14 @@ public final class PathExecutor {
         if (placeTicks > PLACE_TIMEOUT) {
             return fail(c);
         }
+        if (step.move() == Move.LAVA_BRIDGE && !lavaBridgeChecked) {
+            Optional<String> refusal = companion.verifyLavaBridge(step, false, materials);
+            if (refusal.isPresent()) {
+                c.debug("lava_bridge refused: " + refusal.get());
+                return fail(c);
+            }
+            lavaBridgeChecked = true;
+        }
         Pos place = places.get(0);
         BlockPos target = new BlockPos(place.x(), place.y(), place.z());
         boolean pillarAirborne = step.move() == Move.PILLAR && jumped;
@@ -463,6 +482,9 @@ public final class PathExecutor {
         Direction face;
         if (step.move() == Move.BRIDGE) {
             against = step.from().support();
+            face = faceBetween(against, place);
+        } else if (step.move() == Move.LAVA_BRIDGE) {
+            against = bridgeAgainst(c, step, place);
             face = faceBetween(against, place);
         } else {
             against = new Pos(place.x(), place.y() - 1, place.z());
@@ -545,6 +567,13 @@ public final class PathExecutor {
         if (!MoveGenerator.standable(liveView, step.to())) {
             return fail(c);
         }
+        if (step.move() == Move.LAVA_BRIDGE) {
+            Optional<String> refusal = companion.verifyLavaBridge(step, true, materials);
+            if (refusal.isPresent()) {
+                c.debug("lava_bridge step refused: " + refusal.get());
+                return fail(c);
+            }
+        }
         if (step.move() == Move.PILLAR) {
             holdPillar(companion);
             if (arrived(c, step, feetTarget(c, step)) && companion.onGround()) {
@@ -566,9 +595,17 @@ public final class PathExecutor {
         if (!doorOpened && closedDoorAhead(c, step)) {
             doorOpened = true;
             BlockPos foot = new BlockPos(step.to().x(), step.to().y(), step.to().z());
-            companion.hands().use(foot);
             BlockPos head = foot.above();
-            if (LevelCellView.isClosedDoor(c.level().getBlockState(head))) {
+            BlockState footState = c.level().getBlockState(foot);
+            if (LevelCellView.isClosedDoor(footState)) {
+                rememberOpenedDoor(c, companion, foot, footState);
+                companion.hands().use(foot);
+            }
+            BlockState headState = c.level().getBlockState(head);
+            if (LevelCellView.isClosedDoor(headState)) {
+                if (openedDoorAt == null) {
+                    rememberOpenedDoor(c, companion, head, headState);
+                }
                 companion.hands().use(head);
             }
         }
@@ -688,6 +725,10 @@ public final class PathExecutor {
     }
 
     private State advance(TaskContext c) {
+        if (openedDoorAt != null) {
+            c.companion().routePassedDoor(openedDoorAt);
+            openedDoorAt = null;
+        }
         int next = index + 1;
         if (next >= path.steps().size()) {
             index = next;
@@ -966,6 +1007,39 @@ public final class PathExecutor {
                 && step.to().z() - step.from().z()
                         == next.to().z() - next.from().z();
         return plain ? 0.8 : 0.5;
+    }
+
+    private void rememberOpenedDoor(TaskContext c, CompanionEntity companion, BlockPos pos, BlockState state) {
+        if (openedDoorAt == null) {
+            openedDoorAt = pos.immutable();
+        }
+        boolean wooden = state.is(BlockTags.WOODEN_DOORS);
+        boolean gate = state.is(BlockTags.FENCE_GATES);
+        if (wooden || gate) {
+            companion.routeOpenedDoor(pos, wooden, gate);
+        }
+    }
+
+    /** The solid neighbour a lava bridge cell is placed against, preferring the shore and already placed cells. */
+    private Pos bridgeAgainst(TaskContext c, PathStep step, Pos place) {
+        Pos source = step.from().support();
+        Pos landing = step.to().support();
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            Pos neighbour = new Pos(place.x() + direction.getStepX(), place.y(), place.z() + direction.getStepZ());
+            if (neighbour.equals(source) || neighbour.equals(landing)) {
+                return neighbour;
+            }
+        }
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            Pos neighbour = new Pos(place.x() + direction.getStepX(), place.y(), place.z() + direction.getStepZ());
+            BlockState state = stateAt(c, neighbour);
+            if (!state.canBeReplaced()
+                    && !state.getCollisionShape(c.level(), new BlockPos(neighbour.x(), neighbour.y(), neighbour.z()))
+                            .isEmpty()) {
+                return neighbour;
+            }
+        }
+        return landing;
     }
 
     private State fail(TaskContext c) {

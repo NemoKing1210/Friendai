@@ -837,7 +837,7 @@ public final class CombatController implements EatingController {
             List<LivingEntity> threats = new ArrayList<>(ruleOneThreats(level));
             for (LivingEntity hostile :
                     Threats.dangersNear(level, companion.position(), RETREAT_THREAT_RADIUS, companion)) {
-                if (!threats.contains(hostile)) {
+                if (!threats.contains(hostile) && !companion.roomGuardIgnoresThreat(hostile)) {
                     threats.add(hostile);
                 }
             }
@@ -1079,7 +1079,9 @@ public final class CombatController implements EatingController {
         if (settings.protection().guardsArea()) {
             Vec3 center = owner != null ? owner.position() : companion.position();
             for (LivingEntity entity : Threats.threatsNear(level, center, GUARD_RADIUS, companion)) {
-                if (!Threats.isProtected(entity, companion) && companion.hasLineOfSight(entity)) {
+                if (!Threats.isProtected(entity, companion)
+                        && !companion.roomGuardIgnoresThreat(entity)
+                        && companion.hasLineOfSight(entity)) {
                     addCandidate(scored, entity, Kind.GUARD, false, pursuitAnchor);
                 }
             }
@@ -1159,6 +1161,9 @@ public final class CombatController implements EatingController {
 
     private boolean validAttacker(LivingEntity entity) {
         if (entity == null || entity == companion || entity.isRemoved() || !entity.isAlive()) {
+            return false;
+        }
+        if (companion.roomGuardIgnoresThreat(entity)) {
             return false;
         }
         if (entity instanceof CompanionEntity) {

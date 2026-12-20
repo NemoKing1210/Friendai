@@ -7,10 +7,12 @@ public final class CompanionExecution {
     private CompanionExecution() {}
 
     public static void tick(CompanionEntity companion) {
+        companion.roomGuard().tick();
         companion.combatController().tick();
         companion.fireReflex().tick();
         companion.selfCare().tick();
         companion.recoveryReflex().tick();
         companion.executionCoordinator().tick();
+        companion.doorCloser().tick();
     }
 }

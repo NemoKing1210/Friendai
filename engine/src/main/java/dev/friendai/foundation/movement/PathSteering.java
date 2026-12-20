@@ -38,7 +38,10 @@ public final class PathSteering {
 
     /** Waits for an ordinary ground step to face its destination before applying forward thrust. */
     public static boolean readyToWalk(PathStep step, double x, double z, float yaw) {
-        if (step.move() != Move.WALK && step.move() != Move.WALK_DIAGONAL && step.move() != Move.DOOR) {
+        if (step.move() != Move.WALK
+                && step.move() != Move.WALK_DIAGONAL
+                && step.move() != Move.DOOR
+                && step.move() != Move.LAVA_BRIDGE) {
             return true;
         }
         double dx = step.to().x() + 0.5 - x;

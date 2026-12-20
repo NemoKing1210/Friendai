@@ -1,0 +1,98 @@
+package dev.friendai.features.interaction.minecraft.tool;
+
+import com.google.gson.JsonObject;
+import dev.friendai.agent.tools.Cost;
+import dev.friendai.agent.tools.ToolGroup;
+import dev.friendai.agent.tools.ToolMeta;
+import dev.friendai.execution.tool.SchemaBuilder;
+import dev.friendai.features.interaction.minecraft.task.CollectEggsTask;
+import dev.friendai.features.interaction.minecraft.task.ComposterTask;
+import dev.friendai.features.interaction.minecraft.task.ReplantSaplingTask;
+import dev.friendai.features.interaction.minecraft.task.StripLogTask;
+import dev.friendai.server.execution.tools.FeatureToolContributor;
+import dev.friendai.server.execution.tools.FeatureToolRegistry;
+import dev.friendai.server.execution.tools.TaskToolDefinition;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import org.jetbrains.annotations.Nullable;
+
+/** Small ordinary world chores: sapling replant, composter feeding, egg collection and own-log stripping. */
+public final class ChoreTools implements FeatureToolContributor {
+    @Override
+    public void register(FeatureToolRegistry registry) {
+        registry.registerTask(task(
+                "replant_sapling",
+                "Plant a carried sapling matching the named or carried wood on a dirt or grass block at x, y, z. "
+                        + "Refuses protected spots, build sites, wrong surfaces and missing saplings; a giant "
+                        + "sapling needs four matching saplings and a clear 2x2 patch.",
+                SchemaBuilder.object()
+                        .integer("x", "Soil block X coordinate")
+                        .integer("y", "Soil block Y coordinate")
+                        .integer("z", "Soil block Z coordinate")
+                        .string("wood", "Optional wood id such as oak_log or dark_oak_log")
+                        .required("x", "y", "z")
+                        .build(),
+                (c, a) -> new ReplantSaplingTask(
+                        pos(a), a.has("wood") ? a.get("wood").getAsString() : null)));
+        registry.registerTask(task(
+                "feed_composter",
+                "Feed carried compostable plant items into a composter at x, y, z or nearby, wait for it to mature, "
+                        + "then extract and collect the bone meal. Leaves the composter as an ordinary block.",
+                SchemaBuilder.object()
+                        .integer("x", "Composter X coordinate")
+                        .integer("y", "Composter Y coordinate")
+                        .integer("z", "Composter Z coordinate")
+                        .integer("count", "Maximum items to feed", 1, 32)
+                        .build(),
+                (c, a) -> new ComposterTask(
+                        optionalPos(a), a.has("count") ? a.get("count").getAsInt() : 32)));
+        registry.registerTask(task(
+                "collect_eggs",
+                "Collect real laid egg item entities around the companion, bounded by free inventory room.",
+                SchemaBuilder.object()
+                        .integer("radius", "Search radius in blocks", 1, 16)
+                        .build(),
+                (c, a) -> new CollectEggsTask(a.has("radius") ? a.get("radius").getAsInt() : 8)));
+        registry.registerTask(task(
+                "strip_log",
+                "Place one of your own carried logs on a safe free spot (or at x, y, z), strip it with a carried axe "
+                        + "through the vanilla transformation, then break and pick up the stripped log.",
+                SchemaBuilder.object()
+                        .integer("x", "Placement cell X coordinate")
+                        .integer("y", "Placement cell Y coordinate")
+                        .integer("z", "Placement cell Z coordinate")
+                        .build(),
+                (c, a) -> new StripLogTask(optionalPos(a))));
+    }
+
+    private static TaskToolDefinition task(
+            String name, String description, JsonObject schema, TaskToolDefinition.Factory factory) {
+        return new TaskToolDefinition(
+                        name,
+                        description,
+                        schema,
+                        factory,
+                        true,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        new ToolMeta(name, ToolGroup.INTERACTION, false, "", List.of(), Cost.MEDIUM))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS);
+    }
+
+    private static BlockPos pos(JsonObject a) {
+        return new BlockPos(
+                a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt());
+    }
+
+    private static @Nullable BlockPos optionalPos(JsonObject a) {
+        boolean hasX = a.has("x") && !a.get("x").isJsonNull();
+        boolean hasY = a.has("y") && !a.get("y").isJsonNull();
+        boolean hasZ = a.has("z") && !a.get("z").isJsonNull();
+        if (!hasX && !hasY && !hasZ) {
+            return null;
+        }
+        if (!hasX || !hasY || !hasZ) {
+            throw new IllegalArgumentException("give x, y and z together");
+        }
+        return pos(a);
+    }
+}

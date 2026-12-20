@@ -9,9 +9,11 @@ import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.interaction.minecraft.task.ActivateEndPortalTask;
+import dev.friendai.features.interaction.minecraft.task.BucketChoreTask;
 import dev.friendai.features.interaction.minecraft.task.BucketTask;
-import dev.friendai.features.interaction.minecraft.task.InteractEntityTask;
 import dev.friendai.features.interaction.minecraft.task.ConfigureBeaconTask;
+import dev.friendai.features.interaction.minecraft.task.EnterRoomTask;
+import dev.friendai.features.interaction.minecraft.task.InteractEntityTask;
 import dev.friendai.features.interaction.minecraft.task.MountTask;
 import dev.friendai.features.interaction.minecraft.task.OpenVaultTask;
 import dev.friendai.features.interaction.minecraft.task.UseBlockTask;
@@ -121,22 +123,38 @@ public final class InteractionTools implements FeatureToolContributor {
         registerTask(
                 registry,
                 "use_bucket",
-                "Fill an empty bucket from one water source, or pour a carried water bucket into one prepared "
-                        + "field cell. Fill takes the source at the given cell. Empty needs a hole with a solid floor "
-                        + "and solid, dry sides so the water cannot flood the field. "
-                        + "The result names the exact item exchange.",
+                "Fill an empty bucket from one water or lava source, scoop powder snow or a fish with the vanilla "
+                        + "bucket interaction, or pour a carried water bucket into one prepared field cell. Fill and "
+                        + "fill_lava take the source at the given cell; scoop_powder_snow takes the snow block; "
+                        + "scoop_fish finds a bucketable fish near x, y, z. Empty needs a hole with a solid floor "
+                        + "and solid, dry sides so the water cannot flood the field. The result names the exact item "
+                        + "exchange.",
                 SchemaBuilder.object()
                         .enumeration(
                                 "action",
-                                "fill takes a source into an empty bucket; empty pours a carried water bucket.",
+                                "fill water, empty pours water, fill_lava takes lava, scoop_powder_snow takes snow, "
+                                        + "scoop_fish buckets a fish.",
                                 "fill",
-                                "empty")
+                                "empty",
+                                "fill_lava",
+                                "scoop_powder_snow",
+                                "scoop_fish")
                         .integer("x", "Cell X coordinate")
                         .integer("y", "Cell Y coordinate")
                         .integer("z", "Cell Z coordinate")
                         .required("action", "x", "y", "z")
                         .build(),
                 InteractionTools::useBucket,
+                true);
+        registerTask(
+                registry,
+                "enter_room",
+                "Enter the owner's enclosed room through a real wooden door, close only the door you opened behind "
+                        + "you once the doorway is clear, and stay inside while the owner remains there. Threats "
+                        + "outside the room are ignored; inside ones are defended. Leave when the owner leaves, on "
+                        + "a new order, or when the door or route is gone.",
+                SchemaBuilder.object().build(),
+                (c, a) -> new EnterRoomTask(),
                 true);
         registerTask(
                 registry,
@@ -182,7 +200,8 @@ public final class InteractionTools implements FeatureToolContributor {
 
     private static Task configureBeacon(CompanionEntity companion, JsonObject a) {
         return new ConfigureBeaconTask(
-                new BlockPos(a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt()),
+                new BlockPos(
+                        a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt()),
                 a.get("effect").getAsString());
     }
 
@@ -219,12 +238,18 @@ public final class InteractionTools implements FeatureToolContributor {
         if (y < minY || y > maxY) {
             throw new IllegalArgumentException("y is outside the world (" + minY + ".." + maxY + ")");
         }
-        BucketTask.Action action = switch (a.get("action").getAsString()) {
-            case "fill" -> BucketTask.Action.FILL;
-            case "empty" -> BucketTask.Action.EMPTY;
-            default -> throw new IllegalArgumentException("action must be fill or empty");
+        String action = a.get("action").getAsString();
+        BlockPos cell = new BlockPos(a.get("x").getAsInt(), y, a.get("z").getAsInt());
+        return switch (action) {
+            case "fill" -> new BucketTask(cell, BucketTask.Action.FILL);
+            case "empty" -> new BucketTask(cell, BucketTask.Action.EMPTY);
+            case "fill_lava" -> new BucketChoreTask(cell, BucketChoreTask.Action.FILL_LAVA);
+            case "scoop_powder_snow" -> new BucketChoreTask(cell, BucketChoreTask.Action.SCOOP_POWDER_SNOW);
+            case "scoop_fish" -> new BucketChoreTask(cell, BucketChoreTask.Action.SCOOP_FISH);
+            default ->
+                throw new IllegalArgumentException(
+                        "action must be fill, empty, fill_lava, scoop_powder_snow or scoop_fish");
         };
-        return new BucketTask(new BlockPos(a.get("x").getAsInt(), y, a.get("z").getAsInt()), action);
     }
 
     private static Task interactEntity(CompanionEntity c, JsonObject a) {

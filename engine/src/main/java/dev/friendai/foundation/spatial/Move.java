@@ -27,5 +27,7 @@ public enum Move {
     /** Jump and place a block under itself. */
     PILLAR,
     /** Place a block in the support cell of a neighbour, then walk onto it. */
-    BRIDGE
+    BRIDGE,
+    /** Place carried solid blocks across a one- or two-cell lava or fire gap, then walk across the bridge. */
+    LAVA_BRIDGE
 }

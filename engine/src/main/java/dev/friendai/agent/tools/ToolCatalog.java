@@ -407,6 +407,11 @@ public final class ToolCatalog {
                 "dismount",
                 "throw_item",
                 "use_bucket",
+                "enter_room",
+                "replant_sapling",
+                "feed_composter",
+                "collect_eggs",
+                "strip_log",
                 "activate_end_portal",
                 "open_vault",
                 "configure_beacon");

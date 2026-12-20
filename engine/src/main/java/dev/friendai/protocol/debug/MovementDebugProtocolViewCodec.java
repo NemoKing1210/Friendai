@@ -267,6 +267,7 @@ public final class MovementDebugProtocolViewCodec {
             case DIG_DESCEND -> 11;
             case PILLAR -> 12;
             case BRIDGE -> 13;
+            case LAVA_BRIDGE -> 14;
         };
     }
 
@@ -285,6 +286,7 @@ public final class MovementDebugProtocolViewCodec {
             case 11 -> Move.DIG_DESCEND;
             case 12 -> Move.PILLAR;
             case 13 -> Move.BRIDGE;
+            case 14 -> Move.LAVA_BRIDGE;
             default -> throw new ProtocolDataException(DecodeResult.Reason.INVALID_ENUM);
         };
     }

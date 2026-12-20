@@ -83,6 +83,13 @@ public final class GridCellView implements CellView {
         return cell == null ? Cell.UNLOADED : cell;
     }
 
+    /** Replaces one cell with an explicit cell kind/rule, such as a placeable lava source. */
+    public GridCellView put(Pos p, Cell cell) {
+        cells.put(pack(p.x(), p.y(), p.z()), cell);
+        overrides.remove(pack(p.x(), p.y(), p.z()));
+        return this;
+    }
+
     /** Makes a cell unbreakable and unplaceable, as a protected or blacklisted block reads. Mutates and returns this. */
     public GridCellView protect(Pos p) {
         Cell cell = at(p.x(), p.y(), p.z());

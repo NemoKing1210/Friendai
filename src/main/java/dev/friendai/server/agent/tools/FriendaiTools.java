@@ -19,6 +19,7 @@ import dev.friendai.features.fire.minecraft.tool.FireTools;
 import dev.friendai.features.instructions.minecraft.tool.SkillToolAccess;
 import dev.friendai.features.instructions.minecraft.tool.SkillTools;
 import dev.friendai.features.interaction.minecraft.tool.BodyTools;
+import dev.friendai.features.interaction.minecraft.tool.ChoreTools;
 import dev.friendai.features.interaction.minecraft.tool.CommandTools;
 import dev.friendai.features.interaction.minecraft.tool.InteractionTools;
 import dev.friendai.features.inventory.minecraft.tool.InventoryTools;
@@ -117,6 +118,7 @@ public final class FriendaiTools {
                 new RelativeMovementTools(),
                 new BodyTools(),
                 new InteractionTools(),
+                new ChoreTools(),
                 new GatheringTools(
                         mineRadius,
                         treeRadius,

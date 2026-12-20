@@ -197,7 +197,12 @@ public final class LevelCellView implements CellView {
         VoxelShape shape = state.getCollisionShape(level, pos);
         FluidState fluid = state.getFluidState();
         Cell.Kind kind = kindOf(state, shape, fluid);
-        boolean placeable = (kind == Cell.Kind.AIR || kind == Cell.Kind.WATER) && mayPlaceAt(pos);
+        boolean replaceableHazard =
+                (kind == Cell.Kind.LAVA && fluid.isSource()) || state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE);
+        boolean placeable = (kind == Cell.Kind.AIR
+                        || kind == Cell.Kind.WATER
+                        || ((kind == Cell.Kind.LAVA || kind == Cell.Kind.HAZARD) && replaceableHazard))
+                && mayPlaceAt(pos);
         return new Cell(
                 kind,
                 breakTicks(pos, state, kind),

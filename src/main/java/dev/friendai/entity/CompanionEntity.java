@@ -23,6 +23,7 @@ import dev.friendai.foundation.body.HungerModel;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.movement.Facing;
 import dev.friendai.foundation.movement.PaceMode;
+import dev.friendai.foundation.spatial.PathStep;
 import dev.friendai.menu.FriendaiMenus;
 import dev.friendai.server.companion.CompanionExecution;
 import dev.friendai.server.companion.CompanionNames;
@@ -238,6 +239,12 @@ public class CompanionEntity extends PathfinderMob {
     private final SelfCareReflex selfCare = new SelfCareReflex(this);
     private final dev.friendai.features.survival.minecraft.RecoveryReflex recoveryReflex =
             new dev.friendai.features.survival.minecraft.RecoveryReflex(this);
+    private final dev.friendai.features.interaction.minecraft.RoomGuard roomGuard =
+            new dev.friendai.features.interaction.minecraft.RoomGuard(this);
+    private final dev.friendai.features.interaction.minecraft.DoorCloseController doorCloser =
+            new dev.friendai.features.interaction.minecraft.DoorCloseController(this);
+    private final dev.friendai.features.navigation.minecraft.LavaBridgeRuntime lavaBridgeRuntime =
+            new dev.friendai.features.navigation.minecraft.LavaBridgeRuntime(this);
     private final FurnaceJobs furnaceJobs = new FurnaceJobs();
     private final HungerWatcher hungerWatcher =
             new HungerWatcher(this, HungerWatcher.DEFAULT_AUTO_DELAY_TICKS, HungerWatcher.DEFAULT_COOL_DOWN_TICKS);
@@ -486,6 +493,93 @@ public class CompanionEntity extends PathfinderMob {
 
     public CombatController combatController() {
         return combatController;
+    }
+
+    /** Bounded room state around the owner: door ownership, inside/outside threat scoping and auto entry. */
+    public dev.friendai.features.interaction.minecraft.RoomGuard roomGuard() {
+        return roomGuard;
+    }
+
+    /** Whether the active room hold makes this entity an outside threat combat should ignore. */
+    public boolean roomGuardIgnoresThreat(Entity entity) {
+        return roomGuard.ignoresThreat(entity);
+    }
+
+    /** Route-owned wooden door and fence-gate close-behind state. */
+    public dev.friendai.features.interaction.minecraft.DoorCloseController doorCloser() {
+        return doorCloser;
+    }
+
+    /** Records a closed door or gate the path executor just opened, so it may be closed once passed and clear. */
+    public void routeOpenedDoor(BlockPos pos, boolean woodenDoor, boolean fenceGate) {
+        doorCloser.routeOpened(pos, woodenDoor, fenceGate);
+        roomGuard.noteRouteOpenedDoor(pos);
+    }
+
+    /** Marks that the route has passed the door or gate it opened, allowing a close once the doorway clears. */
+    public void routePassedDoor(BlockPos pos) {
+        doorCloser.routePassed(pos);
+    }
+
+    /**
+     * Replants one carried sapling matching a felled tree on its stump soil, using the pure chore policy and the
+     * ordinary vanilla sapling placement. Returns true once the one post-felling check has run, so the caller does not
+     * retry it every tick.
+     */
+    public boolean tryReplantFelledTree(
+            dev.friendai.task.TaskContext c, String woodId, BlockPos base, boolean darkOakOrGiant) {
+        BlockPos soil = base.below();
+        ServerLevel level = (ServerLevel) level();
+        if (!level.hasChunkAt(base)
+                || !level.hasChunkAt(soil)
+                || !level.getBlockState(base).isAir()) {
+            return false;
+        }
+        double reach = dev.friendai.world.movement.Approach.REACH + 1.0;
+        if (getEyePosition().distanceToSqr(Vec3.atCenterOf(base)) > reach * reach) {
+            return false;
+        }
+        String saplingId = dev.friendai.features.interaction.ChoreRules.matchingSapling(woodId)
+                .orElse("");
+        if (saplingId.isEmpty()) {
+            return true;
+        }
+        String fullSapling = saplingId.contains(":") ? saplingId : "minecraft:" + saplingId;
+        dev.friendai.task.inventory.ItemMatcher matcher =
+                dev.friendai.task.inventory.ItemMatcher.parse(fullSapling).orElse(null);
+        if (matcher == null) {
+            return true;
+        }
+        int carried = dev.friendai.task.inventory.InventoryOps.count(inventory, matcher);
+        boolean dirt = level.getBlockState(soil).is(net.minecraft.tags.BlockTags.DIRT)
+                || level.getBlockState(soil).is(Blocks.GRASS_BLOCK);
+        boolean airAbove = level.getBlockState(base).isAir();
+        boolean protectedOrForeign = !hands().canInteract(soil)
+                || !hands().canInteract(base)
+                || dev.friendai.task.autonomy.PlaceGuard.protects(c, soil)
+                || dev.friendai.task.autonomy.PlaceGuard.protects(c, base);
+        boolean inBuildSite = dev.friendai.task.autonomy.PlaceGuard.insideAnyPlace(c, soil)
+                || dev.friendai.task.autonomy.PlaceGuard.insideAnyPlace(c, base);
+        var plan = dev.friendai.features.interaction.ChoreRules.replan(
+                        woodId,
+                        new dev.friendai.features.interaction.ChoreRules.ReplantFacts(
+                                woodId, dirt, airAbove, protectedOrForeign, inBuildSite, carried, darkOakOrGiant))
+                .orElse(null);
+        if (plan == null || plan.usesFour()) {
+            return true;
+        }
+        var taken = dev.friendai.task.inventory.InventoryOps.remove(inventory, matcher, 1);
+        if (taken.isEmpty()) {
+            return true;
+        }
+        hands().place(taken.getFirst(), soil, net.minecraft.core.Direction.UP);
+        return true;
+    }
+
+    /** Checks one narrow-gap bridge step against the live world and carried material. */
+    public Optional<String> verifyLavaBridge(
+            PathStep step, boolean beforeMoving, dev.friendai.world.movement.MaterialPicker materials) {
+        return lavaBridgeRuntime.verify(step, beforeMoving, materials);
     }
 
     /** The live eating arbitration shared with the combat controller. */

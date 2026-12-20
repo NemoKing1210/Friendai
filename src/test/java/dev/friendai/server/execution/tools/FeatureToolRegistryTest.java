@@ -23,6 +23,7 @@ import dev.friendai.features.crafting.minecraft.tool.CraftingTools;
 import dev.friendai.features.farming.minecraft.tool.FarmingTools;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
 import dev.friendai.features.interaction.minecraft.tool.BodyTools;
+import dev.friendai.features.interaction.minecraft.tool.ChoreTools;
 import dev.friendai.features.interaction.minecraft.tool.InteractionTools;
 import dev.friendai.features.inventory.minecraft.tool.InventoryTools;
 import dev.friendai.features.inventory.minecraft.tool.StorageTools;
@@ -108,6 +109,7 @@ class FeatureToolRegistryTest {
                 "dismount",
                 "use_block",
                 "use_bucket",
+                "enter_room",
                 "activate_end_portal",
                 "open_vault",
                 "configure_beacon");
@@ -120,11 +122,12 @@ class FeatureToolRegistryTest {
                 "mount",
                 "use_block",
                 "use_bucket",
+                "enter_room",
                 "activate_end_portal",
                 "open_vault",
                 "configure_beacon");
         Set<String> plannableNames =
-                Set.of("turn", "emote", "wait", "interact_entity", "mount", "use_block", "use_bucket");
+                Set.of("turn", "emote", "wait", "interact_entity", "mount", "use_block", "use_bucket", "enter_room");
         Set<String> runtimeNames =
                 tools.specs().stream().map(spec -> spec.name()).collect(java.util.stream.Collectors.toSet());
         Set<String> metadataNames = registry.catalogMetadata().stream()
@@ -317,6 +320,52 @@ class FeatureToolRegistryTest {
         for (String concept : List.of("owner share", "retained share", "count", "strict", "give_items")) {
             assertTrue(guidance.contains(concept), "missing acquisition guidance for " + concept);
         }
+    }
+
+    @Test
+    void choreContributionsKeepRuntimeTaskAndCatalogNamesAligned() {
+        ToolRegistry<CompanionEntity> tools = new ToolRegistry<>();
+        FeatureToolRegistry registry = new FeatureToolRegistry(tools, FeatureToolRegistryTest::taskTool);
+        new ChoreTools().register(registry);
+
+        Set<String> expectedNames = Set.of("replant_sapling", "feed_composter", "collect_eggs", "strip_log");
+        Set<String> runtimeNames =
+                tools.specs().stream().map(spec -> spec.name()).collect(java.util.stream.Collectors.toSet());
+        Set<String> metadataNames = registry.catalogMetadata().stream()
+                .map(meta -> meta.name())
+                .collect(java.util.stream.Collectors.toSet());
+        assertEquals(expectedNames, runtimeNames);
+        assertEquals(expectedNames, metadataNames);
+        assertEquals(expectedNames, registry.taskDefinitions().keySet());
+        assertEquals(expectedNames, registry.restorableTaskNames());
+        assertEquals(
+                expectedNames,
+                registry.taskDefinitions().values().stream()
+                        .filter(TaskToolDefinition::plannable)
+                        .map(TaskToolDefinition::name)
+                        .collect(java.util.stream.Collectors.toSet()));
+        ToolCatalog catalog = ToolCatalog.defaults();
+        for (var metadata : registry.catalogMetadata()) {
+            assertMetadataContract(catalog, metadata);
+        }
+        assertEquals(
+                Set.of("fill", "empty", "fill_lava", "scoop_powder_snow", "scoop_fish"), useBucketActions(registry));
+    }
+
+    private static Set<String> useBucketActions(FeatureToolRegistry registry) {
+        ToolRegistry<CompanionEntity> tools = new ToolRegistry<>();
+        FeatureToolRegistry interaction = new FeatureToolRegistry(tools, FeatureToolRegistryTest::taskTool);
+        new InteractionTools().register(interaction);
+        JsonObject action = registrySchema(interaction, "use_bucket")
+                .getAsJsonObject("properties")
+                .getAsJsonObject("action");
+        Set<String> values = new java.util.HashSet<>();
+        action.getAsJsonArray("enum").forEach(value -> values.add(value.getAsString()));
+        return values;
+    }
+
+    private static JsonObject registrySchema(FeatureToolRegistry registry, String tool) {
+        return registry.taskDefinitions().get(tool).schema();
     }
 
     @Test
