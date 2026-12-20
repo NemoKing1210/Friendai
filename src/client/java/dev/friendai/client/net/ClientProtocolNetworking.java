@@ -18,6 +18,8 @@ import dev.friendai.protocol.ProtocolFrame;
 import dev.friendai.protocol.ProtocolView;
 import dev.friendai.protocol.ProtocolViewCodec;
 import dev.friendai.protocol.build.BuildProtocolViewCodec;
+import dev.friendai.protocol.control.CampfireMusicProtocolCodec;
+import dev.friendai.protocol.control.CampfireMusicView;
 import dev.friendai.protocol.control.CompanionSnapshotProtocolCodec;
 import dev.friendai.protocol.control.MenuNoticeProtocolCodec;
 import dev.friendai.protocol.control.MenuNoticeView;
@@ -106,6 +108,18 @@ public final class ClientProtocolNetworking {
                 warnView("roster page", decoded);
             } else {
                 session.viewState().rosterTabModel().onPage(view.requestId(), view.value());
+            }
+            return;
+        }
+        if (family == ProtocolFamily.CONTROL && frame.operationId() == CampfireMusicView.OPERATION) {
+            if (!runtime.allowsProtocol(sessionId, family)
+                    || !runtime.supportsCapability(sessionId, CampfireMusicView.CAPABILITY)) return;
+            var decoded = CampfireMusicProtocolCodec.decode(bytes);
+            var view = decodedView(decoded);
+            if (view == null) {
+                warnView("campfire music", decoded);
+            } else {
+                dev.friendai.client.audio.CampfireMusicPlayer.onView(view.value());
             }
             return;
         }

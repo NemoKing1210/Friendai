@@ -210,6 +210,7 @@ public final class CompanionRouting {
         if (sender.getUUID().equals(owner)) {
             runtime.socialDirector()
                     .ownerSpoke(owner, runtime.server().overworld().getGameTime());
+            runtime.activityOffers().onOwnerSpoke(owner);
             // The owner's own words may move the face; a guest line never does. They move the body that hears them.
             bodyOf(runtime, owner, target).ifPresent(companion -> companion.moodCue(text));
         } else {

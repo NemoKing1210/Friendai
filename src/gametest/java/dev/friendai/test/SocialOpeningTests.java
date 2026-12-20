@@ -11,6 +11,7 @@ import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
+import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,6 +26,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -1149,5 +1151,70 @@ public class SocialOpeningTests {
             keys.add(happening.key());
         }
         return keys;
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void anIdleCompanionOffersAChoreAndTheOwnersYesQueuesIt(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var online = GameTestSupport.onlinePlayer(h, "offer-owner", 2, 2, 2, true);
+        ServerPlayer owner = online.player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.inventory().addItem(new net.minecraft.world.item.ItemStack(Items.BUCKET));
+        h.setBlock(4, 2, 4, Blocks.WATER);
+        h.runAfterDelay(10, () -> {
+            runtime.socialDirector().tickOpeningsFor(owner.getUUID(), runtime, 1_000L);
+            h.assertTrue(runtime.activityOffers().hasOpen(owner.getUUID()), "the idle companion should offer a chore");
+            var guest = GameTestSupport.onlinePlayer(h, "offer-guest", 3, 2, 3, true);
+            ChatRouter.onChat(runtime, guest.player(), "yes");
+            h.assertTrue(runtime.activityOffers().hasOpen(owner.getUUID()), "a guest cannot accept the owner's offer");
+            ChatRouter.onChat(runtime, owner, "yes");
+            h.succeedWhen(() -> {
+                boolean queued = companion.executionCoordinator().queue().jobs().stream()
+                                .anyMatch(job -> "use_bucket".equals(job.tool()))
+                        || companion
+                                .executionCoordinator()
+                                .current()
+                                .map(task -> "use_bucket".equals(task.type()))
+                                .orElse(false);
+                h.assertTrue(queued, "the owner's yes starts the ordinary use_bucket task");
+            });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aQuietMomentTellsAStoryAndChatterMustBeOn(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var online = GameTestSupport.onlinePlayer(h, "story-owner", 2, 2, 2, true);
+        ServerPlayer owner = online.player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        runtime.socialDirector().setRoutineSpeech(owner.getUUID(), false);
+        runtime.socialDirector().tickOpeningsFor(owner.getUUID(), runtime, 1_000L);
+        h.assertTrue(
+                online.drainSystemMessages().stream().noneMatch(message -> isStory(message.getString(), runtime)),
+                "quiet chatter must suppress unprompted stories");
+        runtime.socialDirector().setRoutineSpeech(owner.getUUID(), true);
+        runtime.socialDirector().tickOpeningsFor(owner.getUUID(), runtime, 1_000L);
+        h.runAfterDelay(40, () -> {
+            runtime.socialDirector().tickOpeningsFor(owner.getUUID(), runtime, 5_000L);
+            h.succeedWhen(() -> {
+                var messages = online.drainSystemMessages();
+                h.assertTrue(
+                        messages.stream().anyMatch(message -> isStory(message.getString(), runtime)),
+                        "a quiet moment should tell one loaded story, got " + messages);
+            });
+        });
+    }
+
+    private static boolean isStory(String line, ServerRuntime runtime) {
+        return runtime.jokes().entries().stream().anyMatch(entry -> line.contains(entry.text()));
     }
 }

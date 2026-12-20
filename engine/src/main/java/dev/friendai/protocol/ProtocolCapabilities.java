@@ -21,6 +21,9 @@ public final class ProtocolCapabilities {
     /** Whether the peer understands the menu's crew plan view and its stop action. */
     public static final String CREW = "friendai:control.crew";
 
+    /** Whether the peer understands the campfire music view and can play a custom local track. */
+    public static final String CAMPFIRE_MUSIC = "friendai:control.campfire_music";
+
     public static final int MAX_COUNT = 32;
     public static final int MAX_ID_BYTES = 64;
     private static final Pattern NAMESPACED_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
@@ -30,6 +33,7 @@ public final class ProtocolCapabilities {
             "friendai:control.roster",
             LEADER,
             CREW,
+            CAMPFIRE_MUSIC,
             SNAPSHOT_TARGET,
             MENU_NOTICE,
             "friendai:memory",
@@ -71,6 +75,7 @@ public final class ProtocolCapabilities {
                 "friendai:control.roster",
                 LEADER,
                 CREW,
+                CAMPFIRE_MUSIC,
                 SNAPSHOT_TARGET,
                 MENU_NOTICE,
                 "friendai:memory",

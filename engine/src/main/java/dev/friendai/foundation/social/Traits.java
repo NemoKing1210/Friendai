@@ -103,6 +103,41 @@ public record Traits(int humour, int warmth, int curiosity, int energy, int teas
         return java.util.Optional.ofNullable(best);
     }
 
+    /**
+     * Applies one bounded condensation update: rejected or softened manners drop to neutral at once, and at most one
+     * other manner grows by one step. A full trait needs nothing more, so the next requested grow is considered.
+     */
+    public Traits adapt(
+            java.util.Set<Kind> rejected, java.util.Collection<Kind> softened, java.util.Collection<Kind> grown) {
+        Traits next = this;
+        if (softened != null) {
+            for (Kind kind : softened) {
+                if (kind != null) {
+                    next = next.drop(kind);
+                }
+            }
+        }
+        if (rejected != null) {
+            for (Kind kind : rejected) {
+                if (kind != null) {
+                    next = next.drop(kind);
+                }
+            }
+        }
+        if (grown != null) {
+            for (Kind kind : grown) {
+                if (kind == null || (rejected != null && rejected.contains(kind))) {
+                    continue;
+                }
+                Traits stepped = next.step(kind);
+                if (!stepped.equals(next)) {
+                    return stepped;
+                }
+            }
+        }
+        return next;
+    }
+
     /** The next trait to grow: the smallest one, so the manner stays even instead of spiking. */
     public Kind next() {
         Kind best = Kind.HUMOUR;

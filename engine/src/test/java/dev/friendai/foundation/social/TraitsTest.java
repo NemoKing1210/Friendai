@@ -88,6 +88,27 @@ class TraitsTest {
     }
 
     @Test
+    void anAdaptationBatchDropsRejectedMannersAndGrowsAtMostOneTrait() {
+        Traits adaptive = new Traits(2, 1, 0, 0, 1);
+        Traits dropped = adaptive.adapt(java.util.Set.of(), java.util.List.of(Traits.Kind.HUMOUR), java.util.List.of());
+        assertEquals(0, dropped.of(Traits.Kind.HUMOUR), "a softened manner drops at once");
+        Traits rejected = adaptive.adapt(
+                java.util.Set.of(Traits.Kind.TEASING), java.util.List.of(), java.util.List.of(Traits.Kind.TEASING));
+        assertEquals(0, rejected.of(Traits.Kind.TEASING), "a rejected manner never grows");
+        Traits grown = Traits.NEUTRAL.adapt(
+                java.util.Set.of(), java.util.List.of(), java.util.List.of(Traits.Kind.WARMTH, Traits.Kind.CURIOSITY));
+        assertEquals(1, grown.of(Traits.Kind.WARMTH), "the first requested trait grows");
+        assertEquals(0, grown.of(Traits.Kind.CURIOSITY), "a batch grows at most one trait");
+        Traits capped = new Traits(Traits.MAX, 0, 0, 0, 0)
+                .adapt(
+                        java.util.Set.of(),
+                        java.util.List.of(),
+                        java.util.List.of(Traits.Kind.HUMOUR, Traits.Kind.ENERGY));
+        assertEquals(1, capped.of(Traits.Kind.ENERGY), "a full trait lets the next request grow once");
+        assertEquals(Traits.MAX, capped.of(Traits.Kind.HUMOUR));
+    }
+
+    @Test
     void nothingMayGrowWhenEveryTraitIsRejected() {
         assertTrue(Traits.NEUTRAL
                 .nextAllowed(java.util.EnumSet.allOf(Traits.Kind.class))

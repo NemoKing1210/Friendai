@@ -39,6 +39,19 @@ class OwnTopicsTest {
     }
 
     @Test
+    void aRaisedOwnTopicStaysOutOfTheRotationUntilItsRingEntryLeaves() {
+        TopicRing ring = TopicRing.of(List.of("own:would you like to build a small cabin?"));
+        List<String> allowed = OwnTopics.allowed(
+                List.of(
+                        "Would you like to build a small cabin?",
+                        "Should we plant a garden by the river?",
+                        "Is that a secret?"),
+                ring,
+                "en");
+        assertEquals(List.of("Should we plant a garden by the river?"), allowed);
+    }
+
+    @Test
     void ownTopicsCanBeStoredListedAndForgottenWithoutTouchingOrdinaryFacts() {
         UUID owner = UUID.randomUUID();
         MemoryBook book = new MemoryBook();

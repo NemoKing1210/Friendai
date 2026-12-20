@@ -1686,6 +1686,14 @@ public class CompanionEntity extends PathfinderMob {
         }
     }
 
+    /** Adopts a manner updated by the background conversation pass with the next prompt reading it at once. */
+    public void adoptTraits(dev.friendai.foundation.social.Traits next) {
+        if (next == null) return;
+        ensureTraits();
+        traits = next;
+        saveTraits();
+    }
+
     private void saveTraits() {
         if (ownerUuid == null || !(level() instanceof ServerLevel serverLevel)) {
             return;

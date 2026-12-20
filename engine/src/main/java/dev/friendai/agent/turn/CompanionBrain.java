@@ -417,7 +417,8 @@ public final class CompanionBrain {
             recentCrewLineAt = scheduler.nowMillis();
             return;
         }
-        if (e instanceof BrainEvent.TeammateOpening && !allowRoutineSpeech.getAsBoolean()) return;
+        if ((e instanceof BrainEvent.TeammateOpening || e instanceof BrainEvent.ActivityOffer)
+                && !allowRoutineSpeech.getAsBoolean()) return;
         // Recorded before the drops below: a blockage the authority cooldown keeps out of the queue still belongs
         // to the incident it names, and a cancellation still ends one.
         feedIncidents(e);
@@ -1115,7 +1116,7 @@ public final class CompanionBrain {
     private static boolean isChatterOnly(List<BrainEvent> batch) {
         boolean social = false;
         for (BrainEvent event : batch) {
-            if (event instanceof BrainEvent.SocialOpening) {
+            if (event instanceof BrainEvent.SocialOpening || event instanceof BrainEvent.ActivityOffer) {
                 social = true;
             } else if (!reportsNothingToActOn(event)) {
                 return false;
@@ -1127,6 +1128,7 @@ public final class CompanionBrain {
     /** Events a words-only reply can absorb whole: a notice, a taught run, a stop or a success. */
     private static boolean reportsNothingToActOn(BrainEvent event) {
         return event instanceof BrainEvent.WorldNotice
+                || event instanceof BrainEvent.ActivityOffer
                 || event instanceof BrainEvent.AutonomyNotice
                 || event instanceof BrainEvent.AwayReport
                 || event instanceof BrainEvent.TeamNotice

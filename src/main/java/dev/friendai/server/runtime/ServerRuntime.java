@@ -7,6 +7,8 @@ import dev.friendai.entity.CompanionChunkLoader;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.features.conversation.minecraft.music.CampfireMusicService;
+import dev.friendai.features.interaction.minecraft.PlayerSeatService;
 import dev.friendai.features.knowledge.search.SearchHintStore;
 import dev.friendai.features.memory.CompanionProfileRepository;
 import dev.friendai.features.memory.MemoryViewers;
@@ -35,6 +37,8 @@ import dev.friendai.perception.resource.ObservationScheduler;
 import dev.friendai.perception.resource.ResourceCandidates;
 import dev.friendai.server.agent.CompanionSessions;
 import dev.friendai.server.agent.coordination.ServerCoordination;
+import dev.friendai.server.agent.social.ActivityOfferService;
+import dev.friendai.server.agent.social.JokeService;
 import dev.friendai.server.configuration.ServerSettings;
 import dev.friendai.server.execution.persistence.TaskPersistenceCoordinator;
 import dev.friendai.server.memory.TrustConfirmations;
@@ -75,6 +79,10 @@ public final class ServerRuntime implements AutoCloseable {
     private final RecoveryViewStream recoveryViewStream;
     /** When this server's players left, so a genuine return can be mentioned once; dropped with the runtime. */
     private final AwayBook awayBook = new AwayBook();
+    /** Player {@code /sit} seats, owned by this runtime and released on leave or close. */
+    private final PlayerSeatService playerSeats = new PlayerSeatService();
+    /** In-memory consent-gated small-chore offers, one per owner. */
+    private final ActivityOfferService activityOffers = new ActivityOfferService();
     /** One search allowance shared by every companion route in the same server tick. */
     private final dev.friendai.foundation.spatial.TickSearchBudget searchBudget =
             new dev.friendai.foundation.spatial.TickSearchBudget();
@@ -195,6 +203,8 @@ public final class ServerRuntime implements AutoCloseable {
             dev.friendai.task.EndPresence.releaseOwner(player.level().getServer(), player.getUUID());
         }
         ownerItemRequests.clearForOwner(player.getUUID());
+        playerSeats.release(player.getUUID(), player.level().getServer());
+        activityOffers.onOwnerLeft(player.getUUID());
         if (acceptingWork) services.sessions().onOwnerLeft(player.getUUID());
     }
 
@@ -202,12 +212,38 @@ public final class ServerRuntime implements AutoCloseable {
     public void tick() {
         if (protocolConnections != null) protocolConnections.tick();
         if (skinHandler != null) skinHandler.retryRestore();
-        if (acceptingWork) tickWork.accept(this);
+        if (acceptingWork) {
+            tickWork.accept(this);
+            if (server != null) {
+                playerSeats.tick(server);
+                activityOffers.expire(this, server.overworld().getGameTime());
+            }
+        }
     }
 
     /** The one director that decides when the companion may speak first. */
     public dev.friendai.server.agent.social.SocialDirector socialDirector() {
         return socialDirector;
+    }
+
+    /** Player {@code /sit} seats for this server. */
+    public PlayerSeatService playerSeats() {
+        return playerSeats;
+    }
+
+    /** Consent-gated small-chore offers for this server. */
+    public ActivityOfferService activityOffers() {
+        return activityOffers;
+    }
+
+    /** Bounded built-in and user-editable joke/anecdote bank. */
+    public JokeService jokes() {
+        return services.jokes();
+    }
+
+    /** Campfire track cache, selection and positional audio broadcast. */
+    public CampfireMusicService campfireMusic() {
+        return services.campfireMusic();
     }
 
     public ServerProtocolConnections protocolConnections() {
@@ -510,6 +546,8 @@ public final class ServerRuntime implements AutoCloseable {
             }
         }
         if (skinHandler != null) skinHandler.stopAcceptingWork();
+        activityOffers.close();
+        if (server != null) playerSeats.releaseAll(server);
         stopWork.run();
     }
 

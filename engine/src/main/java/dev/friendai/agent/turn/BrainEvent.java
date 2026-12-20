@@ -494,6 +494,28 @@ public sealed interface BrainEvent {
         }
     }
 
+    /**
+     * A quiet-moment invitation to offer one small chore. The model phrases the question; the owner's yes or no is
+     * resolved by the server's offer session, never by a promise the model makes on its own.
+     */
+    record ActivityOffer(String kind, String target) implements BrainEvent {
+        public ActivityOffer {
+            kind = fact(kind, 40);
+            target = fact(target, 120);
+            if (kind.isBlank()) throw new IllegalArgumentException("an activity offer needs a kind");
+        }
+
+        @Override
+        public String toPromptLine() {
+            String what = kind.replace('_', ' ');
+            return "[event] quiet moment: your owner is nearby and free. You may offer in one short question to "
+                    + what + (target.isBlank() ? "" : " (" + target + ")")
+                    + " if they would like you to do it. Ask yes or no in your own words and wait for their answer;"
+                    + " do not start any work now and do not call tools. Reply exactly [silent] if you would rather"
+                    + " not offer it.";
+        }
+    }
+
     /** A received crew line. Only a question can open a turn; an answer is a terminal observation. */
     record TeammateSaid(
             CompanionId senderId,

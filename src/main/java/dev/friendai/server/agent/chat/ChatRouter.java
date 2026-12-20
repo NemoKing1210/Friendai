@@ -36,6 +36,11 @@ public final class ChatRouter {
      */
     public static void onChat(ServerRuntime runtime, ServerPlayer player, String text) {
         boolean ownNear = CompanionRouting.ownWithinHearing(runtime, player);
+        // An owner's yes or no to a pending small-chore offer is resolved before the brain sees the line, and only
+        // for the owner within hearing of the offering companion.
+        if (runtime.activityOffers().answer(runtime, player, text)) {
+            return;
+        }
         // A yes/no answer to a pending trust request is handled before any companion sees the line,
         // but only when the companion is close enough to have heard it.
         if (ownNear && runtime.trust().answer(player, text)) {

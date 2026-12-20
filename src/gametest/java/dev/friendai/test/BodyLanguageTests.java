@@ -2,6 +2,7 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.conversation.minecraft.music.CampfireMusicTask;
 import dev.friendai.features.interaction.minecraft.task.EmoteTask;
 import dev.friendai.features.interaction.minecraft.task.SitTask;
 import dev.friendai.features.interaction.minecraft.task.TurnTask;
@@ -11,7 +12,13 @@ import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.features.navigation.minecraft.task.RelativeMoveTask;
 import dev.friendai.foundation.movement.Emotes;
 import dev.friendai.foundation.movement.Facing;
+import dev.friendai.protocol.DecodeResult;
+import dev.friendai.protocol.ProtocolCapabilities;
+import dev.friendai.protocol.ProtocolView;
+import dev.friendai.protocol.control.CampfireMusicProtocolCodec;
+import dev.friendai.protocol.control.CampfireMusicView;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
+import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BreakAction;
@@ -20,6 +27,7 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -359,6 +367,115 @@ public class BodyLanguageTests {
                 return;
             }
             h.fail("no apple was thrown");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void theSitCommandSeatsAPlayerAndReleasesCleanly(GameTestHelper h) {
+        int floor = 100;
+        GameTestSupport.platformAt(h, floor, 12);
+        var online = GameTestSupport.onlinePlayer(h, "sit-command", 2, floor + 1, 2, true);
+        ServerPlayer player = online.player();
+        h.runAfterDelay(5, () -> {
+            player.setOnGround(true);
+            var commands = h.getLevel().getServer().getCommands();
+            commands.performPrefixedCommand(player.createCommandSourceStack(), "sit");
+            h.assertTrue(player.isPassenger(), "the player should ride the seat");
+            var seat = player.getVehicle();
+            h.assertTrue(seat != null && !seat.isRemoved(), "the seat entity should exist");
+            commands.performPrefixedCommand(player.createCommandSourceStack(), "sit");
+            h.assertFalse(player.isPassenger(), "the second /sit releases the player");
+            h.runAfterDelay(2, () -> {
+                h.assertTrue(seat.isRemoved(), "the released seat is discarded");
+                var back = h.absoluteVec(new Vec3(2, floor + 1, 2));
+                player.teleportTo(back.x, back.y, back.z);
+                player.setOnGround(true);
+                commands.performPrefixedCommand(player.createCommandSourceStack(), "sit");
+                h.assertTrue(player.isPassenger(), "the player sits again");
+                h.setBlock(2, floor, 2, Blocks.AIR);
+                h.succeedWhen(() -> h.assertFalse(player.isPassenger(), "removing the block releases the seat"));
+            });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 160)
+    public void campfireMusicSendsAPositionalViewAndVanillaStopsIt(GameTestHelper h) {
+        int floor = 110;
+        GameTestSupport.platformAt(h, floor, 12);
+        var online = GameTestSupport.onlinePlayer(h, "music-view", 2, floor + 1, 2, true);
+        ServerPlayer owner = online.player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var connections = runtime.protocolConnections();
+        connections.negotiateForTest(owner, ProtocolCapabilities.friendai());
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 3, floor + 1, 3);
+        companion.setOwner(owner.getUUID());
+        java.util.List<byte[]> frames = new java.util.ArrayList<>();
+        connections.setViewSenderForTest((player, frame) -> {
+            if (player.getUUID().equals(owner.getUUID())) frames.add(frame);
+        });
+        try {
+            var result = runtime.campfireMusic().play(companion, "another");
+            h.assertTrue(result.isPresent(), "the bundled music library should select a track");
+            h.assertFalse(frames.isEmpty(), "the nearby negotiated client should receive a music view");
+            var decoded = CampfireMusicProtocolCodec.decode(frames.getLast());
+            h.assertTrue(decoded instanceof DecodeResult.Valid<?>, "music view decodes: " + decoded);
+            @SuppressWarnings("unchecked")
+            ProtocolView<CampfireMusicView> view =
+                    ((DecodeResult.Valid<ProtocolView<CampfireMusicView>>) decoded).value();
+            h.assertTrue(view.value().playing(), "the view starts playback");
+            h.assertTrue(
+                    runtime.campfireMusic()
+                            .current(companion.companionId().orElseThrow())
+                            .isPresent(),
+                    "the service remembers the playing track");
+            frames.clear();
+            h.assertTrue(
+                    runtime.campfireMusic()
+                            .play(companion, "vanilla")
+                            .orElseThrow()
+                            .vanilla(),
+                    "vanilla is accepted");
+            h.assertFalse(frames.isEmpty(), "vanilla sends a stop view");
+            var stopDecoded = CampfireMusicProtocolCodec.decode(frames.getLast());
+            @SuppressWarnings("unchecked")
+            ProtocolView<CampfireMusicView> stop =
+                    ((DecodeResult.Valid<ProtocolView<CampfireMusicView>>) stopDecoded).value();
+            h.assertFalse(stop.value().playing(), "vanilla stops the custom track");
+        } finally {
+            connections.setViewSenderForTest(null);
+            runtime.campfireMusic().stop(companion);
+        }
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 160)
+    public void campfireMusicTaskStopsWhenTheFireGoesOut(GameTestHelper h) {
+        int floor = 120;
+        GameTestSupport.platformAt(h, floor, 12);
+        var online = GameTestSupport.onlinePlayer(h, "music-task", 2, floor + 1, 2, true);
+        ServerPlayer owner = online.player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 3, floor + 1, 3);
+        companion.setOwner(owner.getUUID());
+        h.setBlock(4, floor + 1, 4, Blocks.CAMPFIRE);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        companion.executionCoordinator().start(new CampfireMusicTask("another"), "sit");
+        h.runAfterDelay(10, () -> {
+            h.assertTrue(companion.body().sitting(), "the companion should still be sitting while the fire burns");
+            h.assertTrue(
+                    runtime.campfireMusic()
+                            .current(companion.companionId().orElseThrow())
+                            .isPresent(),
+                    "music is playing beside the lit campfire");
+            h.setBlock(4, floor + 1, 4, Blocks.AIR);
+            h.runAfterDelay(30, () -> {
+                h.assertFalse(companion.body().sitting(), "the companion stood up when the fire went out");
+                h.assertTrue(
+                        runtime.campfireMusic()
+                                .current(companion.companionId().orElseThrow())
+                                .isEmpty(),
+                        "music stopped when the fire went out");
+                h.succeed();
+            });
         });
     }
 }

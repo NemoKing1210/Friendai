@@ -8,6 +8,7 @@ import dev.friendai.features.memory.Subject;
 import dev.friendai.features.social.CombatCommentary;
 import dev.friendai.features.social.ConversationCadence;
 import dev.friendai.features.social.CrewTopics;
+import dev.friendai.features.social.JokeBank;
 import dev.friendai.features.social.SocialActivity;
 import dev.friendai.features.social.SocialMemoryRepository;
 import dev.friendai.features.social.SocialMemorySave;
@@ -67,6 +68,8 @@ public final class SocialDirector {
     private static final long WAIT_TICKS = 6_000;
     /** How often the per-owner counters reach the debug log: twenty minutes of server ticks. */
     private static final int REPORT_EVERY_TICKS = 24_000;
+    /** Quiet-moment story gap in game milliseconds: three minutes between stories. */
+    private static final long STORY_MIN_GAP_MILLIS = 180_000L;
 
     /** The happening keys already spoken about, per owner. */
     private final Map<UUID, java.util.Set<String>> announced = new HashMap<>();
@@ -86,6 +89,8 @@ public final class SocialDirector {
     private final Map<UUID, SocialActivity> activity = new HashMap<>();
     /** The bounded combat-commentary policy beside the cadence, per owner. */
     private final Map<UUID, CombatCommentary> combat = new HashMap<>();
+    /** Per-owner story cooldown and no-repeat history. */
+    private final Map<UUID, JokeBank.History> jokeHistory = new HashMap<>();
 
     public SocialDirector(SocialMemoryRepository memory) {
         this.memory = memory;
@@ -233,6 +238,7 @@ public final class SocialDirector {
             return;
         }
         expireAnswers(now, onlyOwner);
+        runtime.activityOffers().expire(runtime, now);
         int hearing = runtime.config().chat.hearingRadius;
         var companions = onlyOwner == null
                 ? runtime.companions().all()
@@ -342,12 +348,19 @@ public final class SocialDirector {
                             .orElse(false)) {
                 continue;
             }
+            if (runtime.activityOffers().maybeOffer(runtime, owner, companion, player, pace, scene, now)) {
+                pace.recordLine(scene, (int) now, false, false);
+                pace.speakerOpened(companion.companionId().orElse(null));
+                activityOf(owner).line(false);
+                continue;
+            }
             CompanionEntity listener = pace.prefersTeammate()
                     ? idleListener(pace, runtime, companion, player, companions, hearing, (int) now)
                     : null;
             boolean mayAsk = listener != null || pace.mayAskQuestion();
             TopicCandidate topic = nextTopic(runtime, owner, mayAsk, true, listener != null);
             if (topic == null) {
+                tellStoryIfEligible(runtime, owner, companion, scene, pace, now);
                 continue;
             }
             boolean asks = topic.asks() && mayAsk;
@@ -629,6 +642,68 @@ public final class SocialDirector {
             }
         }
         return null;
+    }
+
+    /** Whether one raised-subject identity is still unused for this owner, for the condensation pass. */
+    public boolean allowsTopic(UUID owner, String id) {
+        return topicRing(owner).allows(id);
+    }
+
+    /**
+     * Tells one bounded story during a quiet, free owner moment, through the same styled chat and positional speech
+     * view as any companion line. Respects the existing chatter and quiet gates already checked by the caller.
+     */
+    private boolean tellStoryIfEligible(
+            ServerRuntime runtime,
+            UUID owner,
+            CompanionEntity companion,
+            ConversationCadence.Scene scene,
+            ConversationCadence pace,
+            long now) {
+        if (!companion.isAlive() || companion.isRemoved()) return false;
+        long nowMillis = Math.max(0L, now) * 50L;
+        JokeBank.History history = jokeHistory.getOrDefault(owner, JokeBank.History.empty());
+        JokeBank.Selection selection = runtime.jokes()
+                .choose(history, storyContext(runtime, owner, companion), nowMillis, STORY_MIN_GAP_MILLIS, true)
+                .orElse(null);
+        if (selection == null) return false;
+        jokeHistory.put(owner, selection.history());
+        CompanionSpeaker.companionLine(companion, selection.entry().text(), runtime.config().chat.hearingRadius);
+        pace.recordLine(scene, (int) now, false, false);
+        pace.companionSpoke((int) now);
+        pace.speakerOpened(companion.companionId().orElse(null));
+        pendingTopic.remove(owner);
+        activityOf(owner).line(false);
+        runtime.sessions()
+                .debug()
+                .logOf(owner)
+                .add(LogKind.MANUAL, "told story #" + selection.entry().id());
+        return true;
+    }
+
+    /** Context themes for the story bank: recent happenings, biome, weather, dimension and current work. */
+    private static String storyContext(ServerRuntime runtime, UUID owner, CompanionEntity companion) {
+        StringBuilder context = new StringBuilder();
+        for (var happening : runtime.memory().book(owner).journal(owner).recent(6)) {
+            if (context.length() > 0) context.append(' ');
+            context.append(happening.text());
+        }
+        if (companion.level() != null) {
+            context.append(' ')
+                    .append(companion.level().dimension().identifier().getPath())
+                    .append(' ')
+                    .append(companion.level().isDarkOutside() ? "night" : "day");
+            if (companion.level().isRainingAt(companion.blockPosition())) context.append(" rain");
+            companion
+                    .level()
+                    .getBiome(companion.blockPosition())
+                    .unwrapKey()
+                    .ifPresent(key -> context.append(' ')
+                            .append(key.identifier().getPath().replace('_', ' ')));
+        }
+        String tool = companion.executionCoordinator().currentToolName();
+        if (!tool.isEmpty()) context.append(' ').append(tool);
+        return context.toString();
     }
 
     /**

@@ -145,9 +145,30 @@ public final class BodyTools implements FeatureToolContributor {
         registerTask(
                 registry,
                 "sit",
-                "Sit down (a low crouch) and stay put until you are told to stand or get another task.",
-                SchemaBuilder.object().build(),
-                (c, a) -> new SitTask(),
+                "Sit down (a low crouch) and stay put until you are told to stand or get another task. Near a lit "
+                        + "campfire, set tune to play a campfire song: next or another, sadder, happier, or vanilla "
+                        + "to stop your own music. Any new order or stop ends it, as do danger and the fire going out.",
+                SchemaBuilder.object()
+                        .enumeration(
+                                "tune",
+                                "Optional campfire music request: next, another, sadder, happier or vanilla",
+                                "next",
+                                "another",
+                                "sadder",
+                                "happier",
+                                "vanilla")
+                        .build(),
+                (c, a) -> {
+                    if (!a.has("tune") || a.get("tune").isJsonNull()) {
+                        return new SitTask();
+                    }
+                    String tune = a.get("tune").getAsString().strip().toLowerCase(java.util.Locale.ROOT);
+                    if (!java.util.Set.of("next", "another", "sadder", "happier", "vanilla")
+                            .contains(tune)) {
+                        throw new IllegalArgumentException("tune must be next, another, sadder, happier or vanilla");
+                    }
+                    return new dev.friendai.features.conversation.minecraft.music.CampfireMusicTask(tune);
+                },
                 false,
                 new TaskToolDefinition.QueueTraits(true, null));
         registerInstant(

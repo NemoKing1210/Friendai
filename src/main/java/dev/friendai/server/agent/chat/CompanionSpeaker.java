@@ -149,6 +149,27 @@ public final class CompanionSpeaker implements Speaker {
     }
 
     /**
+     * One verbatim companion line (a bounded story or joke) to everyone in the speaker's dimension within hearing.
+     * Uses the normal styled chat line and positional speech view; no model turn is involved.
+     */
+    public static void companionLine(CompanionEntity speaker, String text, int hearingRadius) {
+        if (speaker == null || text == null || text.isBlank()) return;
+        String name = speaker.getName().getString();
+        UUID addressee = speaker.ownerUuid();
+        MinecraftServer server = speaker.level().getServer();
+        if (server == null) return;
+        speaker.noteSpokenTo(addressee, text.length());
+        var connections = ServerRuntimeRegistry.getOrCreate(server).protocolConnections();
+        int slot = voiceSlotFor(speaker);
+        for (ServerPlayer player : nearbyPlayers(speaker, hearingRadius)) {
+            player.sendSystemMessage(chatLine(name, text), false);
+            if (addressee == null) continue;
+            var view = speechView(name, text, addressee, speaker.getUUID(), hearingRadius, slot);
+            connections.sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encode(view));
+        }
+    }
+
+    /**
      * One leader-originated localizable line acknowledged to the owner and everyone nearby, with no companion
      * listener needed. The chat copy carries the leader's styled name; a client that negotiated
      * {@link ProtocolCapabilities#SPEECH_LOCALIZED} also gets the localized speech view in its own language.

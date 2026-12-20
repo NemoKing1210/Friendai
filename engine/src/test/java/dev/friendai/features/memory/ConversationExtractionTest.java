@@ -87,6 +87,34 @@ class ConversationExtractionTest {
     }
 
     @Test
+    void updateParsingAcceptsBoundedTraitStepsAndTopicsAndRejectsMalformedOnes() {
+        ConversationExtraction.Update update = ConversationExtraction.parseUpdate(
+                "{\"facts\":[{\"category\":\"NOTE\",\"text\":\"The owner likes quiet evenings.\"}],"
+                        + "\"traits\":{\"humour\":2,\"warmth\":-1},"
+                        + "\"topics\":[\"Would you like to sit by the fire?\"]}",
+                8,
+                512);
+        assertEquals(1, update.facts().size());
+        assertEquals(2, update.traits().size());
+        assertEquals(
+                dev.friendai.foundation.social.Traits.Kind.HUMOUR,
+                update.traits().getFirst().kind());
+        assertEquals(-1, update.traits().get(1).step());
+        assertEquals(1, update.topics().size());
+
+        for (String bad : List.of(
+                "{\"facts\":[],\"traits\":{\"humour\":3}}",
+                "{\"facts\":[],\"traits\":{\"humour\":1.5}}",
+                "{\"facts\":[],\"traits\":{\"unknown\":1}}",
+                "{\"facts\":[],\"traits\":\"loud\"}",
+                "{\"facts\":[],\"topics\":[\"see https://example.com?\"]}",
+                "{\"facts\":[],\"topics\":\"not an array\"}",
+                "{\"facts\":[],\"topics\":[\"one?\"],\"extra\":1}")) {
+            assertThrows(IllegalArgumentException.class, () -> ConversationExtraction.parseUpdate(bad, 8, 512), bad);
+        }
+    }
+
+    @Test
     void conversationFactsJoinTheOrdinaryBookWithDedupeAndCanBeForgottenSeparately() {
         MemoryBook book = new MemoryBook();
         java.util.UUID owner = java.util.UUID.randomUUID();

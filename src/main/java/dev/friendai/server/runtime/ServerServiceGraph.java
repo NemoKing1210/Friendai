@@ -9,6 +9,7 @@ import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.features.animals.minecraft.HorseBondService;
 import dev.friendai.features.animals.minecraft.PetBondService;
+import dev.friendai.features.conversation.minecraft.music.CampfireMusicService;
 import dev.friendai.features.knowledge.KnowledgeLimits;
 import dev.friendai.features.memory.CompanionProfileRepository;
 import dev.friendai.features.memory.MemoryViewers;
@@ -52,6 +53,7 @@ import dev.friendai.infrastructure.persistence.transcript.TranscriptStore;
 import dev.friendai.perception.resource.ObservationScheduler;
 import dev.friendai.perception.resource.ResourceCandidates;
 import dev.friendai.server.agent.CompanionSessions;
+import dev.friendai.server.agent.social.JokeService;
 import dev.friendai.server.cartography.TerrainSamplerService;
 import dev.friendai.server.configuration.ServerConfiguration;
 import dev.friendai.server.configuration.ServerSettings;
@@ -78,6 +80,8 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
     private final MemoryStore memory;
     private final TranscriptStore transcripts;
     private final CompanionProfileStore profiles;
+    private final JokeService jokes;
+    private final CampfireMusicService campfireMusic;
     private final GoalStore goalStore;
     private final FreeTimeStore freeTimeStore;
     private final SocialMemoryStore socialMemoryStore;
@@ -177,6 +181,11 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
                 writer));
         this.profiles = resources.own(
                 new CompanionProfileStore(worldPath.resolve("friendai").resolve("profiles"), writer));
+        this.jokes = new JokeService(FabricLoader.getInstance().getConfigDir());
+        this.campfireMusic = new CampfireMusicService(
+                server,
+                FabricLoader.getInstance().getConfigDir().resolve("friendai").resolve("music"));
+        resources.onClose(campfireMusic::stopAll);
         this.skills = resources.own(
                 new SkillService(worldPath.resolve("friendai").resolve("skills"), () -> this.config, profiles, writer));
         this.goalStore =
@@ -419,6 +428,16 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
         return profiles;
     }
 
+    /** Bounded built-in and user-editable joke/anecdote bank. */
+    public JokeService jokes() {
+        return jokes;
+    }
+
+    /** Campfire track cache, selection and positional audio broadcast. */
+    public CampfireMusicService campfireMusic() {
+        return campfireMusic;
+    }
+
     /** Custom companion skins, one per owner. */
     public SkinStore skins() {
         return skins;
@@ -571,6 +590,7 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
     public void stopAcceptingWork() {
         if (stopping) return;
         stopping = true;
+        campfireMusic.stopAll();
         sessions.stopAcceptingWork();
         tradeSessionGuard.closeAll("server stopping");
         chunkLoader.stop();
@@ -622,6 +642,7 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
 
     /** Expires pending trust requests, checked once per second. */
     public void tick(long now) {
+        jokes.reloadIfChanged(now);
         skills.tick();
         if (now - lastTrustTick < 1_000) {
             return;
@@ -636,6 +657,7 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
         List<String> problems = configuration.apply(cfg);
         logProblems(problems);
         this.config = cfg;
+        jokes.reload();
         // A transcript book keeps the limits it was opened with; apply the reloaded bounds to the live books.
         transcripts.applyLimits(transcripts.now());
         if (tradingWasEnabled && !configuration.current().trading().enabled()) {

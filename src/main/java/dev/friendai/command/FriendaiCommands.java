@@ -161,6 +161,16 @@ public final class FriendaiCommands {
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(FriendaiCommands::reload)));
         PlaceCommand.register(dispatcher);
+        dispatcher.register(Commands.literal("sit").executes(FriendaiCommands::sit));
+    }
+
+    /** {@code /sit}: toggles the player onto the solid block underfoot; sneak, moving or repeating releases it. */
+    private static int sit(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        boolean sitting = ServerRuntimeRegistry.getOrCreate(ctx.getSource().getServer())
+                .playerSeats()
+                .toggle(player);
+        return sitting ? 1 : 0;
     }
 
     private static int summon(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {

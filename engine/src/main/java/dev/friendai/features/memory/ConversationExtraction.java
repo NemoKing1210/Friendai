@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.features.memory.transcript.Speaker;
+import dev.friendai.foundation.social.Traits;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -41,6 +42,27 @@ public final class ConversationExtraction {
             if (text == null || text.isBlank()) throw new IllegalArgumentException("text is required");
         }
     }
+
+    /** One requested manner change; the supported range is -2..2 and the adapter applies at most one step. */
+    public record TraitProposal(Traits.Kind kind, int step) {
+        public TraitProposal {
+            if (kind == null) throw new IllegalArgumentException("trait kind is required");
+            if (step < -2 || step > 2) throw new IllegalArgumentException("trait step must be -2..2");
+        }
+    }
+
+    /** One condensation response: facts plus optional bounded manner and own-topic proposals. */
+    public record Update(List<FactProposal> facts, List<TraitProposal> traits, List<String> topics) {
+        public Update {
+            facts = facts == null ? List.of() : List.copyOf(facts);
+            traits = traits == null ? List.of() : List.copyOf(traits);
+            topics = topics == null ? List.of() : List.copyOf(topics);
+        }
+    }
+
+    public static final int MAX_TRAIT_PROPOSALS = 5;
+    public static final int MAX_TOPIC_PROPOSALS = 4;
+    public static final int MAX_TOPIC_CHARS = 120;
 
     /** Bounded per-owner pending journal. Server-thread owned; a failed pass leaves it untouched. */
     public static final class Journal {
@@ -119,6 +141,11 @@ public final class ConversationExtraction {
      * response, so a partially trusted reply is never applied.
      */
     public static List<FactProposal> parse(String response, int maxFacts, int maxChars) {
+        return parseUpdate(response, maxFacts, maxChars).facts();
+    }
+
+    /** Parses strict JSON facts plus optional manner steps and own-topic questions from the same response. */
+    public static Update parseUpdate(String response, int maxFacts, int maxChars) {
         if (response == null || response.isBlank()) throw new IllegalArgumentException("empty extraction response");
         JsonElement root;
         try {
@@ -128,10 +155,23 @@ public final class ConversationExtraction {
         }
         if (!root.isJsonObject()) throw new IllegalArgumentException("extraction response must be an object");
         JsonObject object = root.getAsJsonObject();
-        if (object.size() != 1 || !object.has("facts") || !object.get("facts").isJsonArray()) {
-            throw new IllegalArgumentException("extraction response needs only a facts array");
+        for (String key : object.keySet()) {
+            if (!key.equals("facts") && !key.equals("traits") && !key.equals("topics")) {
+                throw new IllegalArgumentException("unknown extraction field: " + key);
+            }
         }
-        var array = object.getAsJsonArray("facts");
+        if (object.isEmpty()) throw new IllegalArgumentException("extraction response is empty");
+        if (object.has("facts") && !object.get("facts").isJsonArray()) {
+            throw new IllegalArgumentException("facts must be an array");
+        }
+        List<FactProposal> facts =
+                object.has("facts") ? parseFacts(object.getAsJsonArray("facts"), maxFacts, maxChars) : List.of();
+        List<TraitProposal> traits = object.has("traits") ? parseTraits(object.get("traits")) : List.of();
+        List<String> topics = object.has("topics") ? parseTopics(object.get("topics")) : List.of();
+        return new Update(facts, traits, topics);
+    }
+
+    private static List<FactProposal> parseFacts(com.google.gson.JsonArray array, int maxFacts, int maxChars) {
         int limit = Math.max(0, Math.min(MAX_FACTS, maxFacts));
         if (array.size() > limit) throw new IllegalArgumentException("too many extraction facts");
         List<FactProposal> facts = new ArrayList<>(array.size());
@@ -157,5 +197,50 @@ public final class ConversationExtraction {
             facts.add(new FactProposal(category, text));
         }
         return List.copyOf(facts);
+    }
+
+    private static List<TraitProposal> parseTraits(JsonElement element) {
+        if (!element.isJsonObject()) throw new IllegalArgumentException("traits must be an object");
+        JsonObject object = element.getAsJsonObject();
+        if (object.size() > MAX_TRAIT_PROPOSALS) throw new IllegalArgumentException("too many trait proposals");
+        List<TraitProposal> traits = new ArrayList<>(object.size());
+        for (var entry : object.entrySet()) {
+            Traits.Kind kind;
+            try {
+                kind = Traits.Kind.valueOf(entry.getKey().strip().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException unknown) {
+                throw new IllegalArgumentException("unknown trait: " + entry.getKey());
+            }
+            JsonElement value = entry.getValue();
+            if (value == null
+                    || !value.isJsonPrimitive()
+                    || !value.getAsJsonPrimitive().isNumber()) {
+                throw new IllegalArgumentException("trait step must be an integer");
+            }
+            double raw = value.getAsDouble();
+            int step = (int) raw;
+            if (raw != step) throw new IllegalArgumentException("trait step must be an integer");
+            traits.add(new TraitProposal(kind, step));
+        }
+        return List.copyOf(traits);
+    }
+
+    private static List<String> parseTopics(JsonElement element) {
+        if (!element.isJsonArray()) throw new IllegalArgumentException("topics must be an array");
+        var array = element.getAsJsonArray();
+        if (array.size() > MAX_TOPIC_PROPOSALS) throw new IllegalArgumentException("too many topic proposals");
+        List<String> topics = new ArrayList<>(array.size());
+        for (JsonElement item : array) {
+            if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
+                throw new IllegalArgumentException("each topic must be a string");
+            }
+            String text = item.getAsString().strip();
+            if (text.isEmpty() || text.length() > MAX_TOPIC_CHARS) {
+                throw new IllegalArgumentException("topic text is empty or too long");
+            }
+            if (unsafe(text)) throw new IllegalArgumentException("topic contains unsafe text");
+            topics.add(text);
+        }
+        return List.copyOf(topics);
     }
 }

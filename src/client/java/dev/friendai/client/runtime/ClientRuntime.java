@@ -166,6 +166,7 @@ public final class ClientRuntime implements AutoCloseable {
 
     /** Closes only the captured connection when a network callback is delivered on the client thread. */
     public void onDisconnect(ClientSessionId expectedSession) {
+        dev.friendai.client.audio.CampfireMusicPlayer.stop();
         if (expectedSession != null) {
             lifecycle.onDisconnect(expectedSession);
         }

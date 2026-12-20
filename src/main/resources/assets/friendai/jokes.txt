@@ -1,0 +1,9 @@
+# Friendai built-in stories. Adding config/friendai/jokes.txt replaces or extends these; see the TODO notes.
+A creeper knocked on the door and asked for a hug. I told it to keep its distance — it took the hint and wandered off in a huff.
+Why did the chicken cross the road? To check whether the village needed another farm. It did.
+I once tried to mine straight down. A cave below me politely disagreed with the plan.
+It rained all afternoon, so the campfire and I told stories until the clouds gave up.
+My favorite trick in a mine is counting torches twice. The cave always finds the one I forgot.
+A cat in the village followed me home, sat on my chest, and declared the storage room hers.
+A dog in the village barked at a zombie all morning. The zombie eventually left out of embarrassment.
+The farm looked quiet until a chicken found the seeds I had just planted.
