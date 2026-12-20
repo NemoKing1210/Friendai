@@ -1,0 +1,20 @@
+{
+  "name": "correction_pending_provider",
+  "access": "owner",
+  "playerSays": "Go to the first place.",
+  "followUpPlayerSays": "Actually, go to the second place instead.",
+  "replies": [
+    {"delayMs": 500, "calls": [{"tool": "go_to", "args": {"x": 1, "y": 64, "z": 1}}]},
+    {"calls": [{"tool": "go_to", "args": {"x": 2, "y": 64, "z": 2}}]},
+    {"text": "I'll go to the second place."}
+  ],
+  "toolResults": [{"tool": "go_to", "content": "accepted task #4"}],
+  "simulatedTicks": 20,
+  "expect": {
+    "maxRequests": 3,
+    "requiredCalls": [{"tool": "go_to", "args": {"x": 2, "y": 64, "z": 2}}],
+    "forbiddenCalls": [{"tool": "go_to", "args": {"x": 1, "y": 64, "z": 1}}],
+    "actionTools": ["go_to"],
+    "settled": true
+  }
+}

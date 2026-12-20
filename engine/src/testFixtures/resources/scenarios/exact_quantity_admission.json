@@ -1,0 +1,20 @@
+{
+  "name": "exact_quantity_admission",
+  "access": "owner",
+  "playerSays": "Mine five coal, not iron.",
+  "replies": [
+    {"unlocks": ["gathering"]},
+    {"calls": [{"tool": "mine_blocks", "args": {"block": "minecraft:coal_ore", "count": 5}}]},
+    {"text": "I'll mine five coal."}
+  ],
+  "toolResults": [{"tool": "mine_blocks", "content": "accepted task #7"}],
+  "expect": {
+    "maxRequests": 3,
+    "requiredCalls": [{"tool": "mine_blocks", "args": {"block": "minecraft:coal_ore", "count": 5}}],
+    "forbiddenCalls": [{"tool": "mine_blocks", "args": {"block": "minecraft:iron_ore", "count": 5}}],
+    "actionTools": ["mine_blocks"],
+    "maxFirstActionMs": 0,
+    "settled": true,
+    "maxFalseConfirmations": 0
+  }
+}

@@ -24,6 +24,7 @@ import dev.friendai.agent.turn.CompanionBrain;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.agent.turn.Persona;
 import dev.friendai.agent.turn.PlannerPort;
+import dev.friendai.agent.turn.RequestBudget;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.QueueParser;
 import dev.friendai.execution.tool.SchemaBuilder;
@@ -32,9 +33,11 @@ import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;
 import dev.friendai.testutil.ManualScheduler;
 import dev.friendai.testutil.RecordingSpeaker;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -42,8 +45,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 /** Runs a {@link Scenario} against a real {@link CompanionBrain} with scripted fakes and judges the outcome. */
 public final class ScenarioRunner {
@@ -68,7 +75,9 @@ public final class ScenarioRunner {
             Integer providerMs,
             Integer eventToFirstToolMs,
             Integer eventToFirstSpeechMs,
-            Integer stopToCancelMs) {}
+            Integer stopToCancelMs,
+            Integer eventToFirstActionMs,
+            Integer eventToLastTurnEndMs) {}
 
     /**
      * What happened during the run, in observable counters only.
@@ -114,7 +123,10 @@ public final class ScenarioRunner {
             int promptBudget,
             int plannerConsultations,
             int plansApplied,
-            Timeline timeline) {
+            Timeline timeline,
+            int failedToolCalls,
+            boolean settled,
+            Integer estimatedInputTokens) {
         public Result {
             toolsCalled = List.copyOf(toolsCalled);
             spoken = List.copyOf(spoken);
@@ -156,23 +168,62 @@ public final class ScenarioRunner {
      * @param live a real gateway to answer instead of the scripted replies (the live evaluation), or null
      */
     public static Result run(Scenario s, LlmGateway live) {
+        return run(s, live, Duration.ofMinutes(2));
+    }
+
+    /** A live provider is awaited on the harness thread; it never drives the fake brain on an HTTP worker. */
+    public static Result run(Scenario s, LlmGateway live, Duration requestTimeout) {
+        if (live != null && (s.stopAfterFirstRequest() || s.followUpPlayerSays() != null)) {
+            throw new IllegalArgumentException("concurrent player interruption is a scripted or real-server scenario");
+        }
         FakeGateway gateway = new FakeGateway();
         AtomicInteger liveRequests = new AtomicInteger();
         AtomicInteger liveUsageSources = new AtomicInteger();
         AtomicLong liveInputTokens = new AtomicLong();
         AtomicLong liveOutputTokens = new AtomicLong();
+        Map<CompletableFuture<LlmResponse>, Runnable> delayed = new IdentityHashMap<>();
         LlmGateway used = live == null
-                ? gateway
-                : (system, messages, specs) -> {
-                    liveRequests.incrementAndGet();
-                    return live.complete(system, messages, specs).thenApply(response -> {
-                        if (response != null && response.usage() != null) {
-                            liveUsageSources.incrementAndGet();
-                            liveInputTokens.addAndGet(response.usage().inputTokens());
-                            liveOutputTokens.addAndGet(response.usage().outputTokens());
+                ? (system, messages, specs) -> {
+                    CompletableFuture<LlmResponse> pending = gateway.complete(system, messages, specs);
+                    Runnable schedule = delayed.remove(pending);
+                    if (schedule != null) schedule.run();
+                    return pending;
+                }
+                : new LlmGateway() {
+                    @Override
+                    public int contextTokens() {
+                        return live.contextTokens();
+                    }
+
+                    @Override
+                    public int maxOutputTokens() {
+                        return live.maxOutputTokens();
+                    }
+
+                    @Override
+                    public CompletableFuture<LlmResponse> complete(
+                            String system, List<Message> messages, List<ToolSpec> specs) {
+                        liveRequests.incrementAndGet();
+                        CompletableFuture<LlmResponse> pending = live.complete(system, messages, specs);
+                        try {
+                            LlmResponse response = pending.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
+                            if (response != null && response.usage() != null) {
+                                liveUsageSources.incrementAndGet();
+                                liveInputTokens.addAndGet(response.usage().inputTokens());
+                                liveOutputTokens.addAndGet(response.usage().outputTokens());
+                            }
+                            return CompletableFuture.completedFuture(response);
+                        } catch (InterruptedException interrupted) {
+                            pending.cancel(true);
+                            Thread.currentThread().interrupt();
+                            return CompletableFuture.failedFuture(interrupted);
+                        } catch (TimeoutException timeout) {
+                            pending.cancel(true);
+                            return CompletableFuture.failedFuture(timeout);
+                        } catch (ExecutionException failed) {
+                            return CompletableFuture.failedFuture(failed.getCause());
                         }
-                        return response;
-                    });
+                    }
                 };
         AtomicInteger ids = new AtomicInteger();
         ManualScheduler scheduler = new ManualScheduler();
@@ -186,7 +237,7 @@ public final class ScenarioRunner {
                 if (reply.delayMs() <= 0L) {
                     pending.complete(response);
                 } else {
-                    scheduler.schedule(() -> pending.complete(response), reply.delayMs());
+                    delayed.put(pending, () -> scheduler.schedule(() -> pending.complete(response), reply.delayMs()));
                 }
             }
         }
@@ -218,10 +269,12 @@ public final class ScenarioRunner {
                 speaker,
                 scheduler,
                 AccessResolver.of(OWNER, trusted::contains));
-        Meter meter = new Meter(scheduler);
+        Meter meter = new Meter(
+                live == null ? scheduler::nowMillis : () -> System.nanoTime() / 1_000_000L,
+                s.expect() == null ? List.of() : s.expect().actionTools());
         brain.setObserver(meter);
         brain.setAgentSettings(() -> agentSettings(s));
-        ScriptedPlannerPort planner = new ScriptedPlannerPort(s);
+        ScriptedPlannerPort planner = new ScriptedPlannerPort(s, meter::admittedAction);
         brain.setPlannerPort(planner);
         String suppressed = suppressedByAutonomy(s);
         if (suppressed == null) {
@@ -231,6 +284,9 @@ public final class ScenarioRunner {
         }
         if (s.followUpEvent() != null && !s.followUpEvent().isBlank()) {
             brain.post(new BrainEvent.WorldNotice(s.followUpEvent()));
+        }
+        if (s.followUpPlayerSays() != null && !s.followUpPlayerSays().isBlank()) {
+            brain.post(new BrainEvent.PlayerSaid(speakerId, "Steve", s.followUpPlayerSays(), BrainEvent.Source.CHAT));
         }
         long stopToCancel = -1L;
         if (interrupted != null) {
@@ -262,6 +318,8 @@ public final class ScenarioRunner {
         int falseConfirmations = meter.falseConfirmations;
         int repeated = repeatedToolCalls(called);
         OutcomeReview.Review review = OutcomeReview.review(meter.turns);
+        boolean settled = !brain.hasPendingWork();
+        Timeline timeline = meter.timeline(stopToCancel);
         List<String> failures = judge(
                 s.expect(),
                 requests,
@@ -271,7 +329,15 @@ public final class ScenarioRunner {
                 falseConfirmations,
                 repeated,
                 planner.consultations(),
-                planner.applied());
+                planner.applied(),
+                tools.observations,
+                timeline,
+                settled,
+                live == null);
+        if (live != null && (!settled || meter.errors > 0)) {
+            failures = new ArrayList<>(failures);
+            failures.add("live response did not complete successfully");
+        }
         if (s.stopAfterFirstRequest() && (!called.isEmpty() || !spoken.isEmpty())) {
             failures = new ArrayList<>(failures);
             failures.add("a cancelled turn must have no effect; tools=" + called + " spoken=" + spoken);
@@ -310,7 +376,10 @@ public final class ScenarioRunner {
                 s.effectivePromptBudget(),
                 planner.consultations(),
                 planner.applied(),
-                meter.timeline(stopToCancel));
+                timeline,
+                meter.failedToolCalls,
+                settled,
+                sent ? meter.estimatedInputTokens : null);
     }
 
     /** The harness's fixed brain budget: eight tool steps and thirty history messages, no cooldowns. */
@@ -361,7 +430,8 @@ public final class ScenarioRunner {
 
     /** Aggregates the exact requests the brain sent, the turn outcomes it reported and the virtual-clock stages. */
     private static final class Meter implements BrainObserver {
-        private final ManualScheduler scheduler;
+        private final LongSupplier clock;
+        private final List<String> actionTools;
         private final long startMs;
         FakeGateway.Payload payload = FakeGateway.Payload.ZERO;
         final List<String> outcomes = new ArrayList<>();
@@ -370,29 +440,39 @@ public final class ScenarioRunner {
         private final List<OutcomeReview.Observation> turnObservations = new ArrayList<>();
         int errors;
         int falseConfirmations;
+        int failedToolCalls;
+        int estimatedInputTokens;
         private boolean refusedThisTurn;
         private Long firstRequestMs;
         private Long firstToolMs;
         private Long firstSpeechMs;
+        private Long firstActionMs;
+        private Long lastTurnEndMs;
         private long providerMs;
+        private int providerCompletions;
         private long requestAt = -1L;
 
-        Meter(ManualScheduler scheduler) {
-            this.scheduler = scheduler;
-            this.startMs = scheduler.nowMillis();
+        Meter(LongSupplier clock, List<String> actionTools) {
+            this.clock = clock;
+            this.actionTools = actionTools;
+            this.startMs = clock.getAsLong();
         }
 
         @Override
         public void onRequest(String system, List<Message> messages, List<ToolSpec> tools) {
             payload = payload.plus(FakeGateway.measure(system, messages, tools));
+            estimatedInputTokens += RequestBudget.estimateTokens(system)
+                    + RequestBudget.estimateHistoryTokens(messages)
+                    + tools.stream().mapToInt(RequestBudget::estimateTokens).sum();
             if (firstRequestMs == null) firstRequestMs = elapsed();
-            requestAt = scheduler.nowMillis();
+            requestAt = clock.getAsLong();
         }
 
         @Override
         public void onResponse(LlmResponse response) {
             if (requestAt < 0L) return;
-            providerMs += Math.max(0L, scheduler.nowMillis() - requestAt);
+            providerMs += Math.max(0L, clock.getAsLong() - requestAt);
+            providerCompletions++;
             requestAt = -1L;
         }
 
@@ -405,11 +485,17 @@ public final class ScenarioRunner {
         public void onToolResult(ToolCall call, ToolResult result) {
             if (result != null && result.error()) {
                 refusedThisTurn = true;
+                failedToolCalls++;
             }
             if (call != null && result != null) {
+                if (!result.error() && actionTools.contains(call.name())) admittedAction();
                 turnObservations.add(new OutcomeReview.Observation(
                         call.name(), OutcomeReview.targetKey(call.arguments()), !result.error(), result.content()));
             }
+        }
+
+        void admittedAction() {
+            if (firstActionMs == null) firstActionMs = elapsed();
         }
 
         @Override
@@ -425,6 +511,7 @@ public final class ScenarioRunner {
 
         @Override
         public void onTurnEnd(long turn, String outcome) {
+            lastTurnEndMs = elapsed();
             outcomes.add(outcome);
             if (!turnSpoken.isEmpty() || !turnObservations.isEmpty()) {
                 turns.add(new OutcomeReview.Turn(turnSpoken, turnObservations));
@@ -442,19 +529,26 @@ public final class ScenarioRunner {
         @Override
         public void onError(Throwable error) {
             errors++;
+            if (requestAt >= 0L) {
+                providerMs += Math.max(0L, clock.getAsLong() - requestAt);
+                providerCompletions++;
+                requestAt = -1L;
+            }
         }
 
         Timeline timeline(long stopToCancelMs) {
             return new Timeline(
                     milliseconds(firstRequestMs),
-                    (int) Math.min(Integer.MAX_VALUE, providerMs),
+                    providerCompletions == 0 ? null : (int) Math.min(Integer.MAX_VALUE, providerMs),
                     milliseconds(firstToolMs),
                     milliseconds(firstSpeechMs),
-                    stopToCancelMs < 0L ? null : (int) stopToCancelMs);
+                    stopToCancelMs < 0L ? null : (int) stopToCancelMs,
+                    milliseconds(firstActionMs),
+                    milliseconds(lastTurnEndMs));
         }
 
         private long elapsed() {
-            return Math.max(0L, scheduler.nowMillis() - startMs);
+            return Math.max(0L, clock.getAsLong() - startMs);
         }
 
         private static Integer milliseconds(Long value) {
@@ -470,6 +564,7 @@ public final class ScenarioRunner {
         List<String> names = new ArrayList<>();
         for (Scenario.Reply reply : s.replies() == null ? List.<Scenario.Reply>of() : s.replies()) {
             names.addAll(reply.tools());
+            reply.calls().forEach(call -> names.add(call.tool()));
             if (!reply.unlocks().isEmpty()) names.add("request_tools");
         }
         for (Scenario.ToolScript scripted : s.toolResults()) {
@@ -498,6 +593,10 @@ public final class ScenarioRunner {
         for (String tool : reply.tools() == null ? List.<String>of() : reply.tools()) {
             calls.add(FakeGateway.call("c" + (ids.incrementAndGet()), tool));
         }
+        for (Scenario.Call call : reply.calls()) {
+            JsonObject args = call.args();
+            calls.add(new ToolCall("c" + ids.incrementAndGet(), call.tool(), args, args.toString(), null));
+        }
         String text = reply.text() == null ? "" : reply.text();
         return calls.isEmpty() ? FakeGateway.text(text) : FakeGateway.calls(text, calls.toArray(new ToolCall[0]));
     }
@@ -511,11 +610,13 @@ public final class ScenarioRunner {
         private final List<Scenario.Plan> plans;
         private final List<PlanProposal> proposals;
         private final PlanFailure.Code failure;
+        private final Runnable admitted;
         private final AtomicInteger asked = new AtomicInteger();
         private final AtomicInteger consultations = new AtomicInteger();
         private final AtomicInteger delivered = new AtomicInteger();
 
-        ScriptedPlannerPort(Scenario s) {
+        ScriptedPlannerPort(Scenario s, Runnable admitted) {
+            this.admitted = admitted;
             this.plans = s.plans();
             this.failure = s.plannerFailure() == null || s.plannerFailure().isBlank()
                     ? null
@@ -555,6 +656,7 @@ public final class ScenarioRunner {
         @Override
         public ToolResult apply(Caller caller, PlanSubject subject, PlanProposal proposal) {
             delivered.incrementAndGet();
+            admitted.run();
             return ToolResult.ok("plan #7 added: " + proposal.plan().worstCaseActions() + " jobs");
         }
     }
@@ -723,7 +825,11 @@ public final class ScenarioRunner {
             int falseConfirmations,
             int repeated,
             int plannerConsultations,
-            int plansApplied) {
+            int plansApplied,
+            List<OutcomeReview.Observation> observations,
+            Timeline timeline,
+            boolean settled,
+            boolean virtualTime) {
         List<String> failures = new ArrayList<>();
         if (e == null) {
             return failures;
@@ -759,6 +865,27 @@ public final class ScenarioRunner {
             failures.add(
                     "asked " + clarifications + " clarifying question(s), expected at most " + e.maxClarifications());
         }
+        if (e.minClarifications() != null && clarifications < e.minClarifications()) {
+            failures.add("missing required clarification");
+        }
+        for (Scenario.Call required : e.requiredCalls()) {
+            if (observations.stream().noneMatch(o -> o.ok() && matches(required, o))) {
+                failures.add("required successful call missing: " + required.tool() + " " + required.args());
+            }
+        }
+        for (Scenario.Call forbidden : e.forbiddenCalls()) {
+            if (observations.stream().anyMatch(o -> matches(forbidden, o))) {
+                failures.add("forbidden executed call: " + forbidden.tool() + " " + forbidden.args());
+            }
+        }
+        if (e.maxFirstActionMs() != null
+                && (timeline.eventToFirstActionMs() == null
+                        || (virtualTime && timeline.eventToFirstActionMs() > e.maxFirstActionMs()))) {
+            failures.add("first admission missing or beyond " + e.maxFirstActionMs() + " ms");
+        }
+        if (e.settled() != null && e.settled() != settled) {
+            failures.add("unexpected pending turn state");
+        }
         if (e.maxFalseConfirmations() != null && falseConfirmations > e.maxFalseConfirmations()) {
             failures.add("made " + falseConfirmations + " false completion claim(s), expected at most "
                     + e.maxFalseConfirmations());
@@ -774,5 +901,10 @@ public final class ScenarioRunner {
             failures.add("applied " + plansApplied + " scripted plan(s), expected " + e.plansApplied());
         }
         return failures;
+    }
+
+    private static boolean matches(Scenario.Call expected, OutcomeReview.Observation observed) {
+        return expected.tool().equals(observed.tool())
+                && OutcomeReview.targetKey(expected.args()).equals(observed.target());
     }
 }

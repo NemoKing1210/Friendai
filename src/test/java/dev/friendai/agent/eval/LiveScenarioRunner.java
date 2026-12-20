@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import dev.friendai.agent.llm.provider.ProviderRegistry;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.infrastructure.config.ServerConfig;
@@ -19,7 +20,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /**
@@ -29,6 +32,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
  */
 class LiveScenarioRunner {
     @Test
+    @DisabledIfSystemProperty(named = "friendai.live", matches = "true")
     void liveRunnerIsSkippedByDefault() {
         assertFalse(Boolean.getBoolean("friendai.live"), "the live runner must not be enabled in a normal build");
     }
@@ -46,24 +50,70 @@ class LiveScenarioRunner {
                 Duration.ofSeconds(config.brain.requestTimeoutSec),
                 2,
                 Duration.ofMillis(500));
-        LlmGateway live = new LlmClient(ProviderRegistry.withBuiltins(transport), config.toLlmProfile(System::getenv));
+        var profile = config.toLlmProfile(System::getenv);
+        LlmGateway live = new LlmClient(ProviderRegistry.withBuiltins(transport), profile);
+        var redact = dev.friendai.foundation.diagnostics.SecretRedactor.of(
+                () -> java.util.Collections.singletonList(profile.apiKey()));
 
         List<Scenario> scenarios = ScenarioResources.loadAll();
+        int samples = Integer.getInteger("friendai.live.samples", 1);
+        assertTrue(samples >= 1 && samples <= 20, "friendai.live.samples must be between 1 and 20");
+        List<EvaluationMetrics.ScenarioRow> rows = new ArrayList<>();
         List<String> report = new ArrayList<>();
         report.add("# Live evaluation " + LocalDateTime.now());
         report.add("");
-        report.add("| scenario | requests | tools | spoken | result |");
-        report.add("|---|---|---|---|---|");
+        report.add("Wall-clock provider responses, fake world tools. No audio or world completion measured.");
+        report.add("| scenario | samples | passed | first reply p50 / p95 (ms) | first action p50 / p95 (ms) |");
+        report.add("|---|---:|---:|---|---|");
         for (Scenario scenario : scenarios) {
-            ScenarioRunner.Result result = ScenarioRunner.run(scenario, live);
-            report.add("| " + scenario.name() + " | " + result.requests() + " | " + result.toolsCalled()
-                    + " | " + String.join(" / ", result.spoken()).replace("|", "/") + " | "
-                    + (result.passed() ? "pass" : "FAIL " + result.failures()) + " |");
+            if (scenario.stopAfterFirstRequest() || scenario.followUpPlayerSays() != null) {
+                report.add("| " + scenario.name() + " | 0 | skipped: needs concurrent real-server delivery | - | - |");
+                continue;
+            }
+            List<ScenarioRunner.Result> measured = new ArrayList<>();
+            for (int sample = 0; sample < samples; sample++) {
+                measured.add(ScenarioRunner.run(scenario, live, Duration.ofSeconds(config.brain.requestTimeoutSec)));
+            }
+            EvaluationMetrics.ScenarioRow row = EvaluationMetrics.ScenarioRow.of(scenario, measured);
+            rows.add(row);
+            long passed =
+                    measured.stream().filter(ScenarioRunner.Result::passed).count();
+            report.add("| " + scenario.name() + " | " + samples + " | " + passed + " | "
+                    + percentiles(row.firstReplyMs()) + " | " + percentiles(row.firstActionMs()) + " |");
         }
         Path out = Path.of("build/eval");
         Files.createDirectories(out);
-        Files.write(
-                out.resolve(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now()) + ".md"),
-                report);
+        String name = "headless-live-"
+                + DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now());
+        Files.write(out.resolve(name + ".md"), report);
+        Files.writeString(
+                out.resolve(name + ".json"),
+                new GsonBuilder()
+                        .serializeNulls()
+                        .setPrettyPrinting()
+                        .create()
+                        .toJson(Map.of(
+                                "format",
+                                EvaluationMetrics.FORMAT,
+                                "mode",
+                                "live-provider-wall-ms-fake-tools",
+                                "revision",
+                                System.getProperty("eval.revision", "working-tree"),
+                                "java",
+                                System.getProperty("java.version"),
+                                "os",
+                                System.getProperty("os.name") + " " + System.getProperty("os.arch"),
+                                "provider",
+                                redact.apply(java.util.Objects.toString(profile.provider(), "unknown")),
+                                "model",
+                                redact.apply(java.util.Objects.toString(profile.model(), "unknown")),
+                                "reasoning",
+                                profile.reasoningEffort().name(),
+                                "scenarios",
+                                rows)));
+    }
+
+    private static String percentiles(EvaluationMetrics.Distribution measurement) {
+        return measurement.p50() + " / " + measurement.p95() + " (" + measurement.observed() + " observed)";
     }
 }

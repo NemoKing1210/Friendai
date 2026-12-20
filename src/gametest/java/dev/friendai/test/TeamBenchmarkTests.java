@@ -3,6 +3,7 @@ package dev.friendai.test;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.coordination.TeamAssignment;
+import dev.friendai.agent.eval.EvaluationMetrics;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -37,6 +38,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -76,7 +78,7 @@ public class TeamBenchmarkTests {
     /** A run still leaving trees standing after this many world ticks is reported as a failure, not run forever. */
     static final int RUN_TICK_CAP = 20_000;
 
-    private static final Path OUTPUT_DIR = Path.of("build");
+    private static final Path OUTPUT_DIR = outputDirectory();
     private static final Path JSON = OUTPUT_DIR.resolve("team-benchmark.json");
     private static final Path MARKDOWN = OUTPUT_DIR.resolve("team-benchmark.md");
 
@@ -93,10 +95,55 @@ public class TeamBenchmarkTests {
             int requested,
             int duplicateEffects,
             int failedRuns,
-            double worstCoordinatorMicros) {}
+            double worstCoordinatorMicros,
+            List<Run> samples,
+            EvaluationMetrics.Distribution completionTicks,
+            EvaluationMetrics.Distribution verifiedPerMinute) {}
 
     /** What one run observed. */
-    record Run(int ticks, int verified, int requested, int failedJobs, int standing, double worstMicros) {}
+    record Run(
+            int ticks,
+            int verified,
+            int requested,
+            int failedJobs,
+            int standing,
+            double worstMicros,
+            int carried,
+            int invalidReceipts,
+            int receiptVerified) {}
+
+    @GameTest(structure = GameTestArenas.ARENA_64, maxTicks = 16_000, skyAccess = true)
+    public void smallWorldReceiptBaseline(GameTestHelper h) {
+        GameTestSupport.platform(h, 56);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-bench-small", 26, 2, 28, true)
+                .player();
+        Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
+        Drive drive = new Drive(h, owner, caller, List.of(new BlockPos(25, 2, 20)), new int[] {1}, 0, 2, row -> {
+            h.assertValueEqual(row.samples().size(), 2, "two comparable real-world observations");
+            for (Run sample : row.samples()) {
+                h.assertValueEqual(sample.requested(), LOGS_PER_TREE, "fixed order quantity");
+                h.assertValueEqual(sample.standing(), 0, "the physical tree was cut");
+                h.assertValueEqual(sample.invalidReceipts(), 0, "the receipt matched real pickup evidence");
+                h.assertValueEqual(sample.verified(), LOGS_PER_TREE, "all requested logs were picked up");
+                h.assertValueEqual(sample.carried(), LOGS_PER_TREE, "inventory corroborates the receipt");
+            }
+            try {
+                Files.createDirectories(OUTPUT_DIR);
+                Files.writeString(
+                        OUTPUT_DIR.resolve("team-baseline-small.json"),
+                        new com.google.gson.GsonBuilder()
+                                .serializeNulls()
+                                .setPrettyPrinting()
+                                .create()
+                                .toJson(row),
+                        StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                h.fail("baseline report: " + e.getMessage());
+            }
+            h.succeed();
+        });
+        drive.schedule();
+    }
 
     @GameTest(structure = GameTestArenas.ARENA_64, maxTicks = 240_000, skyAccess = true)
     public void twentyTreesAreMeasuredAtOneTwoAndTenWorkers(GameTestHelper h) throws IOException {
@@ -226,6 +273,8 @@ public class TeamBenchmarkTests {
         private final List<BlockPos> bases;
         private final int[] counts;
         private final Consumer<Row> report;
+        private final int warmRuns;
+        private final int measuredRuns;
         private final Map<CompanionEntity, Long> active = new HashMap<>();
         private final Map<CompanionEntity, List<Long>> receipts = new HashMap<>();
         private final List<Run> runs = new ArrayList<>();
@@ -237,6 +286,7 @@ public class TeamBenchmarkTests {
         private int settled;
         private int failed;
         private int verified;
+        private int invalidReceipts;
         private long worstNanos;
         private List<CompanionEntity> crew = List.of();
         private List<TeamAssignment.WorkTarget> remaining = List.of();
@@ -248,12 +298,33 @@ public class TeamBenchmarkTests {
                 List<BlockPos> bases,
                 int[] counts,
                 Consumer<Row> report) {
+            this(h, owner, caller, bases, counts, WARM_RUNS, MEASURED_RUNS, report);
+        }
+
+        Drive(
+                GameTestHelper h,
+                ServerPlayer owner,
+                Caller caller,
+                List<BlockPos> bases,
+                int[] counts,
+                int warmRuns,
+                int measuredRuns,
+                Consumer<Row> report) {
             this.h = h;
             this.owner = owner;
             this.caller = caller;
             this.bases = bases;
             this.counts = counts;
             this.report = report;
+            this.warmRuns = warmRuns;
+            this.measuredRuns = measuredRuns;
+            // Optional speech/event turns must never reach a provider during a deterministic work benchmark.
+            GameTestSupport.runtime(h)
+                    .sessions()
+                    .setGatewayOverride(
+                            owner.getUUID(),
+                            (system, messages, tools) -> java.util.concurrent.CompletableFuture.completedFuture(
+                                    dev.friendai.testutil.FakeGateway.text("[silent]")));
         }
 
         void schedule() {
@@ -294,7 +365,13 @@ public class TeamBenchmarkTests {
             for (CompanionEntity worker : workers()) {
                 worker.executionCoordinator().clearQueue("benchmark run");
                 worker.inventory().clearContent();
+                worker.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+                worker.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
                 worker.inventory().addItem(new ItemStack(Items.IRON_AXE));
+                int index = workers().indexOf(worker);
+                // Reset each worker to an identical, separated start position for each measured repetition.
+                BlockPos origin = owner.blockPosition().offset(index * 2, 0, 0);
+                worker.teleportTo(origin.getX() + 0.5, origin.getY(), origin.getZ() + 0.5);
                 receipts.computeIfAbsent(worker, ignored -> new ArrayList<>()).clear();
                 installSink(worker);
             }
@@ -302,6 +379,8 @@ public class TeamBenchmarkTests {
             for (CompanionEntity worker : crew.subList(measured, crew.size())) {
                 worker.executionCoordinator().clearQueue("benchmark idle");
                 worker.inventory().clearContent();
+                BlockPos idle = h.absolutePos(new BlockPos(53, 2, 53));
+                worker.teleportTo(idle.getX() + 0.5, idle.getY(), idle.getZ() + 0.5);
             }
             clearDrops();
             for (BlockPos base : bases) ReservedWorkRestartFixtures.oak(h, base);
@@ -312,25 +391,33 @@ public class TeamBenchmarkTests {
             settled = 0;
             failed = 0;
             verified = 0;
+            invalidReceipts = 0;
             worstNanos = 0;
             dispatchFreeWorkers();
         }
 
         private void finishRun() {
             int standing = standingLogs();
+            int carried = workers().stream().mapToInt(Drive::carriedLogs).sum();
+            int requested = bases.size() * LOGS_PER_TREE;
+            int physical = Math.min(carried, requested - standing);
+            if (verified > physical) invalidReceipts++;
             runs.add(new Run(
                     (int) (h.getTick() - tickStart),
-                    verified,
-                    started * LOGS_PER_TREE,
+                    Math.min(verified, physical),
+                    requested,
                     failed,
                     standing,
-                    worstNanos / 1_000.0));
+                    worstNanos / 1_000.0,
+                    carried,
+                    invalidReceipts,
+                    verified));
             runIndex++;
-            if (runIndex < WARM_RUNS + MEASURED_RUNS) {
+            if (runIndex < warmRuns + measuredRuns) {
                 startRun();
                 return;
             }
-            Row row = summarize(counts[countIndex], runs.subList(WARM_RUNS, runs.size()));
+            Row row = summarize(counts[countIndex], runs.subList(warmRuns, runs.size()));
             runs.clear();
             countIndex++;
             report.accept(row);
@@ -340,6 +427,15 @@ public class TeamBenchmarkTests {
                 runIndex = 0;
                 startRun();
             }
+        }
+
+        private static int carriedLogs(CompanionEntity worker) {
+            int logs = 0;
+            for (int slot = 0; slot < worker.inventory().getContainerSize(); slot++) {
+                ItemStack stack = worker.inventory().getItem(slot);
+                if (stack.is(Items.OAK_LOG)) logs += stack.getCount();
+            }
+            return logs;
         }
 
         private int standingLogs() {
@@ -418,10 +514,15 @@ public class TeamBenchmarkTests {
                         failed++;
                         return;
                     }
-                    workResult.ifPresent(work -> {
-                        for (TaskWorkResult.Line line : work.lines()) verified += line.verified();
-                        workerReceipts.add(jobId);
-                    });
+                    if (workResult.isEmpty()
+                            || workResult.get().lines().size() != 1
+                            || !EvaluationMetrics.validTreeReceipt(
+                                    workResult.get().lines().getFirst(), LOGS_PER_TREE)) {
+                        invalidReceipts++;
+                        return;
+                    }
+                    verified += workResult.get().lines().getFirst().verified();
+                    workerReceipts.add(jobId);
                 }
             });
         }
@@ -490,11 +591,16 @@ public class TeamBenchmarkTests {
             double medianVerified = median(runs.stream().map(Run::verified).toList());
             int requested = runs.stream().mapToInt(Run::requested).max().orElse(0);
             int duplicates = runs.stream()
-                    .mapToInt(run -> Math.max(0, run.verified() - run.requested))
+                    .mapToInt(run -> Math.max(0, Math.max(run.carried(), run.receiptVerified()) - run.requested()))
                     .max()
                     .orElse(0);
             int failures = runs.stream()
-                    .mapToInt(run -> run.failedJobs() + (run.standing() > 0 ? 1 : 0))
+                    .mapToInt(run -> run.failedJobs() > 0
+                                    || run.standing() > 0
+                                    || run.invalidReceipts() > 0
+                                    || run.verified() != run.requested()
+                            ? 1
+                            : 0)
                     .sum();
             double worst = runs.stream().mapToDouble(Run::worstMicros).max().orElse(0);
             return new Row(
@@ -505,7 +611,14 @@ public class TeamBenchmarkTests {
                     requested,
                     duplicates,
                     failures,
-                    worst);
+                    worst,
+                    List.copyOf(runs),
+                    EvaluationMetrics.distribution(runs.stream().map(Run::ticks).toList()),
+                    EvaluationMetrics.distribution(runs.stream()
+                            .map(run -> run.ticks() <= 0
+                                    ? null
+                                    : Math.min(run.verified(), run.carried()) * 1200.0 / run.ticks())
+                            .toList()));
         }
     }
 
@@ -556,24 +669,14 @@ public class TeamBenchmarkTests {
 
     private static void writeReports(List<Row> rows) throws IOException {
         Files.createDirectories(OUTPUT_DIR);
-        StringBuilder json = new StringBuilder("[");
-        for (int index = 0; index < rows.size(); index++) {
-            Row row = rows.get(index);
-            if (index > 0) json.append(',');
-            json.append(String.format(
-                    Locale.ROOT,
-                    "{\"workers\":%d,\"runs\":%d,\"medianTicks\":%d,\"verified\":%d,\"requested\":%d,"
-                            + "\"duplicateEffects\":%d,\"failedRuns\":%d,\"worstCoordinatorMicros\":%.1f}",
-                    row.workers(),
-                    row.runs(),
-                    row.medianTicks(),
-                    row.verified(),
-                    row.requested(),
-                    row.duplicateEffects(),
-                    row.failedRuns(),
-                    row.worstCoordinatorMicros()));
-        }
-        Files.writeString(JSON, json.append(']').toString(), StandardCharsets.UTF_8);
+        Files.writeString(
+                JSON,
+                new com.google.gson.GsonBuilder()
+                        .serializeNulls()
+                        .setPrettyPrinting()
+                        .create()
+                        .toJson(rows),
+                StandardCharsets.UTF_8);
 
         StringBuilder out = new StringBuilder();
         out.append("# Team cost: twenty trees\n\n");
@@ -600,10 +703,22 @@ public class TeamBenchmarkTests {
                     row.failedRuns(),
                     row.worstCoordinatorMicros()));
         }
+        out.append("\nThe JSON preserves every run, fixed requested quantity, raw receipt count, physical carried "
+                + "quantity, corroborated pickup count, invalid receipts and remaining standing blocks. "
+                + "It also reports verified units per simulated minute and p50/p95 distributions (p95 requires "
+                + "at least 20 measurements; absent with five).\n");
         out.append("\nNot measured here, and why: chunk tickets (a GameTest world is already force-loaded), "
                 + "provider requests and bytes (a direct tool order spends no turn and no HTTP), and wall-clock "
                 + "server tick time under player load (needs the live client). The arrangement-tick figure is the "
                 + "time this benchmark's own assignment pass took on its slowest world tick.\n");
         Files.writeString(MARKDOWN, out.toString(), StandardCharsets.UTF_8);
+    }
+
+    private static Path outputDirectory() {
+        Path cwd = Path.of("").toAbsolutePath();
+        for (Path candidate = cwd; candidate != null; candidate = candidate.getParent()) {
+            if (Files.isRegularFile(candidate.resolve("settings.gradle"))) return candidate.resolve("build");
+        }
+        return cwd.resolve("build");
     }
 }

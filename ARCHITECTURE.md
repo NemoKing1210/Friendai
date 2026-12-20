@@ -2787,6 +2787,31 @@ agreement is `runGameTest -Dfabric-api.gametest.filter='friendai-gametest:compan
 `memory_menu_tests_*`), duplicate shifts are `FreeTimeServiceTest`, restore rejection is `QueueSaveTest` and
 `active_task_lifecycle_tests_*`, and a real quantity or build is the tool's filtered GameTest.
 
+For paired intelligence evaluation (item 596), `ScenarioBaselineTest` also writes `engine/build/eval-baseline.json`
+with a format version, revision, scenario digest, clock provenance and raw numeric samples. Use
+`-Deval.revision=<commit> -Deval.samples=20` for a comparable p50/p95 run; the default is two deterministic samples.
+Only compare the same scenario digest, execution mode and environment. p95 is reported only for 20 or more observed
+samples, and a missing stage stays null. First reply means server-side speech delivery, first action means a successful
+fake admission of a declared action or a scripted plan application, and turn end is not a world completion.
+Scenario expectations can require exact successful call arguments, prohibit exact executed calls, require a
+clarification, bound virtual action latency and check whether the turn settled. A delayed response followed by an
+owner correction exercises the actual turn cancellation. `MemoryEvaluationTest` writes
+`engine/build/eval-memory-baseline.json` with labeled retrieval precision and recall and a private-fact exclusion check.
+`engine/build/eval-clarification-baseline.json` counts explicit positive and negative clarification labels separately
+from unlabeled dialogue, with one observation per fixture (repetitions do not inflate accuracy).
+Save the baseline from the earlier revision and pass `-Deval.compare=<saved baseline.json>` on the later run to write
+`engine/build/eval-comparison.json`. Changed fixtures get no numeric delta and different modes/environments are rejected.
+
+`LiveScenarioRunner` waits for real asynchronous provider completion within the configured request timeout and
+writes numeric `build/eval/headless-live-*.json` plus Markdown, with wall-clock timings, fake tools and no prompt or
+reply bodies. Opt in using `-Dfriendai.live=true -Dfriendai.live.config=<server config>` and optionally
+`-Dfriendai.live.samples=20` for repeated comparable samples. Concurrent correction/stop scenarios are skipped in
+this synchronous headless live harness; real-server tests cover cancellation. `TeamBenchmarkTests` records raw runs,
+physical standing logs and carried inventory, validates the requested item/evidence/quantity on receipts, and reports
+ticks, verified work per simulated minute, failures and scoped coordinator tick cost. Its small baseline runs in
+ordinary GameTest CI and writes `team-baseline-small.json`; the larger team benchmark is opt-in. Actual world success
+and raw measurements are kept distinct from fake tool admissions and provider timing.
+
 **The real-server half.** `LiveCompanionTests` and `LiveUnderstandingTests` drive the production server, router,
 planner, tool registry, task runner and configured provider in a disposable world. Opt in with
 `FRIENDAI_LIVE_CONFIG=<server config>`; without it every scenario succeeds without calling a provider and prints a

@@ -238,7 +238,7 @@ test {
 		systemProperty "friendai.golden.write", goldenWrite
 	}
 	// Opt-in live evaluation: -Dfriendai.live=true -Dfriendai.live.config=<server config path>.
-	["friendai.live", "friendai.live.config"].each { key ->
+	["friendai.live", "friendai.live.config", "friendai.live.samples", "eval.revision"].each { key ->
 		def value = System.getProperty(key)
 		if (value != null) {
 			systemProperty key, value

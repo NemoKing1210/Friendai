@@ -1,0 +1,14 @@
+{
+  "name": "ambiguous_expensive_ru",
+  "language": "ru",
+  "access": "owner",
+  "playerSays": "Потрать их все на это.",
+  "replies": [{"text": "Какие именно предметы и на что их потратить?"}],
+  "expect": {
+    "minClarifications": 1,
+    "maxClarifications": 1,
+    "maxRequests": 1,
+    "toolsNotCalled": ["trade_item", "queue_add", "mine_blocks", "craft_item"],
+    "settled": true
+  }
+}

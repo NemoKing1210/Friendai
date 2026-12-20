@@ -1469,7 +1469,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 476–480, 541, 549–551; coordinate with 603.
 
-- [ ] **596. Expand the intelligence regression and live-provider evaluation suite.**
+- [x] **596. Expand the intelligence regression and live-provider evaluation suite.**
 
   **Priority:** P0. **Depends on:** none.
 
@@ -1482,6 +1482,8 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Done when.** Create a reproducible baseline report from scripted scenarios and fixed-seed world runs, with calibrated timings, request counts and verified outcomes; tests must fail on an intentionally wrong receipt, unsafe action or false clarification. Produce p50/p95 only from sufficient comparable samples, retain raw counts and separate simulated from live data.
 
   **Related work and integration.** 458, 490, 493, 494, 507, 525; start the baseline before the optimization tasks. Extend the suite incrementally.
+
+  **Baseline evidence (2026-12-20).** The offline engine evaluation passed 126 tests, with 93 scenarios repeated 20 times each; a repeated baseline comparison returned zero measured deltas on all 93 matching fixtures. The 40 labeled scripted clarification cases passed, and the small labeled lexical-memory set measured precision 1.0 and recall 2/3. The opted-in world benchmark passed its four GameTests; the 1/2/10-worker medians were 2554/1802/517 world ticks for 80 requested logs, with one recorded 79/80 run for a solo worker and no invalid or duplicate receipts. Reproduce the machine-readable reports using the commands in `ARCHITECTURE.md` (evaluation section). Paid live-provider and audible-client measurements remain opt-in.
 
 - [ ] **597. Coordinate emergency actions and search for viable escape routes.**
 
