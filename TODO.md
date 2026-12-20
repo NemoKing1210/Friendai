@@ -1555,3 +1555,31 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Done when.** After "oak or birch?", an unrelated progress update or "wait" does not erase the open choice; "birch" resolves it, while an ambiguous "yes" cannot approve an unrelated operation. `PendingClarificationsTest` or existing `CompanionBrainTest` clarification cases cover an intervening status/independent command, multiple open slots, ambiguous yes/no, plan approval, correction, expired intent, audience separation and a legitimate follow-up.
 
   **Related work and integration.** 497, 498, 504, 505; prerequisite for 593 and 594.
+
+- [ ] **604. Record planner cancellation as a terminal planner attempt.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** Cancelling an in-flight planner consultation (owner preemption, stop, logout) leaves the `plan.request` record without any terminal `planner.attempt`, so diagnostics show a planner request that appears to be waiting forever. A cancelled consultation must close with its own terminal record.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/plan/LlmPlanner.java:149-152` returns as soon as `result.isDone()` is true, and cancelling `Consultation.result` (linked through `engine/src/main/java/dev/friendai/foundation/concurrent/CancelLink.java:17-22` at `src/main/java/dev/friendai/server/agent/PlannerFacade.java:451-466`) makes `isDone()` true before the callback can reach `cancelledAt()` and `giveUp(CANCELLED)`. `CompanionBrain.supersedeTurn` (`engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:558-561`) triggers this on owner input ("superseded") and `cancel()` on logout. In `owners/9db0f4ba-2324-490f-b07c-626887de763b/2026-12-20/session-030142-de5394.jsonl`, `plan.request` at seq 2170 is followed by `turn 7: superseded` at seq 2348 with no `planner.attempt`, and `plan.request` at seq 2596 is followed by `turn 10: cancelled` at seq 2600 with no `planner.attempt`.
+
+  **Mini-plan.** Track cancellation explicitly in `LlmPlanner.Consultation` so a cancelled result still emits one `planner.attempt` with disposition `given up` and failure `CANCELLED` (with duration) through the existing observer, while a late provider answer still drops silently and cannot emit a second record. Keep the regular validated/failed/timeout paths unchanged.
+
+  **Done when.** Cancelling an in-flight planner request for preemption, stop and logout emits exactly one terminal `planner.attempt` with `CANCELLED`, and a late provider response after cancellation emits nothing extra. Cover it in the engine planner tests (`LlmPlannerTest` or sibling) and one structured-log observer assertion; keep existing multiple-tool-call and planner tests green.
+
+  **Related work and integration.** 605.
+
+- [ ] **605. Make a long planner wait observable and bounded before the planner deadline.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** A stalled planner exchange holds a companion turn in the planning phase for up to `agent.plannerTimeoutSec` (400 s in the shipped config, 6 min 40 s) with no request-start event, no progress record and no warning, so the owner cannot tell a slow provider call from a hang and diagnostics only show a `plan.request` with no answer.
+
+  **Evidence and entry points.** The shipped default of `agent.plannerTimeoutSec` is `engine/src/main/java/dev/friendai/infrastructure/config/ServerConfig.java:162` (`plannerTimeoutSec = 400`) and the game config `config/friendai-server.json:164`; `engine/src/main/java/dev/friendai/agent/plan/LlmPlanner.java:104` sets one deadline for the whole consultation and `LlmPlanner.java:136` passes a no-op telemetry observer (`attempt -> {}`), while `src/main/java/dev/friendai/server/agent/PlannerAdapter.java:80,87-146` emits events only when an attempt finishes, retries or gives up. In the same session log, Jadevale's `plan.request` at seq 2170 (`active_goal #1`, companion `82d2f23f-1677-44b1-a769-65d6cd1afdb3`) produced no `planner.attempt` for 131 s until owner speech superseded turn 7 at seq 2348, while Crocus's planner calls completed in 15-23 s during the same window (seq 2204→2215, 2234→2240, 2303→2311).
+
+  **Mini-plan.** Emit a planner request-start event carrying request id, subject, model, prompt size and deadline, and route the existing start/finish/retry attempts through the structured planner log so an in-flight request is visible in the menu Log tab and JSONL. Review whether the 400 s default and the single-attempt wait before giving up should be split into a shorter warning/deadline while preserving the current single-deadline semantics and retry budget. Keep secrets redacted.
+
+  **Done when.** A stalled planner request produces a request-start record immediately and a bounded timeout or progress/warning record before the turn is preempted, with the 400 s configuration still honored as the hard deadline. Add an engine test that advances a fake clock through the planner deadline and asserts the start and terminal event sequence, plus verify the JSONL record shape in `StructuredLogObserverTest`. Baseline to compare before and after: time from `plan.request` to first planner record and count of `plan.request` records without a terminal record in the same scenario.
+
+  **Related work and integration.** 604.
