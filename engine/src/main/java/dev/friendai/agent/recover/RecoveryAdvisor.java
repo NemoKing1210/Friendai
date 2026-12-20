@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -304,10 +305,20 @@ public final class RecoveryAdvisor {
      * @param alreadyTried remedy strings already attempted for this goal; they are never suggested again
      */
     public Diagnosis diagnose(String tool, String failureText, Set<String> alreadyTried) {
+        return diagnose(tool, failureText, alreadyTried, remedy -> false);
+    }
+
+    /**
+     * The same diagnosis, where a remedy that was tried before may still be offered because the situation changed.
+     * The caller passes a predicate that answers true for a remedy whose earlier failure no longer describes the
+     * world; such a remedy is neither counted as repeated nor withheld.
+     */
+    public Diagnosis diagnose(String tool, String failureText, Set<String> alreadyTried, Predicate<String> reoffer) {
+        Predicate<String> allow = reoffer == null ? remedy -> false : reoffer;
         String text = failureText == null ? "" : failureText.toLowerCase(Locale.ROOT);
         Matcher pickaxe = PICKAXE_REFUSAL.matcher(text);
         if (pickaxe.find()) {
-            return pickaxeDiagnosis(pickaxe, alreadyTried);
+            return pickaxeDiagnosis(pickaxe, alreadyTried, allow);
         }
         for (Rule rule : RULES) {
             Matcher m = rule.pattern().matcher(text);
@@ -340,7 +351,7 @@ public final class RecoveryAdvisor {
                 if (buildTool(tool) && remedy.startsWith("mine outside ")) {
                     remedy = "build" + remedy.substring("mine".length());
                 }
-                if (alreadyTried.contains(remedy)) {
+                if (alreadyTried.contains(remedy) && !allow.test(remedy)) {
                     repeated++;
                 } else {
                     remedies.add(remedy);
@@ -353,7 +364,7 @@ public final class RecoveryAdvisor {
         return new Diagnosis(FailureKind.UNKNOWN, "unclear cause", List.of(), 0, false);
     }
 
-    private static Diagnosis pickaxeDiagnosis(Matcher m, Set<String> alreadyTried) {
+    private static Diagnosis pickaxeDiagnosis(Matcher m, Set<String> alreadyTried, Predicate<String> allow) {
         boolean hasAmounts = m.group(1) != null;
         String detail =
                 hasAmounts ? "no suitable pickaxe (short " + m.group(3) + " durability)" : "no suitable pickaxe";
@@ -365,7 +376,7 @@ public final class RecoveryAdvisor {
         List<String> remedies = new ArrayList<>();
         int repeated = 0;
         for (String remedy : candidates) {
-            if (alreadyTried.contains(remedy)) {
+            if (alreadyTried.contains(remedy) && !allow.test(remedy)) {
                 repeated++;
             } else {
                 remedies.add(remedy);

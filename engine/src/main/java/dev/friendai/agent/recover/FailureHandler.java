@@ -26,6 +26,13 @@ public final class FailureHandler {
     private final LoopMetrics metrics;
     private final RepeatedBlockerDetector detector = new RepeatedBlockerDetector();
     private final Consumer<RepeatedBlockerDetector.Incident> incidentSink;
+    /** What each goal actually tried; advice never counts until a matching failure follows it. */
+    private final TriedRemedies tried = new TriedRemedies();
+    /** The advice the last failure of each goal produced, waiting to be correlated with its real outcome. */
+    private final java.util.Map<Long, Advice> pendingAdvice = new java.util.HashMap<>();
+
+    /** Remedies offered for one failure, and the situation they were offered in. */
+    private record Advice(List<String> remedies, String context) {}
 
     public FailureHandler(RecoveryAdvisor advisor, LoopMetrics metrics) {
         this(advisor, metrics, incident -> {});
@@ -51,11 +58,25 @@ public final class FailureHandler {
             return factsLine;
         }
         Optional<Goal> goal = goalOfPlan(board, planId);
-        Set<String> tried = new HashSet<>();
-        goal.ifPresent(g -> g.lessons().stream()
-                .filter(l -> l.startsWith(TRIED))
-                .forEach(l -> tried.add(l.substring(TRIED.length()))));
-        Diagnosis diagnosis = advisor.diagnose(tool, failureText, tried);
+        long goalId = goal.map(Goal::id).orElse(0L);
+        String context = contextOf(tool, failureText);
+        // The budget decides before anything else. A failure that spends the last replan blocks the goal, so it can
+        // neither learn a lesson nor spend a remedy that the blocked goal would never use.
+        boolean blocked = goal.isPresent() && !board.recordReplan(goalId);
+        if (!blocked) {
+            // The advice of the previous failure only becomes spent now, if this failure is the same trouble: a remedy
+            // nobody ran, or a failure about something else, is not evidence against it.
+            settleAdvice(board, goalId, context);
+        }
+        Set<String> alreadyTried = new HashSet<>();
+        if (goalId > 0) {
+            goal.ifPresent(g -> g.lessons().stream()
+                    .filter(l -> l.startsWith(TRIED))
+                    .forEach(l -> alreadyTried.add(l.substring(TRIED.length()))));
+            alreadyTried.addAll(tried.spent(goalId));
+        }
+        Diagnosis diagnosis = advisor.diagnose(
+                tool, failureText, alreadyTried, remedy -> tried.changedContext(goalId, remedy, context));
         for (int i = 0; i < diagnosis.repeatedRemedies(); i++) {
             metrics.remedyRepeated();
         }
@@ -69,16 +90,10 @@ public final class FailureHandler {
         }
         if (goal.isPresent()) {
             long id = goal.get().id();
-            // The budget decides first: a failure that spends the last replan blocks the goal, so the lesson it
-            // would have taught is never used and must not grow the board.
-            boolean replanned = board.recordReplan(id);
-            if (replanned && diagnosis.kind() != FailureKind.UNKNOWN) {
+            if (!blocked && diagnosis.kind() != FailureKind.UNKNOWN) {
                 board.addLesson(id, diagnosis.detail());
-                if (!diagnosis.remedies().isEmpty()) {
-                    board.addLesson(id, TRIED + diagnosis.remedies().get(0));
-                }
             }
-            if (!replanned) {
+            if (blocked) {
                 // Say exactly what stopped the work: an owner can act on a named blocker, not on "something failed".
                 parts.add(BUDGET_SPENT);
                 String cause = diagnosis.kind() != FailureKind.UNKNOWN ? diagnosis.detail() : "";
@@ -95,7 +110,36 @@ public final class FailureHandler {
                 }
             }
         }
+        // The remedies are only advice until the next matching failure proves they were run and did not work.
+        if (goalId > 0 && !blocked && !diagnosis.remedies().isEmpty()) {
+            tried.advised(goalId, diagnosis.remedies());
+            pendingAdvice.put(goalId, new Advice(diagnosis.remedies(), context));
+        } else if (goalId > 0) {
+            pendingAdvice.remove(goalId);
+        }
         return String.join("; ", parts);
+    }
+
+    /**
+     * The same trouble again proves the previous advice was actually tried and failed: it becomes spent, and a lesson
+     * records it. A failure about another cause leaves the advice unspent.
+     */
+    private void settleAdvice(GoalBoard board, long goalId, String context) {
+        if (goalId <= 0) return;
+        Advice advice = pendingAdvice.remove(goalId);
+        if (advice == null || !advice.context().equals(context)) {
+            return;
+        }
+        for (String remedy : advice.remedies()) {
+            tried.failed(goalId, remedy, context);
+            board.addLesson(goalId, TRIED + remedy);
+        }
+    }
+
+    /** The situation a failure happened in, so a changed prerequisite can make a remedy useful again. */
+    private static String contextOf(String tool, String failureText) {
+        String text = failureText == null ? "" : failureText.strip().toLowerCase(java.util.Locale.ROOT);
+        return (tool == null ? "" : tool) + '|' + text;
     }
 
     /** Routes terminal results without inferring owner intent from user-facing summary text. */
@@ -141,6 +185,12 @@ public final class FailureHandler {
             }
         }
         return String.join("; ", parts);
+    }
+
+    /** Drops a goal that is no longer on the board, so its ledger cannot outlive it. */
+    public void forget(long goalId) {
+        tried.forget(goalId);
+        pendingAdvice.remove(goalId);
     }
 
     private void recordBlocker(String tool, Diagnosis diagnosis, String factsLine) {

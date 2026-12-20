@@ -1120,7 +1120,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 503–505, 512, 514 and 540; prerequisite for 591–593.
 
-- [ ] **573. Make recovery lessons evidence-based.**
+- [x] **573. Make recovery lessons evidence-based.**
 
   **Priority:** P0. **Depends on:** none.
 

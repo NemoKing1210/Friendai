@@ -237,8 +237,10 @@ final class SessionEvents {
             }
             goals.save(owner);
             for (var prior : priorGoals) {
-                if (board.find(prior.id()).isEmpty())
+                if (board.find(prior.id()).isEmpty()) {
+                    handler.forget(prior.id());
                     goalOutcome.posted(prior.id(), disposition == TaskDisposition.SUCCESS, text);
+                }
             }
             return extra;
         } catch (RuntimeException e) {

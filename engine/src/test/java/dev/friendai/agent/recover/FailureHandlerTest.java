@@ -129,9 +129,9 @@ class FailureHandlerTest {
         assertTrue(third.contains(FailureHandler.BUDGET_SPENT), "a blocked goal never replans again: " + third);
         assertTrue(third.contains("blocker: target not reachable"), "a blocked goal still names its blocker: " + third);
         assertEquals(
-                2,
+                1,
                 board.primary().orElseThrow().lessons().size(),
-                "lessons stop growing once blocked: "
+                "a blocked goal learns nothing new and its unproven remedy is not recorded: "
                         + board.primary().orElseThrow().lessons());
     }
 
@@ -220,5 +220,91 @@ class FailureHandlerTest {
     void successWithoutALinkedGoalOnlyEchoesFacts() {
         GoalBoard board = new GoalBoard(3, 3);
         assertEquals("facts: +1 minecraft:stick", handler.onSuccess(board, 4, "facts: +1 minecraft:stick", logs(0)));
+    }
+
+    @Test
+    void anOfferedRemedyIsNotTriedUntilAFailureProvesItRan() {
+        GoalBoard board = boardWithPlan(3, 7);
+
+        String first = handler.onFailure(board, 7, "build_structure", MISSING, "");
+        assertTrue(first.contains("try: obtain_item minecraft:iron_ingot"), first);
+        assertTrue(
+                board.primary().orElseThrow().lessons().stream().noneMatch(l -> l.startsWith("tried: ")),
+                "an unexecuted recommendation is not recorded as tried: "
+                        + board.primary().orElseThrow().lessons());
+
+        // The same failure again: now the advice is proven spent and may not be offered again.
+        String second = handler.onFailure(board, 7, "build_structure", MISSING, "");
+        assertFalse(second.contains("try: obtain_item minecraft:iron_ingot"), second);
+        assertTrue(second.contains("ask the player for help"), second);
+        assertTrue(
+                board.primary().orElseThrow().lessons().contains("tried: obtain_item minecraft:iron_ingot"),
+                board.primary().orElseThrow().lessons().toString());
+    }
+
+    @Test
+    void aChangedPrerequisiteMakesAProvenRemedyUsefulAgain() {
+        GoalBoard board = boardWithPlan(3, 7);
+
+        handler.onFailure(board, 7, "go_to", "can't reach 1 2 3", "");
+        handler.onFailure(board, 7, "go_to", "can't reach 1 2 3", "");
+        String third = handler.onFailure(board, 7, "go_to", "can't reach 1 2 3", "");
+        assertFalse(third.contains("try:"), "the same failure no longer offers the tried remedy: " + third);
+
+        // The tool that failed changed: the same remedy now applies to a genuinely different situation.
+        String elsewhere = handler.onFailure(board, 7, "excavate", "can't reach 9 9 9", "");
+        assertTrue(
+                elsewhere.contains("try: go_to a closer open spot first"),
+                "a different situation may offer the remedy again: " + elsewhere);
+    }
+
+    @Test
+    void aFailureAboutAnotherCauseLeavesTheAdviceUnspent() {
+        GoalBoard board = boardWithPlan(3, 7);
+
+        handler.onFailure(board, 7, "build_structure", MISSING, "");
+        // A different cause, so the missing-material remedy was never proven to fail.
+        String unrelated =
+                handler.onFailure(board, 7, "build_structure", "4 65 -7 is inside the house place \"home\"", "");
+        assertTrue(unrelated.contains("try: build outside home"), unrelated);
+
+        String back = handler.onFailure(board, 7, "build_structure", MISSING, "");
+        assertTrue(
+                back.contains("try: obtain_item minecraft:iron_ingot"),
+                "the first remedy is still available because it was never proven: " + back);
+    }
+
+    @Test
+    void aRepeatedRealFailureSpendsTheExistingBudgetAndMetricsOnce() {
+        GoalBoard board = boardWithPlan(3, 7);
+
+        handler.onFailure(board, 7, "go_to", "can't reach 1 2 3", "");
+        assertTrue(metrics.summary().contains("0 repeated remedies"), metrics.summary());
+        handler.onFailure(board, 7, "go_to", "can't reach 1 2 3", "");
+        assertTrue(
+                metrics.summary().contains("2 repeated remedies"),
+                "the two remedies offered the first time are both withheld now: " + metrics.summary());
+        assertFalse(
+                handler.onFailure(board, 7, "go_to", "can't reach 1 2 3", "").contains("try: go_to"),
+                "a proven remedy is never offered a third time for the same cause");
+        assertEquals(
+                3,
+                board.primary().orElseThrow().lessons().size(),
+                "the diagnosis and the two remedies proven by the repeated failure: "
+                        + board.primary().orElseThrow().lessons());
+    }
+
+    @Test
+    void adviceIsNotSpentWhenTheGoalAlreadyHadSpentItsBudget() {
+        GoalBoard board = boardWithPlan(1, 7);
+        handler.onFailure(board, 7, "go_to", "can't reach 1 2 3", "");
+        List<String> afterFirst = board.primary().orElseThrow().lessons();
+
+        String blocked = handler.onFailure(board, 7, "go_to", "can't reach 1 2 3", "");
+        assertTrue(blocked.contains(FailureHandler.BUDGET_SPENT), blocked);
+        assertEquals(
+                afterFirst,
+                board.primary().orElseThrow().lessons(),
+                "a blocked goal learns nothing new and the remedy stays unproven");
     }
 }

@@ -315,8 +315,11 @@ plan; there is no second scheduler.
     honesty rules without the queue, plan and handover guidance its tools cannot act on — while every other mode keeps
     the full set; `MissionText` renders the primary goal id, so `update_goal` and `finish_goal` can name it),
     `verify/` (`OutcomeChecker` turns before/after `WorldSnapshot`s into at most eight facts), `recover/`
-    (`RecoveryAdvisor` classifies a failure text and suggests remedies not yet tried; `FailureHandler` appends facts
-    and diagnosis to events and spends the goal's replan budget; `RecoveryIncidentBook` keys one blocked plan job,
+    (`RecoveryAdvisor` classifies a failure text and suggests remedies not yet tried; `TriedRemedies` separates a
+    remedy it only advised from one that was actually tried, so advice is never spent until a matching failure proves
+    it ran, and a changed tool or cause can make the same remedy useful again; `FailureHandler` appends facts
+    and diagnosis to events and spends the goal's replan budget, and adds a `tried:` lesson only once a repeat proves
+    the remedy was executed; `RecoveryIncidentBook` keys one blocked plan job,
     charges every stand-alone failure while it is open, resets only on a fact it has not seen, and pauses the turn
     that carries the third failed attempt so it offers no tools and names one blocker instead of starting a chain of
     unrelated jobs), `plan/` (`Planner`, `PlannerObjective` (what one subject asks for, as prompt data),
@@ -2727,7 +2730,7 @@ next plan asks for the goal.
 |---|---|---|
 | Verified-goal completion rate | Counter: `LoopMetrics.goalVerified()`/`goalUnverified()` per terminal goal, in the `loop: …` line. Each terminal goal also leaves one TASK line `[event] completed work outcome: GOAL_SUCCESS` or `GOAL_FAILURE`, with its `facts:`/`unmet:` evidence on the lines just above it; count the terminal lines per run. | Operator Log tab (`TASK`), `log.txt` in `/friendai diagnose`. |
 | False completion claims (target: zero) | Counted and enforced: `finish_goal done:true` is refused while a world-checkable criterion does not hold, and each refusal increments `LoopMetrics.completionRefused()`. | `TOOL_CALL` and `TASK` lines in the same log; the goal's criteria before it left the board. |
-| Repeated failed remedy rate | Counted: `RecoveryAdvisor` reports how many already-tried remedies it dropped (including the build wording, which is normalised before the check) and `FailureHandler` feeds that into `LoopMetrics.remedyRepeated()`, reported in the `loop: …` line. | The `MANUAL` line `loop: … repeated remedies` and the goal's lessons in `goals/<uuid>.json`; `TASK` lines still show each `tried:` text. |
+| Repeated failed remedy rate | Counted: `TriedRemedies` marks a remedy spent only when a matching failure proves it ran, and `RecoveryAdvisor` reports how many spent remedies it dropped (including the build wording, which is normalised before the check); `FailureHandler` feeds that into `LoopMetrics.remedyRepeated()`, reported in the `loop: …` line. A remedy offered but never executed is not counted. | The `MANUAL` line `loop: … repeated remedies` and the goal's lessons in `goals/<uuid>.json`; `TASK` lines show a `tried:` text only once a repeat proves it. |
 | Owner clarification rate | `not counted yet`. `IdleNudge` and `GoalTick` each post one TASK line, and a question is one ASSISTANT line; nothing pairs either with the turn route. | `TASK` (`IdleNudge`/`GoalTick`) and `ASSISTANT` lines. |
 | Unnecessary status messages | `SocialActivity.summary()` counts unprompted lines (ordinary and urgent), held, dropped, owner and guest messages and the events `HappeningFeed` journaled, per owner, written every 24,000 ticks — ambient speech only. Replies that narrate steps are `not counted yet`. | The `MANUAL` line `social activity: ...`; `ASSISTANT` lines for the replies. |
 | Time from owner interrupt to stopped work | `not counted yet`. `LogEntry.timeMillis` is recorded but neither the Log tab nor `log.txt` prints it; the stop itself is one `[event] task #N ... cancelled` TASK line and one CANCELLED `TaskRecord`. | Stopwatch from sending the order to the `cancelled` line; Tasks tab history. |
