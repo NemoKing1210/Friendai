@@ -1064,7 +1064,7 @@ These 35 items extend the current agent, planner, task, memory, perception and c
 
 Each item reuses the established runtime boundary and must meet the repository's normal testing and definition-of-done requirements. Establish comparable before/after metrics for performance work and separately verify permission, persistence, stop/hold and physical-world effects wherever the item touches them.
 
-- [ ] **569. Evaluate team outcomes against actual world evidence.**
+- [x] **569. Evaluate team outcomes against actual world evidence.**
 
   **Priority:** P0. **Depends on:** none.
 

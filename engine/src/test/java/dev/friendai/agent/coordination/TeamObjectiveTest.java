@@ -43,4 +43,25 @@ class TeamObjectiveTest {
         assertTrue(objective.branches().stream().allMatch(b -> b.state() == TeamObjective.State.CANCELLED));
         assertTrue(objective.ready().isEmpty());
     }
+
+    @Test
+    void aPartialBranchStaysIncompleteAndHoldsItsDependent() {
+        TeamObjective objective = new TeamObjective(UUID.randomUUID(), "logs then sticks");
+        var gather = objective.add(TeamObjective.Role.GATHER, "gather 8 logs", null, 8);
+        var craft = objective.add(TeamObjective.Role.CRAFT, "craft sticks", gather.id(), 4);
+        CompanionId worker = CompanionId.create();
+        objective.admit(gather.id(), worker, 8L);
+        objective.admit(craft.id(), CompanionId.create(), 9L);
+
+        // Only half of the requested logs were proven, so the branch is admitted, not verified.
+        objective.verify(gather.id(), 4);
+
+        assertEquals(
+                TeamObjective.State.ADMITTED, objective.branches().getFirst().state());
+        assertFalse(objective.complete(), "a partial branch cannot complete the objective");
+        assertTrue(
+                objective.ready().stream().noneMatch(b -> b.id().equals(craft.id())),
+                "the dependent branch never becomes ready on an unverified quantity");
+        assertEquals(TeamObjective.State.BLOCKED, objective.branches().get(1).state());
+    }
 }

@@ -2664,14 +2664,25 @@ public final class ServerCoordination {
         String blocker = "";
         if (success) {
             int requested = run.branches.get(index).requested();
-            int verified = Math.max(1, requested);
-            if (workResult.isPresent() && !workResult.get().lines().isEmpty()) {
-                int measured = workResult.get().lines().stream()
-                        .mapToInt(dev.friendai.execution.TaskWorkResult.Line::verified)
-                        .sum();
-                if (measured > 0) verified = measured;
+            // A finished branch is credited only for what its receipt proves: a zero or absent effect leaves it
+            // incomplete, and a partial receipt credits exactly the measured amount.
+            dev.friendai.execution.BranchEvidence.Evidence evidence = dev.friendai.execution.BranchEvidence.of(
+                    run.branches.get(index).role(),
+                    requested,
+                    run.branches.get(index).tool(),
+                    dev.friendai.execution.BranchEvidence.expectedItem(
+                            run.branches.get(index).args()),
+                    true,
+                    workResult);
+            if (evidence.advances() && evidence.verified() > 0) {
+                run.board.verify(branch.id(), evidence.verified());
+            } else if (evidence.advances()) {
+                // A non-quantity branch has no count to hold; its confirmed effect is the branch's demand.
+                run.board.verify(branch.id(), Math.max(1, requested));
+            } else {
+                run.board.block(branch.id(), evidence.note().isBlank() ? "no verified effect" : evidence.note());
             }
-            run.board.verify(branch.id(), verified);
+            emitSharedBranchEvidence(owner, run, branch, evidence, worker, jobId);
         } else {
             blocker = workResult
                     .map(TaskWorkResult::blocker)
@@ -3009,6 +3020,52 @@ public final class ServerCoordination {
 
     private void emitTeam(LogRecord record) {
         runtime.sessions().debug().pipeline().emit(record);
+    }
+
+    /**
+     * One bounded diagnostic for the evidence a finished shared-objective branch was credited from: the typed verdict,
+     * the measured and requested amounts, and the item. It never carries a plan body or a provider message.
+     */
+    private void emitSharedBranchEvidence(
+            UUID owner,
+            ObjectiveRun run,
+            dev.friendai.agent.coordination.TeamObjective.Branch branch,
+            dev.friendai.execution.BranchEvidence.Evidence evidence,
+            CompanionId worker,
+            long jobId) {
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put("role", run.branches.isEmpty() ? "" : String.valueOf(branch.role()));
+        facts.put("verdict", evidence.verdict().name());
+        facts.put("requested", Integer.toString(evidence.requested()));
+        facts.put("verified", Integer.toString(evidence.verified()));
+        facts.put("branch", branch.id().toString());
+        if (!evidence.itemId().isBlank()) facts.put("item", evidence.itemId());
+        if (!evidence.note().isBlank()) facts.put("note", evidence.note());
+        emitTeam(new LogRecord(
+                0L,
+                0L,
+                LogLevel.DEBUG,
+                LogCategory.TASK,
+                dev.friendai.foundation.diagnostics.LogKind.TASK,
+                LogEvents.TEAM_OUTCOME,
+                owner,
+                runtime.companions()
+                        .findById(worker)
+                        .map(CompanionEntity::getUUID)
+                        .orElse(null),
+                sessionOf(owner),
+                0L,
+                0L,
+                jobId,
+                0L,
+                "",
+                0L,
+                -1L,
+                "objective branch evidence: " + evidence.verdict().name() + " " + evidence.verified() + "/"
+                        + evidence.requested()
+                        + (evidence.itemId().isBlank() ? "" : " " + evidence.itemId()),
+                facts,
+                null));
     }
 
     private String sessionOf(UUID owner) {

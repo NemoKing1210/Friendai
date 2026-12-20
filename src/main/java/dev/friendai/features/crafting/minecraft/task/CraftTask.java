@@ -3,6 +3,7 @@ package dev.friendai.features.crafting.minecraft.task;
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.DebugTarget;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.features.crafting.CraftPlan;
 import dev.friendai.features.crafting.CraftPlanner;
 import dev.friendai.features.crafting.CraftStep;
@@ -689,6 +690,25 @@ public final class CraftTask implements Task {
         }
         summary = text.toString();
         return TaskStatus.SUCCESS;
+    }
+
+    /**
+     * The measured effect of this craft: how many of the requested item actually came out of the recipes, which is
+     * zero when the companion already carried them and crafted nothing. Never the requested count.
+     */
+    @Override
+    public Optional<TaskWorkResult> workResult() {
+        if (plan.steps().isEmpty() || item == null || item.isBlank()) {
+            return Optional.of(new TaskWorkResult(
+                    List.of(), "already_had", "", "use the items the companion already carries for this order"));
+        }
+        int crafted = produced(plan.steps().getLast());
+        return Optional.of(new TaskWorkResult(
+                List.of(new TaskWorkResult.Line(
+                        item, count, Math.min(count, crafted), TaskWorkResult.Evidence.CARRIED)),
+                "crafted",
+                "",
+                "use the crafted item or hand it over as the order asks"));
     }
 
     private static String coords(BlockPos pos) {

@@ -11,6 +11,7 @@ import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.Speaker;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.queue.Job;
@@ -22,7 +23,10 @@ import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
+import dev.friendai.server.execution.ExecutionCoordinator;
+import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.server.runtime.ServerRuntime;
+import dev.friendai.task.TaskStatus;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -1288,6 +1292,84 @@ public class TeamDelegationTests {
                     "the dependent branch crafted its real sticks after the prerequisite verified");
             h.assertValueEqual(
                     crafter.inventory().countItem(Items.OAK_PLANKS), 0, "the dependent branch consumed its planks");
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void aCraftBranchIsCreditedFromItsRealReceipt(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity crafter = h.spawn(FriendaiEntities.COMPANION, 2, 3, 2);
+        crafter.inventory().addItem(new ItemStack(Items.OAK_LOG, 8));
+        ExecutionCoordinator runner = new ExecutionCoordinator(crafter, () -> 300, () -> false);
+        var crafterTask = new dev.friendai.features.crafting.minecraft.task.CraftTask(
+                "minecraft:oak_planks", 8, dev.friendai.features.crafting.StationPolicy.AUTO);
+        boolean[] done = {false};
+        runner.setEventSink(new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String toolName, TaskStatus status, String summary) {
+                done[0] = true;
+            }
+
+            @Override
+            public void onCancelled(int id, String toolName, String reason) {}
+        });
+        runner.start(crafterTask, "craft_item");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (!done[0]) return;
+            h.assertValueEqual(crafter.inventory().countItem(Items.OAK_PLANKS), 8, "the recipe produced its planks");
+            var receipt = crafterTask.workResult().orElseThrow(() -> new AssertionError("a craft reports a receipt"));
+            var evidence = dev.friendai.execution.BranchEvidence.of(
+                    dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
+                    8,
+                    "craft_item",
+                    "minecraft:oak_planks",
+                    true,
+                    java.util.Optional.of(receipt));
+            h.assertValueEqual(
+                    dev.friendai.execution.BranchEvidence.Verdict.COMPLETE,
+                    evidence.verdict(),
+                    "a real craft proves the requested planks: " + receipt.compact());
+            h.assertValueEqual(8, evidence.verified(), "the receipt measures the crafted count");
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void anAlreadyHeldItemCraftsNothingAndIsNotCredited(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity crafter = h.spawn(FriendaiEntities.COMPANION, 2, 3, 2);
+        // Enough planks are carried, so the craft finishes without producing anything.
+        crafter.inventory().addItem(new ItemStack(Items.OAK_PLANKS, 8));
+        ExecutionCoordinator runner = new ExecutionCoordinator(crafter, () -> 300, () -> false);
+        var crafterTask = new dev.friendai.features.crafting.minecraft.task.CraftTask(
+                "minecraft:oak_planks", 8, dev.friendai.features.crafting.StationPolicy.AUTO);
+        boolean[] done = {false};
+        runner.setEventSink(new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String toolName, TaskStatus status, String summary) {
+                done[0] = true;
+            }
+
+            @Override
+            public void onCancelled(int id, String toolName, String reason) {}
+        });
+        runner.start(crafterTask, "craft_item");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (!done[0]) return;
+            var receipt = crafterTask.workResult().orElseThrow(() -> new AssertionError("a craft reports a receipt"));
+            var evidence = dev.friendai.execution.BranchEvidence.of(
+                    dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
+                    8,
+                    "craft_item",
+                    "minecraft:oak_planks",
+                    true,
+                    java.util.Optional.of(receipt));
+            h.assertValueEqual(
+                    dev.friendai.execution.BranchEvidence.Verdict.NO_EVIDENCE,
+                    evidence.verdict(),
+                    "carrying the item is not crafting it: " + receipt.compact());
+            h.assertValueEqual(0, evidence.verified(), "no requested quantity is credited without real work");
         });
     }
 

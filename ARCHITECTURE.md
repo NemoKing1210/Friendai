@@ -247,6 +247,11 @@ plan; there is no second scheduler.
     consumes the offer and starts one `HandoffRun`: the giving companion walks within throw reach, faces the receiver
     and places the exact quantity in the world as ordinary drops, and the receiving companion collects exactly those
     drop ids through the normal pickup path and reports its own receipt.
+  - A shared objective's branch advances only on a receipt that proves it: `BranchEvidence` reads the branch role,
+    tool, expected item and work result and credits the measured count (complete, partial or none), never the
+    requested amount. A quantity tool with no receipt, a zero measurement or another item blocks the branch instead of
+    verifying it, so a dependent job never starts on an unproven quantity; a build or interaction with no countable
+    line is confirmed by its disposition. `ServerCoordination` emits one `team.outcome` evidence row per settlement.
   - A throw and a receipt are separate outcomes, and nothing recreates or refunds a committed drop.
   - `TeamAssignment` is the pure policy that divides one explicit team order: eligible workers are present, not
     paused, not busy, holding no live claim and within 64 blocks; capable, healthy, fed and lightly loaded workers are
