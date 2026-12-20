@@ -8,6 +8,7 @@ import dev.friendai.features.survival.OwnerDeathView;
 import dev.friendai.features.trading.TradeView;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.session.ClientSessionId;
+import dev.friendai.protocol.build.BuildCatalogueView;
 import dev.friendai.protocol.control.MenuNoticeView;
 import java.util.Objects;
 import java.util.Optional;
@@ -23,6 +24,7 @@ public final class CompanionViewState {
     private final PlacesTabModel placesTabModel = new PlacesTabModel();
     private final RosterTabModel rosterTabModel = new RosterTabModel();
     private final TeamPlanTabModel teamPlanTabModel = new TeamPlanTabModel();
+    private final BuildTabModel buildTabModel = new BuildTabModel();
 
     private boolean active = true;
     private CompanionSnapshot snapshot;
@@ -191,6 +193,16 @@ public final class CompanionViewState {
         return true;
     }
 
+    public boolean onBuildCatalogueView(ClientSessionId source, BuildCatalogueView received) {
+        if (!accepts(source) || received == null) return false;
+        buildTabModel.onView(received);
+        return true;
+    }
+
+    public BuildTabModel buildTabModel() {
+        return buildTabModel;
+    }
+
     /** Records the latest correlated response and keeps stale/error data from replacing the last good skill view. */
     public boolean onSkillsView(ClientSessionId source, SkillView received) {
         if (!accepts(source)) return false;
@@ -307,6 +319,7 @@ public final class CompanionViewState {
         placesTabModel.reset();
         rosterTabModel.reset();
         teamPlanTabModel.reset();
+        buildTabModel.reset();
     }
 
     /** Closes this connection's state and makes every later callback fail {@link #accepts(ClientSessionId)}. */

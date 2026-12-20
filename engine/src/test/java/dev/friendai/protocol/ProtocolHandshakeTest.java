@@ -46,7 +46,8 @@ final class ProtocolHandshakeTest {
                         "friendai:debug",
                         "friendai:speech",
                         ProtocolCapabilities.SPEECH_LOCALIZED,
-                        "friendai:appearance"),
+                        "friendai:appearance",
+                        "friendai:build"),
                 ProtocolCapabilities.friendai().ids());
     }
 

@@ -1,6 +1,7 @@
 package dev.friendai.client.runtime;
 
 import dev.friendai.FriendaiMod;
+import dev.friendai.client.build.BuildGhostState;
 import dev.friendai.client.companion.session.CompanionClientSession;
 import dev.friendai.client.config.ClientConfigurationCoordinator;
 import dev.friendai.client.debug.ActionDebugState;
@@ -95,6 +96,8 @@ public final class ClientRuntime implements AutoCloseable {
         }
         VoiceRuntime.onConnect(id);
         SpeechRuntime.onConnect(id);
+        BuildGhostState.reset();
+        lifecycle.ownSession(id, BuildGhostState::reset);
         lifecycle.ownSession(id, () -> closeCompanionSession(id, next));
         lifecycle.ownSession(id, () -> closeProtocolSession(id, nextProtocolGate));
         lifecycle.ownSession(id, () -> VoiceRuntime.onDisconnect(id));

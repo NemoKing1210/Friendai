@@ -2095,7 +2095,9 @@ public final class BuildTask implements Task {
             for (Placement.PlacedSpec spec : remainingSpecs) {
                 if (!builtCells.containsKey(spec.pos())) remaining.add(spec.pos());
             }
-            accepted = store.saveInProgressSoon(snapshot(c, remaining));
+            BlueprintStore.InProgress record = snapshot(c, remaining);
+            ensureSiteBoard(c, record);
+            accepted = store.saveInProgressSoon(record);
         } catch (RuntimeException ignored) {
             // A full writer or a bad snapshot must not abort the build; the store counts the failure.
             reportCheckpointFailure(store);
@@ -2152,7 +2154,9 @@ public final class BuildTask implements Task {
         }
         BlueprintStore store = checkpoints(c);
         try {
-            if (store.saveInProgressSoon(snapshot(c, remaining))) {
+            BlueprintStore.InProgress record = snapshot(c, remaining);
+            ensureSiteBoard(c, record);
+            if (store.saveInProgressSoon(record)) {
                 remainingKnown = true;
             }
             lastCheckpointTick = ticks;
@@ -2223,6 +2227,16 @@ public final class BuildTask implements Task {
     private void deleteInProgress(TaskContext c) {
         inProgressStarted = false;
         checkpoints(c).deleteInProgress(id);
+        dev.friendai.server.construction.BuildSiteBoardService.retire(c.level(), id);
+    }
+
+    /** Ensures a build that reaches persistence has its site board and chest deployed; never breaks the build. */
+    private static void ensureSiteBoard(TaskContext c, BlueprintStore.InProgress record) {
+        try {
+            dev.friendai.server.construction.BuildSiteBoardService.ensure(c.level(), record);
+        } catch (RuntimeException failure) {
+            LOGGER.warn("Build {} could not deploy its site board", record.id(), failure);
+        }
     }
 
     /**
@@ -2241,6 +2255,7 @@ public final class BuildTask implements Task {
         } catch (RuntimeException ignored) {
             // A record left behind is stale data, never a failed build: the build itself is over.
         }
+        dev.friendai.server.construction.BuildSiteBoardService.retire(c.level(), id);
     }
 
     /**

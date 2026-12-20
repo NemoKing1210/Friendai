@@ -19,11 +19,15 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 /** The build site board, its pause/resume/cancel controls and the owner-only site material chest. */
 public class BuildSiteBoardTests {
@@ -132,6 +136,13 @@ public class BuildSiteBoardTests {
             h.assertTrue(
                     h.getBlockState(board.chestPos()).is(Blocks.CHEST),
                     "the site chest becomes a normal chest instead of disappearing");
+            h.assertTrue(
+                    BuildSiteBoardService.view(h.getLevel(), owner, task.buildId())
+                            .isEmpty(),
+                    "a finished build retires its board view");
+            h.assertFalse(
+                    h.getLevel().getBlockState(board.boardPos()).is(Blocks.OAK_SIGN),
+                    "a finished build removes its board sign");
         });
     }
 
@@ -204,6 +215,106 @@ public class BuildSiteBoardTests {
                             .isEmpty(),
                     "the cancelled build record is removed");
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1000)
+    public void buildStartDeploysBoardAndInteractOwnsControls(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "board-build-owner", 14, 2, 1, true)
+                .player();
+        ServerPlayer stranger = GameTestSupport.onlinePlayer(h, "board-build-stranger", 14, 2, 14, true)
+                .player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        Blueprint blueprint = platform(2, 2);
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BuildTask task = new BuildTask(blueprint, origin, Rotation.NONE, true, false);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        runner.start(task, "build_structure");
+        BuildSiteBoard board = null;
+        for (int tick = 0; tick < 200 && board == null; tick++) {
+            runner.tick();
+            board = BuildSiteBoardService.view(h.getLevel(), owner, task.buildId())
+                    .orElse(null);
+            if (result.status != null) break;
+        }
+        h.assertTrue(
+                board != null,
+                "a running build must deploy its site board from the checkpoint path: " + result.status + " / "
+                        + result.summary);
+        h.assertValueEqual(
+                BuildSiteBoardService.view(h.getLevel(), stranger, task.buildId())
+                        .isEmpty(),
+                true,
+                "a stranger cannot view the owner's site board");
+        BlockHitResult boardHit = hit(board.boardPos());
+        BlockHitResult chestHit = hit(board.chestPos());
+
+        h.assertValueEqual(
+                BuildSiteBoardService.interact(stranger, h.getLevel(), InteractionHand.MAIN_HAND, boardHit),
+                InteractionResult.FAIL,
+                "a stranger's board click is refused");
+        h.assertValueEqual(
+                BuildSiteBoardService.interact(owner, h.getLevel(), InteractionHand.MAIN_HAND, boardHit),
+                InteractionResult.SUCCESS,
+                "the owner pauses through the board");
+        h.assertValueEqual(
+                BuildSiteBoardService.view(h.getLevel(), owner, task.buildId())
+                        .orElseThrow()
+                        .status(),
+                BuildSiteBoard.Status.PAUSED,
+                "board status after a normal click");
+        BuildSiteBoardService.interact(owner, h.getLevel(), InteractionHand.MAIN_HAND, boardHit);
+        h.assertValueEqual(
+                BuildSiteBoardService.view(h.getLevel(), owner, task.buildId())
+                        .orElseThrow()
+                        .status(),
+                BuildSiteBoard.Status.RUNNING,
+                "board status after the second click");
+
+        ChestBlockEntity chest = (ChestBlockEntity) h.getLevel().getBlockEntity(board.chestPos());
+        chest.setItem(0, new ItemStack(Items.COBBLESTONE, 4));
+        chest.setItem(1, new ItemStack(Items.STICK, 2));
+        h.assertValueEqual(
+                BuildSiteBoardService.interact(stranger, h.getLevel(), InteractionHand.MAIN_HAND, chestHit),
+                InteractionResult.FAIL,
+                "a stranger's chest click is refused");
+        h.assertValueEqual(
+                BuildSiteBoardService.interact(owner, h.getLevel(), InteractionHand.MAIN_HAND, chestHit),
+                InteractionResult.PASS,
+                "the owner opens the site chest through the vanilla hook");
+        h.assertTrue(chest.getItem(1).isEmpty(), "unneeded sticks are filtered out on the owner's click");
+        h.assertValueEqual(
+                BuildSiteChest.count(chest, Items.COBBLESTONE), 4, "needed cobblestone stays in the site chest");
+        h.assertTrue(count(owner, Items.STICK) == 2, "the filtered stack returns to the owner");
+
+        owner.setShiftKeyDown(true);
+        BuildSiteBoardService.interact(owner, h.getLevel(), InteractionHand.MAIN_HAND, boardHit);
+        h.assertValueEqual(
+                BuildSiteBoardService.view(h.getLevel(), owner, task.buildId())
+                        .orElseThrow()
+                        .status(),
+                BuildSiteBoard.Status.CANCEL_ARMED,
+                "the first sneak click arms cancel");
+        BuildSiteBoardService.interact(owner, h.getLevel(), InteractionHand.MAIN_HAND, boardHit);
+        h.assertTrue(
+                BuildSiteBoardService.view(h.getLevel(), owner, task.buildId()).isEmpty(),
+                "the second sneak click cancels and retires the board");
+        h.assertTrue(
+                h.getLevel().getBlockState(board.chestPos()).is(Blocks.CHEST),
+                "the cancelled site chest stays as a normal chest with its leftovers");
+        h.assertTrue(
+                BlueprintStore.forLevel(h.getLevel())
+                        .loadInProgress(task.buildId())
+                        .isEmpty(),
+                "the cancelled build record is removed");
+        h.succeed();
+    }
+
+    private static BlockHitResult hit(BlockPos pos) {
+        return new BlockHitResult(Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false);
     }
 
     private static int count(ServerPlayer player, net.minecraft.world.item.Item item) {

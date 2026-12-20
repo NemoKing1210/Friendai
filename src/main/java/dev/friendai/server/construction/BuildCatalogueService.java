@@ -20,6 +20,7 @@ import dev.friendai.features.construction.minecraft.build.PreviewIntent;
 import dev.friendai.features.construction.minecraft.build.TemplateConverter;
 import dev.friendai.features.construction.minecraft.task.BuildTask;
 import dev.friendai.foundation.spatial.Pos;
+import dev.friendai.protocol.build.BuildGhostView;
 import dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -46,7 +48,20 @@ import net.minecraft.world.level.block.Rotation;
 public final class BuildCatalogueService {
     public static final int MAX_CONFIRM_DISTANCE = 64;
     private static final int MAX_TEMPLATES = 16;
+    /** Bounded rows and materials per row; a large template never turns one catalogue reply into an unbounded frame. */
+    public static final int MAX_MATERIALS = 32;
+
+    /** Bounded total ghost sessions per server; an owner keeps at most one active ghost. */
+    public static final int MAX_SESSIONS = 128;
+
     private static final Map<MinecraftServer, Map<UUID, GhostPreview>> SESSIONS = new WeakHashMap<>();
+
+    /** Outcome of starting or moving a ghost; refusals carry the same typed reasons a confirm uses. */
+    public sealed interface PreviewOutcome permits PreviewOutcome.Active, PreviewOutcome.Refused {
+        record Active(GhostPreview preview) implements PreviewOutcome {}
+
+        record Refused(GhostPreview.ConfirmResult.Reason reason) implements PreviewOutcome {}
+    }
 
     private static final Map<String, String> GENERATORS = new LinkedHashMap<>();
 
@@ -84,10 +99,13 @@ public final class BuildCatalogueService {
                             entries.add(entry(generator.getKey(), blueprint, CatalogueEntry.Source.GENERATOR)));
         }
         BlueprintStore store = BlueprintStore.forLevel(level);
+        int savedCount = 0;
         for (BlueprintStore.Entry saved : store.list()) {
-            store.load(saved.name())
-                    .ifPresent(blueprint ->
-                            entries.add(entry("saved:" + saved.name(), blueprint, CatalogueEntry.Source.SAVED)));
+            if (savedCount >= BuildCatalogue.MAX_ROWS) break;
+            var blueprint = store.load(saved.name());
+            if (blueprint.isEmpty()) continue;
+            entries.add(entry("saved:" + saved.name(), blueprint.get(), CatalogueEntry.Source.SAVED));
+            savedCount++;
         }
         int templates = 0;
         for (Identifier id : level.getServer()
@@ -119,6 +137,7 @@ public final class BuildCatalogueService {
             }
         }
         List<String> materials = counts.entrySet().stream()
+                .limit(MAX_MATERIALS)
                 .map(entry -> entry.getKey() + " x" + entry.getValue())
                 .toList();
         return new CatalogueEntry(
@@ -132,8 +151,8 @@ public final class BuildCatalogueService {
                 materials);
     }
 
-    /** Starts one unconfirmed ghost placement for an owner and companion. */
-    public static Optional<GhostPreview> start(
+    /** Starts one unconfirmed ghost placement for an owner and companion, validated and bounded. */
+    public static PreviewOutcome start(
             ServerLevel level,
             ServerPlayer owner,
             CompanionEntity companion,
@@ -141,14 +160,20 @@ public final class BuildCatalogueService {
             Pos origin,
             int turns,
             long nowMillis) {
+        if (owner == null) return new PreviewOutcome.Refused(GhostPreview.ConfirmResult.Reason.FOREIGN_OWNER);
+        if (companion == null) return new PreviewOutcome.Refused(GhostPreview.ConfirmResult.Reason.NO_COMPANION);
+        if (!owner.getUUID().equals(companion.ownerUuid())) {
+            return new PreviewOutcome.Refused(GhostPreview.ConfirmResult.Reason.FOREIGN_OWNER);
+        }
         Blueprint blueprint = blueprint(level, entryId).orElse(null);
-        if (blueprint == null || companion == null) return Optional.empty();
+        if (blueprint == null) return new PreviewOutcome.Refused(GhostPreview.ConfirmResult.Reason.NOT_FOUND);
         GhostPlacement placement;
         try {
             placement = new GhostPlacement(origin, Math.floorMod(turns, 4), 0);
         } catch (IllegalArgumentException invalid) {
-            return Optional.empty();
+            return new PreviewOutcome.Refused(GhostPreview.ConfirmResult.Reason.INVALID);
         }
+        String dimension = level.dimension().identifier().toString();
         GhostPreview preview = new GhostPreview(
                 UUID.randomUUID(),
                 owner.getUUID(),
@@ -156,15 +181,37 @@ public final class BuildCatalogueService {
                 entryId,
                 blueprint,
                 placement,
-                level.dimension().identifier().toString(),
+                dimension,
                 nowMillis + GhostPreview.TTL_MILLIS);
-        SESSIONS.computeIfAbsent(level.getServer(), ignored -> new LinkedHashMap<>())
-                .put(preview.sessionId(), preview);
-        return Optional.of(preview);
+        GhostPreview.ConfirmResult check = preview.validate(
+                owner.getUUID(),
+                dimension,
+                ownerPos(owner),
+                MAX_CONFIRM_DISTANCE,
+                level.getMinY(),
+                level.getMaxY(),
+                nowMillis);
+        if (check instanceof GhostPreview.ConfirmResult.Refused refused) {
+            return new PreviewOutcome.Refused(refused.reason());
+        }
+        Map<UUID, GhostPreview> sessions =
+                SESSIONS.computeIfAbsent(level.getServer(), ignored -> new LinkedHashMap<>());
+        sessions.values().removeIf(existing -> existing.expired(nowMillis));
+        sessions.values().removeIf(existing -> existing.owner().equals(owner.getUUID()));
+        if (sessions.size() >= MAX_SESSIONS) {
+            UUID oldest = sessions.entrySet().stream()
+                    .min(java.util.Comparator.comparingLong(
+                            entry -> entry.getValue().expiresAtMillis()))
+                    .map(Map.Entry::getKey)
+                    .orElse(null);
+            if (oldest != null) sessions.remove(oldest);
+        }
+        sessions.put(preview.sessionId(), preview);
+        return new PreviewOutcome.Active(preview);
     }
 
-    /** Moves, rotates or lifts an owned unconfirmed ghost; stale or foreign sessions return empty. */
-    public static Optional<GhostPreview> update(
+    /** Moves, rotates or lifts an owned unconfirmed ghost, revalidating range, bounds, dimension and ownership. */
+    public static PreviewOutcome update(
             ServerLevel level,
             ServerPlayer owner,
             UUID sessionId,
@@ -174,15 +221,37 @@ public final class BuildCatalogueService {
             int turnDelta,
             long nowMillis) {
         Map<UUID, GhostPreview> sessions = SESSIONS.get(level.getServer());
-        if (sessions == null) return Optional.empty();
-        GhostPreview current = sessions.get(sessionId);
-        if (current == null || !current.owner().equals(owner.getUUID()) || current.expired(nowMillis)) {
-            if (current != null && current.expired(nowMillis)) sessions.remove(sessionId);
-            return Optional.empty();
+        if (sessions == null || sessionId == null) {
+            return new PreviewOutcome.Refused(GhostPreview.ConfirmResult.Reason.STALE);
         }
-        GhostPreview moved = current.move(dx, dz, dy, turnDelta);
+        GhostPreview current = sessions.get(sessionId);
+        if (current == null) return new PreviewOutcome.Refused(GhostPreview.ConfirmResult.Reason.STALE);
+        if (!current.owner().equals(owner.getUUID())) {
+            return new PreviewOutcome.Refused(GhostPreview.ConfirmResult.Reason.FOREIGN_OWNER);
+        }
+        if (current.expired(nowMillis)) {
+            sessions.remove(sessionId);
+            return new PreviewOutcome.Refused(GhostPreview.ConfirmResult.Reason.EXPIRED);
+        }
+        GhostPreview moved;
+        try {
+            moved = current.move(dx, dz, dy, turnDelta);
+        } catch (IllegalArgumentException invalid) {
+            return new PreviewOutcome.Refused(GhostPreview.ConfirmResult.Reason.INVALID);
+        }
+        GhostPreview.ConfirmResult check = moved.validate(
+                owner.getUUID(),
+                level.dimension().identifier().toString(),
+                ownerPos(owner),
+                MAX_CONFIRM_DISTANCE,
+                level.getMinY(),
+                level.getMaxY(),
+                nowMillis);
+        if (check instanceof GhostPreview.ConfirmResult.Refused refused) {
+            return new PreviewOutcome.Refused(refused.reason());
+        }
         sessions.put(sessionId, moved);
-        return Optional.of(moved);
+        return new PreviewOutcome.Active(moved);
     }
 
     /** Cancels an unconfirmed ghost; only its owner can remove it. */
@@ -225,7 +294,7 @@ public final class BuildCatalogueService {
         }
         PreviewIntent intent = intentFor(confirmed.selection());
         CompanionEntity companion = companion(level, owner.getUUID(), current.companion());
-        if (companion == null) {
+        if (companion == null || !owner.getUUID().equals(companion.ownerUuid())) {
             return new GhostPreview.ConfirmResult.Refused(GhostPreview.ConfirmResult.Reason.NO_COMPANION);
         }
         sessions.remove(sessionId);
@@ -272,6 +341,36 @@ public final class BuildCatalogueService {
             case 3 -> Rotation.COUNTERCLOCKWISE_90;
             default -> Rotation.NONE;
         };
+    }
+
+    /** The world cells and rotated block states of one preview, in the same layout the confirmed build uses. */
+    public static List<BuildGhostView.Block> blocks(GhostPreview preview) {
+        if (preview == null) return List.of();
+        Pos base = preview.placement().base();
+        BlockPos origin = new BlockPos(base.x(), base.y(), base.z());
+        List<BuildGhostView.Block> blocks =
+                new ArrayList<>(preview.blueprint().blocks().size());
+        for (Placement.PlacedSpec spec : Placement.at(
+                        preview.blueprint(),
+                        origin,
+                        rotation(preview.placement().turns()),
+                        new Placement.StateCache())
+                .specs()) {
+            if (spec.wanted().isAir()) continue;
+            blocks.add(new BuildGhostView.Block(
+                    spec.pos().getX(),
+                    spec.pos().getY(),
+                    spec.pos().getZ(),
+                    BlockStateParser.serialize(spec.wanted())));
+        }
+        return List.copyOf(blocks);
+    }
+
+    private static Pos ownerPos(ServerPlayer owner) {
+        return new Pos(
+                owner.blockPosition().getX(),
+                owner.blockPosition().getY(),
+                owner.blockPosition().getZ());
     }
 
     /** Drops expired ghost sessions and consumed sessions whose server is gone. */

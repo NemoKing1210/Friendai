@@ -39,7 +39,8 @@ public final class ProtocolCapabilities {
             "friendai:debug",
             "friendai:speech",
             SPEECH_LOCALIZED,
-            "friendai:appearance");
+            "friendai:appearance",
+            "friendai:build");
 
     private final List<String> ids;
 
@@ -79,7 +80,8 @@ public final class ProtocolCapabilities {
                 "friendai:debug",
                 "friendai:speech",
                 SPEECH_LOCALIZED,
-                "friendai:appearance");
+                "friendai:appearance",
+                "friendai:build");
     }
 
     public List<String> ids() {
@@ -99,6 +101,7 @@ public final class ProtocolCapabilities {
             case 5 -> "friendai:trading";
             case 6 -> "friendai:debug";
             case 7 -> "friendai:speech";
+            case 8 -> "friendai:build";
             default -> throw new IllegalArgumentException("unknown protocol family");
         };
         return supports(capability);

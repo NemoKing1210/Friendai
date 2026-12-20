@@ -1,5 +1,6 @@
 package dev.friendai.client;
 
+import dev.friendai.client.build.BuildGhostController;
 import dev.friendai.client.companion.session.CompanionClientSession;
 import dev.friendai.client.debug.ActionDebugRenderer;
 import dev.friendai.client.debug.MovementDebugRenderer;
@@ -156,6 +157,8 @@ public class FriendaiClient implements ClientModInitializer {
         ActionDebugRenderer.register();
         SpeechKeybind.register();
         OutlineKeybind.register();
+        BuildGhostController.register();
+        dev.friendai.client.render.GhostPlacementRenderer.register();
         ClientTickEvents.END_CLIENT_TICK.register(client -> SpeechRuntime.tick());
         // The server cannot see the pause menu, and it stops ticking before it could ask: record the wall time here
         // so a gap that resumes afterwards can be told from a slow tick or an unattributed freeze.

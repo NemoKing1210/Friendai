@@ -54,6 +54,7 @@ public final class ServerProtocolConnections implements AutoCloseable {
     /** Paging is user-driven and cheap, so a page may follow another quickly; a create is a world change. */
     private RateLimiter rosterLimiter = new RateLimiter(50, System::currentTimeMillis);
 
+    private RateLimiter buildLimiter = new RateLimiter(50, System::currentTimeMillis);
     private RateLimiter createLimiter = new RateLimiter(500, System::currentTimeMillis);
     private final dev.friendai.presentation.companion.MenuOpenCoalescer menuOpenCoalescer =
             new dev.friendai.presentation.companion.MenuOpenCoalescer();
@@ -230,6 +231,16 @@ public final class ServerProtocolConnections implements AutoCloseable {
         return createLimiter.tryAcquire(owner);
     }
 
+    /** Limits catalogue and ghost-placement requests per owner; ghost moves are user-driven and cheap. */
+    public boolean allowBuildRequest(UUID owner) {
+        return buildLimiter.tryAcquire(owner);
+    }
+
+    /** Test hook for a per-server build limiter; production state remains scoped to this runtime. */
+    public void setBuildLimiterForTest(RateLimiter replacement) {
+        buildLimiter = replacement;
+    }
+
     public dev.friendai.presentation.companion.MenuOpenCoalescer menuOpenCoalescer() {
         return menuOpenCoalescer;
     }
@@ -333,6 +344,7 @@ public final class ServerProtocolConnections implements AutoCloseable {
         voiceLimiter.forget(owner);
         skillLastTick.remove(owner);
         rosterLimiter.forget(owner);
+        buildLimiter.forget(owner);
         createLimiter.forget(owner);
         tradeLastAction.remove(owner);
         activeTradeQueries.remove(owner);

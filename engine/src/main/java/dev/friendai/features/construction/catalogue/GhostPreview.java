@@ -67,6 +67,21 @@ public record GhostPreview(
             int minY,
             int maxY,
             long nowMillis) {
+        return validate(requester, currentDimension, requesterPos, maxDistance, minY, maxY, nowMillis);
+    }
+
+    /**
+     * The full owner, expiry, dimension, world-bounds and range check without consuming the session. Start and update
+     * use the same check so a ghost can never exist or move into a state confirm would refuse.
+     */
+    public ConfirmResult validate(
+            UUID requester,
+            String currentDimension,
+            Pos requesterPos,
+            int maxDistance,
+            int minY,
+            int maxY,
+            long nowMillis) {
         if (expired(nowMillis)) return new ConfirmResult.Refused(ConfirmResult.Reason.EXPIRED);
         if (requester == null || !owner.equals(requester)) {
             return new ConfirmResult.Refused(ConfirmResult.Reason.FOREIGN_OWNER);
@@ -123,7 +138,9 @@ public record GhostPreview(
             WRONG_DIMENSION,
             OUT_OF_RANGE,
             OUT_OF_BOUNDS,
-            NO_COMPANION
+            NO_COMPANION,
+            NOT_FOUND,
+            INVALID
         }
     }
 

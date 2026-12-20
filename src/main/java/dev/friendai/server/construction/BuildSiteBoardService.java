@@ -24,18 +24,25 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SignText;
+import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.phys.BlockHitResult;
 
 /**
@@ -69,6 +76,7 @@ public final class BuildSiteBoardService {
         Set<Item> neededTypes = Set.of();
         BlueprintStore.InProgress record;
         long nextRefreshTick;
+        String signSignature = "";
 
         Tracked(
                 ServerLevel level,
@@ -115,14 +123,48 @@ public final class BuildSiteBoardService {
         return Optional.of(view(level, tracked, record));
     }
 
+    /**
+     * Deploys the board and site chest for a build record entering persistence, when its owner is online. Called by
+     * the real build checkpoint path; a record whose owner is blank or offline stays without a board instead of
+     * reserving world space for nobody. Safe to call on every checkpoint because the tracked map is checked first.
+     */
+    public static void ensure(ServerLevel level, BlueprintStore.InProgress record) {
+        if (level == null
+                || record == null
+                || record.owner() == null
+                || record.owner().isBlank()) return;
+        if (board(level, record.id()) != null) return;
+        UUID owner;
+        try {
+            owner = UUID.fromString(record.owner());
+        } catch (IllegalArgumentException invalid) {
+            return;
+        }
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(owner);
+        if (player == null) return;
+        deploy(level, player, record);
+    }
+
+    /** Removes a finished or cancelled build's board; the site chest is left as an ordinary leftover chest. */
+    public static void retire(ServerLevel level, String buildId) {
+        if (level == null || buildId == null) return;
+        Tracked tracked = board(level, buildId);
+        if (tracked == null) return;
+        untrack(tracked, true);
+        log(tracked, "retired");
+    }
+
     /** The current board view for the owner, or empty when no active build board matches. */
     public static Optional<BuildSiteBoard> view(ServerLevel level, ServerPlayer player, String buildId) {
+        Tracked tracked = board(level, buildId);
+        if (tracked != null && owned(tracked, player) && tracked.record != null) {
+            return Optional.of(view(level, tracked, tracked.record));
+        }
         BlueprintStore.InProgress record =
                 BlueprintStore.forLevel(level).loadInProgress(buildId).orElse(null);
         if (record == null || !owned(record, player)) {
             return Optional.empty();
         }
-        Tracked tracked = board(level, buildId);
         if (tracked == null || !owned(tracked, player)) {
             return Optional.empty();
         }
@@ -175,6 +217,7 @@ public final class BuildSiteBoardService {
         if (companion != null) {
             companion.executionCoordinator().setManualPause(paused);
         }
+        if (tracked.record != null) refreshSign(level, tracked);
         log(tracked, paused ? "paused" : "resumed");
         return true;
     }
@@ -199,6 +242,7 @@ public final class BuildSiteBoardService {
         var transition = tracked.state.requestCancel(tick);
         tracked.state = transition.state();
         if (transition.action() == BuildSiteBoardState.Action.CANCEL_ARMED) {
+            if (tracked.record != null) refreshSign(level, tracked);
             log(tracked, "cancel armed");
             return CancelResult.ARMED;
         }
@@ -243,6 +287,7 @@ public final class BuildSiteBoardService {
                 tracked.record = loaded;
                 tracked.neededTypes = BuildSiteChest.neededTypes(loaded);
                 tracked.nextRefreshTick = now + 100L;
+                refreshSign(tracked.level, tracked);
             }
             if (!tracked.level.getBlockState(tracked.chestPos).is(Blocks.CHEST)) {
                 untrack(tracked, true);
@@ -283,6 +328,7 @@ public final class BuildSiteBoardService {
         tracked.record = record;
         tracked.nextRefreshTick = level.getGameTime() + 100L;
         BOARDS.computeIfAbsent(level.getServer(), ignored -> new HashMap<>()).put(tracked.buildId, tracked);
+        refreshSign(level, tracked);
         log(tracked, "opened");
         return tracked;
     }
@@ -329,6 +375,54 @@ public final class BuildSiteBoardService {
             Block.popResource(level, tracked.chestPos, stack);
         }
         log(tracked, "filtered " + removed + " unneeded stack(s) out of the site chest");
+        if (tracked.record != null) refreshSign(level, tracked);
+    }
+
+    /** Writes the current build status and top material rows onto the in-world board sign. */
+    private static void refreshSign(ServerLevel level, Tracked tracked) {
+        if (!(level.getBlockEntity(tracked.boardPos) instanceof SignBlockEntity sign)) return;
+        BuildSiteBoard view = view(level, tracked, tracked.record);
+        String signature = view.status() + "|" + view.rows();
+        if (signature.equals(tracked.signSignature)) return;
+        tracked.signSignature = signature;
+        List<Component> lines = new ArrayList<>(4);
+        lines.add(Component.literal(clip(view.blueprintName(), 15)));
+        lines.add(Component.translatable(
+                switch (view.status()) {
+                    case RUNNING -> "friendai.build.board.running";
+                    case PAUSED -> "friendai.build.board.paused";
+                    case CANCEL_ARMED -> "friendai.build.board.cancel_armed";
+                }));
+        List<BuildSiteChest.Row> rows = view.rows();
+        if (rows.isEmpty()) {
+            lines.add(Component.translatable("friendai.build.board.ready"));
+            lines.add(Component.empty());
+        } else {
+            lines.add(materialLine(rows.getFirst()));
+            if (rows.size() > 1) {
+                lines.add(materialLine(rows.get(1)));
+            } else {
+                lines.add(Component.empty());
+            }
+        }
+        if (rows.size() > 2) {
+            lines.set(3, Component.translatable("friendai.build.board.more", rows.size() - 2));
+        }
+        SignText text = new SignText(lines, lines, DyeColor.BLACK, false);
+        sign.setText(text, SignTextSlot.FRONT);
+        sign.setChanged();
+    }
+
+    private static Component materialLine(BuildSiteChest.Row row) {
+        Identifier key = Identifier.tryParse(row.itemId());
+        Item item = key == null ? null : BuiltInRegistries.ITEM.getOptional(key).orElse(null);
+        Component name = item == null ? Component.literal(row.itemId()) : new ItemStack(item).getHoverName();
+        return Component.translatable("friendai.build.board.material", name, row.needed(), row.carried(), row.stored());
+    }
+
+    private static String clip(String text, int max) {
+        if (text == null) return "";
+        return text.length() <= max ? text : text.substring(0, max);
     }
 
     private static BlockPos freeSpot(
@@ -398,11 +492,9 @@ public final class BuildSiteBoardService {
     }
 
     private static boolean stale(ServerLevel level, Tracked tracked) {
-        if (BlueprintStore.forLevel(level).loadInProgress(tracked.buildId).isEmpty()) {
-            untrack(tracked, true);
-            return true;
-        }
-        return false;
+        // The checkpoint writer is asynchronous, so a board deployed at the first offer can be live before the file
+        // lands. Explicit finish/abandon/cancel paths retire it and the periodic tick retires a deleted record.
+        return tracked.record == null;
     }
 
     private static Tracked board(ServerLevel level, String buildId) {

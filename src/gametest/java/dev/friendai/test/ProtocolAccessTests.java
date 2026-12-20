@@ -1,6 +1,8 @@
 package dev.friendai.test;
 
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.limits.RateLimiter;
 import dev.friendai.protocol.ClientRequestCodec;
@@ -8,6 +10,8 @@ import dev.friendai.protocol.DecodeResult;
 import dev.friendai.protocol.ProtocolCapabilities;
 import dev.friendai.protocol.ProtocolServerRequestGate;
 import dev.friendai.protocol.ProtocolView;
+import dev.friendai.protocol.build.BuildProtocolViewCodec;
+import dev.friendai.protocol.build.BuildRequest;
 import dev.friendai.protocol.control.CompanionSnapshotProtocolCodec;
 import dev.friendai.protocol.control.CompanionSnapshotView;
 import dev.friendai.protocol.control.ControlRequest;
@@ -19,8 +23,12 @@ import dev.friendai.server.net.ServerRequestDispatcher;
 import dev.friendai.server.net.SnapshotBuilder;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import dev.friendai.transport.protocol.CompanionSnapshotProtocolAdapter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -130,6 +138,149 @@ public class ProtocolAccessTests {
         } finally {
             connections.setControlLimiterForTest(original);
             runtime.debugStream().closeMenu(runtime, player.getUUID());
+        }
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void buildCatalogueGhostFlowIsOwnerScopedAndStartsTheOrdinaryBuild(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        dev.friendai.server.runtime.ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "build-protocol-owner", 4, 2, 4, true)
+                .player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.bindCompanionId(dev.friendai.foundation.companion.CompanionId.create());
+        CompanionManager.get(h.getLevel().getServer()).register(companion);
+        var connections = runtime.protocolConnections();
+        connections.negotiateForTest(owner, ProtocolCapabilities.friendai());
+        RateLimiter originalLimiter = connections.controlLimiter();
+        connections.setControlLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
+        connections.setBuildLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
+        List<byte[]> frames = new ArrayList<>();
+        connections.setViewSenderForTest((player, frame) -> frames.add(frame));
+        try {
+            long[] ids = {1};
+            ServerRequestDispatcher.handle(
+                    new AuthenticatedRequestContext(owner, UUID.randomUUID(), ids[0]++, runtime),
+                    new BuildRequest.Catalogue("house"));
+            h.assertValueEqual(frames.size(), 1, "the catalogue request gets one view");
+            var catalogue = BuildProtocolViewCodec.decodeCatalogue(frames.getLast());
+            h.assertTrue(catalogue instanceof DecodeResult.Valid<?>, "catalogue decodes: " + catalogue);
+            @SuppressWarnings("unchecked")
+            var catalogueRows = ((DecodeResult.Valid<ProtocolView<dev.friendai.protocol.build.BuildCatalogueView>>)
+                            catalogue)
+                    .value()
+                    .value()
+                    .rows();
+            h.assertTrue(
+                    catalogueRows.stream().anyMatch(row -> row.id().equals("generator:house")),
+                    "generator:house is listed");
+            h.assertTrue(
+                    catalogueRows.stream()
+                            .allMatch(row -> row.name().toLowerCase().contains("house")),
+                    "the query filters the catalogue");
+
+            BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+            ServerRequestDispatcher.handle(
+                    new AuthenticatedRequestContext(owner, UUID.randomUUID(), ids[0]++, runtime),
+                    new BuildRequest.GhostStart("generator:platform", origin.getX(), origin.getY(), origin.getZ(), 0));
+            var start = BuildProtocolViewCodec.decodeGhost(frames.getLast());
+            h.assertTrue(start instanceof DecodeResult.Valid<?>, "ghost start decodes: " + start);
+            @SuppressWarnings("unchecked")
+            var started = ((DecodeResult.Valid<ProtocolView<dev.friendai.protocol.build.BuildGhostView>>) start)
+                    .value()
+                    .value();
+            h.assertValueEqual(started.outcome(), dev.friendai.protocol.build.BuildGhostView.Outcome.ACTIVE, "active");
+            h.assertTrue(!started.blocks().isEmpty(), "the ghost carries its world cells");
+            var sessionId = started.sessionId().orElseThrow();
+
+            ServerRequestDispatcher.handle(
+                    new AuthenticatedRequestContext(owner, UUID.randomUUID(), ids[0]++, runtime),
+                    new BuildRequest.GhostUpdate(sessionId, 1, 0, 1, 1));
+            var updated = ((DecodeResult.Valid<ProtocolView<dev.friendai.protocol.build.BuildGhostView>>)
+                            BuildProtocolViewCodec.decodeGhost(frames.getLast()))
+                    .value()
+                    .value();
+            h.assertValueEqual(updated.outcome(), dev.friendai.protocol.build.BuildGhostView.Outcome.ACTIVE, "moved");
+            h.assertValueEqual(updated.originX(), origin.getX() + 1, "nudged x");
+            h.assertValueEqual(updated.originY(), origin.getY() + 1, "lifted y");
+            h.assertValueEqual(updated.turns(), 1, "turned");
+
+            ServerRequestDispatcher.handle(
+                    new AuthenticatedRequestContext(owner, UUID.randomUUID(), ids[0]++, runtime),
+                    new BuildRequest.GhostConfirm(sessionId));
+            var confirmed = ((DecodeResult.Valid<ProtocolView<dev.friendai.protocol.build.BuildGhostView>>)
+                            BuildProtocolViewCodec.decodeGhost(frames.getLast()))
+                    .value()
+                    .value();
+            h.assertValueEqual(
+                    confirmed.outcome(), dev.friendai.protocol.build.BuildGhostView.Outcome.CONFIRMED, "confirmed");
+            h.assertTrue(
+                    companion
+                            .executionCoordinator()
+                            .current()
+                            .map(task -> task instanceof dev.friendai.features.construction.minecraft.task.BuildTask)
+                            .orElse(false),
+                    "confirm starts the ordinary build task on the resolved companion");
+            h.assertTrue(companion.previewIntent().isPresent(), "confirm stores the preview intent for use_preview");
+            h.assertTrue(
+                    dev.friendai.features.construction.minecraft.build.BlueprintStore.forLevel(h.getLevel())
+                            .loadPreviewIntent(companion.getUUID())
+                            .isPresent(),
+                    "the confirmed preview intent is persisted");
+
+            ServerRequestDispatcher.handle(
+                    new AuthenticatedRequestContext(owner, UUID.randomUUID(), ids[0]++, runtime),
+                    new BuildRequest.GhostStart("generator:platform", origin.getX(), origin.getY(), origin.getZ(), 0));
+            var second = ((DecodeResult.Valid<ProtocolView<dev.friendai.protocol.build.BuildGhostView>>)
+                            BuildProtocolViewCodec.decodeGhost(frames.getLast()))
+                    .value()
+                    .value();
+            var secondId = second.sessionId().orElseThrow();
+            ServerRequestDispatcher.handle(
+                    new AuthenticatedRequestContext(owner, UUID.randomUUID(), ids[0]++, runtime),
+                    new BuildRequest.GhostCancel(secondId));
+            var cancelled = ((DecodeResult.Valid<ProtocolView<dev.friendai.protocol.build.BuildGhostView>>)
+                            BuildProtocolViewCodec.decodeGhost(frames.getLast()))
+                    .value()
+                    .value();
+            h.assertValueEqual(
+                    cancelled.outcome(), dev.friendai.protocol.build.BuildGhostView.Outcome.CANCELLED, "cancelled");
+            ServerRequestDispatcher.handle(
+                    new AuthenticatedRequestContext(owner, UUID.randomUUID(), ids[0]++, runtime),
+                    new BuildRequest.GhostConfirm(secondId));
+            var stale = ((DecodeResult.Valid<ProtocolView<dev.friendai.protocol.build.BuildGhostView>>)
+                            BuildProtocolViewCodec.decodeGhost(frames.getLast()))
+                    .value()
+                    .value();
+            h.assertValueEqual(
+                    stale.outcome(), dev.friendai.protocol.build.BuildGhostView.Outcome.REFUSED, "cancelled is stale");
+            h.assertValueEqual(
+                    stale.refusal(),
+                    Optional.of(dev.friendai.features.construction.catalogue.GhostPreview.ConfirmResult.Reason.STALE),
+                    "a consumed session refuses a late confirm as stale");
+
+            ServerRequestDispatcher.handle(
+                    new AuthenticatedRequestContext(owner, UUID.randomUUID(), ids[0]++, runtime),
+                    new BuildRequest.GhostStart("generator:platform", 500, 64, 500, 0));
+            var far = ((DecodeResult.Valid<ProtocolView<dev.friendai.protocol.build.BuildGhostView>>)
+                            BuildProtocolViewCodec.decodeGhost(frames.getLast()))
+                    .value()
+                    .value();
+            h.assertValueEqual(
+                    far.outcome(), dev.friendai.protocol.build.BuildGhostView.Outcome.REFUSED, "far start refused");
+            h.assertValueEqual(
+                    far.refusal(),
+                    Optional.of(
+                            dev.friendai.features.construction.catalogue.GhostPreview.ConfirmResult.Reason
+                                    .OUT_OF_RANGE),
+                    "typed out-of-range refusal");
+        } finally {
+            connections.setViewSenderForTest(null);
+            connections.setControlLimiterForTest(originalLimiter);
+            connections.setBuildLimiterForTest(new RateLimiter(50, System::currentTimeMillis));
+            companion.executionCoordinator().stopWithoutCleanup("test");
         }
         h.succeed();
     }

@@ -1,6 +1,7 @@
 package dev.friendai.server.net;
 
 import dev.friendai.protocol.ClientRequest;
+import dev.friendai.protocol.build.BuildRequest;
 import dev.friendai.protocol.control.ControlRequest;
 import dev.friendai.protocol.debug.DebugRequest;
 import dev.friendai.protocol.instructions.InstructionRequest;
@@ -25,6 +26,8 @@ public final class ServerRequestDispatcher {
             TradeRequestHandler.handle(context, trade);
         } else if (request instanceof SpeechRequest.Transcript transcript) {
             VoiceTranscriptHandler.handle(context, transcript.text());
+        } else if (request instanceof BuildRequest build) {
+            BuildRequestHandler.handle(context, build);
         }
     }
 }

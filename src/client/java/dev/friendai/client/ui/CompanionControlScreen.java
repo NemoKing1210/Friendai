@@ -6,6 +6,7 @@ import dev.friendai.presentation.companion.CompanionViewState;
 import dev.friendai.presentation.layout.MenuStripLayout;
 import dev.friendai.presentation.layout.MenuTheme;
 import dev.friendai.presentation.layout.SideNavLayout;
+import dev.friendai.protocol.build.BuildRequest;
 import dev.friendai.protocol.control.ControlRequest;
 import dev.friendai.protocol.memory.MemoryRequest;
 import dev.friendai.protocol.places.PlaceRequest;
@@ -43,6 +44,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         OVERVIEW("friendai.menu.tab.overview", ControlTab::new),
         FEELING("friendai.menu.tab.feeling", FeelingTab::new),
         TASKS("friendai.menu.tab.tasks", TasksTab::new),
+        BUILD("friendai.menu.tab.build", BuildTab::new),
         MEMORY("friendai.menu.tab.memory", MemoryTab::new),
         SKILLS("friendai.menu.tab.skills", SkillsTab::new),
         PLACES("friendai.menu.tab.places", PlacesTab::new),
@@ -67,6 +69,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
             Page.OVERVIEW,
             Page.FEELING,
             Page.TASKS,
+            Page.BUILD,
             Page.MEMORY,
             Page.SKILLS,
             Page.PLACES,
@@ -165,6 +168,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
             case RECOVERY -> CompanionRequests.send(new PlaceRequest.RecoveryOpen());
             case TRADERS -> ((TradersTab) currentTab()).open();
             case SKILLS -> SkillsTab.open();
+            case BUILD -> CompanionRequests.send(new BuildRequest.Catalogue(""));
             default -> {}
         }
     }

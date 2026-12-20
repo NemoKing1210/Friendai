@@ -3,6 +3,7 @@ package dev.friendai.protocol;
 import dev.friendai.features.instructions.InstructionSkill;
 import dev.friendai.features.instructions.SkillDraft;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.protocol.build.BuildRequest;
 import dev.friendai.protocol.control.ControlRequest;
 import dev.friendai.protocol.debug.DebugRequest;
 import dev.friendai.protocol.instructions.InstructionRequest;
@@ -31,6 +32,7 @@ public final class ClientRequestCodec {
         else if (request instanceof TradeRequest trade) body = encodeTrading(trade);
         else if (request instanceof DebugRequest debug) body = encodeDebug(debug);
         else if (request instanceof SpeechRequest speech) body = encodeSpeech(speech);
+        else if (request instanceof BuildRequest build) body = encodeBuild(build);
         else throw new IllegalArgumentException("unsupported client request family");
         return ProtocolFrameCodec.encode(
                 ProtocolDirection.CLIENT_TO_SERVER,
@@ -54,6 +56,7 @@ public final class ClientRequestCodec {
                 case 5 -> decodeTrading(frame.operationId(), frame.body());
                 case 6 -> decodeDebug(frame.operationId(), frame.body());
                 case 7 -> decodeSpeech(frame.operationId(), frame.body());
+                case 8 -> decodeBuild(frame.operationId(), frame.body());
                 default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
             };
             return new DecodeResult.Valid<>(new DecodedClientRequest(frame.requestId(), request));
@@ -426,6 +429,44 @@ public final class ClientRequestCodec {
         ProtocolBodyReader in = new ProtocolBodyReader(body);
         if (operationId != 1) throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         SpeechRequest request = new SpeechRequest.Transcript(in.readString(500));
+        in.requireEnd();
+        return request;
+    }
+
+    private static byte[] encodeBuild(BuildRequest request) {
+        ProtocolBodyWriter out = new ProtocolBodyWriter();
+        if (request instanceof BuildRequest.Catalogue catalogue) out.writeString(catalogue.query(), 256);
+        else if (request instanceof BuildRequest.GhostStart start) {
+            out.writeString(start.entryId(), 1_024);
+            out.writeInt(start.x());
+            out.writeInt(start.y());
+            out.writeInt(start.z());
+            out.writeUnsignedByte(start.turns());
+        } else if (request instanceof BuildRequest.GhostUpdate update) {
+            out.writeUuid(update.sessionId());
+            out.writeInt(update.dx());
+            out.writeInt(update.dz());
+            out.writeInt(update.dy());
+            out.writeInt(update.turnDelta());
+        } else if (request instanceof BuildRequest.GhostConfirm confirm) out.writeUuid(confirm.sessionId());
+        else if (request instanceof BuildRequest.GhostCancel cancel) out.writeUuid(cancel.sessionId());
+        else throw new IllegalArgumentException("unsupported build request");
+        return out.toByteArray();
+    }
+
+    private static BuildRequest decodeBuild(int operationId, byte[] body) {
+        ProtocolBodyReader in = new ProtocolBodyReader(body);
+        BuildRequest request = switch (operationId) {
+            case 1 -> new BuildRequest.Catalogue(in.readString(256));
+            case 2 ->
+                new BuildRequest.GhostStart(
+                        in.readString(1_024), in.readInt(), in.readInt(), in.readInt(), in.readUnsignedByte());
+            case 3 ->
+                new BuildRequest.GhostUpdate(in.readUuid(), in.readInt(), in.readInt(), in.readInt(), in.readInt());
+            case 4 -> new BuildRequest.GhostConfirm(in.readUuid());
+            case 5 -> new BuildRequest.GhostCancel(in.readUuid());
+            default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
+        };
         in.requireEnd();
         return request;
     }

@@ -1,6 +1,7 @@
 package dev.friendai.client.net;
 
 import dev.friendai.FriendaiMod;
+import dev.friendai.client.build.BuildGhostState;
 import dev.friendai.client.companion.session.CompanionClientSession;
 import dev.friendai.client.debug.ActionDebugState;
 import dev.friendai.client.debug.MovementDebugState;
@@ -16,6 +17,7 @@ import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.ProtocolFrame;
 import dev.friendai.protocol.ProtocolView;
 import dev.friendai.protocol.ProtocolViewCodec;
+import dev.friendai.protocol.build.BuildProtocolViewCodec;
 import dev.friendai.protocol.control.CompanionSnapshotProtocolCodec;
 import dev.friendai.protocol.control.MenuNoticeProtocolCodec;
 import dev.friendai.protocol.control.MenuNoticeView;
@@ -182,6 +184,7 @@ public final class ClientProtocolNetworking {
                 else warnView("trading", decoded);
             }
             case DEBUG -> receiveDebug(sessionId, frame, bytes, session);
+            case BUILD -> receiveBuild(sessionId, frame, bytes, session);
             case SPEECH -> {
                 if (frame.operationId() == SpeechAcknowledgementProtocolViewCodec.OPERATION) {
                     var decoded = SpeechAcknowledgementProtocolViewCodec.decode(bytes);
@@ -207,6 +210,21 @@ public final class ClientProtocolNetworking {
                     else warnView("speech", decoded);
                 }
             }
+        }
+    }
+
+    private static void receiveBuild(
+            ClientSessionId sessionId, ProtocolFrame frame, byte[] bytes, CompanionClientSession session) {
+        if (frame.operationId() == BuildProtocolViewCodec.CATALOGUE_OPERATION) {
+            var decoded = BuildProtocolViewCodec.decodeCatalogue(bytes);
+            var view = decodedView(decoded);
+            if (view != null) session.viewState().onBuildCatalogueView(sessionId, view.value());
+            else warnView("build catalogue", decoded);
+        } else if (frame.operationId() == BuildProtocolViewCodec.GHOST_OPERATION) {
+            var decoded = BuildProtocolViewCodec.decodeGhost(bytes);
+            var view = decodedView(decoded);
+            if (view != null) BuildGhostState.onView(view.value());
+            else warnView("build ghost", decoded);
         }
     }
 

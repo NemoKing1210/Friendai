@@ -42,6 +42,12 @@ public final class CompanionRequests {
                         .supportsCapability(session, dev.friendai.protocol.ProtocolCapabilities.LEADER);
     }
 
+    /** Whether the peer negotiates the build catalogue and ghost placement family. */
+    public static boolean buildSupported() {
+        ClientSessionId session = FriendaiClient.runtime().sessionId();
+        return session != null && FriendaiClient.runtime().allowsProtocol(session, ProtocolFamily.BUILD);
+    }
+
     /** Whether the peer negotiates the menu's crew plan view and stop action. */
     public static boolean crewSupported() {
         ClientSessionId session = FriendaiClient.runtime().sessionId();
