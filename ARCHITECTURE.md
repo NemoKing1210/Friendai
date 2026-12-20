@@ -341,8 +341,10 @@ plan; there is no second scheduler.
     (`agent.plannerTimeoutSec`, default 400 s) and at most `agent.plannerRetries` total send attempts (1–4, default
     2), where a transport fault inside one attempt is still retried by the HTTP layer and a failed attempt is sent
     again only while that deadline has time left; the planner keeps its own HTTP exchange budget, so a long deadline
-    is not cut short by `brain.requestTimeoutSec`; a rejected reply is final and is returned to the model's tool loop
-    instead of being re-sent, and a cancelled turn sends nothing further; `PlanAuthority` decides whether the failed
+    is not cut short by `brain.requestTimeoutSec`; a malformed reply gets one bounded repair — the same system prompt,
+    the failed answer and the validator's exact error — before a second rejection is final and returned to the model's
+    tool loop, while a truncation, a named blocker or a cancellation is never repaired, and a cancelled turn sends
+    nothing further; `PlanAuthority` decides whether the failed
     or next-pending job's principal still holds every step's access, and `ReplanBudget` bounds goal-less repairs;
     `PlanFailure` carries a code, bounded diagnostic, attempt and measured facts, `PlannerException` transports it and
     `PlanFailure.ownerMessage` supplies localized actionable guidance for UI and compatibility while `PlanFailure.ownerFact`

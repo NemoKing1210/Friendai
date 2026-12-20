@@ -1218,7 +1218,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 507–510, 525; coordinate with 576 and 600 before caching model-facing deltas.
 
-- [ ] **580. Repair a malformed plan once using exact validation errors.**
+- [x] **580. Repair a malformed plan once using exact validation errors.**
 
   **Priority:** P1. **Depends on:** none.
 

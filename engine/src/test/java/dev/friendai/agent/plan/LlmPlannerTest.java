@@ -95,12 +95,40 @@ class LlmPlannerTest {
     }
 
     @Test
-    void aRejectedReplyIsNotRequestedASecondTime() {
-        gateway.enqueue(FakeGateway.text("{\"steps\": []}"));
+    void aMalformedReplyGetsOneCorrectedSendWithTheExactError() throws Exception {
+        // The first reply fails step validation, the corrected one is valid. Only the first is a planning problem a
+        // model can fix from the exact error, so one corrective send is spent and the proposal is then accepted.
+        gateway.enqueue(FakeGateway.text("{\"steps\":[{\"tool\":\"missing\"}]}"));
+        gateway.enqueue(FakeGateway.text(GOOD));
+
+        PlanProposal proposal = planner.propose(input()).get(5, TimeUnit.SECONDS);
+
+        assertEquals("r", proposal.rationale());
+        assertEquals(2, gateway.requests.size(), "one corrective send follows the malformed reply");
+        var corrective = gateway.requests.get(1).messages();
+        String last = corrective.getLast().text();
+        assertTrue(last.contains("could not be used"), last);
+        assertTrue(last.contains("unknown tool"), "the exact validation error is sent: " + last);
+    }
+
+    @Test
+    void aSecondInvalidReplyIsFinalAndIsNotRequestedAGain() {
+        gateway.enqueue(FakeGateway.text("prose instead of json"));
+        gateway.enqueue(FakeGateway.text("still prose"));
         ExecutionException e = assertThrows(
-                ExecutionException.class, () -> planner.propose(input()).get());
+                ExecutionException.class, () -> planner.propose(input()).get(5, TimeUnit.SECONDS));
+
         assertTrue(e.getCause() instanceof PlannerException, String.valueOf(e.getCause()));
-        assertEquals(1, gateway.requests.size(), "a rejected reply is not re-sent");
+        assertEquals(2, gateway.requests.size(), "exactly one repair, then the failure is final");
+    }
+
+    @Test
+    void aGenuineBlockerIsNotRepaired() {
+        gateway.enqueue(FakeGateway.text("{\"blocker\":\"no coal ore is known\"}"));
+        ExecutionException e = assertThrows(
+                ExecutionException.class, () -> planner.propose(input()).get(5, TimeUnit.SECONDS));
+        assertTrue(e.getCause() instanceof PlannerException, String.valueOf(e.getCause()));
+        assertEquals(1, gateway.requests.size(), "a named blocker is the planner's answer, not a mistake to repair");
     }
 
     @Test

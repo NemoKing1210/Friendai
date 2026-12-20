@@ -164,6 +164,9 @@ public final class LlmPlanner implements Planner {
         /** The counter of the last send, so a cancellation knows which attempt to report. */
         private int attemptNumber;
 
+        /** Whether this consultation already spent its one bounded repair, so a rejected repair is final. */
+        private boolean repaired;
+
         /** The number of characters this consultation sends; it never changes across a retry. */
         private final int promptChars;
 
@@ -295,10 +298,89 @@ public final class LlmPlanner implements Planner {
                 emit(new Event(number, clean, null, "validated", durationMs, response.usage(), requestId));
                 result.complete(parsed.proposal().orElseThrow());
             } else {
-                // A rejected reply is final; only a transient transport fault is re-sent.
+                // A malformed but repairable reply gets one bounded second chance with the exact validation error and
+                // the failed answer as a corrective turn; a reply that is final or whose failure names a genuine
+                // blocker is never resent.
                 failure = new PlanFailure(failure.code(), cap(redact.apply(failure.detail()), 2000), number);
+                if (!repaired
+                        && repairable(failure)
+                        && deadlineNanos - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(TRANSPORT_RETRY_MILLIS)) {
+                    repaired = true;
+                    repair(failure, response, clean, number);
+                    return;
+                }
                 giveUp(failure, clean, durationMs, response.usage());
             }
+        }
+
+        /**
+         * A second bounded send after one repairable rejection: the same system prompt, then the failed answer and the
+         * exact validation error the validator produced. The corrected proposal still runs through the same parser and
+         * the caller still applies the standard admission, so no unvalidated plan can act. Anything else — a genuine
+         * blocker, a truncation, cancellation — is not a repair.
+         */
+        private void repair(PlanFailure failure, LlmResponse response, String clean, int number) {
+            var corrective = new java.util.ArrayList<Message>(messages);
+            corrective.add(Message.assistant(cap(response.text() == null ? "" : response.text(), 8192), List.of()));
+            corrective.add(Message.user("That plan could not be used: " + failure.detail()
+                    + "\nAnswer with one corrected JSON object only, in the same shape and with the same tools."));
+            emit(new Event(number, "", failure, "repair", durationMs(), response.usage(), requestId));
+            attemptCorrected(number + 1, corrective);
+        }
+
+        /**
+         * True for the malformed shapes a model can reliably correct from the exact error: unreadable JSON, prose
+         * instead of a plan, an empty answer, a valid envelope whose steps fail validation, or a plan over a limit. A
+         * genuine blocker is the planner doing its job, and a cancellation is not the model's to fix.
+         */
+        private static boolean repairable(PlanFailure failure) {
+            if (failure == null) return false;
+            return switch (failure.code()) {
+                case BROKEN_JSON, NO_JSON, EMPTY_REPLY, STEPS_INVALID, LIMIT_EXCEEDED, TOO_LARGE -> true;
+                case TRUNCATED, REQUEST_FAILED, TIMEOUT, CANCELLED, BLOCKED -> false;
+            };
+        }
+
+        /** One corrected send, spending what remains of the consultation's single deadline. */
+        private void attemptCorrected(int number, List<Message> corrective) {
+            long remainingNanos = deadlineNanos - System.nanoTime();
+            if (remainingNanos <= 0L) {
+                failTimeout(number, "the planner deadline had already passed");
+                return;
+            }
+            CompletableFuture<LlmResponse> request;
+            try {
+                synchronized (this) {
+                    if (result.isDone() || closed || cancelledAt(number)) return;
+                    attemptStartedNanos = System.nanoTime();
+                    attemptNumber = number;
+                    LlmGateway active = gateway.get();
+                    RequestTelemetry telemetry = new RequestTelemetry(
+                            requestId, 0L, number, attempt -> {}, "planner", active.providerName(), active.modelName());
+                    signal(new Signal(
+                            requestId, number, STAGE_START, promptChars, active.modelName(), deadlineNanos, -1L));
+                    request = Objects.requireNonNull(
+                            active.completeJson(system, List.copyOf(corrective), OUTPUT_MULTIPLIER, telemetry));
+                    pending = request;
+                }
+            } catch (RuntimeException error) {
+                transportFailed(error, number);
+                return;
+            }
+            request.copy().orTimeout(remainingNanos, TimeUnit.NANOSECONDS).whenComplete((response, error) -> {
+                Throwable cause = PlanFailure.unwrap(error);
+                if (cause instanceof TimeoutException) request.cancel(true);
+                if (result.isDone() || closed) return;
+                if (error != null || response == null) {
+                    transportFailed(cause == null ? new IllegalStateException() : cause, number);
+                    return;
+                }
+                try {
+                    finish(response, number);
+                } catch (RuntimeException failure) {
+                    transportFailed(failure, number);
+                }
+            });
         }
 
         private void transportFailed(Throwable error, int number) {

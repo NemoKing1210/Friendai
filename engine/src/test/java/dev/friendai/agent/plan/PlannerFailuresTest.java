@@ -74,16 +74,27 @@ class PlannerFailuresTest {
     void aRejectionCarriesRedactedEvidenceAndSpecificFailure() {
         FakeGateway gateway = new FakeGateway();
         gateway.enqueue(FakeGateway.text("secret-key prose"));
+        gateway.enqueue(FakeGateway.text("secret-key prose again"));
         List<LlmPlanner.Event> events = new ArrayList<>();
         var planner = new LlmPlanner(
                 () -> gateway, SecretRedactor.of(() -> List.of("secret-key")), 30, 12, 8192, 49152, 2, events::add);
         var error = assertThrows(
                 ExecutionException.class, () -> planner.propose(input()).get());
         assertTrue(error.getCause() instanceof PlannerException, String.valueOf(error.getCause()));
-        assertEquals(1, gateway.requests.size(), "a rejected reply is not sent a repair turn");
+        assertEquals(2, gateway.requests.size(), "one repair, then the second rejection is final");
         assertTrue(events.stream().noneMatch(e -> e.toString().contains("secret-key")));
-        assertEquals(PlanFailure.Code.NO_JSON, events.getFirst().failure().code());
-        assertEquals("given up", events.getFirst().disposition());
+        assertEquals(
+                PlanFailure.Code.NO_JSON,
+                events.stream()
+                        .filter(e -> "given up".equals(e.disposition()))
+                        .findFirst()
+                        .orElseThrow()
+                        .failure()
+                        .code());
+        assertEquals("repair", events.getFirst().disposition());
+        assertTrue(
+                events.stream().anyMatch(e -> "given up".equals(e.disposition())),
+                "the failure is reported once the repair is also rejected");
     }
 
     @Test
@@ -174,6 +185,8 @@ class PlannerFailuresTest {
             FakeGateway gateway = new FakeGateway();
             gateway.enqueue(new LlmResponse(
                     replies[i], List.of(), i == 2 ? StopReason.MAX_TOKENS : StopReason.END, new Usage(0, 0)));
+            // A second, equally malformed answer, so the single allowed repair is also rejected.
+            gateway.enqueue(new LlmResponse(replies[i], List.of(), StopReason.END, new Usage(0, 0)));
             List<LlmPlanner.Event> events = new ArrayList<>();
             var error = assertThrows(
                     ExecutionException.class,
@@ -181,10 +194,15 @@ class PlannerFailuresTest {
                             .propose(input())
                             .get());
             assertTrue(error.getCause() instanceof PlannerException, String.valueOf(error.getCause()));
-            assertEquals(codes[i], events.getFirst().failure().code());
-            assertEquals(replies[i], events.getFirst().reply());
-            assertEquals("given up", events.getFirst().disposition());
-            assertEquals(1, gateway.jsonRequests.size(), "a rejected reply is not asked again");
+            LlmPlanner.Event terminal = events.stream()
+                    .filter(e -> "given up".equals(e.disposition()))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals(codes[i], terminal.failure().code());
+            assertEquals(replies[i], terminal.reply());
+            // A truncation is not repairable, so that shape is rejected once; the rest spend one repair.
+            int expectedSends = codes[i] == PlanFailure.Code.TRUNCATED ? 1 : 2;
+            assertEquals(expectedSends, gateway.jsonRequests.size(), "at most one repair, then final");
         }
     }
 
@@ -192,6 +210,7 @@ class PlannerFailuresTest {
     void secretInARejectedReplyIsRedactedBeforeTruncation() {
         String secret = "s".repeat(2200);
         FakeGateway gateway = new FakeGateway();
+        gateway.enqueue(FakeGateway.text("{\"steps\":[{\"tool\":\"" + secret + "\"}]}"));
         gateway.enqueue(FakeGateway.text("{\"steps\":[{\"tool\":\"" + secret + "\"}]}"));
         List<LlmPlanner.Event> events = new ArrayList<>();
         var error = assertThrows(
@@ -208,9 +227,13 @@ class PlannerFailuresTest {
                         .propose(input())
                         .get());
         assertTrue(error.getCause() instanceof PlannerException, String.valueOf(error.getCause()));
-        assertFalse(events.getFirst().failure().detail().contains("s".repeat(20)));
-        assertTrue(events.getFirst().failure().detail().contains("***"));
-        assertEquals(1, gateway.requests.size(), "the rejected reply is not sent again");
+        LlmPlanner.Event terminal = events.stream()
+                .filter(e -> "given up".equals(e.disposition()))
+                .findFirst()
+                .orElseThrow();
+        assertFalse(terminal.failure().detail().contains("s".repeat(20)));
+        assertTrue(terminal.failure().detail().contains("***"));
+        assertEquals(2, gateway.requests.size(), "one repair, then the second rejection is final");
     }
 
     @Test
