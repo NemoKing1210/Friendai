@@ -309,17 +309,71 @@ public final class BlockInfoTools implements FeatureToolContributor {
             return ToolResult.ok("air at " + at + "; light " + light);
         }
         String name = shortName(BuiltInRegistries.BLOCK.getKey(state.getBlock()));
+        String mechanism = mechanismLine(state);
         float hardness = state.getDestroySpeed(level, pos);
         if (hardness < 0) {
             return ToolResult.ok(name + " at " + at + ": cannot be broken; light " + light);
         }
-        String facts = name + " at " + at + ": hardness " + number(hardness);
+        String facts =
+                name + " at " + at + (mechanism.isEmpty() ? "" : "; " + mechanism) + ": hardness " + number(hardness);
         if (!state.requiresCorrectToolForDrops()) {
             return ToolResult.ok(facts + ", can be dug by hand; light " + light);
         }
         String tool = MiningToolView.currentToolFor(companion, state).orElse(null);
         return ToolResult.ok(
                 facts + ", needs a proper tool (you have " + (tool == null ? "none" : tool) + "); light " + light);
+    }
+
+    /**
+     * The bounded visible state of a mechanism or crop, read from the live block. Only properties a player can see are
+     * reported; a block that is not a mechanism yields "". A crop past its growing stage is reported as ripe so a
+     * farm that behaves wrongly is diagnosable from the same answer as a powered repeater.
+     */
+    private static String mechanismLine(BlockState state) {
+        int age = -1;
+        boolean mature = false;
+        if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.AGE_7)) {
+            age = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.AGE_7);
+            mature = state.getBlock() instanceof net.minecraft.world.level.block.CropBlock crop && crop.isMaxAge(state);
+        } else if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.AGE_3)) {
+            age = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.AGE_3);
+            mature = state.getBlock() instanceof net.minecraft.world.level.block.SweetBerryBushBlock && age >= 2;
+        } else if (state.getBlock() instanceof net.minecraft.world.level.block.NetherWartBlock) {
+            age = state.getValue(net.minecraft.world.level.block.NetherWartBlock.AGE);
+            mature = age >= 3;
+        } else if (state.getBlock() instanceof net.minecraft.world.level.block.SweetBerryBushBlock) {
+            age = state.getValue(net.minecraft.world.level.block.SweetBerryBushBlock.AGE);
+            mature = age >= 2;
+        }
+        Boolean open = null;
+        if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN)) {
+            open = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN);
+        }
+        Boolean powered = null;
+        if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED)) {
+            powered = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED);
+        } else if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT)) {
+            powered = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT);
+        }
+        int delay = -1;
+        if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.DELAY)) {
+            delay = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.DELAY);
+        }
+        Boolean locked = null;
+        if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.LOCKED)) {
+            locked = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LOCKED);
+        }
+        Boolean enabled = null;
+        if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.ENABLED)) {
+            enabled = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.ENABLED);
+        }
+        Boolean extended = null;
+        if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.EXTENDED)) {
+            extended = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.EXTENDED);
+        }
+        return dev.friendai.features.interaction.MechanismState.describe(
+                new dev.friendai.features.interaction.MechanismState.Facts(
+                        "", age, mature, open, powered, delay, locked, enabled, extended));
     }
 
     /**

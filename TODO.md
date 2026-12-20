@@ -1528,7 +1528,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 543, 544, 545, 553; coordinate with 585 for team expeditions.
 
-- [ ] **602. Inspect and verify visible mechanism states.**
+- [x] **602. Inspect and verify visible mechanism states.**
 
   **Priority:** P2. **Depends on:** none.
 

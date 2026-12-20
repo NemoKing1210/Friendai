@@ -1746,6 +1746,62 @@ public class ToolTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void describeBlockReportsAVisibleMechanismState(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        // A mature wheat crop and a powered repeater, both visible, must be distinguishable by their state line.
+        // Farmland under the wheat and a solid floor keep both fixtures standing and visible from the companion.
+        h.setBlock(3, 2, 3, Blocks.FARMLAND);
+        h.setBlock(
+                3, 3, 3, Blocks.WHEAT.defaultBlockState().setValue(net.minecraft.world.level.block.CropBlock.AGE, 7));
+        h.setBlock(4, 2, 3, Blocks.STONE);
+        h.setBlock(
+                4,
+                3,
+                3,
+                Blocks.REPEATER
+                        .defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.RepeaterBlock.POWERED, true)
+                        .setValue(net.minecraft.world.level.block.RepeaterBlock.DELAY, 3));
+        CompanionEntity c = h.spawn(dev.friendai.entity.FriendaiEntities.COMPANION, 2, 2, 2);
+        var tools = GameTestToolRegistry.create(c, () -> 32).bind(c);
+        var caller = new dev.friendai.execution.tool.Caller(
+                java.util.UUID.randomUUID(), "owner", dev.friendai.execution.tool.AccessLevel.OWNER);
+
+        var cropPos = h.absolutePos(new net.minecraft.core.BlockPos(3, 3, 3));
+        h.assertTrue(GameTestSupport.observeVisible(h, c, cropPos), "wheat fixture should be visible");
+        String cropArgs = "{\"x\":" + cropPos.getX() + ",\"y\":" + cropPos.getY() + ",\"z\":" + cropPos.getZ() + "}";
+        var crop = tools.execute(
+                new dev.friendai.agent.llm.model.ToolCall(
+                        "1",
+                        "describe_block",
+                        com.google.gson.JsonParser.parseString(cropArgs).getAsJsonObject(),
+                        cropArgs,
+                        null),
+                caller);
+        h.assertTrue(!crop.error(), crop.content());
+        h.assertTrue(crop.content().contains("mature=true"), "the crop reads as ripe: " + crop.content());
+        h.assertTrue(crop.content().contains("age=7"), "the crop's age is shown: " + crop.content());
+
+        var repeaterPos = h.absolutePos(new net.minecraft.core.BlockPos(4, 3, 3));
+        h.assertTrue(GameTestSupport.observeVisible(h, c, repeaterPos), "repeater fixture should be visible");
+        String repeaterArgs =
+                "{\"x\":" + repeaterPos.getX() + ",\"y\":" + repeaterPos.getY() + ",\"z\":" + repeaterPos.getZ() + "}";
+        var repeater = tools.execute(
+                new dev.friendai.agent.llm.model.ToolCall(
+                        "2",
+                        "describe_block",
+                        com.google.gson.JsonParser.parseString(repeaterArgs).getAsJsonObject(),
+                        repeaterArgs,
+                        null),
+                caller);
+        h.assertTrue(!repeater.error(), repeater.content());
+        h.assertTrue(
+                repeater.content().contains("powered=true"), "the repeater reads as powered: " + repeater.content());
+        h.assertTrue(repeater.content().contains("delay=3"), "the repeater's delay is shown: " + repeater.content());
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void describeBlockDescribesAir(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         CompanionEntity c = h.spawn(dev.friendai.entity.FriendaiEntities.COMPANION, 2, 2, 2);

@@ -14,6 +14,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Looking at a block now reports its visible mechanism state — a crop's ripeness and age, a door or gate being open, a lever, button, repeater, comparator or lamp being powered, a repeater's delay, a comparator's lock, a hopper's enabled flag and a piston's extension — so the companion can diagnose a farm or redstone contraption instead of guessing.
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
