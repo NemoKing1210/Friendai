@@ -10,6 +10,10 @@ import java.util.Set;
 /** Speech-synthesis providers available to a client. */
 public final class TtsPresets {
     public static final String LOCAL = "local";
+    /** The zero-download operating-system voice preset (Windows SAPI and macOS say). */
+    public static final String OS = "os";
+    /** The protocol name that marks the operating-system voice engine. */
+    public static final String OS_VOICE_PROTOCOL = "os_voice";
     /** The OpenAI preset's base URL; a blank configured base URL falls back to it. */
     public static final String OPENAI_DEFAULT_BASE = "https://api.openai.com/v1";
     /** The ElevenLabs preset's base URL; a blank configured base URL falls back to it. */
@@ -26,6 +30,20 @@ public final class TtsPresets {
                     LOCAL,
                     "Local (Piper)",
                     "local",
+                    null,
+                    VoiceAuth.NONE,
+                    null,
+                    null,
+                    null,
+                    null,
+                    false,
+                    null,
+                    List.of(),
+                    Set.of()),
+            new VoicePreset(
+                    OS,
+                    "System voices (offline)",
+                    OS_VOICE_PROTOCOL,
                     null,
                     VoiceAuth.NONE,
                     null,

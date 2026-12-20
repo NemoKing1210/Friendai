@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -22,6 +23,8 @@ import java.util.concurrent.TimeUnit;
 public final class OsVoice {
     public static final int MAX_TEXT_CHARS = 500;
     public static final int DEFAULT_TIMEOUT_SECONDS = 20;
+    public static final Duration DEFAULT_LIST_TIMEOUT = Duration.ofSeconds(5);
+    private static final int MAX_LIST_OUTPUT_BYTES = 64 * 1024;
 
     public enum Platform {
         WINDOWS,
@@ -52,7 +55,7 @@ public final class OsVoice {
 
         static ProcessRunner system() {
             return (command, outputFile, timeout) -> {
-                Process process = new ProcessBuilder(command.executable())
+                Process process = new ProcessBuilder(processArguments(command))
                         .redirectErrorStream(true)
                         .start();
                 try {
@@ -76,6 +79,46 @@ public final class OsVoice {
                         Files.deleteIfExists(outputFile);
                     } catch (IOException ignored) {
                         // A leftover temp file must never hide the synthesis result or failure.
+                    }
+                }
+            };
+        }
+    }
+
+    /** A testable process seam for listing installed voices: runs the fixed command and returns its text output. */
+    @FunctionalInterface
+    public interface OutputRunner {
+        String run(Command command, Duration timeout) throws Exception;
+
+        static OutputRunner system() {
+            return (command, timeout) -> {
+                Path output = Files.createTempFile("friendai-os-voices-", ".txt");
+                try {
+                    Process process = new ProcessBuilder(processArguments(command))
+                            .redirectErrorStream(true)
+                            .redirectOutput(output.toFile())
+                            .start();
+                    try (OutputStream stdin = process.getOutputStream()) {
+                        stdin.write(command.stdin().getBytes(StandardCharsets.UTF_8));
+                    }
+                    if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                        process.destroyForcibly();
+                        throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
+                    }
+                    if (process.exitValue() != 0
+                            || !Files.isRegularFile(output)
+                            || Files.size(output) > MAX_LIST_OUTPUT_BYTES) {
+                        throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
+                    }
+                    return Files.readString(output, StandardCharsets.UTF_8);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
+                } finally {
+                    try {
+                        Files.deleteIfExists(output);
+                    } catch (IOException ignored) {
+                        // Best effort: a leftover temp file must never mask the outcome.
                     }
                 }
             };
@@ -168,6 +211,86 @@ public final class OsVoice {
                 clean);
     }
 
+    /** The fixed executable and arguments that list installed voices on one platform; no text is interpolated. */
+    public static Command listCommand(Platform platform) {
+        if (platform == Platform.WINDOWS) {
+            String script = "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+                    + "$s.GetInstalledVoices() | ForEach-Object { $i=$_.VoiceInfo; "
+                    + "[Console]::WriteLine($i.Name + '|' + $i.Culture.Name) };"
+                    + "$s.Dispose()";
+            return new Command(
+                    "powershell.exe", List.of("-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script), "");
+        }
+        if (platform == Platform.MAC) {
+            return new Command("/usr/bin/say", List.of("-v", "?"), "");
+        }
+        throw new IllegalArgumentException("unsupported platform");
+    }
+
+    /** Parses the fixed listing output of {@code powershell.exe} (name|locale) or {@code say -v ?} (name locale). */
+    public static List<Voice> parseVoices(Platform platform, String output) {
+        if (platform == null || platform == Platform.NONE || output == null || output.isEmpty()) return List.of();
+        List<Voice> voices = new ArrayList<>();
+        for (String line : output.split("\\R")) {
+            String trimmed = line.strip();
+            if (trimmed.isEmpty()) continue;
+            if (platform == Platform.WINDOWS) {
+                int bar = trimmed.lastIndexOf('|');
+                if (bar <= 0 || bar == trimmed.length() - 1) continue;
+                addVoice(
+                        voices,
+                        trimmed.substring(0, bar).strip(),
+                        trimmed.substring(bar + 1).strip());
+            } else {
+                int comment = trimmed.indexOf('#');
+                if (comment >= 0) trimmed = trimmed.substring(0, comment).strip();
+                if (trimmed.isEmpty()) continue;
+                String[] tokens = trimmed.split("\\s+");
+                int localeAt = -1;
+                for (int i = tokens.length - 1; i >= 1; i--) {
+                    if (looksLikeLocale(tokens[i])) {
+                        localeAt = i;
+                        break;
+                    }
+                }
+                if (localeAt < 1) continue;
+                StringBuilder name = new StringBuilder();
+                for (int i = 0; i < localeAt; i++) {
+                    if (name.length() > 0) name.append(' ');
+                    name.append(tokens[i]);
+                }
+                addVoice(voices, name.toString(), tokens[localeAt]);
+            }
+        }
+        return List.copyOf(voices);
+    }
+
+    /** Lists installed voices once; a missing platform, bad runner or timeout yields an empty list, never a failure. */
+    public static List<Voice> listVoices(Platform platform, Duration timeout, OutputRunner runner) {
+        if (timeout == null || timeout.isNegative() || timeout.isZero()) {
+            throw new IllegalArgumentException("timeout must be positive");
+        }
+        if (runner == null) throw new IllegalArgumentException("runner required");
+        if (platform == null || platform == Platform.NONE) return List.of();
+        try {
+            return parseVoices(platform, runner.run(listCommand(platform), timeout));
+        } catch (Exception unavailable) {
+            return List.of();
+        }
+    }
+
+    public static List<Voice> listVoices(Platform platform) {
+        return listVoices(platform, DEFAULT_LIST_TIMEOUT, OutputRunner.system());
+    }
+
+    /** The exact process command line: the fixed executable followed by the fixed arguments, never a shell. */
+    static List<String> processArguments(Command command) {
+        List<String> line = new ArrayList<>(command.arguments().size() + 1);
+        line.add(command.executable());
+        line.addAll(command.arguments());
+        return List.copyOf(line);
+    }
+
     /** Synthesizes one clip through the default process runner with a temp file deleted in a finally block. */
     public static byte[] synthesize(Platform platform, Voice voice, String text, Duration timeout) {
         return synthesize(platform, voice, text, timeout, ProcessRunner.system());
@@ -198,6 +321,31 @@ public final class OsVoice {
                 // Best effort: a leftover temp file must never mask the outcome.
             }
         }
+    }
+
+    private static void addVoice(List<Voice> voices, String name, String locale) {
+        if (name == null || name.isBlank() || locale == null || !looksLikeLocale(locale)) {
+            return;
+        }
+        Voice voice = new Voice(name, locale);
+        if (!voices.contains(voice)) voices.add(voice);
+    }
+
+    private static boolean looksLikeLocale(String token) {
+        if (token == null || token.length() < 2 || token.length() > 32) return false;
+        int separator = -1;
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (c == '-' || c == '_') {
+                if (separator >= 0) return false;
+                separator = i;
+            } else if (!Character.isLetterOrDigit(c)) {
+                return false;
+            }
+        }
+        if (separator < 2 || separator > 3) return false;
+        int tail = token.length() - separator - 1;
+        return tail >= 2 && tail <= 8;
     }
 
     private static String normalizeLanguage(String raw) {

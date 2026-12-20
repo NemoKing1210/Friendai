@@ -24,7 +24,9 @@ class VoicePresetsTest {
                         "openrouter_mic",
                         "yandex"),
                 SttPresets.ids());
-        assertEquals(List.of("local", "openai", "google", "elevenlabs", "inworld", "yandex"), TtsPresets.ids());
+        assertEquals(List.of("local", "os", "openai", "google", "elevenlabs", "inworld", "yandex"), TtsPresets.ids());
+        assertTrue(TtsPresets.require("os").local());
+        assertTrue(TtsPresets.require("os").systemVoice());
         assertEquals("gpt-transcribe", SttPresets.require("openai").defaultModel());
         assertEquals("whisper-large-v3", SttPresets.require("groq").defaultModel());
         assertTrue(SttPresets.require("yandex").uses(CloudField.FOLDER_ID));

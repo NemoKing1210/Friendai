@@ -108,4 +108,13 @@ class VoiceReadinessTest {
                 "friendai.voice.error.unsupported_language",
                 VoiceReadiness.tts(yandex, true).key());
     }
+
+    @Test
+    void systemVoiceNeedsAMatchingInstalledVoice() {
+        ResolvedTts osVoice = new ResolvedTts("os", "os_voice", null, "", null, null, "de_de", null, 1.0);
+        assertEquals(
+                "friendai.voice.tts.error.no_system_voice",
+                VoiceReadiness.tts(osVoice, false).key());
+        assertNull(VoiceReadiness.tts(osVoice, true));
+    }
 }

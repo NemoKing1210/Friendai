@@ -859,8 +859,13 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                                     .pendingValue()
                                     .equals(id),
                             "wrong TTS provider");
-                    if (!id.equals("local")) set("friendai.config.voice.field.key", "test-" + id);
-                    set("friendai.config.voice.tts.speed", 1.1);
+                    boolean cloud = !TtsPresets.require(id).local();
+                    if (cloud) {
+                        set("friendai.config.voice.field.key", "test-" + id);
+                        set("friendai.config.voice.tts.speed", 1.1);
+                    } else if (id.equals("local")) {
+                        set("friendai.config.voice.tts.speed", 1.1);
+                    }
                     if (id.equals("openai") || id.equals("elevenlabs")) {
                         set("friendai.config.voice.field.model", "tts-model-" + id);
                     }
@@ -877,7 +882,7 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                     set("friendai.config.voice.tts.volume", 0.5);
                     screen().finishOrSave();
                     require(FriendaiClient.clientConfig().voice.tts.provider.equals(id), "provider not saved");
-                    if (!id.equals("local")) {
+                    if (cloud) {
                         require(
                                 ("test-" + id)
                                         .equals(FriendaiClient.clientConfig()

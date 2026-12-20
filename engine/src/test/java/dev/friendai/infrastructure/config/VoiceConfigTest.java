@@ -102,6 +102,36 @@ class VoiceConfigTest {
     }
 
     @Test
+    void systemVoiceResolvesTheConfiguredOrGameLanguageWithoutAKey() {
+        ClientConfig c = ClientConfig.defaults();
+        c.validate();
+        c.voice.tts.provider = "os";
+
+        ResolvedTts automatic = VoiceConfig.resolveTts(c.voice.tts, "de_de", name -> null);
+        assertEquals("os", automatic.providerId());
+        assertEquals("os_voice", automatic.protocol());
+        assertEquals("de_de", automatic.language());
+        assertTrue(automatic.local());
+        assertTrue(automatic.systemVoice());
+        assertFalse(automatic.hasKey());
+
+        c.voice.tts.language = "ja-JP";
+        assertEquals(
+                "ja-JP",
+                VoiceConfig.resolveTts(c.voice.tts, "de_de", name -> null).language());
+        assertNotEquals(
+                VoiceConfig.ttsCacheKey(automatic),
+                VoiceConfig.ttsCacheKey(VoiceConfig.resolveTts(c.voice.tts, "de_de", name -> null)));
+
+        c.voice.tts.language = "auto";
+        c.voice.tts.local.voice = "en_GB-alba-medium";
+        ResolvedTts fallback = VoiceConfig.resolveLocalTts(c.voice.tts, "ru_ru");
+        assertEquals("local", fallback.providerId());
+        assertEquals("local", fallback.protocol());
+        assertEquals("en_GB-alba-medium", fallback.voice());
+    }
+
+    @Test
     void cloudTtsUsesThePresetDefaultsAndIgnoresLanguage() {
         ClientConfig c = ClientConfig.defaults();
         c.validate();

@@ -30,9 +30,15 @@ public final class VoiceReadiness {
         return null;
     }
 
-    /** @param localVoiceInstalled whether the selected local voice is downloaded */
+    /**
+     * @param localVoiceInstalled whether the selected Piper voice is downloaded, or a matching operating-system voice
+     *     is installed for the configured language
+     */
     public static UserMessage tts(ResolvedTts settings, boolean localVoiceInstalled) {
         if (settings.local()) {
+            if (settings.systemVoice()) {
+                return localVoiceInstalled ? null : UserMessage.of("friendai.voice.tts.error.no_system_voice");
+            }
             return localVoiceInstalled ? null : UserMessage.of("friendai.voice.tts.error.no_voice");
         }
         VoicePreset preset = TtsPresets.require(settings.providerId());

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
@@ -80,5 +81,57 @@ class OsVoiceTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> OsVoice.synthesize(OsVoice.Platform.MAC, voice, "x", Duration.ZERO, (c, f, t) -> new byte[0]));
+    }
+
+    @Test
+    void processArgumentsKeepTheFixedExecutableAndAllArgumentsWithoutShellInterpolation() {
+        OsVoice.Command command = OsVoice.command(
+                OsVoice.Platform.WINDOWS, new OsVoice.Voice("Anna", "ru-RU"), Path.of("C:/temp/out.wav"), "Hello");
+        List<String> line = OsVoice.processArguments(command);
+        assertEquals("powershell.exe", line.getFirst());
+        assertEquals(1 + command.arguments().size(), line.size());
+        assertEquals(command.arguments(), line.subList(1, line.size()));
+        assertTrue(line.contains("-NonInteractive"));
+    }
+
+    @Test
+    void voiceListingUsesFixedCommandsParsesBothPlatformsAndBoundsFailures() {
+        OsVoice.Command windowsList = OsVoice.listCommand(OsVoice.Platform.WINDOWS);
+        assertEquals("powershell.exe", windowsList.executable());
+        assertTrue(windowsList.arguments().contains("-Command"));
+        assertTrue(windowsList.arguments().getLast().contains("GetInstalledVoices"));
+        assertEquals(
+                List.of(new OsVoice.Voice("Microsoft Anna", "ru_RU"), new OsVoice.Voice("David", "en-US")),
+                OsVoice.parseVoices(
+                        OsVoice.Platform.WINDOWS, "Microsoft Anna|ru_RU\r\nDavid|en-US\r\n\r\ngarbage line\r\n"));
+
+        OsVoice.Command macList = OsVoice.listCommand(OsVoice.Platform.MAC);
+        assertEquals("/usr/bin/say", macList.executable());
+        assertEquals(List.of("-v", "?"), macList.arguments());
+        assertEquals(
+                List.of(new OsVoice.Voice("Bad News", "en-US"), new OsVoice.Voice("Anna", "ru-RU")),
+                OsVoice.parseVoices(
+                        OsVoice.Platform.MAC,
+                        "Bad News            en_US    # hello\nAnna                ru_RU    # privet\nbroken\n"));
+
+        assertEquals(
+                List.of(new OsVoice.Voice("Anna", "ru-RU")),
+                OsVoice.listVoices(OsVoice.Platform.WINDOWS, Duration.ofSeconds(2), (command, timeout) -> {
+                    assertEquals(Duration.ofSeconds(2), timeout);
+                    return "Anna|ru-RU\n";
+                }));
+        AtomicInteger calls = new AtomicInteger();
+        assertTrue(OsVoice.listVoices(OsVoice.Platform.MAC, Duration.ofSeconds(2), (command, timeout) -> {
+                    calls.incrementAndGet();
+                    throw new IllegalStateException("say failed");
+                })
+                .isEmpty());
+        assertEquals(1, calls.get());
+        assertTrue(OsVoice.listVoices(OsVoice.Platform.NONE, Duration.ofSeconds(2), (command, timeout) -> "ignored")
+                .isEmpty());
+        assertEquals(List.of(), OsVoice.parseVoices(OsVoice.Platform.WINDOWS, null));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> OsVoice.listVoices(OsVoice.Platform.WINDOWS, Duration.ZERO, (command, timeout) -> ""));
     }
 }

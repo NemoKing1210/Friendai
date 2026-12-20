@@ -42,13 +42,16 @@ public final class VoiceConfig {
     public static ResolvedTts resolveTts(
             ClientConfig.TtsSection section, String gameLanguage, Function<String, String> env) {
         VoicePreset preset = TtsPresets.require(section.provider);
-        if (preset.local()) {
-            String configured = section.local == null ? null : section.local.voice;
-            String voice = configured == null || configured.isBlank()
-                    ? VoiceModels.defaultFor(gameLanguage).id()
-                    : VoiceModels.byId(configured).map(VoiceModel::id).orElse(null);
+        if (preset.systemVoice()) {
+            String configured = section.language == null ? "" : section.language.strip();
+            String language = configured.isEmpty() || configured.equalsIgnoreCase("auto")
+                    ? (gameLanguage == null ? "" : gameLanguage)
+                    : configured;
             double speed = section.local == null ? 1.0 : section.local.speed;
-            return new ResolvedTts(preset.id(), preset.protocol(), null, "", null, voice, "", null, speed);
+            return new ResolvedTts(preset.id(), preset.protocol(), null, "", null, null, language, null, speed);
+        }
+        if (preset.local()) {
+            return resolveLocalTts(section, gameLanguage);
         }
         ClientConfig.CloudSettings cloud = cloud(section.cloud, preset);
         String configuredLanguage = cloud != null && cloud.language != null && !cloud.language.isBlank()
@@ -65,6 +68,16 @@ public final class VoiceConfig {
                 VoiceLanguages.ttsLanguage(preset.id(), configuredLanguage, gameLanguage),
                 cloud == null ? null : cloud.folderId,
                 speed);
+    }
+
+    /** Resolves the configured (or language-default) Piper local voice; also the offline fallback of a system voice. */
+    public static ResolvedTts resolveLocalTts(ClientConfig.TtsSection section, String gameLanguage) {
+        String configured = section.local == null ? null : section.local.voice;
+        String voice = configured == null || configured.isBlank()
+                ? VoiceModels.defaultFor(gameLanguage).id()
+                : VoiceModels.byId(configured).map(VoiceModel::id).orElse(null);
+        double speed = section.local == null ? 1.0 : section.local.speed;
+        return new ResolvedTts(TtsPresets.LOCAL, "local", null, "", null, voice, "", null, speed);
     }
 
     /**

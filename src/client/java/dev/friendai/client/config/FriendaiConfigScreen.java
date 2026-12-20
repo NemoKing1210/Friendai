@@ -15,6 +15,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.Blaze3D;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.ProviderDocs;
@@ -23,6 +24,7 @@ import dev.friendai.agent.llm.provider.ProviderRegistry;
 import dev.friendai.client.FriendaiClient;
 import dev.friendai.common.Components;
 import dev.friendai.features.settings.SettingsModel;
+import dev.friendai.features.settings.SettingsTransferPolicy;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ClientConfig;
 import dev.friendai.infrastructure.config.SecretResolver;
@@ -56,18 +58,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
 /** The Friendai settings screen, built with YACL. Only loaded when YACL is installed. */
 public final class FriendaiConfigScreen {
-    /** Export/import envelope version; a file that does not carry this number is refused. */
-    private static final int TRANSFER_VERSION = 1;
+    /** Earlier export envelope; still imported, without keybinds. New exports use the policy version. */
+    private static final int LEGACY_TRANSFER_VERSION = 1;
 
     /** What an exported key looks like: the real value never leaves the machine. */
     private static final String MASK = "***";
@@ -226,13 +230,22 @@ public final class FriendaiConfigScreen {
 
         builder.save(() -> {
             current.voiceDraft(VoiceDraft.from(client));
-            // Validate before publishing: validate() is also what clamps, and its first line is the only
-            // honest way to say that a value was adjusted instead of dropping the change silently.
-            draft.lastSaveProblem(firstProblem(current));
-            current.publish(configuration::save, configuration::saveServer);
-            // YACL's Save button leaves the editor open. A fresh session permits another edit/save,
-            // and makes subsequent Cancel/Undo return to the newly saved configuration.
-            show(create(parent));
+            ServerConfig oldServer = server == null ? null : configuration.loadServer();
+            List<String> changedHosts = BaseUrlGuard.changedHosts(oldServer, server, configuration.load(), client);
+            Runnable publish = () -> {
+                // Validate before publishing: validate() is also what clamps, and its first line is the only
+                // honest way to say that a value was adjusted instead of dropping the change silently.
+                draft.lastSaveProblem(firstProblem(current));
+                current.publish(configuration::save, configuration::saveServer);
+                // YACL's Save button leaves the editor open. A fresh session permits another edit/save,
+                // and makes subsequent Cancel/Undo return to the newly saved configuration.
+                show(create(parent));
+            };
+            if (changedHosts.isEmpty()) {
+                publish.run();
+            } else {
+                confirmBaseUrlChange(parent, revealKey, voiceDraft, changedHosts, publish);
+            }
         });
         // The removal listener can only be attached once the screen is initialised: Fabric creates a screen's
         // event objects at the head of init(), including on return from a confirmation and on resize.
@@ -322,6 +335,34 @@ public final class FriendaiConfigScreen {
     }
 
     /**
+     * Asks before saving when a stored key would be sent to a different host. The message names only the new host,
+     * never the key or URL path; Cancel returns to the same editable draft, Confirm publishes it.
+     */
+    private static void confirmBaseUrlChange(
+            Screen parent, boolean revealKey, VoiceDraft voiceDraft, List<String> hosts, Runnable publish) {
+        Component message =
+                Component.translatable("friendai.config.base_url.confirm", Component.literal(String.join(", ", hosts)));
+        draft.lifecycle()
+                .replace(() -> Minecraft.getInstance()
+                        .setScreenAndShow(new ConfirmScreen(
+                                confirmed -> {
+                                    if (confirmed) {
+                                        publish.run();
+                                    } else {
+                                        VoiceDraft next = VoiceDraft.from(
+                                                        draft.session().clientDraft())
+                                                .withSttReveal(voiceDraft.sttReveal())
+                                                .withTtsReveal(voiceDraft.ttsReveal());
+                                        show(create(parent, revealKey, next));
+                                    }
+                                },
+                                tr("friendai.config.base_url.confirm_title"),
+                                message,
+                                tr("friendai.trust.button.confirm"),
+                                tr("friendai.trust.button.cancel"))));
+    }
+
+    /**
      * The navigation tab, always first and never filtered: search, the Basic/Advanced switch, profile
      * management and import/export. Filters live here so clearing one is always a single click away.
      */
@@ -367,9 +408,47 @@ public final class FriendaiConfigScreen {
         ConfigCategory.Builder category = ConfigCategory.createBuilder()
                 .name(tr("friendai.config.nav.title"))
                 .options(find);
+        category.group(quickStartGroup(server));
         if (server != null) category.group(profileGroup(server, reopen));
         category.group(transferGroup(server, client, reopen));
         return category.build();
+    }
+
+    /**
+     * The compact first-run guide: the policy's verified provider/local links open through the normal link
+     * confirmation, and the state row names the active profile and provider without hard-coding a model.
+     */
+    private static OptionGroup quickStartGroup(ServerConfig server) {
+        List<Option<?>> options = new ArrayList<>();
+        boolean keyPresent = BaseUrlGuard.quickStartKeyPresent(server);
+        String providerId = BaseUrlGuard.activeProvider(server);
+        if (server != null) {
+            String providerLabel = PROVIDER_REGISTRY
+                    .preset(providerId)
+                    .map(ProviderPreset::displayName)
+                    .orElse(providerId);
+            options.add(LabelOption.create(Component.translatable(
+                    "friendai.config.status.line", Component.literal(server.activeProfile + " - " + providerLabel))));
+        }
+        for (SettingsTransferPolicy.QuickStartStep step : SettingsTransferPolicy.quickStart(keyPresent, providerId)) {
+            options.add(LabelOption.create(Component.translatable(step.titleKey())
+                    .append(Component.literal(" — "))
+                    .append(Component.translatable(step.bodyKey()))));
+            if (step.link() != null && !step.link().isBlank()) {
+                options.add(ButtonOption.createBuilder()
+                        .name(tr("friendai.settings.quick_start.open"))
+                        .action((screen, button) -> openLink(screen, step.link()))
+                        .build());
+            }
+        }
+        return OptionGroup.createBuilder()
+                .name(tr(SettingsTransferPolicy.QUICK_START_KEY))
+                .options(options)
+                .build();
+    }
+
+    private static void openLink(Screen screen, String url) {
+        draft.lifecycle().replace(() -> ConfirmLinkScreen.confirmLinkNow(screen, URI.create(url)));
     }
 
     /** Create, duplicate, rename and delete read the one name field above them. */
@@ -528,8 +607,9 @@ public final class FriendaiConfigScreen {
     }
 
     /**
-     * Writes both drafts to {@link #transferPath} as {@code {"friendai": 1, "client": {...}, "server": {...}}}
-     * with every {@code apiKey} replaced by {@value #MASK}. No new dependency: plain Gson over the drafts.
+     * Writes both drafts to {@link #transferPath} as {@code {"friendai": 2, "client": {...}, "server": {...},
+     * "keybinds": {...}}} with every {@code apiKey} replaced by {@value #MASK} and only validated non-secret mod
+     * keybind entries exported. No new dependency: plain Gson over the drafts.
      */
     private static void exportSettings(ClientConfig client, ServerConfig server) {
         Path file;
@@ -540,7 +620,7 @@ public final class FriendaiConfigScreen {
             return;
         }
         JsonObject root = new JsonObject();
-        root.addProperty("friendai", TRANSFER_VERSION);
+        root.addProperty("friendai", SettingsTransferPolicy.TRANSFER_VERSION);
         JsonElement clientTree = GSON.toJsonTree(client);
         maskKeys(clientTree);
         root.add("client", clientTree);
@@ -549,6 +629,7 @@ public final class FriendaiConfigScreen {
             maskKeys(serverTree);
             root.add("server", serverTree);
         }
+        root.add("keybinds", GSON.toJsonTree(KeybindTransfer.exportKeybinds(keybindControls())));
         try {
             Path directory = file.getParent();
             if (directory != null) Files.createDirectories(directory);
@@ -595,8 +676,9 @@ public final class FriendaiConfigScreen {
             return;
         }
         int found = version.getAsInt();
-        if (found != TRANSFER_VERSION) {
-            toast(Component.translatable("friendai.config.nav.import_version", found, TRANSFER_VERSION));
+        if (found != SettingsTransferPolicy.TRANSFER_VERSION && found != LEGACY_TRANSFER_VERSION) {
+            toast(Component.translatable(
+                    "friendai.config.nav.import_version", found, SettingsTransferPolicy.TRANSFER_VERSION));
             return;
         }
         JsonElement clientTree = root.get("client");
@@ -609,23 +691,77 @@ public final class FriendaiConfigScreen {
             toast(Component.translatable("friendai.config.nav.import_invalid", file.toString()));
             return;
         }
+        ServerConfig importedServer = null;
+        JsonElement serverTree = root.get("server");
+        if (server != null && serverTree != null && serverTree.isJsonObject()) {
+            importedServer = GSON.fromJson(serverTree, ServerConfig.class);
+        }
+        Map<String, Object> transfer = new LinkedHashMap<>();
+        if (root.has("keybinds")) {
+            transfer.put("keybinds", GSON.fromJson(root.get("keybinds"), Object.class));
+        }
+        KeybindTransfer.Result keybinds = KeybindTransfer.importInto(transfer, keybindControls());
+        if (!keybinds.applied()) {
+            toast(Component.translatable("friendai.config.nav.transfer_failed", keybinds.error()));
+            return;
+        }
+        if (!keybinds.skipped().isEmpty()) {
+            // Unknown controls stay out of the screen and out of chat; the diagnostic log names them.
+            org.slf4j.LoggerFactory.getLogger("friendai/config")
+                    .info("Ignored unknown keybind controls from settings import: {}", keybinds.skipped());
+        }
+        Minecraft.getInstance().options.save();
         restoreCloudKeys(importedClient, client);
         client.voice = importedClient.voice;
         if (importedClient.social != null) client.social = importedClient.social;
         List<String> problems = new ArrayList<>();
         client.validate();
-        JsonElement serverTree = root.get("server");
-        if (server != null && serverTree != null && serverTree.isJsonObject()) {
-            ServerConfig importedServer = GSON.fromJson(serverTree, ServerConfig.class);
-            if (importedServer != null) {
-                restoreProfileKeys(importedServer, server);
-                applyServerDraft(server, importedServer);
-                problems.addAll(server.validate());
-            }
+        if (importedServer != null) {
+            restoreProfileKeys(importedServer, server);
+            applyServerDraft(server, importedServer);
+            problems.addAll(server.validate());
         }
         draft.lastSaveProblem(problems.isEmpty() ? null : problems.getFirst());
         toast(Component.translatable("friendai.config.nav.imported", file.toString()));
         reopen.run();
+    }
+
+    /** The mod's registered key controls, used by both export and import so they always agree on the list. */
+    private static List<KeybindTransfer.Control> keybindControls() {
+        List<KeybindTransfer.Control> controls = new ArrayList<>();
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.options == null || minecraft.options.keyMappings == null) return controls;
+        for (KeyMapping mapping : minecraft.options.keyMappings) {
+            String name = mapping.getName();
+            if (name == null || !name.startsWith("key.friendai.")) continue;
+            controls.add(new KeybindTransfer.Control() {
+                @Override
+                public String name() {
+                    return name;
+                }
+
+                @Override
+                public String key() {
+                    return mapping.saveString();
+                }
+
+                @Override
+                public boolean accepts(String key) {
+                    try {
+                        InputConstants.getKey(key);
+                        return true;
+                    } catch (RuntimeException invalid) {
+                        return false;
+                    }
+                }
+
+                @Override
+                public void setKey(String key) {
+                    mapping.setKey(InputConstants.getKey(key));
+                }
+            });
+        }
+        return controls;
     }
 
     private static Path transferFile() {
@@ -755,12 +891,17 @@ public final class FriendaiConfigScreen {
         Option<String> apiKeyOpt = Option.<String>createBuilder()
                 .name(tr("friendai.config.api_key"))
                 .description(OptionDescription.of(tr("friendai.config.api_key.tooltip")))
-                .binding("", () -> SecretResolver.display(p.apiKey, revealKey), v -> {
-                    // The field may show a placeholder; leaving it untouched must not overwrite the real key.
-                    if (!v.equals(SecretResolver.display(p.apiKey, revealKey))) {
-                        p.apiKey = v;
-                    }
-                })
+                // The default is the current display, so a category or reset-all keeps the stored secret instead of
+                // replacing it with an empty string; the setter ignores an untouched display value.
+                .binding(
+                        SecretResolver.display(p.apiKey, revealKey),
+                        () -> SecretResolver.display(p.apiKey, revealKey),
+                        v -> {
+                            // The field may show a placeholder; leaving it untouched must not overwrite the real key.
+                            if (!v.equals(SecretResolver.display(p.apiKey, revealKey))) {
+                                p.apiKey = v;
+                            }
+                        })
                 .controller(StringControllerBuilder::create)
                 .build();
         Option<String> modelOpt = Option.<String>createBuilder()

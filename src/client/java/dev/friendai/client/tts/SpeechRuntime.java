@@ -3,6 +3,8 @@ package dev.friendai.client.tts;
 import dev.friendai.agent.llm.stream.SpeechStreamBuffer;
 import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.audio.LocalTtsEngine;
+import dev.friendai.client.audio.OsVoiceCatalog;
+import dev.friendai.client.audio.OsVoiceEngine;
 import dev.friendai.client.audio.VoiceModelManager;
 import dev.friendai.client.render.SpeakingIndicator;
 import dev.friendai.client.ui.ClientToasts;
@@ -14,6 +16,7 @@ import dev.friendai.features.speech.SpatialAudio;
 import dev.friendai.features.speech.SpeechTiming;
 import dev.friendai.features.speech.VoicePreset;
 import dev.friendai.features.speech.VoiceReadiness;
+import dev.friendai.features.speech.tts.OsVoice;
 import dev.friendai.features.speech.tts.PlaybackGate;
 import dev.friendai.features.speech.tts.SpeechEngine;
 import dev.friendai.features.speech.tts.SpeechGate;
@@ -71,6 +74,7 @@ import org.slf4j.LoggerFactory;
 public final class SpeechRuntime {
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/tts");
     private static final long ERROR_TOAST_INTERVAL_MS = 10_000;
+    private static final String NO_SYSTEM_VOICE = "friendai.voice.tts.error.no_system_voice";
 
     private static final Object LOCK = new Object();
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(runnable -> {
@@ -101,6 +105,9 @@ public final class SpeechRuntime {
     private static String cachedKey;
     private static long lastToastAt;
     private static String lastToastKey;
+    /** The session that already received the one-time system-voice hint; guarded by LOCK. */
+    private static ClientSessionId systemVoiceHintSession;
+
     private static volatile Plan playingPlan;
     /**
      * Syntheses in flight (the current one and at most the prefetched next chunk); a stop cancels every one so the
@@ -141,7 +148,8 @@ public final class SpeechRuntime {
             boolean spatial,
             UUID companionId,
             int range,
-            int voiceSlot) {}
+            int voiceSlot,
+            ResolvedTts fallback) {}
 
     /** One queued utterance; the plan travels with it so a newer reply cannot repoint older chunks. */
     private record Chunk(String text, Plan plan, ClientSessionId sessionId, long queuedNanos) {}
@@ -294,6 +302,7 @@ public final class SpeechRuntime {
         synchronized (LOCK) {
             if (closed) return;
             sessionId = connectedSession;
+            systemVoiceHintSession = null;
             generation++;
             dropped = QUEUE.drain();
         }
@@ -614,7 +623,11 @@ public final class SpeechRuntime {
                         QUEUE.clear();
                     }
                     logSpeechError(e.userMessage().key(), job.chunk);
-                    toastOnce(e.userMessage(), job.gen, job.chunk.sessionId());
+                    if (NO_SYSTEM_VOICE.equals(e.userMessage().key())) {
+                        showSystemVoiceHint(job.chunk.sessionId());
+                    } else {
+                        toastOnce(e.userMessage(), job.gen, job.chunk.sessionId());
+                    }
                 } catch (RuntimeException e) {
                     playingPlan = null;
                     SpeechJob job = context.current;
@@ -705,19 +718,42 @@ public final class SpeechRuntime {
                 throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
             }
             ResolvedTts settings = plan.settings();
-            boolean installed = true;
-            if (settings.local()) {
-                VoiceModel model = VoiceModels.byId(settings.voice())
-                        .orElseThrow(
-                                () -> new UserFacingException(UserMessage.of("friendai.voice.tts.error.no_voice")));
-                installed = MODELS.isInstalled(model);
-            }
-            UserMessage readiness = VoiceReadiness.tts(settings, installed);
-            if (readiness != null) {
-                throw new UserFacingException(readiness);
-            }
             long engineStart = System.nanoTime();
-            SpeechEngine engine = engine(settings);
+            SpeechEngine engine;
+            if (settings.systemVoice()) {
+                List<OsVoice.Voice> voices = OsVoiceCatalog.voices();
+                boolean matched = OsVoice.selectVoice(settings.language(), settings.language(), voices)
+                        .isPresent();
+                UserMessage readiness = VoiceReadiness.tts(settings, matched);
+                if (readiness != null) {
+                    showSystemVoiceHint(chunk.sessionId());
+                    engine = fallbackEngine(plan.fallback(), settings.language());
+                    if (engine == null) {
+                        throw new UserFacingException(readiness);
+                    }
+                    logSpeech(
+                            LogLevel.INFO,
+                            LogEvents.SPEECH_PLAY,
+                            "system voice unavailable; using local fallback",
+                            plan.companionId(),
+                            Map.of("reason", "no_matching_system_voice"));
+                } else {
+                    engine = engine(settings);
+                }
+            } else {
+                boolean installed = true;
+                if (settings.local()) {
+                    VoiceModel model = VoiceModels.byId(settings.voice())
+                            .orElseThrow(
+                                    () -> new UserFacingException(UserMessage.of("friendai.voice.tts.error.no_voice")));
+                    installed = MODELS.isInstalled(model);
+                }
+                UserMessage readiness = VoiceReadiness.tts(settings, installed);
+                if (readiness != null) {
+                    throw new UserFacingException(readiness);
+                }
+                engine = engine(settings);
+            }
             engineNanos = System.nanoTime() - engineStart;
             synthesisStart = System.nanoTime();
             CompletableFuture<TtsClip> synthesis = engine.synthesize(text);
@@ -945,7 +981,14 @@ public final class SpeechRuntime {
             }
             closeCachedLocked();
             SpeechEngine built;
-            if (settings.local()) {
+            if (settings.systemVoice()) {
+                built = new OsVoiceEngine(
+                        OsVoiceCatalog.platform(),
+                        settings.language(),
+                        Duration.ofSeconds(OsVoice.DEFAULT_TIMEOUT_SECONDS),
+                        OsVoiceCatalog::voices,
+                        OsVoice.ProcessRunner.system());
+            } else if (settings.local()) {
                 VoiceModel model = VoiceModels.byId(settings.voice())
                         .orElseThrow(
                                 () -> new UserFacingException(UserMessage.of("friendai.voice.tts.error.no_voice")));
@@ -961,6 +1004,39 @@ public final class SpeechRuntime {
             cachedKey = key;
             return built;
         }
+    }
+
+    /**
+     * The offline fallback when the selected operating-system voice cannot serve the reply: a downloaded Piper voice
+     * for the same language, if one is configured. Never starts a download or a network request.
+     */
+    private static SpeechEngine fallbackEngine(ResolvedTts fallback, String requestedLanguage) {
+        if (fallback == null || !fallback.local() || fallback.systemVoice()) return null;
+        VoiceModel model = VoiceModels.byId(fallback.voice()).orElse(null);
+        if (model == null || !MODELS.isInstalled(model)) return null;
+        boolean sameLanguage = OsVoice.selectVoice(
+                        requestedLanguage, requestedLanguage, List.of(new OsVoice.Voice(model.id(), model.language())))
+                .isPresent();
+        if (!sameLanguage) return null;
+        try {
+            return engine(fallback);
+        } catch (UserFacingException unavailable) {
+            return null;
+        }
+    }
+
+    /** Shows the missing-system-voice hint at most once per session, never in chat; called from the speech worker. */
+    private static void showSystemVoiceHint(ClientSessionId session) {
+        if (session == null) return;
+        synchronized (LOCK) {
+            if (session.equals(systemVoiceHintSession)) return;
+            systemVoiceHintSession = session;
+        }
+        Minecraft.getInstance().execute(() -> {
+            if (isCurrentSession(session)) {
+                ClientToasts.show(Components.of(UserMessage.of(NO_SYSTEM_VOICE)));
+            }
+        });
     }
 
     private static void closeCachedLocked() {
@@ -1041,8 +1117,9 @@ public final class SpeechRuntime {
 
     private static Plan resolve(
             ClientConfig.TtsSection cfg, boolean spatial, UUID companionId, int range, int voiceSlot) {
-        ResolvedTts base = VoiceConfig.resolveTts(
-                cfg, Minecraft.getInstance().getLanguageManager().getSelected(), System::getenv);
+        String gameLanguage = Minecraft.getInstance().getLanguageManager().getSelected();
+        ResolvedTts base = VoiceConfig.resolveTts(cfg, gameLanguage, System::getenv);
+        ResolvedTts fallback = base.systemVoice() ? VoiceConfig.resolveLocalTts(cfg, gameLanguage) : null;
         VoiceVariation.Variation variation = VoiceVariation.forSlot(voiceSlot);
         String voice = base.voice();
         if (!base.local()) {
@@ -1061,6 +1138,14 @@ public final class SpeechRuntime {
                 base.folderId(),
                 base.speed());
         return new Plan(
-                settings, cfg.volume, cfg.outputDevice, cfg.playback, spatial, companionId, range, variation.slot());
+                settings,
+                cfg.volume,
+                cfg.outputDevice,
+                cfg.playback,
+                spatial,
+                companionId,
+                range,
+                variation.slot(),
+                fallback);
     }
 }

@@ -13,7 +13,11 @@ public record ResolvedTts(
         double speed) {
 
     public boolean local() {
-        return "local".equals(protocol);
+        return "local".equals(protocol) || systemVoice();
+    }
+
+    public boolean systemVoice() {
+        return "os_voice".equals(protocol);
     }
 
     public boolean hasKey() {

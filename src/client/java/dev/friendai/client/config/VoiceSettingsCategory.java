@@ -13,6 +13,7 @@ import static dev.friendai.client.config.SettingsWidgets.trimmedToNull;
 import dev.friendai.agent.turn.ErrorMessages;
 import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.audio.LocalSttBundleManager;
+import dev.friendai.client.audio.OsVoiceCatalog;
 import dev.friendai.client.audio.VoiceModelManager;
 import dev.friendai.client.tts.SpeechPlayback;
 import dev.friendai.client.tts.SpeechRuntime;
@@ -29,6 +30,7 @@ import dev.friendai.features.speech.VoiceReadiness;
 import dev.friendai.features.speech.stt.LocalSttCatalog;
 import dev.friendai.features.speech.stt.LocalSttCatalog.LocalSttModel;
 import dev.friendai.features.speech.stt.SttPresets;
+import dev.friendai.features.speech.tts.OsVoice;
 import dev.friendai.features.speech.tts.PlaybackBackends;
 import dev.friendai.features.speech.tts.TtsPresets;
 import dev.friendai.features.speech.tts.VoiceModel;
@@ -175,7 +177,9 @@ final class VoiceSettingsCategory {
             }
         });
 
-        if (ttsPreset.local()) {
+        if (ttsPreset.systemVoice()) {
+            synthesis.addAll(systemSynthesisOptions(tts));
+        } else if (ttsPreset.local()) {
             synthesis.addAll(localSynthesisOptions(parent, client, tts, sttReveal, ttsReveal, host));
         } else {
             ClientConfig.CloudSettings ttsCloud = cloud(tts.cloud, ttsPreset);
@@ -397,6 +401,21 @@ final class VoiceSettingsCategory {
                 selected.license()));
     }
 
+    /** Offline system voices: no model, no download, no key; language picks an installed voice that matches it. */
+    private static List<Option<?>> systemSynthesisOptions(ClientConfig.TtsSection tts) {
+        Option<String> language = Option.<String>createBuilder()
+                .name(tr("friendai.config.voice.field.language"))
+                .description(OptionDescription.of(tr("friendai.config.voice.field.language.tooltip")))
+                .binding(
+                        "auto",
+                        () -> tts.language == null ? "auto" : tts.language,
+                        value -> tts.language = value == null || value.isBlank() ? "auto" : value.strip())
+                .controller(StringControllerBuilder::create)
+                .build();
+        LabelOption status = statusLabel(synthesisReadiness(tts), "friendai.config.status.ready");
+        return List.of(status, language);
+    }
+
     private static List<Option<?>> localSynthesisOptions(
             Screen parent,
             ClientConfig client,
@@ -554,12 +573,17 @@ final class VoiceSettingsCategory {
         Option<String> key = Option.<String>createBuilder()
                 .name(tr("friendai.config.voice.field.key"))
                 .description(OptionDescription.of(tr("friendai.config.voice.field.key.tooltip")))
-                .binding("", () -> SecretResolver.display(settings.apiKey, reveal), value -> {
-                    // The field may show a placeholder; leaving it untouched must not overwrite the real key.
-                    if (!value.equals(SecretResolver.display(settings.apiKey, reveal))) {
-                        settings.apiKey = value;
-                    }
-                })
+                // The default is the current display, so resetting a category keeps the stored secret instead of
+                // replacing it with an empty string; the setter ignores an untouched display value.
+                .binding(
+                        SecretResolver.display(settings.apiKey, reveal),
+                        () -> SecretResolver.display(settings.apiKey, reveal),
+                        value -> {
+                            // The field may show a placeholder; leaving it untouched must not overwrite the real key.
+                            if (!value.equals(SecretResolver.display(settings.apiKey, reveal))) {
+                                settings.apiKey = value;
+                            }
+                        })
                 .controller(StringControllerBuilder::create)
                 .build();
         ButtonOption toggle = ButtonOption.createBuilder()
@@ -708,7 +732,13 @@ final class VoiceSettingsCategory {
         ResolvedTts resolved = VoiceConfig.resolveTts(
                 tts, Minecraft.getInstance().getLanguageManager().getSelected(), System::getenv);
         boolean installed = true;
-        if (resolved.local()) {
+        if (resolved.systemVoice()) {
+            // Only report a cached discovery; the screen must not launch a process just to draw a row.
+            installed = OsVoiceCatalog.cached()
+                    .map(voices -> OsVoice.selectVoice(resolved.language(), resolved.language(), voices)
+                            .isPresent())
+                    .orElse(true);
+        } else if (resolved.local()) {
             installed = VoiceModels.byId(resolved.voice())
                     .map(SpeechRuntime.models()::isInstalled)
                     .orElse(false);
@@ -824,6 +854,7 @@ final class VoiceSettingsCategory {
 
     private static Component ttsProviderLabel(String id) {
         return switch (id) {
+            case TtsPresets.OS -> tr("friendai.config.voice.tts.provider.os");
             case "openai" -> tr("friendai.config.voice.tts.provider.openai");
             case "elevenlabs" -> tr("friendai.config.voice.tts.provider.elevenlabs");
             case "yandex" -> tr("friendai.config.voice.tts.provider.yandex");

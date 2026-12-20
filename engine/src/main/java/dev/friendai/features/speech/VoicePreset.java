@@ -31,7 +31,18 @@ public record VoicePreset(
         return fields.contains(field);
     }
 
+    /** True when the preset runs fully offline: Piper local voices or the operating-system voice engine. */
     public boolean local() {
+        return "local".equals(protocol) || "os_voice".equals(protocol);
+    }
+
+    /** True for the Piper local preset, which owns the downloaded model catalogue. */
+    public boolean piper() {
         return "local".equals(protocol);
+    }
+
+    /** True for the zero-download operating-system voice preset. */
+    public boolean systemVoice() {
+        return "os_voice".equals(protocol);
     }
 }
