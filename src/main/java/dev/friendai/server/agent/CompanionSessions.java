@@ -49,6 +49,7 @@ import dev.friendai.features.memory.MemoryLimits;
 import dev.friendai.features.memory.MemoryPromptRenderer;
 import dev.friendai.features.memory.PlayerRecord;
 import dev.friendai.features.memory.PlayerRef;
+import dev.friendai.features.memory.StandingAgreements;
 import dev.friendai.features.memory.Subject;
 import dev.friendai.features.memory.minecraft.tool.MemoryAccess;
 import dev.friendai.features.memory.minecraft.tool.SelfAccess;
@@ -1784,6 +1785,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                             return "";
                         }
                         MemoryBook book = memory.book(owner);
+                        // Standing agreements are not ranked against this line: an owner who forbids something does
+                        // not repeat it in every later order, so the block is carried before any retrieved facts.
+                        String agreements = StandingAgreements.block(book, owner, caller, gateways.redactor());
                         MemoryRetrieval.Result retrieved = MemoryRetrieval.lookup(
                                 book,
                                 owner,
@@ -1810,7 +1814,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                             config.memory.retrievalMaxChars,
                                             gateways.redactor());
                         }
-                        return memoryText;
+                        return agreements.isEmpty() ? memoryText : agreements + memoryText;
                     }
                 },
                 toolCatalog);

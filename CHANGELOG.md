@@ -14,6 +14,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A standing request from you ("never spend diamonds on tools") is now in the companion's prompt for every later order, even one about something else, until you withdraw it with forget.
 - Stopping, correcting or logging out during a plan request now records its cancellation right away, so the log no longer shows a request that appears to be waiting forever.
 - A companion no longer refuses a corrected order because a different or unchanged request failed earlier: a look, an inventory check or another read-only answer no longer reopens a failed action, while a real change still lets it try again.
 - When a companion's first fix fails, it now tries the other fix it was given instead of treating its first suggestion as already attempted, and a changed problem lets an earlier remedy be tried again.

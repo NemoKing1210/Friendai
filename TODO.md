@@ -1078,7 +1078,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 459; prerequisites for 581, 583, 585 and 586.
 
-- [ ] **570. Keep standing owner agreements active through memory retrieval.**
+- [x] **570. Keep standing owner agreements active through memory retrieval.**
 
   **Priority:** P0. **Depends on:** none.
 

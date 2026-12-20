@@ -891,6 +891,12 @@ loop are kernel code in `world/food/`.
   facts with conversation provenance, and leaves the journal pending on a failed/empty/stale response. The journal is
   transient memory, not a second persisted store.
 
+- `features/memory/StandingAgreements` keeps the owner's `PROMISE` facts in the prompt whatever the message is about:
+  keyword retrieval would never match an unrelated order, so the block is rendered before any retrieved facts, with
+  stable ids for `forget`, newest first, bounded by count and characters. Only a promise on the owner or the world
+  applies to every caller; a guest's or trusted player's own promise is never a rule the owner has to follow. The
+  block reaches the planner too, because it travels in the same `remembered` evidence the planner reads.
+
 - `features/memory/retrieval/` — opt-in bounded retrieval: `LexicalEmbedder` (hashed bag-of-words, no dependency or
   off-device data), `RetrievalIndex` (versioned derived cache), `RetrievalDigest` (stable key), `MemoryRetrieval`
   (visibility before scoring, redaction, top-k/char caps, epoch-guarded publish) and the existing ranking rule.
