@@ -99,6 +99,8 @@ public final class GeminiProtocol implements LlmProtocol {
         if (r.temperature() != null) {
             config.addProperty("temperature", r.temperature());
         }
+        // Gemini nests thinkingConfig inside generationConfig rather than at the top level.
+        ProtocolSupport.applyReasoning(config, id(), r);
         body.add("generationConfig", config);
 
         JsonArray contents = new JsonArray();

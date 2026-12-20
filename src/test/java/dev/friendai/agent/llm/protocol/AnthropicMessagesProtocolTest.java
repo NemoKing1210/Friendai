@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -204,5 +205,18 @@ class AnthropicMessagesProtocolTest {
             assertEquals("2023-06-01", r.header("anthropic-version"));
             assertEquals("k", r.header("x-api-key"));
         }
+    }
+
+    @Test
+    void toWireMapsThinkingBudgetOnlyWhenIncluded() {
+        LlmRequest base = request(List.of(), List.of());
+        JsonObject thinking = protocol.toWire(
+                        base.withAttempt(1024, ReasoningPolicy.Effort.MEDIUM, true, "anthropic_messages"))
+                .getAsJsonObject("thinking");
+        assertEquals("enabled", thinking.get("type").getAsString());
+        assertEquals(4096, thinking.get("budget_tokens").getAsInt());
+        assertFalse(protocol.toWire(base).has("thinking"));
+        assertFalse(protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.HIGH, false, "anthropic_messages"))
+                .has("thinking"));
     }
 }

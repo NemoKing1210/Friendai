@@ -1,5 +1,6 @@
 package dev.friendai.agent.llm.provider;
 
+import dev.friendai.agent.llm.ReasoningPolicy;
 import java.util.List;
 
 /**
@@ -9,6 +10,7 @@ import java.util.List;
  * @param baseUrl nullable, overrides the preset
  * @param routingOverride nullable, replaces the preset routing
  * @param contextTokens model context size override, or 0 to use the shipped model table
+ * @param reasoningEffort how much thinking the provider may spend; OFF sends no reasoning fields
  */
 public record LlmProfile(
         String provider,
@@ -18,7 +20,33 @@ public record LlmProfile(
         List<RoutingRule> routingOverride,
         Double temperature,
         int maxTokens,
-        int contextTokens) {
+        int contextTokens,
+        ReasoningPolicy.Effort reasoningEffort) {
+    public LlmProfile {
+        reasoningEffort = reasoningEffort == null ? ReasoningPolicy.Effort.OFF : reasoningEffort;
+    }
+
+    public LlmProfile(
+            String provider,
+            String model,
+            String apiKey,
+            String baseUrl,
+            List<RoutingRule> routingOverride,
+            Double temperature,
+            int maxTokens,
+            int contextTokens) {
+        this(
+                provider,
+                model,
+                apiKey,
+                baseUrl,
+                routingOverride,
+                temperature,
+                maxTokens,
+                contextTokens,
+                ReasoningPolicy.Effort.OFF);
+    }
+
     public LlmProfile(
             String provider,
             String model,
@@ -27,7 +55,7 @@ public record LlmProfile(
             List<RoutingRule> routingOverride,
             Double temperature,
             int maxTokens) {
-        this(provider, model, apiKey, baseUrl, routingOverride, temperature, maxTokens, 0);
+        this(provider, model, apiKey, baseUrl, routingOverride, temperature, maxTokens, 0, ReasoningPolicy.Effort.OFF);
     }
 
     @Override

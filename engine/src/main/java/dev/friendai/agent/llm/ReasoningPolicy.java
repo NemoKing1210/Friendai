@@ -91,18 +91,23 @@ public final class ReasoningPolicy {
     public static boolean isReasoningRejection(String errorCode, String errorMessage) {
         String code = errorCode == null ? "" : errorCode.toLowerCase(Locale.ROOT);
         String message = errorMessage == null ? "" : errorMessage.toLowerCase(Locale.ROOT);
-        if (code.contains("unsupported_parameter") && (message.contains("reasoning") || message.contains("thinking"))) {
+        boolean mentionsReasoning = message.contains("reasoning") || message.contains("thinking");
+        boolean unsupported = message.contains("unknown")
+                || message.contains("unsupported")
+                || message.contains("not supported")
+                || message.contains("not permitted")
+                || message.contains("not allowed")
+                || message.contains("unrecognized")
+                || message.contains("extra input");
+        if (code.contains("unsupported_parameter") && mentionsReasoning) {
             return true;
         }
-        if (code.contains("invalid_request")
-                && (message.contains("reasoning") || message.contains("thinking"))
-                && (message.contains("unknown")
-                        || message.contains("unsupported")
-                        || message.contains("not supported"))) {
+        if ((code.contains("invalid_request") || code.contains("invalid_argument"))
+                && mentionsReasoning
+                && unsupported) {
             return true;
         }
-        return message.contains("reasoning")
-                && (message.contains("unsupported") || message.contains("unknown parameter"));
+        return mentionsReasoning && unsupported;
     }
 
     /** Attempt 1 includes the effort when supported; a reasoning rejection moves attempt 2 to plain fields. */
@@ -122,7 +127,8 @@ public final class ReasoningPolicy {
             boolean cancelled) {
         if (cancelled || attempt >= MAX_ATTEMPTS) return Optional.empty();
         if (!truncated && !emptyResponse) return Optional.empty();
-        int nextTokens = Math.min(MAX_TOKEN_CAP, Math.max(plannedTokens + 1, Math.max(512, plannedTokens * 2)));
+        long grown = Math.max((long) plannedTokens + 1L, Math.max(512L, (long) plannedTokens * 2L));
+        int nextTokens = (int) Math.min(MAX_TOKEN_CAP, grown);
         return Optional.of(new Plan(effort, effort != Effort.OFF, nextTokens, false, true, attempt + 1));
     }
 

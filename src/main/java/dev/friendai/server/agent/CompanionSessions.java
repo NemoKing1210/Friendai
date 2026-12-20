@@ -448,7 +448,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
 
     /** Records a direct, translated chat line in the same bounded log as brain deliveries. */
-    void logDirectDelivery(UUID owner, String translationKey) {
+    public void logDirectDelivery(UUID owner, String translationKey) {
         // The pipeline feeds the same ring from the record below, so the line is added once.
         CompanionSession session = session(owner);
         CompanionEntity companion = session.companion();
@@ -785,6 +785,25 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         DebugLog log = debug.logOf(owner);
         log.add(LogKind.MANUAL, "local " + call.name() + " " + call.rawArguments());
         ToolResult result = tools.bind(companion).execute(call, caller);
+        log.add(LogKind.MANUAL, "result: " + (result.error() ? "ERROR " : "") + result.content());
+        return result;
+    }
+
+    /**
+     * Runs one explicit owner-ordered control through the same executor the model turn uses, including the free-time
+     * owner-order check and stop handling. The caller must already have verified the sender is the companion's owner.
+     */
+    public ToolResult runOwnerOrder(CompanionEntity companion, ToolCall call, String playerName) {
+        UUID owner = companion.ownerUuid();
+        if (owner == null) {
+            return ToolResult.error("No companion");
+        }
+        entryFor(companion);
+        DebugLog log = debug.logOf(owner);
+        log.add(LogKind.MANUAL, "local order " + call.name() + " " + call.rawArguments());
+        Caller caller = new Caller(owner, playerName == null ? "" : playerName, AccessLevel.OWNER);
+        ToolResult result =
+                endsFreeTime(owner, companion, tools.bind(companion)).execute(call, caller, true);
         log.add(LogKind.MANUAL, "result: " + (result.error() ? "ERROR " : "") + result.content());
         return result;
     }

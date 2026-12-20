@@ -40,6 +40,9 @@ class ReasoningPolicyTest {
         assertTrue(ReasoningPolicy.isReasoningRejection("unsupported_parameter", "Unknown parameter: reasoning"));
         assertTrue(ReasoningPolicy.isReasoningRejection("invalid_request_error", "thinking is not supported"));
         assertFalse(ReasoningPolicy.isReasoningRejection("rate_limit", "slow down"));
+        assertTrue(ReasoningPolicy.isReasoningRejection("", "reasoning is not supported for this model"));
+        assertTrue(ReasoningPolicy.isReasoningRejection("invalid_argument", "thinking is not supported"));
+        assertTrue(ReasoningPolicy.isReasoningRejection("", "Unrecognized request argument supplied: reasoning"));
         var plan = ReasoningPolicy.nextAfterRejection(ReasoningPolicy.Effort.HIGH, 100, 1);
         assertEquals(2, plan.attempt());
         assertFalse(plan.includeReasoning());
@@ -68,6 +71,10 @@ class ReasoningPolicyTest {
         var capped = ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.HIGH, 10_000, 1, false, true, false)
                 .orElseThrow();
         assertEquals(ReasoningPolicy.MAX_TOKEN_CAP, capped.maxTokens());
+        var saturated = ReasoningPolicy.retryAfterEmpty(
+                        ReasoningPolicy.Effort.HIGH, Integer.MAX_VALUE, 1, false, true, false)
+                .orElseThrow();
+        assertEquals(ReasoningPolicy.MAX_TOKEN_CAP, saturated.maxTokens(), "a huge budget never overflows the retry");
         assertTrue(
                 ReasoningPolicy.retryAfterEmpty(ReasoningPolicy.Effort.LOW, 1024, 1, false, false, false)
                         .isEmpty(),

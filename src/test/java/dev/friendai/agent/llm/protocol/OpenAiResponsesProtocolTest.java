@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.model.LlmErrorKind;
 import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
@@ -136,5 +137,16 @@ class OpenAiResponsesProtocolTest {
         LlmException failure = assertThrows(LlmException.class, () -> protocol.fromWire(json("""
                         {"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}""")));
         assertEquals(LlmErrorKind.SERVER, failure.kind());
+    }
+
+    @Test
+    void toWireMapsReasoningEffortOnlyWhenIncluded() {
+        LlmRequest base = request(List.of(), List.of());
+        JsonObject medium =
+                protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.MEDIUM, true, "openai_responses"));
+        assertEquals("medium", medium.getAsJsonObject("reasoning").get("effort").getAsString());
+        assertFalse(protocol.toWire(base).has("reasoning"));
+        assertFalse(protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.HIGH, false, "openai_responses"))
+                .has("reasoning"));
     }
 }

@@ -310,7 +310,52 @@ public final class HttpTransport implements JsonHttpTransport {
             kind = LlmErrorKind.BAD_REQUEST;
         }
         String detail = sanitize(extractMessage(body), secrets);
-        return new LlmException(kind, "HTTP " + status + ": " + detail, status);
+        String code = sanitize(extractErrorCode(body), secrets);
+        return new LlmException(kind, "HTTP " + status + ": " + detail, status, code);
+    }
+
+    /** The provider's machine-readable error code, type or status, never its prose. */
+    private static String extractErrorCode(String body) {
+        try {
+            JsonObject o = JsonParser.parseString(body).getAsJsonObject();
+            JsonElement error = o.get("error");
+            if (error != null && error.isJsonObject()) {
+                String code = errorCodeOf(error.getAsJsonObject());
+                if (!code.isEmpty()) {
+                    return code;
+                }
+            }
+            String code = errorCodeOf(o);
+            if (!code.isEmpty()) {
+                return code;
+            }
+        } catch (RuntimeException ignored) {
+            // fall through to an empty code
+        }
+        return "";
+    }
+
+    /** The first non-numeric code, type or status, or a numeric fallback when only one is present. */
+    private static String errorCodeOf(JsonObject object) {
+        String numeric = "";
+        for (String field : List.of("code", "type", "status")) {
+            JsonElement value = object.get(field);
+            if (value == null || !value.isJsonPrimitive()) {
+                continue;
+            }
+            String text = value.getAsString();
+            if (text.isBlank()) {
+                continue;
+            }
+            if (text.chars().allMatch(Character::isDigit)) {
+                if (numeric.isEmpty()) {
+                    numeric = text;
+                }
+                continue;
+            }
+            return text;
+        }
+        return numeric;
     }
 
     private static String extractMessage(String body) {

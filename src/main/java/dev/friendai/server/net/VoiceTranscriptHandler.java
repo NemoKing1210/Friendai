@@ -9,6 +9,7 @@ import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.speech.SpeechAcknowledgement;
 import dev.friendai.protocol.speech.SpeechAcknowledgementProtocolViewCodec;
 import dev.friendai.server.agent.chat.CompanionRouting;
+import dev.friendai.server.agent.chat.LocalOrderExecutor;
 import dev.friendai.server.agent.chat.TeamOrdersHandler;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.Optional;
@@ -95,6 +96,9 @@ public final class VoiceTranscriptHandler {
         // A spoken line reaches the brain for model interpretation exactly like an addressed chat line; explicit
         // controls (the companion menu and commands) remain available without a provider.
         Optional<CompanionId> target = picked.id();
+        if (LocalOrderExecutor.tryRun(runtime, player, owner.get(), heard, target.orElse(null))) {
+            return;
+        }
         CompanionRouting.deliver(
                 runtime,
                 player,

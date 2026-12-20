@@ -4,6 +4,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import dev.friendai.agent.llm.ReasoningPolicy;
+import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.provider.Endpoint;
 import java.net.URI;
@@ -44,6 +47,38 @@ public final class ProtocolSupport {
 
     public static URI uri(Endpoint endpoint, String path) {
         return URI.create(endpoint.baseUrl() + path);
+    }
+
+    /**
+     * Adds the profile's provider-specific reasoning fields to a wire body, using the request's explicit reasoning
+     * protocol when one was set and the protocol id otherwise. A disabled or unknown mapping adds nothing.
+     */
+    public static void applyReasoning(JsonObject target, String protocolId, LlmRequest request) {
+        if (target == null || request == null || !request.includeReasoning()) {
+            return;
+        }
+        String protocol = request.reasoningProtocol().isBlank() ? protocolId : request.reasoningProtocol();
+        for (Map.Entry<String, Object> field :
+                ReasoningPolicy.fields(protocol, request.reasoningEffort()).entrySet()) {
+            target.add(field.getKey(), jsonValue(field.getValue()));
+        }
+    }
+
+    private static JsonElement jsonValue(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            JsonObject object = new JsonObject();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                object.add(String.valueOf(entry.getKey()), jsonValue(entry.getValue()));
+            }
+            return object;
+        }
+        if (value instanceof Number number) {
+            return new JsonPrimitive(number);
+        }
+        if (value instanceof Boolean bool) {
+            return new JsonPrimitive(bool);
+        }
+        return new JsonPrimitive(String.valueOf(value));
     }
 
     /** Serializes tool arguments for the wire as a JSON object string; "{}" when they were malformed. */

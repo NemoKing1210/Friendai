@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -269,5 +270,22 @@ class OpenAiChatProtocolTest {
             assertEquals(List.of("a", "b"), protocol.listModels(endpoint).get());
             assertEquals("/models", server.requests().get(0).path());
         }
+    }
+
+    @Test
+    void toWireMapsReasoningEffortOnlyWhenIncluded() {
+        LlmRequest base = request(List.of(), List.of(), null);
+        assertFalse(protocol.toWire(base).has("reasoning_effort"));
+        JsonObject chat = protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.HIGH, true, "openai_chat"));
+        assertEquals("high", chat.get("reasoning_effort").getAsString());
+        assertFalse(chat.has("reasoning"));
+        JsonObject openrouter = protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.LOW, true, "openrouter"));
+        assertEquals(
+                "low", openrouter.getAsJsonObject("reasoning").get("effort").getAsString());
+        assertFalse(openrouter.has("reasoning_effort"));
+        assertFalse(protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.HIGH, false, "openai_chat"))
+                .has("reasoning_effort"));
+        assertFalse(protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.OFF, true, "openai_chat"))
+                .has("reasoning_effort"));
     }
 }

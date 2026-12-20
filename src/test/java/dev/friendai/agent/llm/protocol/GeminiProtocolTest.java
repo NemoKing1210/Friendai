@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -284,5 +285,19 @@ class GeminiProtocolTest {
             Thread.sleep(5);
         }
         return flag.get();
+    }
+
+    @Test
+    void toWireMapsThinkingBudgetInsideGenerationConfigOnlyWhenIncluded() {
+        LlmRequest base = request(List.of(), List.of());
+        JsonObject config = protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.LOW, true, "gemini"))
+                .getAsJsonObject("generationConfig");
+        assertEquals(
+                1024,
+                config.getAsJsonObject("thinkingConfig").get("thinkingBudget").getAsInt());
+        assertFalse(protocol.toWire(base).getAsJsonObject("generationConfig").has("thinkingConfig"));
+        assertFalse(protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.HIGH, false, "gemini"))
+                .getAsJsonObject("generationConfig")
+                .has("thinkingConfig"));
     }
 }

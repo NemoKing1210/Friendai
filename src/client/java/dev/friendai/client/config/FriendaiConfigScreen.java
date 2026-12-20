@@ -15,6 +15,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.Blaze3D;
+import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.ProviderDocs;
 import dev.friendai.agent.llm.provider.ProviderPreset;
@@ -786,6 +787,15 @@ public final class FriendaiConfigScreen {
                 .binding(0, () -> p.contextTokens, v -> p.contextTokens = v)
                 .controller(o -> IntegerFieldControllerBuilder.create(o).range(0, 10_000_000))
                 .build();
+        Option<String> reasoningEffortOpt = Option.<String>createBuilder()
+                .name(tr("friendai.config.reasoning_effort"))
+                .description(OptionDescription.of(tr("friendai.config.reasoning_effort.tooltip")))
+                .binding("off", () -> p.reasoningEffort == null ? "off" : p.reasoningEffort, v -> p.reasoningEffort = v)
+                .controller(o -> DropdownStringControllerBuilder.create(o)
+                        .values(List.of("off", "low", "medium", "high"))
+                        .allowAnyValue(false)
+                        .allowEmptyValue(false))
+                .build();
 
         java.util.function.Supplier<String> pendingKeyValue = () -> {
             String pendingKey = apiKeyOpt.pendingValue();
@@ -802,7 +812,8 @@ public final class FriendaiConfigScreen {
                     p.routing,
                     temperatureOpt.pendingValue(),
                     maxTokensOpt.pendingValue(),
-                    contextTokensOpt.pendingValue());
+                    contextTokensOpt.pendingValue(),
+                    ReasoningPolicy.Effort.parse(reasoningEffortOpt.pendingValue()));
             return new LlmClient(registry, profile);
         };
 
@@ -890,6 +901,7 @@ public final class FriendaiConfigScreen {
                 .option(temperatureOpt)
                 .option(maxTokensOpt)
                 .option(contextTokensOpt)
+                .option(reasoningEffortOpt)
                 .option(testConnection)
                 .group(advanced);
         return provider.build();

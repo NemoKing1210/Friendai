@@ -105,6 +105,7 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
             }
             body.add("tools", tools);
         }
+        ProtocolSupport.applyReasoning(body, id(), r);
         return body;
     }
 

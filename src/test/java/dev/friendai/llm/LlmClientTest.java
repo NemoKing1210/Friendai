@@ -10,8 +10,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.goal.Goal;
 import dev.friendai.agent.goal.GoalStatus;
+import dev.friendai.agent.llm.JsonHttpTransport;
+import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.model.LlmErrorKind;
 import dev.friendai.agent.llm.model.LlmException;
+import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.ProviderRegistry;
@@ -23,6 +26,7 @@ import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.llm.http.HttpTransport;
 import dev.friendai.testutil.MockHttpServer;
 import java.io.IOException;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Collections;
@@ -33,6 +37,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -166,6 +171,160 @@ class LlmClientTest {
 
         assertAborted(activeRetry);
         assertFalse(awaitRequests(3, Duration.ofMillis(500)), "a stopped planner sends no further request");
+    }
+
+    private LlmClient reasoningClient(String provider, String model, ReasoningPolicy.Effort effort, int maxTokens) {
+        HttpClient http =
+                HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+        ProviderRegistry registry = ProviderRegistry.withBuiltins(
+                new HttpTransport(http, Duration.ofSeconds(5), 0, Duration.ofMillis(100)));
+        return new LlmClient(
+                registry, new LlmProfile(provider, model, "k", server.baseUrl(), null, 0.7, maxTokens, 0, effort));
+    }
+
+    private JsonObject requestBody(int index) {
+        return JsonParser.parseString(server.requests().get(index).body()).getAsJsonObject();
+    }
+
+    private static String textReply(String text) {
+        return "{\"choices\":[{\"message\":{\"content\":\"" + text + "\"},\"finish_reason\":\"stop\"}]}";
+    }
+
+    private static final String EMPTY_REPLY =
+            "{\"choices\":[{\"message\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}";
+    private static final String TRUNCATED_REPLY =
+            "{\"choices\":[{\"message\":{\"content\":\"half\"},\"finish_reason\":\"length\"}]}";
+    private static final String REASONING_REJECTION =
+            "{\"error\":{\"code\":\"unsupported_parameter\",\"message\":\"Unknown parameter: reasoning_effort\"}}";
+
+    @Test
+    void completeSendsTheProfileReasoningEffortAndOpenRouterMapping() throws Exception {
+        server.enqueue(200, textReply("hi"));
+        assertEquals(
+                "hi",
+                reasoningClient("openai_compat", "m1", ReasoningPolicy.Effort.HIGH, 512)
+                        .complete("SYS", List.of(Message.user("yo")), List.of())
+                        .get()
+                        .text());
+        JsonObject plain = requestBody(0);
+        assertEquals("high", plain.get("reasoning_effort").getAsString());
+        assertFalse(plain.has("reasoning"));
+
+        server.enqueue(200, textReply("ok"));
+        assertEquals(
+                "ok",
+                reasoningClient("openrouter", "anthropic/claude-sonnet-4", ReasoningPolicy.Effort.LOW, 512)
+                        .complete("SYS", List.of(Message.user("yo")), List.of())
+                        .get()
+                        .text());
+        JsonObject openrouter = requestBody(1);
+        assertEquals(
+                "low", openrouter.getAsJsonObject("reasoning").get("effort").getAsString());
+        assertFalse(openrouter.has("reasoning_effort"));
+
+        server.enqueue(200, textReply("plain"));
+        reasoningClient("openai_compat", "m1", ReasoningPolicy.Effort.OFF, 512)
+                .complete("SYS", List.of(Message.user("yo")), List.of())
+                .get();
+        JsonObject off = requestBody(2);
+        assertFalse(off.has("reasoning_effort"));
+        assertFalse(off.has("reasoning"));
+    }
+
+    @Test
+    void aTypedReasoningRejectionRetriesOnceWithoutTheField() throws Exception {
+        server.enqueue(400, REASONING_REJECTION);
+        server.enqueue(200, textReply("recovered"));
+        LlmResponse reply = reasoningClient("openai_compat", "m1", ReasoningPolicy.Effort.HIGH, 512)
+                .complete("SYS", List.of(Message.user("yo")), List.of())
+                .get();
+        assertEquals("recovered", reply.text());
+        assertEquals(2, server.requests().size());
+        assertTrue(requestBody(0).has("reasoning_effort"));
+        assertFalse(requestBody(1).has("reasoning_effort"));
+    }
+
+    @Test
+    void reasoningFallbackIsBoundedAndOtherBadRequestsAreNotRetried() {
+        server.enqueue(400, REASONING_REJECTION);
+        server.enqueue(400, REASONING_REJECTION);
+        ExecutionException repeated = assertThrows(
+                ExecutionException.class,
+                () -> reasoningClient("openai_compat", "m1", ReasoningPolicy.Effort.HIGH, 512)
+                        .complete("SYS", List.of(Message.user("yo")), List.of())
+                        .get());
+        assertEquals(LlmErrorKind.BAD_REQUEST, ((LlmException) repeated.getCause()).kind());
+        assertEquals(2, server.requests().size(), "reasoning fallback retries at most once");
+
+        server.enqueue(
+                400, "{\"error\":{\"code\":\"invalid_request_error\",\"message\":\"temperature is out of range\"}}");
+        ExecutionException unrelated = assertThrows(
+                ExecutionException.class,
+                () -> reasoningClient("openai_compat", "m1", ReasoningPolicy.Effort.HIGH, 512)
+                        .complete("SYS", List.of(Message.user("yo")), List.of())
+                        .get());
+        assertEquals(LlmErrorKind.BAD_REQUEST, ((LlmException) unrelated.getCause()).kind());
+        assertEquals(3, server.requests().size(), "an unrelated bad request is not retried by the reasoning policy");
+    }
+
+    @Test
+    void anEmptyOrTruncatedReplyRetriesOnceWithALargerBoundedTokenBudget() throws Exception {
+        server.enqueue(200, EMPTY_REPLY);
+        server.enqueue(200, textReply("second"));
+        assertEquals(
+                "second",
+                client.complete("SYS", List.of(Message.user("yo")), List.of())
+                        .get()
+                        .text());
+        assertEquals(2, server.requests().size());
+        assertEquals(512, requestBody(0).get("max_tokens").getAsInt());
+        assertEquals(1024, requestBody(1).get("max_tokens").getAsInt());
+
+        server.enqueue(200, TRUNCATED_REPLY);
+        server.enqueue(200, textReply("full"));
+        assertEquals(
+                "full",
+                reasoningClient("openai_compat", "m1", ReasoningPolicy.Effort.OFF, 12000)
+                        .complete("SYS", List.of(Message.user("yo")), List.of())
+                        .get()
+                        .text());
+        assertEquals(12000, requestBody(2).get("max_tokens").getAsInt());
+        assertEquals(
+                ReasoningPolicy.MAX_TOKEN_CAP, requestBody(3).get("max_tokens").getAsInt());
+
+        server.enqueue(200, EMPTY_REPLY);
+        server.enqueue(200, EMPTY_REPLY);
+        LlmResponse stillEmpty =
+                client.complete("SYS", List.of(Message.user("yo")), List.of()).get();
+        assertEquals("", stillEmpty.text());
+        assertEquals(6, server.requests().size(), "never more than two attempts for the turn");
+    }
+
+    @Test
+    void cancellingARequestPreventsTheEmptyReplyRetry() {
+        CompletableFuture<JsonObject> pending = new CompletableFuture<>();
+        AtomicInteger calls = new AtomicInteger();
+        JsonHttpTransport fake = new JsonHttpTransport() {
+            @Override
+            public CompletableFuture<JsonObject> postJson(
+                    URI uri, java.util.Map<String, String> headers, JsonObject body) {
+                calls.incrementAndGet();
+                return pending;
+            }
+
+            @Override
+            public CompletableFuture<JsonObject> getJson(URI uri, java.util.Map<String, String> headers) {
+                return CompletableFuture.failedFuture(new UnsupportedOperationException());
+            }
+        };
+        LlmClient fakeClient = new LlmClient(
+                ProviderRegistry.withBuiltins(fake),
+                new LlmProfile("openai_compat", "m1", "k", "http://127.0.0.1:1", null, 0.7, 512));
+        CompletableFuture<LlmResponse> reply = fakeClient.complete("SYS", List.of(Message.user("yo")), List.of());
+        assertEquals(1, calls.get());
+        assertTrue(reply.cancel(true));
+        assertTrue(pending.isCancelled(), "cancelling the caller cancels the active exchange");
+        assertEquals(1, calls.get(), "a cancelled request never starts the retry");
     }
 
     private CompletableFuture<Void> slowResponse(int status) {

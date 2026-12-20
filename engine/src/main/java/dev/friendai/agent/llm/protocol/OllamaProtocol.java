@@ -104,6 +104,7 @@ public final class OllamaProtocol implements LlmProtocol {
             options.addProperty("temperature", r.temperature());
         }
         body.add("options", options);
+        ProtocolSupport.applyReasoning(body, id(), r);
         return body;
     }
 

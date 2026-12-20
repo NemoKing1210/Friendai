@@ -1,6 +1,8 @@
 package dev.friendai.llm;
 
 import com.google.gson.JsonObject;
+import dev.friendai.FriendaiMod;
+import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.RequestAttempt;
 import dev.friendai.agent.llm.RequestTelemetry;
 import dev.friendai.agent.llm.StreamingHttpTransport;
@@ -9,6 +11,7 @@ import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
+import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.protocol.ProtocolSupport;
 import dev.friendai.agent.llm.protocol.StreamingProtocol;
@@ -23,10 +26,12 @@ import dev.friendai.agent.llm.stream.StreamingLlmGateway;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** The configured LLM: resolves the route for the profile and sends requests through it. */
 public final class LlmClient implements LlmGateway, StreamingLlmGateway {
@@ -160,6 +165,10 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             if (!(streaming != null && route.protocol() instanceof StreamingProtocol protocol)) {
                 return complete(system, messages, tools, false, profile.maxTokens(), telemetry);
             }
+            ReasoningPolicy.Effort effort = profile.reasoningEffort();
+            boolean includeReasoning = effort != ReasoningPolicy.Effort.OFF;
+            String protocolKey = reasoningProtocol(route.protocol().id());
+            RequestTelemetry scope = telemetry == null ? RequestTelemetry.NONE : telemetry;
             LlmRequest request = new LlmRequest(
                     profile.model(),
                     system,
@@ -168,7 +177,11 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     profile.temperature(),
                     profile.maxTokens(),
                     false,
-                    telemetry == null ? RequestTelemetry.NONE : telemetry);
+                    scope,
+                    0L,
+                    effort,
+                    includeReasoning,
+                    protocolKey);
             SseFrames frames = new SseFrames();
             CompletableFuture<LlmResponse> result = new CompletableFuture<>();
             AtomicBoolean streamFinished = new AtomicBoolean();
@@ -195,8 +208,7 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             long started = System.nanoTime();
             long exchangeStarted = System.nanoTime();
             // The ordinary request a refused stream falls back to, so cancelling the caller cancels it too.
-            java.util.concurrent.atomic.AtomicReference<CompletableFuture<LlmResponse>> fallback =
-                    new java.util.concurrent.atomic.AtomicReference<>();
+            AtomicReference<CompletableFuture<LlmResponse>> fallback = new AtomicReference<>();
             CompletableFuture<Void> body = streaming.postStream(
                     ProtocolSupport.uri(route.endpoint(), protocol.streamingPath()),
                     ProtocolSupport.headers(route.endpoint()),
@@ -229,8 +241,25 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     }
                     if (assembly.started() && assembly.terminal()) {
                         // The assembled response is authoritative; deltas only told the turn what to say early.
+                        LlmResponse streamed = assembly.response();
+                        if (retryStreamed(
+                                route,
+                                system,
+                                messages,
+                                tools,
+                                scope,
+                                result,
+                                fallback,
+                                exchangeStarted,
+                                streamed,
+                                protocolKey,
+                                effort,
+                                includeReasoning,
+                                profile.maxTokens())) {
+                            return;
+                        }
                         if (onDelta != null) onDelta.accept(new StreamDelta.Done());
-                        result.complete(assembly.response());
+                        result.complete(streamed);
                         return;
                     }
                     if (!assembly.started()) {
@@ -264,6 +293,60 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);
         }
+    }
+
+    /**
+     * One bounded retry for a streamed reply that was empty or cut off: an ordinary request with a larger capped token
+     * budget. A cancelled caller or an exhausted exchange budget never starts it.
+     */
+    private boolean retryStreamed(
+            Route route,
+            dev.friendai.agent.llm.model.SystemPrompt system,
+            List<Message> messages,
+            List<ToolSpec> tools,
+            RequestTelemetry telemetry,
+            CompletableFuture<LlmResponse> result,
+            AtomicReference<CompletableFuture<LlmResponse>> active,
+            long exchangeStarted,
+            LlmResponse streamed,
+            String protocolKey,
+            ReasoningPolicy.Effort effort,
+            boolean includeReasoning,
+            int plannedTokens) {
+        if (result.isCancelled() || budgetSpent(exchangeStarted)) return false;
+        boolean empty = streamed.text().isBlank() && streamed.toolCalls().isEmpty();
+        boolean truncated = streamed.stopReason() == StopReason.MAX_TOKENS;
+        Optional<ReasoningPolicy.Plan> retry =
+                ReasoningPolicy.retryAfterEmpty(effort, plannedTokens, 1, empty, truncated, result.isCancelled());
+        if (retry.isEmpty()) return false;
+        ReasoningPolicy.Plan plan = retry.get();
+        long deadline = requestBudget == null ? 0L : exchangeStarted + requestBudget.toNanos();
+        if (deadline > 0L && deadline - System.nanoTime() <= 0L) return false;
+        FriendaiMod.LOGGER.debug("Retrying an empty or truncated reply once with {} tokens", plan.maxTokens());
+        CompletableFuture<LlmResponse> retryFuture = sendAttempt(
+                route,
+                system,
+                messages,
+                tools,
+                false,
+                plan.maxTokens(),
+                telemetry,
+                deadline,
+                plan.attempt(),
+                plan.effort(),
+                plan.includeReasoning() && includeReasoning,
+                protocolKey);
+        active.set(retryFuture);
+        if (result.isCancelled()) {
+            retryFuture.cancel(true);
+            return true;
+        }
+        retryFuture.whenComplete((reply, failure) -> {
+            if (result.isCancelled()) return;
+            if (failure != null) result.completeExceptionally(unwrap(failure));
+            else result.complete(reply);
+        });
+        return true;
     }
 
     /** Whether one request's whole time budget is already gone, so no second paid request may start. */
@@ -336,20 +419,193 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             long deadlineNanos) {
         try {
             Route route = registry.resolve(profile);
-            LlmRequest request = new LlmRequest(
-                    profile.model(),
+            ReasoningPolicy.Effort effort = profile.reasoningEffort();
+            return sendAttempt(
+                    route,
                     system,
                     messages,
                     tools,
-                    profile.temperature(),
-                    maxTokens,
                     jsonObject,
-                    telemetry == null ? RequestTelemetry.NONE : telemetry,
-                    deadlineNanos);
-            return route.protocol().complete(route.endpoint(), request);
+                    maxTokens,
+                    telemetry,
+                    deadlineNanos,
+                    1,
+                    effort,
+                    effort != ReasoningPolicy.Effort.OFF,
+                    reasoningProtocol(route.protocol().id()));
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);
         }
+    }
+
+    /**
+     * Sends one attempt and chains the bounded policies: a typed reasoning-field rejection retries once without the
+     * field, and an empty or truncated reply retries once with a larger capped token budget. Both share two attempts
+     * and cancellation cancels the active exchange and prevents any further attempt.
+     */
+    private CompletableFuture<LlmResponse> sendAttempt(
+            Route route,
+            dev.friendai.agent.llm.model.SystemPrompt system,
+            List<Message> messages,
+            List<ToolSpec> tools,
+            boolean jsonObject,
+            int maxTokens,
+            RequestTelemetry telemetry,
+            long deadlineNanos,
+            int attempt,
+            ReasoningPolicy.Effort effort,
+            boolean includeReasoning,
+            String protocolKey) {
+        CompletableFuture<LlmResponse> outcome = new CompletableFuture<>();
+        AtomicReference<CompletableFuture<LlmResponse>> active = new AtomicReference<>();
+        outcome.whenComplete((response, error) -> {
+            if (outcome.isCancelled()) {
+                CompletableFuture<LlmResponse> current = active.get();
+                if (current != null) current.cancel(true);
+            }
+        });
+        startAttempt(
+                route,
+                system,
+                messages,
+                tools,
+                jsonObject,
+                maxTokens,
+                telemetry,
+                deadlineNanos,
+                attempt,
+                effort,
+                includeReasoning,
+                protocolKey,
+                outcome,
+                active);
+        return outcome;
+    }
+
+    private void startAttempt(
+            Route route,
+            dev.friendai.agent.llm.model.SystemPrompt system,
+            List<Message> messages,
+            List<ToolSpec> tools,
+            boolean jsonObject,
+            int maxTokens,
+            RequestTelemetry telemetry,
+            long deadlineNanos,
+            int attempt,
+            ReasoningPolicy.Effort effort,
+            boolean includeReasoning,
+            String protocolKey,
+            CompletableFuture<LlmResponse> outcome,
+            AtomicReference<CompletableFuture<LlmResponse>> active) {
+        if (outcome.isDone()) return;
+        LlmRequest request = new LlmRequest(
+                profile.model(),
+                system,
+                messages,
+                tools,
+                profile.temperature(),
+                maxTokens,
+                jsonObject,
+                telemetry,
+                deadlineNanos,
+                effort,
+                includeReasoning,
+                protocolKey);
+        CompletableFuture<LlmResponse> exchange;
+        try {
+            exchange = route.protocol().complete(route.endpoint(), request);
+        } catch (RuntimeException e) {
+            outcome.completeExceptionally(e);
+            return;
+        }
+        if (exchange == null) {
+            outcome.completeExceptionally(new LlmException(LlmErrorKind.PARSE, "Provider returned no response"));
+            return;
+        }
+        active.set(exchange);
+        if (outcome.isCancelled()) {
+            exchange.cancel(true);
+            return;
+        }
+        exchange.whenComplete((response, error) -> {
+            if (outcome.isDone()) return;
+            Throwable failure = unwrap(error);
+            if (failure != null) {
+                if (failure instanceof LlmException llm
+                        && includeReasoning
+                        && llm.kind() == LlmErrorKind.BAD_REQUEST
+                        && ReasoningPolicy.isReasoningRejection(llm.errorCode(), llm.getMessage())) {
+                    ReasoningPolicy.Plan plan = ReasoningPolicy.nextAfterRejection(effort, maxTokens, attempt);
+                    if (plan.retryWithoutReasoning()) {
+                        FriendaiMod.LOGGER.info("Provider rejected the reasoning field; retrying once without it");
+                        startAttempt(
+                                route,
+                                system,
+                                messages,
+                                tools,
+                                jsonObject,
+                                plan.maxTokens(),
+                                telemetry,
+                                deadlineNanos,
+                                plan.attempt(),
+                                plan.effort(),
+                                false,
+                                protocolKey,
+                                outcome,
+                                active);
+                        return;
+                    }
+                }
+                outcome.completeExceptionally(failure);
+                return;
+            }
+            if (response == null) {
+                outcome.completeExceptionally(new LlmException(LlmErrorKind.PARSE, "Provider returned no response"));
+                return;
+            }
+            boolean empty = response.text().isBlank() && response.toolCalls().isEmpty();
+            boolean truncated = response.stopReason() == StopReason.MAX_TOKENS;
+            Optional<ReasoningPolicy.Plan> retry = ReasoningPolicy.retryAfterEmpty(
+                    effort, maxTokens, attempt, empty, truncated, outcome.isCancelled());
+            if (retry.isPresent() && deadlineAvailable(deadlineNanos)) {
+                ReasoningPolicy.Plan plan = retry.get();
+                FriendaiMod.LOGGER.debug("Retrying an empty or truncated reply once with {} tokens", plan.maxTokens());
+                startAttempt(
+                        route,
+                        system,
+                        messages,
+                        tools,
+                        jsonObject,
+                        plan.maxTokens(),
+                        telemetry,
+                        deadlineNanos,
+                        plan.attempt(),
+                        plan.effort(),
+                        plan.includeReasoning() && includeReasoning,
+                        protocolKey,
+                        outcome,
+                        active);
+                return;
+            }
+            outcome.complete(response);
+        });
+    }
+
+    private static boolean deadlineAvailable(long deadlineNanos) {
+        return deadlineNanos <= 0L || deadlineNanos - System.nanoTime() > 0L;
+    }
+
+    private static Throwable unwrap(Throwable error) {
+        Throwable current = error;
+        while (current instanceof CompletionException && current.getCause() != null) {
+            current = current.getCause();
+        }
+        return current;
+    }
+
+    private String reasoningProtocol(String protocolId) {
+        // OpenRouter speaks the OpenAI chat protocol but documents a different reasoning field shape.
+        return "openrouter".equalsIgnoreCase(String.valueOf(profile.provider())) ? "openrouter" : protocolId;
     }
 
     private static int multipliedMaxTokens(int maxTokens, int multiplier) {

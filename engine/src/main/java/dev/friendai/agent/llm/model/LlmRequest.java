@@ -1,5 +1,6 @@
 package dev.friendai.agent.llm.model;
 
+import dev.friendai.agent.llm.ReasoningPolicy;
 import java.util.List;
 
 /**
@@ -7,6 +8,9 @@ import java.util.List;
  *
  * @param system the prompt, carrying the boundary between its stable prefix and its per-turn remainder
  * @param temperature null means "omit from the wire request"
+ * @param reasoningEffort the profile's effort level; OFF sends no reasoning fields
+ * @param includeReasoning false drops the reasoning fields for a fallback attempt
+ * @param reasoningProtocol optional provider key that overrides the protocol id for reasoning field mapping
  */
 public record LlmRequest(
         String model,
@@ -17,11 +21,41 @@ public record LlmRequest(
         int maxTokens,
         boolean jsonObject,
         dev.friendai.agent.llm.RequestTelemetry telemetry,
-        long deadlineNanos) {
+        long deadlineNanos,
+        ReasoningPolicy.Effort reasoningEffort,
+        boolean includeReasoning,
+        String reasoningProtocol) {
     public LlmRequest {
         system = system == null ? SystemPrompt.EMPTY : system;
         telemetry = telemetry == null ? dev.friendai.agent.llm.RequestTelemetry.NONE : telemetry;
         if (deadlineNanos < 0L) deadlineNanos = 0L;
+        reasoningEffort = reasoningEffort == null ? ReasoningPolicy.Effort.OFF : reasoningEffort;
+        reasoningProtocol = reasoningProtocol == null ? "" : reasoningProtocol;
+    }
+
+    public LlmRequest(
+            String model,
+            SystemPrompt system,
+            List<Message> messages,
+            List<ToolSpec> tools,
+            Double temperature,
+            int maxTokens,
+            boolean jsonObject,
+            dev.friendai.agent.llm.RequestTelemetry telemetry,
+            long deadlineNanos) {
+        this(
+                model,
+                system,
+                messages,
+                tools,
+                temperature,
+                maxTokens,
+                jsonObject,
+                telemetry,
+                deadlineNanos,
+                ReasoningPolicy.Effort.OFF,
+                false,
+                "");
     }
 
     public LlmRequest(
@@ -86,5 +120,23 @@ public record LlmRequest(
             boolean jsonObject,
             dev.friendai.agent.llm.RequestTelemetry telemetry) {
         this(model, SystemPrompt.of(system), messages, tools, temperature, maxTokens, jsonObject, telemetry);
+    }
+
+    /** A copy with the attempt's output limit and reasoning controls replaced. */
+    public LlmRequest withAttempt(
+            int maxTokens, ReasoningPolicy.Effort reasoningEffort, boolean includeReasoning, String reasoningProtocol) {
+        return new LlmRequest(
+                model,
+                system,
+                messages,
+                tools,
+                temperature,
+                maxTokens,
+                jsonObject,
+                telemetry,
+                deadlineNanos,
+                reasoningEffort,
+                includeReasoning,
+                reasoningProtocol);
     }
 }

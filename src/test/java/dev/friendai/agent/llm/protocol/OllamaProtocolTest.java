@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -111,5 +112,14 @@ class OllamaProtocolTest {
             assertEquals("/api/chat", server.requests().get(0).path());
             assertEquals("/api/tags", server.requests().get(1).path());
         }
+    }
+
+    @Test
+    void toWireSendsNoReasoningFieldsForAnUnsupportedProtocol() {
+        LlmRequest base = new LlmRequest("llama", "SYS", List.of(Message.user("hi")), List.of(), null, 64);
+        JsonObject withEffort = protocol.toWire(base.withAttempt(64, ReasoningPolicy.Effort.HIGH, true, "ollama"));
+        assertFalse(withEffort.has("reasoning_effort"));
+        assertFalse(withEffort.has("reasoning"));
+        assertFalse(withEffort.has("thinking"));
     }
 }

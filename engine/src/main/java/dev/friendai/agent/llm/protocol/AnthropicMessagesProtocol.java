@@ -132,6 +132,7 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
             messages.add(pendingUser);
         }
         body.add("messages", messages);
+        ProtocolSupport.applyReasoning(body, id(), r);
         return body;
     }
 

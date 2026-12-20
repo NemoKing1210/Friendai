@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.provider.RoutingRule;
 import dev.friendai.foundation.persistence.ProtectedConfigException;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
@@ -124,6 +125,51 @@ class ConfigStoresTest {
         assertEquals(ServerConfig.VERSION, config.version);
         assertEquals(0, config.profiles.get("main").contextTokens, "0 means the shipped model table");
         assertEquals("gpt-4o", config.profiles.get("main").model);
+    }
+
+    @Test
+    void schema26GainsReasoningEffortOffAndOptInLocalControlOff() throws IOException {
+        Path path = dir.resolve("server-26-profile.json");
+        Files.writeString(path, """
+                {"version":26,"profiles":{"custom":{"provider":"openai","model":"gpt-4o","maxTokens":2048}},
+                 "chat":{"prefix":"!"},"extension":{"kept":true}}
+                """);
+        var store = ConfigStores.server(path);
+        ServerConfig config = store.load();
+
+        assertEquals(ServerConfig.VERSION, config.version);
+        assertEquals("off", config.profiles.get("custom").reasoningEffort);
+        assertFalse(config.chat.localControlIntents, "the local control layer stays off unless opted in");
+        assertEquals("!", config.chat.prefix);
+        assertEquals(2048, config.profiles.get("custom").maxTokens);
+        assertEquals(
+                ReasoningPolicy.Effort.OFF,
+                config.toLlmProfile("custom", k -> null).reasoningEffort());
+
+        store.save(config);
+        JsonObject saved = json(path);
+        assertEquals(
+                "off",
+                saved.getAsJsonObject("profiles")
+                        .getAsJsonObject("custom")
+                        .get("reasoningEffort")
+                        .getAsString());
+        assertTrue(saved.getAsJsonObject("extension").get("kept").getAsBoolean());
+    }
+
+    @Test
+    void reasoningEffortIsNormalizedValidatedAndMappedToTheProfile() {
+        ServerConfig config = ServerConfig.defaults();
+        config.profiles.get("main").reasoningEffort = " HIGH ";
+        assertTrue(config.validate().isEmpty());
+        assertEquals("high", config.profiles.get("main").reasoningEffort);
+        assertEquals(ReasoningPolicy.Effort.HIGH, config.toLlmProfile(k -> null).reasoningEffort());
+
+        config.profiles.get("main").reasoningEffort = "max";
+        List<String> problems = config.validate();
+        assertEquals("off", config.profiles.get("main").reasoningEffort);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("reasoningEffort")), problems.toString());
+        assertEquals(ReasoningPolicy.Effort.OFF, config.toLlmProfile(k -> null).reasoningEffort());
     }
 
     @Test

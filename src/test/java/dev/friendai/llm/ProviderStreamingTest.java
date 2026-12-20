@@ -424,4 +424,43 @@ class ProviderStreamingTest {
         assertTrue(error.getCause() instanceof LlmException, String.valueOf(error.getCause()));
         assertTrue(json.posted.isEmpty(), "a partial answer is not replaced by a second one");
     }
+
+    @Test
+    void aTruncatedStreamRetriesOnceAsOneLargerOrdinaryRequest() throws Exception {
+        try (MockHttpServer server = new MockHttpServer()) {
+            server.enqueueStream(
+                    200,
+                    List.of(
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"half\"},"
+                                    + "\"finish_reason\":\"length\"}]}\n\n",
+                            "data: [DONE]\n\n"));
+            server.enqueue(200, "{\"choices\":[{\"message\":{\"content\":\"whole\"},\"finish_reason\":\"stop\"}]}");
+            LlmClient client = client(server, HttpClient.newHttpClient());
+
+            LlmResponse reply = client.completeStreaming("system", List.of(Message.user("hi")), List.of(), delta -> {})
+                    .get(10, TimeUnit.SECONDS);
+
+            assertEquals("whole", reply.text());
+            assertEquals(2, server.requests().size(), "the stream, then one larger ordinary retry");
+            assertFalse(server.requests().get(1).body().contains("\"stream\":true"));
+            assertTrue(server.requests().get(1).body().contains("\"max_tokens\":512"));
+        }
+    }
+
+    @Test
+    void anEmptyFallbackReplyRetriesOnceWithALargerBudget() throws Exception {
+        try (MockHttpServer server = new MockHttpServer()) {
+            server.enqueueStream(200, List.of("data: [DONE]\n\n"));
+            server.enqueue(200, "{\"choices\":[{\"message\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}");
+            server.enqueue(200, "{\"choices\":[{\"message\":{\"content\":\"whole\"},\"finish_reason\":\"stop\"}]}");
+            LlmClient client = client(server, HttpClient.newHttpClient());
+
+            LlmResponse reply = client.completeStreaming("system", List.of(Message.user("hi")), List.of(), delta -> {})
+                    .get(10, TimeUnit.SECONDS);
+
+            assertEquals("whole", reply.text());
+            assertEquals(3, server.requests().size(), "stream, empty fallback, one larger retry");
+            assertTrue(server.requests().get(2).body().contains("\"max_tokens\":512"));
+        }
+    }
 }

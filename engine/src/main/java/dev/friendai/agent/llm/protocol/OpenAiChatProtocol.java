@@ -173,6 +173,7 @@ public final class OpenAiChatProtocol implements LlmProtocol, StreamingProtocol 
         if (r.temperature() != null) {
             body.addProperty("temperature", r.temperature());
         }
+        ProtocolSupport.applyReasoning(body, id(), r);
         return body;
     }
 

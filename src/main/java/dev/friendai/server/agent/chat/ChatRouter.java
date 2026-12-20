@@ -59,6 +59,9 @@ public final class ChatRouter {
             UUID owner = picked.owner().orElseThrow();
             String heard = prefixed.isPresent() ? prefixed.get() : CompanionRouting.stripLeadingName(named, text);
             Optional<CompanionId> target = picked.id();
+            if (LocalOrderExecutor.tryRun(runtime, player, owner, heard, target.orElse(null))) {
+                return;
+            }
             CompanionRouting.deliver(
                     runtime,
                     player,
@@ -87,6 +90,9 @@ public final class ChatRouter {
             Optional<CompanionId> ownId =
                     CompanionRouting.ownBody(runtime, player).map(CompanionRouting.Candidate::id);
             if (ownId.isEmpty()) {
+                return;
+            }
+            if (LocalOrderExecutor.tryRun(runtime, player, player.getUUID(), heard, ownId.get())) {
                 return;
             }
             CompanionRouting.deliver(

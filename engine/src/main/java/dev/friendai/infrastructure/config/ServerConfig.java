@@ -1,6 +1,7 @@
 package dev.friendai.infrastructure.config;
 
 import dev.friendai.agent.autonomy.AutonomySettings;
+import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.RoutingRule;
 import dev.friendai.agent.route.PlannerMode;
@@ -23,7 +24,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 26;
+    public static final int VERSION = 27;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -101,6 +102,8 @@ public class ServerConfig {
         public int maxTokens = 8192;
         /** Context window override in tokens; 0 uses the shipped model-family table. */
         public int contextTokens = 0;
+        /** off, low, medium or high: how much the model may think; off sends no reasoning fields. */
+        public String reasoningEffort = "off";
     }
 
     public static class CompanionSection {
@@ -171,6 +174,11 @@ public class ServerConfig {
         public int guestCooldownMs = 5000;
         /** Whether the companion may start a line on its own; the owner can also switch it off per owner. */
         public boolean ambientSpeech = true;
+        /**
+         * Opt-in local control layer: short addressed owner orders (stop, follow, stay, come, sleep, where) run through
+         * the normal control tools without a model request. Off by default; other lines still reach the model.
+         */
+        public boolean localControlIntents = false;
     }
 
     public static class BrainSection {
@@ -417,6 +425,16 @@ public class ServerConfig {
                         1_024,
                         10_000_000);
             }
+            String effort = profile.reasoningEffort == null
+                    ? ""
+                    : profile.reasoningEffort.strip().toLowerCase(Locale.ROOT);
+            try {
+                profile.reasoningEffort = effortOf(ReasoningPolicy.Effort.parse(effort));
+            } catch (IllegalArgumentException invalid) {
+                problems.add("profiles." + entry.getKey() + ".reasoningEffort " + profile.reasoningEffort
+                        + " is not off, low, medium or high, using off");
+                profile.reasoningEffort = "off";
+            }
         }
         if (companion == null) {
             companion = new CompanionSection();
@@ -650,6 +668,15 @@ public class ServerConfig {
         return problems;
     }
 
+    private static String effortOf(ReasoningPolicy.Effort effort) {
+        return switch (effort) {
+            case OFF -> "off";
+            case LOW -> "low";
+            case MEDIUM -> "medium";
+            case HIGH -> "high";
+        };
+    }
+
     private static final int MAX_KEEP_ITEMS = 32;
     private static final java.util.regex.Pattern ITEM_OR_TAG =
             java.util.regex.Pattern.compile("#?[a-z0-9_.-]+:[a-z0-9_./-]+");
@@ -700,6 +727,12 @@ public class ServerConfig {
         if (p == null) {
             throw new ConfigException(UserMessage.of("friendai.error.config.profile_missing", profileName));
         }
+        ReasoningPolicy.Effort effort;
+        try {
+            effort = ReasoningPolicy.Effort.parse(p.reasoningEffort);
+        } catch (IllegalArgumentException invalid) {
+            effort = ReasoningPolicy.Effort.OFF;
+        }
         return new LlmProfile(
                 p.provider,
                 p.model,
@@ -708,6 +741,7 @@ public class ServerConfig {
                 p.routing,
                 p.temperature,
                 p.maxTokens,
-                p.contextTokens);
+                p.contextTokens,
+                effort);
     }
 }

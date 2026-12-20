@@ -206,6 +206,12 @@ final class SettingsCategorySections {
                         true,
                         () -> c.ambientSpeech,
                         v -> c.ambientSpeech = v))
+                .option(booleanOption(
+                        "friendai.config.chat.local_control",
+                        "friendai.config.chat.local_control.tooltip",
+                        false,
+                        () -> c.localControlIntents,
+                        v -> c.localControlIntents = v))
                 .option(Option.<Integer>createBuilder()
                         .name(tr("friendai.config.chat.guest_cooldown_seconds"))
                         .description(OptionDescription.of(tr("friendai.config.chat.guest_cooldown_seconds.tooltip")))

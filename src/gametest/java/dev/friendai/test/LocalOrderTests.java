@@ -3,13 +3,21 @@ package dev.friendai.test;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Role;
+import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.server.agent.chat.ChatRouter;
+import dev.friendai.server.net.AuthenticatedRequestContext;
+import dev.friendai.server.net.VoiceTranscriptHandler;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 
 /** Exact owner orders run through the model route and the tool registry; guests cannot start work. */
 public class LocalOrderTests {
@@ -203,6 +211,175 @@ public class LocalOrderTests {
             h.assertTrue(companion.executionCoordinator().current().isEmpty(), "a question must not start a task");
             h.succeed();
         });
+    }
+
+    @GameTest(
+            environment = "friendai-gametest:local_control_intents",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 200)
+    public void optInLocalControlsStartWithoutTheModel(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.localControlIntents = true;
+        runtime.applyConfig(config);
+        var owner = online(h, "local-optin", 61);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.setFollowMode(false);
+        companion.executionCoordinator().stop("test idle");
+        OrderGateway gateway = new OrderGateway();
+        attach(h, companion, gateway);
+        ChatRouter.onChat(runtime, owner, "@ follow me");
+        h.succeedWhen(() -> {
+            h.assertValueEqual(currentTask(companion), "follow", "opt-in local follow starts without the model");
+            h.assertValueEqual(gateway.requests.size(), 0, "no model request is spent on a local control");
+        });
+    }
+
+    @GameTest(
+            environment = "friendai-gametest:local_control_intents",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 200)
+    public void optInLocalStopCancelsThePendingReplyAndTask(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.localControlIntents = true;
+        runtime.applyConfig(config);
+        var owner = online(h, "local-optin-stop", 71);
+        var companion = runtime.companions().summon(owner);
+        OrderGateway gateway = new OrderGateway("why");
+        attach(h, companion, gateway);
+        ChatRouter.onChat(runtime, owner, "@ stay");
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertValueEqual(currentTask(companion), "stay", "local stay starts first"))
+                .thenExecute(() -> ChatRouter.onChat(runtime, owner, "@ why did you say stop?"))
+                .thenWaitUntil(() -> h.assertTrue(gateway.held != null, "the question reaches the model"))
+                .thenExecute(() -> ChatRouter.onChat(runtime, owner, "@ stop"))
+                .thenWaitUntil(() -> {
+                    h.assertFalse("stay".equals(currentTask(companion)), "local stop ends the stay task");
+                    h.assertTrue(gateway.held.isCancelled(), "local stop cancels the pending model reply");
+                    h.assertValueEqual(gateway.requests.size(), 1, "only the question reached the model");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(
+            environment = "friendai-gametest:local_control_intents",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 300)
+    public void optInLocalLayerLeavesOpenAndNegatedLinesToTheModel(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.localControlIntents = true;
+        runtime.applyConfig(config);
+        GameTestSupport.platformAt(h, 66, 16);
+        var owned = GameTestSupport.onlinePlayer(h, "local-optin-open", 2, 67, 2, true);
+        var owner = owned.player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.setFollowMode(false);
+        companion.executionCoordinator().stop("test idle");
+        AtomicInteger calls = new AtomicInteger();
+        runtime.sessions().setGatewayOverride(companion.companionId().orElseThrow(), (system, messages, tools) -> {
+            calls.incrementAndGet();
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("Okay.", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        ChatRouter.onChat(runtime, owner, "@ don't stop");
+        ChatRouter.onChat(runtime, owner, "@ stop and come here");
+        ChatRouter.onChat(runtime, owner, "@ where are you?");
+        h.succeedWhen(() -> {
+            h.assertValueEqual(calls.get(), 3, "negated, multi-clause and question lines reach the model");
+            h.assertTrue(companion.executionCoordinator().current().isEmpty(), "no local control ran for those lines");
+            h.assertTrue(
+                    owned.drainSystemMessages().stream().noneMatch(message -> isLocalOrder(message)),
+                    "no local acknowledgement was sent for model-routed lines");
+        });
+    }
+
+    @GameTest(
+            environment = "friendai-gametest:local_control_intents",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 200)
+    public void guestsStayOnTheModelPathAndNeverGetCoordinates(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.localControlIntents = true;
+        runtime.applyConfig(config);
+        GameTestSupport.platformAt(h, 66, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "local-optin-owner", 2, 67, 2, true);
+        var guestOnline = GameTestSupport.onlinePlayer(h, "local-optin-guest", 3, 67, 3, true);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(ownerOnline.player());
+        companion.setFollowMode(false);
+        companion.executionCoordinator().stop("test idle");
+        OrderGateway gateway = new OrderGateway();
+        attach(h, companion, gateway);
+
+        ChatRouter.onChat(runtime, ownerOnline.player(), "@ where are you");
+        h.runAfterDelay(
+                2,
+                () -> h.assertTrue(
+                        ownerOnline.drainSystemMessages().stream()
+                                .anyMatch(message -> hasKey(message, "friendai.local_order.where")),
+                        "the owner gets the localized where reply"));
+        ChatRouter.onChat(runtime, guestOnline.player(), "@ where are you");
+        h.runAfterDelay(20, () -> {
+            h.assertValueEqual(gateway.requests.size(), 1, "the guest line reaches the model");
+            h.assertTrue(
+                    guestOnline.drainSystemMessages().stream()
+                            .noneMatch(message -> hasKey(message, "friendai.local_order.where")),
+                    "a guest never receives the coordinate reply");
+            h.assertTrue(companion.executionCoordinator().current().isEmpty(), "no local task runs for a guest");
+            h.succeed();
+        });
+    }
+
+    @GameTest(
+            environment = "friendai-gametest:local_control_intents",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 200)
+    public void optInLocalControlWorksFromVoice(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.localControlIntents = true;
+        runtime.applyConfig(config);
+        var owner = online(h, "local-optin-voice", 61);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.setFollowMode(false);
+        companion.executionCoordinator().stop("test idle");
+        OrderGateway gateway = new OrderGateway();
+        attach(h, companion, gateway);
+        runtime.protocolConnections().voiceLimiter().forget(owner.getUUID());
+        VoiceTranscriptHandler.handle(
+                new AuthenticatedRequestContext(owner, UUID.randomUUID(), 1, runtime), "follow me");
+        h.succeedWhen(() -> {
+            h.assertValueEqual(currentTask(companion), "follow", "voice follow runs locally");
+            h.assertValueEqual(gateway.requests.size(), 0, "no model request is spent on a local voice control");
+        });
+    }
+
+    private static boolean isLocalOrder(Component component) {
+        if (component.getContents() instanceof TranslatableContents translatable
+                && translatable.getKey().startsWith("friendai.local_order.")) {
+            return true;
+        }
+        for (Component sibling : component.getSiblings()) {
+            if (isLocalOrder(sibling)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasKey(Component component, String key) {
+        if (component.getContents() instanceof TranslatableContents translatable
+                && translatable.getKey().equals(key)) {
+            return true;
+        }
+        for (Component sibling : component.getSiblings()) {
+            if (hasKey(sibling, key)) return true;
+        }
+        return false;
     }
 
     private static net.minecraft.server.level.ServerPlayer online(GameTestHelper h, String name, int y) {
