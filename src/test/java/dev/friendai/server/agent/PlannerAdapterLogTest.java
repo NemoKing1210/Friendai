@@ -12,6 +12,7 @@ import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolSpec;
+import dev.friendai.agent.plan.PlanProposal;
 import dev.friendai.agent.plan.PlannerInput;
 import dev.friendai.agent.turn.BrainScheduler;
 import dev.friendai.agent.turn.LlmGateway;
@@ -101,6 +102,16 @@ class PlannerAdapterLogTest {
         }
     }
 
+    /** A gateway whose one answer never arrives, so a consultation stays in flight for a cancellation. */
+    private static final class PendingGateway implements LlmGateway {
+        final CompletableFuture<LlmResponse> answer = new CompletableFuture<>();
+
+        @Override
+        public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
+            return answer;
+        }
+    }
+
     private static CompanionSession session(LlmGateway gateway) {
         CompanionSession session = new CompanionSession(CompanionId.create(), OWNER, new MemoryBook());
         session.gatewayOverride(gateway);
@@ -146,8 +157,9 @@ class PlannerAdapterLogTest {
                 lines.stream().map(LogJson::decode).flatMap(Optional::stream).toList();
         LogRecord attempt = records.stream()
                 .filter(record -> "planner.attempt".equals(record.event()))
+                .filter(record -> record.data().get("failure") != null)
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("no planner.attempt record in " + lines));
+                .orElseThrow(() -> new AssertionError("no terminal planner.attempt record in " + lines));
         assertEquals(LogCategory.BRAIN, attempt.category());
         assertEquals(OWNER, attempt.owner());
         assertEquals(SESSION, attempt.session());
@@ -163,6 +175,60 @@ class PlannerAdapterLogTest {
                 attempt.data().get("reply").length() <= dev.friendai.foundation.diagnostics.LogLimits.MAX_VALUE_CHARS);
         String text = Files.readString(files.getFirst(), StandardCharsets.UTF_8);
         assertTrue(text.contains("planner.attempt"), "the event token is durable: " + text);
+    }
+
+    @Test
+    void aCancelledConsultationWritesItsStartAndOneTerminalRecord(@TempDir Path root) throws IOException {
+        LogSettings settings = settings();
+        try (LogWriterService writer = new LogWriterService(
+                root,
+                LogWriterScope.SERVER,
+                "boot",
+                "World",
+                "0.285.0",
+                "26.3",
+                uuid -> "Alex",
+                settings,
+                redactor(),
+                () -> NOW,
+                64)) {
+            DebugService debug = new DebugService(redactor(), () -> NOW, () -> settings, writer);
+            AgentGatewayFactory gateways = new AgentGatewayFactory();
+            PlannerAdapter adapter =
+                    new PlannerAdapter(INLINE, debug, gateways, ServerConfig::new, () -> ServerSettings.DEFAULTS);
+            PendingGateway pending = new PendingGateway();
+            CompanionSession session = session(pending);
+
+            CompletableFuture<PlanProposal> future = adapter.propose(session, input());
+            future.cancel(true);
+            writer.flushNow().join();
+        }
+
+        List<LogRecord> records = plannerRecords(root);
+        assertEquals(
+                List.of("start", "given up"), dispositions(records), "start then exactly one terminal: " + records);
+        LogRecord start = records.get(0);
+        LogRecord terminal = records.get(1);
+        assertEquals("planner.attempt", start.event());
+        assertEquals("planner.attempt", terminal.event());
+        assertEquals("CANCELLED", terminal.data().get("failure"));
+        assertEquals(start.data().get("request"), terminal.data().get("request"), "both rows name one consultation");
+        assertTrue(start.data().get("promptChars").compareTo("0") > 0, "the start reports the prompt size: " + start);
+        assertTrue(start.data().containsKey("deadlineMs"), "the start reports its deadline");
+    }
+
+    private static List<LogRecord> plannerRecords(Path root) throws IOException {
+        List<Path> files = jsonl(root);
+        assertTrue(!files.isEmpty(), "the writer produced a JSONL file");
+        return Files.readAllLines(files.getFirst(), StandardCharsets.UTF_8).stream()
+                .map(LogJson::decode)
+                .flatMap(Optional::stream)
+                .filter(record -> "planner.attempt".equals(record.event()))
+                .toList();
+    }
+
+    private static List<String> dispositions(List<LogRecord> records) {
+        return records.stream().map(record -> record.data().get("disposition")).toList();
     }
 
     @Test
@@ -187,9 +253,9 @@ class PlannerAdapterLogTest {
                 entries.stream().allMatch(entry -> entry.kind() == dev.friendai.foundation.diagnostics.LogKind.PLANNER),
                 "planner attempts reach the menu ring as planner rows");
         assertTrue(
-                entries.getFirst().text().contains("reply was cut at the output token limit"),
+                entries.stream().anyMatch(entry -> entry.text().contains("reply was cut at the output token limit")),
                 "the failure detail stays readable in the ring: "
-                        + entries.getFirst().text());
+                        + entries.getLast().text());
         for (var entry : entries) {
             assertFalse(entry.text().contains(SECRET), "the ring must not show the secret: " + entry.text());
             assertTrue(entry.text().length() <= DebugService.LOG_TEXT_CHARS);

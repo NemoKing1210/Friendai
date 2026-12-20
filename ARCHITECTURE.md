@@ -1043,7 +1043,12 @@ SHA-256 values, licenses and memory guidance): `SttProtocol` with `OpenAiSttProt
     `plan.fallback` and `planner.attempt` — carrying the mode, the subject kind and id, the attempt, its duration, the
     queued plan id and, for a failure, its code, diagnostic detail and measured values (limit kind, observed and
     allowed), never the order text or the plan body; `planner.attempt` also carries the bounded redacted reply from
-    the model-backed planner while the menu ring receives the same row.
+    the model-backed planner while the menu ring receives the same row. One consultation writes a `planner.attempt`
+    with `disposition=start` before each send and at most one `disposition=timeout-warning` when half of its deadline
+    (bounded to 0.5–30 s) passes unanswered, so a slow provider is visible before the hard timeout; the terminal row
+    (`validated`, `transport-retry`, `given up`) carries the same `request` id. A cancelled consultation — a stopped
+    turn, an owner correction or a logout — closes with its own `given up`/`CANCELLED` row instead of leaving the
+    `plan.request` with no answer, and a late provider reply afterwards emits nothing.
     A free-time shift's `planner.attempt` carries the requesting companion's session, trace, body UUID and stable
     `companionId`, matching that shift's `plan.request`/`plan.failed`/`plan.fallback` records rather than the owner's
     primary body; its planner instructions and skill session begin as that companion.

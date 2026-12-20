@@ -251,6 +251,100 @@ class LlmPlannerTest {
     }
 
     @Test
+    void cancellingAConsultationWithAnAnswerInFlightClosesItOnce() {
+        ScriptedGateway gateway = new ScriptedGateway();
+        gateway.pending();
+        List<LlmPlanner.Event> events = new ArrayList<>();
+        List<LlmPlanner.Signal> signals = new ArrayList<>();
+        LlmPlanner planner =
+                new LlmPlanner(() -> gateway, text -> text, 30, 12, 8192, 49152, 2, events::add, signals::add);
+
+        CompletableFuture<PlanProposal> future = planner.propose(input());
+        future.cancel(true);
+
+        assertEquals(1, signals.size(), "the send is visible before it finishes: " + signals);
+        assertEquals(LlmPlanner.STAGE_START, signals.getFirst().stage());
+        assertEquals(1, events.size(), "a cancelled consultation closes exactly once: " + events);
+        assertEquals("given up", events.getFirst().disposition());
+        assertEquals(PlanFailure.Code.CANCELLED, events.getFirst().failure().code());
+        assertEquals(1, events.getFirst().attempt());
+        assertTrue(events.getFirst().requestId() > 0L, "the terminal record carries its consultation id");
+        assertEquals(signals.getFirst().requestId(), events.getFirst().requestId());
+    }
+
+    @Test
+    void aStoppedTurnThatNeverSentClosesTheConsultationToo() {
+        ScriptedGateway idle = new ScriptedGateway();
+        List<LlmPlanner.Event> events = new ArrayList<>();
+        LlmPlanner planner =
+                new LlmPlanner(() -> idle, text -> text, 30, 12, 8192, 49152, 2, events::add, signal -> {});
+
+        ExecutionException error = assertThrows(
+                ExecutionException.class,
+                () -> planner.propose(input(), () -> true).get(5, TimeUnit.SECONDS));
+
+        assertEquals(
+                PlanFailure.Code.CANCELLED,
+                ((PlannerException) error.getCause()).failure().code());
+        assertEquals(1, events.size(), "the cancellation still closes the request: " + events);
+        assertEquals(PlanFailure.Code.CANCELLED, events.getFirst().failure().code());
+        assertEquals(0, idle.jsonRequests.size(), "a stopped turn sends nothing");
+    }
+
+    @Test
+    void aLateAnswerAfterCancellationEmitsNothingExtra() throws Exception {
+        ScriptedGateway gateway = new ScriptedGateway();
+        CompletableFuture<LlmResponse> pending = gateway.pending();
+        List<LlmPlanner.Event> events = new ArrayList<>();
+        LlmPlanner planner =
+                new LlmPlanner(() -> gateway, text -> text, 30, 12, 8192, 49152, 2, events::add, signal -> {});
+
+        planner.propose(input()).cancel(true);
+        pending.complete(FakeGateway.text(GOOD));
+        Thread.sleep(50L);
+
+        assertEquals(1, events.size(), "the cancelled request is not closed a second time: " + events);
+        assertEquals(PlanFailure.Code.CANCELLED, events.getFirst().failure().code());
+    }
+
+    @Test
+    void aLongWaitWarnsOnceBeforeTheDeadline() throws Exception {
+        ScriptedGateway gateway = new ScriptedGateway();
+        CompletableFuture<LlmResponse> pending = gateway.pending();
+        List<LlmPlanner.Signal> signals = new ArrayList<>();
+        LlmPlanner planner =
+                new LlmPlanner(() -> gateway, text -> text, 2, 12, 8192, 49152, 1, event -> {}, signals::add);
+
+        CompletableFuture<PlanProposal> future = planner.propose(input());
+        Thread.sleep(1_500L);
+        pending.complete(FakeGateway.text(GOOD));
+        future.get(5, TimeUnit.SECONDS);
+
+        List<LlmPlanner.Signal> warnings = signals.stream()
+                .filter(signal -> LlmPlanner.STAGE_TIMEOUT_WARNING.equals(signal.stage()))
+                .toList();
+        assertEquals(1, warnings.size(), "one long wait warns exactly once: " + signals);
+        assertEquals(signals.getFirst().requestId(), warnings.getFirst().requestId());
+        assertTrue(warnings.getFirst().elapsedMs() > 0L, "the warning reports how long the wait already lasted");
+    }
+
+    @Test
+    void aFastAnswerNeverWarns() throws Exception {
+        ScriptedGateway gateway = new ScriptedGateway();
+        gateway.enqueue(GOOD);
+        List<LlmPlanner.Signal> signals = new ArrayList<>();
+        LlmPlanner planner =
+                new LlmPlanner(() -> gateway, text -> text, 30, 12, 8192, 49152, 2, event -> {}, signals::add);
+
+        planner.propose(input()).get(5, TimeUnit.SECONDS);
+        Thread.sleep(100L);
+
+        assertTrue(
+                signals.stream().noneMatch(signal -> LlmPlanner.STAGE_TIMEOUT_WARNING.equals(signal.stage())),
+                "a normal answer carries no warning: " + signals);
+    }
+
+    @Test
     void aTurnCancelledBeforeTheFirstSendAsksForNothing() {
         ScriptedGateway idle = new ScriptedGateway();
         LlmPlanner repairing = new LlmPlanner(() -> idle, text -> text, 30, 12, 8192, 49152);

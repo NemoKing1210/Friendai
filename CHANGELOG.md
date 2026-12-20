@@ -6,6 +6,14 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Changed
+
+- The companion menu's Log tab and the durable log now show when a plan request actually starts and a warning when a slow planner is still waiting well before its deadline, instead of only recording it when an answer finally arrives.
+
+### Fixed
+
+- Stopping, correcting or logging out during a plan request now records its cancellation right away, so the log no longer shows a request that appears to be waiting forever.
+
 ## [0.361.0] - 2026-12-20
 
 ### Added

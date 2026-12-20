@@ -22,12 +22,40 @@ import java.util.function.UnaryOperator;
  * still fits before the planner's deadline is re-sent. No tools execute on this worker thread.
  */
 public final class LlmPlanner implements Planner {
+    /**
+     * One durable outcome of a consultation. {@code requestId} ties every record of one consultation together, so a
+     * start, a timeout warning and the terminal attempt are counted as a single request.
+     */
     public record Event(
-            int attempt, String reply, PlanFailure failure, String disposition, long durationMs, Usage usage) {
+            int attempt,
+            String reply,
+            PlanFailure failure,
+            String disposition,
+            long durationMs,
+            Usage usage,
+            long requestId) {
         public Event(int attempt, String reply, PlanFailure failure, String disposition) {
-            this(attempt, reply, failure, disposition, -1L, null);
+            this(attempt, reply, failure, disposition, -1L, null, 0L);
         }
     }
+
+    /**
+     * A lifecycle fact of one consultation that is not its outcome: when its send started and when a long wait was
+     * worth warning about. It never carries a plan body or provider message.
+     */
+    public record Signal(
+            long requestId,
+            int attempt,
+            String stage,
+            int promptChars,
+            String model,
+            long deadlineMs,
+            long elapsedMs) {}
+
+    /** The stages a {@link Signal} can carry; a terminal outcome stays an {@link Event}. */
+    public static final String STAGE_START = "start";
+
+    public static final String STAGE_TIMEOUT_WARNING = "timeout-warning";
 
     /**
      * The pause before the next send of a transient provider fault: the configured attempts bound the transport
@@ -38,10 +66,16 @@ public final class LlmPlanner implements Planner {
     /** The normal output room; the planner never asks for a larger one. */
     private static final int OUTPUT_MULTIPLIER = 1;
 
+    /** A long wait warns at half the deadline, bounded so a short timeout still warns usefully and a long one soon. */
+    private static final long WARN_MIN_MILLIS = 500L;
+
+    private static final long WARN_MAX_MILLIS = 30_000L;
+
     private final Supplier<LlmGateway> gateway;
     private final UnaryOperator<String> redact;
     private final int timeoutSec, maxSteps, maxArgs, maxTotal, attempts;
     private final Consumer<Event> observer;
+    private final Consumer<Signal> signals;
     private final java.util.concurrent.atomic.AtomicLong requestIds =
             new java.util.concurrent.atomic.AtomicLong(1_000_000L);
 
@@ -52,7 +86,7 @@ public final class LlmPlanner implements Planner {
             int maxSteps,
             int maxArgs,
             int maxTotal) {
-        this(gateway, redact, timeoutSec, maxSteps, maxArgs, maxTotal, 2, event -> {});
+        this(gateway, redact, timeoutSec, maxSteps, maxArgs, maxTotal, 2, event -> {}, signal -> {});
     }
 
     public LlmPlanner(
@@ -64,6 +98,24 @@ public final class LlmPlanner implements Planner {
             int maxTotal,
             int attempts,
             Consumer<Event> observer) {
+        this(gateway, redact, timeoutSec, maxSteps, maxArgs, maxTotal, attempts, observer, signal -> {});
+    }
+
+    /**
+     * @param observer receives the terminal outcome of every consultation
+     * @param signals receives its start and a bounded long-wait warning, so a send in flight is visible before it
+     *     finishes; both callbacks are diagnostic only and can never change the plan
+     */
+    public LlmPlanner(
+            Supplier<LlmGateway> gateway,
+            UnaryOperator<String> redact,
+            int timeoutSec,
+            int maxSteps,
+            int maxArgs,
+            int maxTotal,
+            int attempts,
+            Consumer<Event> observer,
+            Consumer<Signal> signals) {
         this.gateway = gateway;
         this.redact = redact;
         this.timeoutSec = timeoutSec;
@@ -72,6 +124,7 @@ public final class LlmPlanner implements Planner {
         this.maxTotal = maxTotal;
         this.attempts = Math.clamp(attempts, 1, 4);
         this.observer = observer;
+        this.signals = signals == null ? signal -> {} : signals;
     }
 
     @Override
@@ -92,24 +145,51 @@ public final class LlmPlanner implements Planner {
         private final String system;
         private final List<Message> messages;
         private final CompletableFuture<PlanProposal> result = new CompletableFuture<>();
+        /** The id every record of this consultation carries, so a start and its terminal can be paired. */
+        private final long requestId = requestIds.incrementAndGet();
         /** The provider future or retry timer. Handoff and cancellation share this consultation's monitor. */
         private CompletableFuture<?> pending;
 
         private long attemptStartedNanos;
 
+        /** The one long-wait timer of this consultation; cancelled when either the answer or the stop arrives. */
+        private CompletableFuture<?> warning;
+
+        /** Whether the one long-wait warning of this consultation was emitted, so a slow send warns only once. */
+        private boolean warned = false;
+
+        /** Whether a terminal record was emitted, so cancellation and a late answer cannot both close it. */
+        private boolean closed = false;
+
+        /** The counter of the last send, so a cancellation knows which attempt to report. */
+        private int attemptNumber;
+
+        /** The number of characters this consultation sends; it never changes across a retry. */
+        private final int promptChars;
+
+        /** When the consultation started, so a long-wait warning is anchored to the whole deadline, not one send. */
+        private final long startedNanos = System.nanoTime();
+
         /**
          * One deadline for the whole consultation: a re-send spends what is left of it instead of getting a fresh
          * window, so {@code plannerTimeoutSec} bounds the wait the owner actually sees.
          */
-        private final long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSec);
+        private final long deadlineNanos = startedNanos + TimeUnit.SECONDS.toNanos(timeoutSec);
 
         private Consultation(PlannerInput input, BooleanSupplier cancelled) {
             this.input = input;
             this.cancelled = cancelled;
             this.system = redact.apply(PlannerPrompt.system(input));
-            this.messages = List.of(Message.user(PlannerPrompt.user(input, redact)));
+            String user = PlannerPrompt.user(input, redact);
+            this.messages = List.of(Message.user(user));
+            this.promptChars = system.length() + user.length();
             result.whenComplete((ignored, error) -> {
-                if (result.isCancelled()) cancelPending();
+                if (result.isCancelled()) {
+                    // A stopped turn cancels the caller's future directly: close the consultation with its own record
+                    // here, because no provider callback will run for a request that never answers.
+                    cancelPending();
+                    cancel(Math.max(1, attemptNumber));
+                }
             });
         }
 
@@ -128,15 +208,12 @@ public final class LlmPlanner implements Planner {
                 synchronized (this) {
                     if (result.isDone() || cancelledAt(number)) return;
                     attemptStartedNanos = System.nanoTime();
+                    attemptNumber = number;
                     LlmGateway active = gateway.get();
                     RequestTelemetry telemetry = new RequestTelemetry(
-                            requestIds.incrementAndGet(),
-                            0L,
-                            number,
-                            attempt -> {},
-                            "planner",
-                            active.providerName(),
-                            active.modelName());
+                            requestId, 0L, number, attempt -> {}, "planner", active.providerName(), active.modelName());
+                    signal(new Signal(
+                            requestId, number, STAGE_START, promptChars, active.modelName(), deadlineNanos, -1L));
                     request =
                             Objects.requireNonNull(active.completeJson(system, messages, OUTPUT_MULTIPLIER, telemetry));
                     pending = request;
@@ -145,11 +222,12 @@ public final class LlmPlanner implements Planner {
                 transportFailed(error, number);
                 return;
             }
+            scheduleWarning();
             // A deadline on the source future would settle it before cancellation could reach the exchange.
             request.copy().orTimeout(remainingNanos, TimeUnit.NANOSECONDS).whenComplete((response, error) -> {
                 Throwable cause = PlanFailure.unwrap(error);
                 if (cause instanceof TimeoutException) request.cancel(true);
-                if (result.isDone() || cancelledAt(number)) return;
+                if (result.isDone() || closed) return;
                 if (error != null || response == null) {
                     transportFailed(cause == null ? new IllegalStateException() : cause, number);
                     return;
@@ -159,6 +237,36 @@ public final class LlmPlanner implements Planner {
                 } catch (RuntimeException failure) {
                     transportFailed(failure, number);
                 }
+            });
+        }
+
+        /**
+         * One bounded warning while an answer is still outstanding, so an in-flight consultation is observable well
+         * before its hard deadline. It is anchored to a fixed point in the whole consultation, so a retry cannot push
+         * it past the deadline; it never ends the consultation, and cancellation or an answer cancels the timer.
+         */
+        private void scheduleWarning() {
+            long warnAt = startedNanos
+                    + Math.clamp(
+                            TimeUnit.SECONDS.toNanos(timeoutSec) / 2,
+                            TimeUnit.MILLISECONDS.toNanos(WARN_MIN_MILLIS),
+                            TimeUnit.MILLISECONDS.toNanos(WARN_MAX_MILLIS));
+            long delay = Math.max(0L, warnAt - System.nanoTime());
+            CompletableFuture<Void> timer = new CompletableFuture<>();
+            CompletableFuture<?> previous;
+            synchronized (this) {
+                if (result.isDone() || closed || warned) return;
+                previous = warning;
+                warning = timer;
+            }
+            if (previous != null) previous.cancel(false);
+            timer.completeOnTimeout(null, delay, TimeUnit.NANOSECONDS).thenRun(() -> {
+                synchronized (this) {
+                    if (result.isDone() || closed || warned) return;
+                    warned = true;
+                }
+                signal(new Signal(
+                        requestId, attemptNumber, STAGE_TIMEOUT_WARNING, promptChars, "", deadlineNanos, elapsedMs()));
             });
         }
 
@@ -183,7 +291,8 @@ public final class LlmPlanner implements Planner {
             String clean = cap(redact.apply(response.text()), 8192);
             long durationMs = durationMs();
             if (failure == null) {
-                emit(new Event(number, clean, null, "validated", durationMs, response.usage()));
+                closeQuietly();
+                emit(new Event(number, clean, null, "validated", durationMs, response.usage(), requestId));
                 result.complete(parsed.proposal().orElseThrow());
             } else {
                 // A rejected reply is final; only a transient transport fault is re-sent.
@@ -193,6 +302,7 @@ public final class LlmPlanner implements Planner {
         }
 
         private void transportFailed(Throwable error, int number) {
+            if (closed) return;
             Throwable cause = PlanFailure.unwrap(error);
             boolean timedOut = cause instanceof TimeoutException;
             var failure = new PlanFailure(
@@ -214,20 +324,48 @@ public final class LlmPlanner implements Planner {
                 if (result.isDone() || cancelledAt(number)) return;
                 pending = retry;
             }
-            emit(new Event(number, "", failure, "transport-retry", durationMs(), null));
+            emit(new Event(number, "", failure, "transport-retry", durationMs(), null, requestId));
             retry.completeOnTimeout(null, pauseMillis, TimeUnit.MILLISECONDS).thenRunAsync(() -> attempt(number + 1));
         }
 
         /** A deadline that ran out before or between sends; it is never given a fresh window. */
         private void failTimeout(int number, String detail) {
-            if (result.isDone()) return;
+            if (closed || result.isDone()) return;
             giveUp(new PlanFailure(PlanFailure.Code.TIMEOUT, detail, number), "", -1L, null);
         }
 
         private boolean cancelledAt(int number) {
             if (!cancelled.getAsBoolean()) return false;
-            giveUp(new PlanFailure(PlanFailure.Code.CANCELLED, "cancelled", number), "", durationMs(), null);
+            cancel(number);
             return true;
+        }
+
+        /**
+         * The turn that asked for this plan is gone. The consultation closes with its own terminal record so the
+         * request never appears to be waiting forever; a late provider answer afterwards emits nothing because
+         * {@link #closed} is already set.
+         */
+        private void cancel(int number) {
+            if (closed) return;
+            int attempt = Math.max(1, number);
+            long durationMs = durationMs();
+            closeQuietly();
+            PlanFailure failure = new PlanFailure(PlanFailure.Code.CANCELLED, "cancelled", attempt);
+            emit(new Event(attempt, "", failure, "given up", durationMs, null, requestId));
+            // A future the caller already cancelled accepts no value; a cancellation raised by the turn's own flag
+            // still has a caller waiting for the exception.
+            result.completeExceptionally(new PlannerException(failure));
+        }
+
+        /** Marks the consultation terminal and stops any warning timer still running. */
+        private void closeQuietly() {
+            closed = true;
+            CompletableFuture<?> timer;
+            synchronized (this) {
+                timer = warning;
+                warning = null;
+            }
+            if (timer != null) timer.cancel(false);
         }
 
         private long durationMs() {
@@ -236,8 +374,14 @@ public final class LlmPlanner implements Planner {
                     : Math.max(0L, (System.nanoTime() - attemptStartedNanos) / 1_000_000L);
         }
 
+        private long elapsedMs() {
+            return Math.max(0L, (System.nanoTime() - attemptStartedNanos) / 1_000_000L);
+        }
+
         private void giveUp(PlanFailure failure, String reply, long durationMs, Usage usage) {
-            emit(new Event(failure.attempt(), reply, failure, "given up", durationMs, usage));
+            if (closed) return;
+            closeQuietly();
+            emit(new Event(failure.attempt(), reply, failure, "given up", durationMs, usage, requestId));
             result.completeExceptionally(new PlannerException(failure));
         }
     }
@@ -246,6 +390,13 @@ public final class LlmPlanner implements Planner {
         // Diagnostics must never change whether a valid plan can be used.
         try {
             observer.accept(event);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void signal(Signal signal) {
+        try {
+            signals.accept(signal);
         } catch (RuntimeException ignored) {
         }
     }

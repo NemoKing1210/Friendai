@@ -1556,7 +1556,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 497, 498, 504, 505; prerequisite for 593 and 594.
 
-- [ ] **604. Record planner cancellation as a terminal planner attempt.**
+- [x] **604. Record planner cancellation as a terminal planner attempt.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -1570,7 +1570,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 605.
 
-- [ ] **605. Make a long planner wait observable and bounded before the planner deadline.**
+- [x] **605. Make a long planner wait observable and bounded before the planner deadline.**
 
   **Priority:** P2. **Depends on:** none.
 

@@ -77,7 +77,25 @@ public final class PlannerAdapter {
                 8192,
                 49152,
                 attempts,
-                event -> scheduler.execute(() -> emitAttempt(session, selectedProfile, selectedModel, event)));
+                event -> scheduler.execute(() -> emitAttempt(session, selectedProfile, selectedModel, event)),
+                signal -> scheduler.execute(() -> emitSignal(session, selectedProfile, selectedModel, signal)));
+    }
+
+    /** A planner request in flight: its send started, or its wait grew long enough to report before the deadline. */
+    private void emitSignal(
+            CompanionSession session, String selectedProfile, String selectedModel, LlmPlanner.Signal signal) {
+        Map<String, String> facts = new LinkedHashMap<>();
+        putPlannerIdentity(facts, session, selectedProfile, selectedModel);
+        facts.put("attempt", Integer.toString(signal.attempt()));
+        facts.put("request", Long.toString(signal.requestId()));
+        facts.put("disposition", signal.stage());
+        facts.put("promptChars", Integer.toString(signal.promptChars()));
+        if (!signal.model().isBlank()) facts.put("model", signal.model());
+        if (signal.deadlineMs() > 0L) facts.put("deadlineMs", Long.toString(signal.deadlineMs()));
+        if (signal.elapsedMs() >= 0L) facts.put("elapsedMs", Long.toString(signal.elapsedMs()));
+        String message = "planner profile=" + selectedProfile + " request=" + signal.requestId() + " attempt="
+                + signal.attempt() + " disposition=" + signal.stage();
+        emitPlannerRecord(session, signal.elapsedMs(), message, facts);
     }
 
     /**
@@ -89,39 +107,55 @@ public final class PlannerAdapter {
         PlanFailure failure = event.failure();
         String reply = event.reply() == null ? "" : event.reply();
         String disposition = event.disposition() == null ? "" : event.disposition();
-        String trace = session.logSession() == null ? "" : session.logSession();
         Map<String, String> facts = new LinkedHashMap<>();
-        facts.put("profile", selectedProfile);
-        facts.put("model", selectedModel);
+        putPlannerIdentity(facts, session, selectedProfile, selectedModel);
         facts.put("attempt", Integer.toString(event.attempt()));
-        facts.put("purpose", "planner");
-        CompanionEntity companion = session.companion();
-        UUID companionId = companion == null ? null : companion.getUUID();
-        if (companion != null) {
-            companion.companionId().ifPresent(id -> facts.put("companionId", id.toString()));
-        }
+        if (event.requestId() > 0L) facts.put("request", Long.toString(event.requestId()));
         facts.put("disposition", disposition);
-        if (event.durationMs() >= 0L) facts.put("durationMs", Long.toString(event.durationMs()));
-        if (event.usage() != null) {
-            facts.put("usageAvailable", "true");
-            facts.put("inputTokens", Integer.toString(event.usage().inputTokens()));
-            facts.put("outputTokens", Integer.toString(event.usage().outputTokens()));
-            facts.put("cacheReadTokens", Integer.toString(event.usage().cacheReadTokens()));
-            facts.put("cacheWriteTokens", Integer.toString(event.usage().cacheWriteTokens()));
-        } else {
-            facts.put("usageAvailable", "false");
-        }
+        // The evidence a reader needs comes before the optional spend detail: the record caps its key count and
+        // keeps the first facts it was given. The measured duration is already the record's own field.
         if (failure != null) {
             facts.put("failure", failure.code().name());
             if (!failure.detail().isBlank()) facts.put("detail", failure.detail());
             failure.facts().forEach(facts::putIfAbsent);
         }
         if (!reply.isBlank()) facts.put("reply", reply);
-        Map<String, String> data = LogEventData.build(new LogContext(trace, 0L, 0L, 0L, 0L, 0L, 0L, 0L, "", 0L), facts);
+        putUsage(facts, event.usage());
         String message = "planner profile=" + selectedProfile + " model=" + selectedModel + " attempt="
                 + event.attempt() + " disposition=" + disposition
                 + (failure == null ? "" : " failure=" + failure.code())
                 + (reply.isBlank() ? "" : " reply=" + reply);
+        emitPlannerRecord(session, event.durationMs(), message, facts);
+    }
+
+    /** The identity every planner record of one consultation carries, whatever its stage. */
+    private static void putPlannerIdentity(
+            Map<String, String> facts, CompanionSession session, String selectedProfile, String selectedModel) {
+        facts.put("profile", selectedProfile);
+        facts.put("model", selectedModel);
+        facts.put("purpose", "planner");
+        CompanionEntity body = session.companion();
+        if (body != null) {
+            body.companionId().ifPresent(id -> facts.put("companionId", id.toString()));
+        }
+    }
+
+    private static void putUsage(Map<String, String> facts, dev.friendai.agent.llm.model.Usage usage) {
+        facts.put("usageAvailable", Boolean.toString(usage != null));
+        if (usage == null) return;
+        facts.put("inputTokens", Integer.toString(usage.inputTokens()));
+        facts.put("outputTokens", Integer.toString(usage.outputTokens()));
+        facts.put("cacheReadTokens", Integer.toString(usage.cacheReadTokens()));
+        facts.put("cacheWriteTokens", Integer.toString(usage.cacheWriteTokens()));
+    }
+
+    /** One durable planner row through the same bounded redacted pipeline as every other record. */
+    private void emitPlannerRecord(
+            CompanionSession session, long durationMs, String message, Map<String, String> facts) {
+        CompanionEntity companion = session.companion();
+        UUID companionId = companion == null ? null : companion.getUUID();
+        String trace = session.logSession() == null ? "" : session.logSession();
+        Map<String, String> data = LogEventData.build(new LogContext(trace, 0L, 0L, 0L, 0L, 0L, 0L, 0L, "", 0L), facts);
         debug.pipeline()
                 .emit(new LogRecord(
                         0L,
@@ -139,7 +173,7 @@ public final class PlannerAdapter {
                         0L,
                         "",
                         0L,
-                        event.durationMs(),
+                        durationMs,
                         message,
                         data,
                         null));
