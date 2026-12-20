@@ -261,6 +261,10 @@ plan; there is no second scheduler.
     advertises anything, and the claim is released when every branch settles or the objective is stopped. Two
     simultaneous orders therefore cannot commit the same stack twice; the physical transfer still uses the ordinary
     handover path.
+  - A shared objective branch may wait for several predecessors, not just one: `TeamObjective.Branch` carries a
+    `prerequisites` join list and admits only when every predecessor verified, so independent gather/scout/craft
+    branches can run in parallel and the assembly branch joins them all. `ServerCoordination.ObjectiveBranch` accepts
+    the same join list from an ordinary order; the older single-`prerequisite` field keeps working.
   - A shared objective's branch advances only on a receipt that proves it: `BranchEvidence` reads the branch role,
     tool, expected item and work result and credits the measured count (complete, partial or none), never the
     requested amount. A quantity tool with no receipt, a zero measurement or another item blocks the branch instead of

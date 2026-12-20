@@ -39,7 +39,8 @@ public final class TeamObjective {
             State state,
             int requested,
             int verified,
-            String blocker) {
+            String blocker,
+            java.util.List<UUID> prerequisites) {
         public Branch {
             if (id == null || role == null) throw new IllegalArgumentException("branch id and role are required");
             description = description == null ? "" : description;
@@ -48,6 +49,33 @@ public final class TeamObjective {
             requested = Math.max(0, requested);
             verified = Math.max(0, Math.min(verified, requested == 0 ? verified : requested));
             blocker = blocker == null ? "" : blocker;
+            // One optional predecessor stays the older, single-link shape; several are the join a parallel objective
+            // needs. The first named prerequisite is mirrored into the legacy field so an older reader still sees one.
+            java.util.List<UUID> joins = new java.util.ArrayList<>();
+            if (prerequisites != null) joins.addAll(prerequisites);
+            if (joins.isEmpty() && prerequisite != null) joins.add(prerequisite);
+            prerequisites = joins.isEmpty() ? java.util.List.of() : java.util.List.copyOf(joins);
+            prerequisite = prerequisites.isEmpty() ? null : prerequisites.getFirst();
+        }
+
+        /** Every predecessor branch that must verify before this one may start. */
+        public java.util.List<UUID> joinPrerequisites() {
+            return prerequisites;
+        }
+
+        /** The older single-predecessor shape, kept for callers and fixtures written before joins. */
+        public Branch(
+                UUID id,
+                Role role,
+                String description,
+                UUID prerequisite,
+                CompanionId worker,
+                long jobId,
+                State state,
+                int requested,
+                int verified,
+                String blocker) {
+            this(id, role, description, prerequisite, worker, jobId, state, requested, verified, blocker, null);
         }
 
         public boolean terminal() {
@@ -75,13 +103,30 @@ public final class TeamObjective {
     }
 
     public synchronized Branch add(Role role, String description, UUID prerequisite, int requested) {
+        return add(role, description, prerequisite, requested, java.util.List.of());
+    }
+
+    /**
+     * Adds a branch that waits for several predecessors: a parallel objective joins independent gather, scout and
+     * craft branches before assembly. Every named prerequisite must already exist and be earlier.
+     */
+    public synchronized Branch add(
+            Role role, String description, UUID prerequisite, int requested, java.util.List<UUID> prerequisites) {
         if (stopped) throw new IllegalStateException("the objective was stopped");
         if (branches.size() >= 32) throw new IllegalStateException("too many objective branches");
         if (prerequisite != null && !branches.containsKey(prerequisite)) {
             throw new IllegalArgumentException("unknown prerequisite branch");
         }
+        if (prerequisites != null) {
+            for (UUID join : prerequisites) {
+                if (join != null && !branches.containsKey(join)) {
+                    throw new IllegalArgumentException("unknown prerequisite branch");
+                }
+            }
+        }
         UUID id = UUID.randomUUID();
-        Branch branch = new Branch(id, role, description, prerequisite, null, 0L, State.PENDING, requested, 0, "");
+        Branch branch = new Branch(
+                id, role, description, prerequisite, null, 0L, State.PENDING, requested, 0, "", prerequisites);
         branches.put(id, branch);
         return branch;
     }
@@ -90,7 +135,7 @@ public final class TeamObjective {
     public synchronized Branch admit(UUID branchId, CompanionId worker, long jobId) {
         Branch branch = require(branchId);
         if (stopped || branch.terminal()) return branch;
-        if (branch.prerequisite() != null && branches.get(branch.prerequisite()).state() != State.VERIFIED) {
+        if (!prerequisitesVerified(branch)) {
             return replace(branch, State.BLOCKED, branch.verified(), "waiting for prerequisite");
         }
         if (worker == null || jobId < 1L) return branch;
@@ -136,8 +181,7 @@ public final class TeamObjective {
         List<Branch> result = new ArrayList<>();
         for (Branch branch : branches.values()) {
             if (branch.state() != State.PENDING && branch.state() != State.BLOCKED) continue;
-            if (branch.prerequisite() != null
-                    && branches.get(branch.prerequisite()).state() != State.VERIFIED) {
+            if (!prerequisitesVerified(branch)) {
                 continue;
             }
             result.add(branch);
@@ -174,7 +218,8 @@ public final class TeamObjective {
                 branch.state(),
                 branch.requested(),
                 branch.verified(),
-                branch.blocker());
+                branch.blocker(),
+                branch.prerequisites);
     }
 
     private Branch replace(Branch branch, State state, int verified, String blocker) {
@@ -188,8 +233,18 @@ public final class TeamObjective {
                 state,
                 branch.requested(),
                 verified,
-                blocker);
+                blocker,
+                branch.prerequisites);
         branches.put(branch.id(), next);
         return next;
+    }
+
+    /** Whether every predecessor of this branch has verified; a branch with none is ready. */
+    private boolean prerequisitesVerified(Branch branch) {
+        for (UUID prerequisite : branch.prerequisites) {
+            Branch source = branches.get(prerequisite);
+            if (source == null || source.state() != State.VERIFIED) return false;
+        }
+        return true;
     }
 }

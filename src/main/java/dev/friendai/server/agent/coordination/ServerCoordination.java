@@ -469,7 +469,8 @@ public final class ServerCoordination {
             String tool,
             JsonObject args,
             int prerequisite,
-            int requested) {
+            int requested,
+            java.util.List<Integer> prerequisites) {
         public ObjectiveBranch {
             if (role == null || tool == null || tool.isBlank()) {
                 throw new IllegalArgumentException("an objective branch needs a role and a task tool");
@@ -479,6 +480,22 @@ public final class ServerCoordination {
             args = args == null ? new JsonObject() : args.deepCopy();
             prerequisite = prerequisite;
             requested = Math.max(0, requested);
+            java.util.List<Integer> joins = new java.util.ArrayList<>();
+            if (prerequisites != null) joins.addAll(prerequisites);
+            if (joins.isEmpty() && prerequisite >= 0) joins.add(prerequisite);
+            prerequisites = joins.isEmpty() ? java.util.List.of() : java.util.List.copyOf(joins);
+        }
+
+        /** The single-predecessor shape, kept for callers and fixtures written before joins. */
+        public ObjectiveBranch(
+                dev.friendai.agent.coordination.TeamObjective.Role role,
+                String description,
+                String workerName,
+                String tool,
+                JsonObject args,
+                int prerequisite,
+                int requested) {
+            this(role, description, workerName, tool, args, prerequisite, requested, java.util.List.of());
         }
     }
 
@@ -2507,12 +2524,21 @@ public final class ServerCoordination {
         for (int i = 0; i < branches.size(); i++) {
             ObjectiveBranch spec = branches.get(i);
             UUID prerequisite = null;
-            if (spec.prerequisite() >= 0) {
+            java.util.List<UUID> joins = new java.util.ArrayList<>();
+            for (int join : spec.prerequisites()) {
+                if (join < 0) continue;
+                if (join >= i) return false;
+                UUID resolved = run.branchIds.get(join);
+                if (resolved != null) joins.add(resolved);
+            }
+            if (spec.prerequisites().isEmpty() && spec.prerequisite() >= 0) {
                 if (spec.prerequisite() >= i) return false;
                 prerequisite = run.branchIds.get(spec.prerequisite());
+            } else if (!joins.isEmpty()) {
+                prerequisite = joins.getFirst();
             }
             try {
-                var branch = board.add(spec.role(), spec.description(), prerequisite, spec.requested());
+                var branch = board.add(spec.role(), spec.description(), prerequisite, spec.requested(), joins);
                 run.branchIds.put(i, branch.id());
             } catch (IllegalArgumentException invalid) {
                 return false;

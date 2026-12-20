@@ -64,4 +64,34 @@ class TeamObjectiveTest {
                 "the dependent branch never becomes ready on an unverified quantity");
         assertEquals(TeamObjective.State.BLOCKED, objective.branches().get(1).state());
     }
+
+    @Test
+    void aBranchWithSeveralPredecessorsWaitsForEveryOne() {
+        TeamObjective objective = new TeamObjective(UUID.randomUUID(), "gather, scout, then build");
+        var gather = objective.add(TeamObjective.Role.GATHER, "gather logs", null, 8);
+        var scout = objective.add(TeamObjective.Role.GATHER, "scout the site", null, 0);
+        // Assembly joins both independent branches: it may start only after both verified.
+        var build = objective.add(
+                TeamObjective.Role.BUILD, "assemble", null, 1, java.util.List.of(gather.id(), scout.id()));
+
+        CompanionId builder = CompanionId.create();
+        objective.admit(gather.id(), CompanionId.create(), 1L);
+        objective.admit(scout.id(), CompanionId.create(), 2L);
+
+        // Only the gather branch is verified: the join must stay blocked.
+        objective.verify(gather.id(), 8);
+        assertEquals(
+                TeamObjective.State.BLOCKED,
+                objective.admit(build.id(), builder, 3L).state(),
+                "the join waits for the second predecessor");
+
+        // The scout branch verifies: now the join becomes ready.
+        objective.verify(scout.id(), 1);
+        assertTrue(
+                objective.ready().stream().anyMatch(branch -> branch.id().equals(build.id())),
+                "the join is ready once every predecessor verified");
+        assertEquals(
+                TeamObjective.State.ADMITTED,
+                objective.admit(build.id(), builder, 3L).state());
+    }
 }

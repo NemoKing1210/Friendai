@@ -1288,7 +1288,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 459, 501; prerequisite for 585.
 
-- [ ] **585. Use the existing shared team objective in ordinary play.**
+- [x] **585. Use the existing shared team objective in ordinary play.**
 
   **Priority:** P1. **Depends on:** 569, 583, 584, 586.
 
