@@ -1,4 +1,4 @@
-package dev.friendai.features.interaction;
+package dev.friendai.world.block;
 
 import java.util.List;
 

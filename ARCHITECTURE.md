@@ -685,7 +685,7 @@ sentence a pointed mine reports: what it mined, took and left, with cells).
   - `describe_block` reports a bounded visible mechanism state beside the block's identity: a crop's age and ripeness,
     a door or gate's open state, a lever/button/repeater/comparator/lamp's powered or lit state, a repeater's delay, a
     comparator's lock, a hopper's enabled flag and a piston's extension, read only from the live block. The pure
-    `features/interaction/MechanismState` renders the fixed property list, so a mature crop, an inactive crop and a
+    `world/block/MechanismState` renders the fixed property list, so a mature crop, an inactive crop and a
     powered repeater are distinguishable in one answer; a block with no such property says nothing.
   - The shared breaker, block matcher, tool selector and scaffold live in `world/block/`.
   - `MineBlockAtTask` mines the pointed block, continues into its six-connected vein (ores and logs, capped at 32

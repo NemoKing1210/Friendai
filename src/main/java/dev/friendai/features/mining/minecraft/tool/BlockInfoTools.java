@@ -371,9 +371,8 @@ public final class BlockInfoTools implements FeatureToolContributor {
         if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.EXTENDED)) {
             extended = state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.EXTENDED);
         }
-        return dev.friendai.features.interaction.MechanismState.describe(
-                new dev.friendai.features.interaction.MechanismState.Facts(
-                        "", age, mature, open, powered, delay, locked, enabled, extended));
+        return dev.friendai.world.block.MechanismState.describe(new dev.friendai.world.block.MechanismState.Facts(
+                "", age, mature, open, powered, delay, locked, enabled, extended));
     }
 
     /**
