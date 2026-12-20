@@ -1075,3 +1075,508 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Spec first (shape, safety distance, cleanup/leave policy, bucket/ice handling). Add a pure `CobbleGenPlan`/state model (flat natural site, dug channel and collection hole, wall cells for leaks, water source cell, lava cell, output cell, required items/tools, refusal conditions) and a server `CobbleGenTask` registered as a small task tool with a checkpoint. Execute every cell from the current world state: clear natural cover, dig the real channel/hole with a suitable tool and collect drops, wall open sides with carried solid blocks, place water and lava only from real carried buckets/ice (never create lava or take it from the world), verify the output cell produces cobblestone, collect drops with normal pickup, and return empty buckets/surviving items to the bag; stop/cancel must return the companion to a safe adjacent cell without leaving it in lava/fire, and never leak fluids into the surrounding base. Protect placed/foreign blocks and containers, forbid the Nether, and keep all work within a small radius with bounded per-tick updates and no chunk loads.
 
   **Done when.** Pure tests pin plan shape, refusal on slope/water/Nether/protected/missing materials, state reconstruction after interruption and bucket/ice accounting; a GameTest builds a generator on flat ground from carried lava/water buckets plus wall blocks, confirms real cobblestone appears and is collected, both empty buckets return, a mid-build stop/restart neither duplicates nor loses blocks/fluids, and refusal cases leave the world untouched; existing `BucketTests`/`ExcavationTests` stay green; docs/changelog/site and `MANUAL_CHECKLIST.md` updated (niche feature, manual world check).
+
+### Companion intelligence roadmap (569–603)
+
+These 35 items extend the current agent, planner, task, memory, perception and coordination mechanisms. Evidence was inspected against the 2026-12-20 checkout (audit baseline `0f22c23c8`, with `85382711f` present when these items were added); runtime verification is part of each item's acceptance. The related older items are context, including features that have since acquired runtime wiring; verify their premises without duplicating their implementation.
+
+**Priority:** P0 establishes correctness, safety, responsiveness or the evaluation baseline; P1 improves execution speed, planning and work quality; P2 improves the depth of memory, interaction and world understanding. **Depends on** lists hard prerequisite item numbers within this batch, while **Related work and integration** lists relevant existing mechanisms and follow-up integration. Do not claim a blocked item until its prerequisites have shipped. Independent items may be selected in parallel according to the existing shared-checkout rules.
+
+**Suggested delivery sequence.**
+
+1. Baseline and correctness: 596 first, then 569–571, 573–575 and 597 in parallel where appropriate; 572 follows 571.
+2. Brain and scheduling: 603, 599, 576, 577, 580, 581, 578, 582 and 579 as their dependencies clear. Deliver 600 before enabling any model-facing delta reuse in 579.
+3. Resource and team execution: 588, 590 and 598 before 589; 586 after 569; then 583, 584, 585 and 587 as their prerequisites are verified.
+4. Context and wider world: 591, 592, 593, 594, 595, 601 and 602. Expand the benchmark suite from 596 alongside each change and record actual results with the task.
+
+Each item reuses the established runtime boundary and must meet the repository's normal testing and definition-of-done requirements. Establish comparable before/after metrics for performance work and separately verify permission, persistence, stop/hold and physical-world effects wherever the item touches them.
+
+- [ ] **569. Evaluate team outcomes against actual world evidence.**
+
+  **Priority:** P0. **Depends on:** none.
+
+  **Problem and observable result.** A team branch can be reported complete without a matching item or world effect. The leader must see exact confirmed quantities, remaining work and a typed blocker, and start dependent work only after its real prerequisites are satisfied.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2666-2675` initializes a successful shared-objective branch's verified count to the requested amount, even when its optional work result is absent or reports zero.
+
+  **Mini-plan.** Extract the quantitative evidence check from the existing TaskWorkResult/GoalOutcomeRecorder path and reuse it in ServerCoordination's shared-objective settlement; distinguish count, item identity, evidence kind, and owner/recipient. Keep branch progress monotonic and per assignment, reject missing/zero or unrelated receipts, and re-evaluate partial outcomes against the remaining request. Let terminal disposition describe execution and the receipt describe actual effect. Preserve cancellation and deduplication on repeated callbacks.
+
+  **Done when.** `TeamDelegationTests` covers a zero-effect success, partial completion, a wrong item, and a full physical delivery. No parent advances on unverified quantities. Extend `TeamObjectiveTest` and `TeamDelegationTests` with duplicate callbacks, missing receipts, zero count and wrong-recipient delivery; assert partial branch remains incomplete and its dependent job never starts early.
+
+  **Related work and integration.** 459; prerequisites for 581, 583, 585 and 586.
+
+- [ ] **570. Keep standing owner agreements active through memory retrieval.**
+
+  **Priority:** P0. **Depends on:** none.
+
+  **Problem and observable result.** The companion can overlook an ongoing agreement when the latest question does not contain its keywords. Active owner constraints must remain available through unrelated orders, events, context trimming and reconnects.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/prompt/DefaultSections.java:298-309` defines a PROMISE as a standing agreement until withdrawal. `engine/src/main/java/dev/friendai/features/memory/retrieval/MemoryRetrieval.java` renders selected rows, while `src/main/java/dev/friendai/server/agent/CompanionSessions.java:1795-1811` explicitly renders a no-match block when retrieval finds nothing.
+
+  **Mini-plan.** Inspect MemoryBook, MemoryRetrieval, MemoryPromptRenderer and DefaultSections. Reserve a bounded owner-visible active-agreement section ahead of optional retrieved facts, with stable IDs, scope and explicit revocation; deduplicate rows and account for the full prompt budget. Carry relevant constraints to planner input and established permission/protection checks; use only authorized structured constraints for deterministic enforcement. Test memory off, guest visibility and conflicting corrections separately.
+
+  **Done when.** After a restart, the owner says never to spend diamonds on tools, then asks for a pickaxe without repeating the agreement. The companion respects it until the owner revokes it. Extend `MemoryRetrieval`/`MemoryPromptRenderer` unit tests and `MemoryTests`: no-match question, retrieval disabled, event/plan input, revoked promise after restart, guest-private agreement isolation and request budget.
+
+  **Related work and integration.** 509, 510 and 540; coordinate with 592 for supersession.
+
+- [ ] **571. Ground automatic memory extraction in the correct conversation.**
+
+  **Priority:** P0. **Depends on:** none.
+
+  **Problem and observable result.** Automatic extraction can mix another companion's speech or a guest's remarks into the owner's memories or adaptive character. Extracted facts and trait changes must have attributable, appropriately scoped source evidence.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/CompanionSessions.java:1969-1982` records every reply in the extraction coordinator, whereas only owner player lines are recorded on the input side. `src/main/java/dev/friendai/server/agent/ConversationExtractionCoordinator.java:58-72,184-188` uses an owner-wide journal and applies extracted traits to the triggering companion.
+
+  **Mini-plan.** Trace CompanionSessions' BrainObserver callbacks and the coordinator's journal. Pass companion ID, principal, audience, exchange/source IDs and origin explicitly, group only compatible exchanges and ignore generated ambient or crew chatter for owner facts. Extend the existing extraction parser and bounded journal with source references and reject unsupported assertions, mismatched identities or stale snapshots before committing memory/traits. Keep server thread ownership, redaction and visibility filtering.
+
+  **Done when.** `ConversationExtractionCoordinatorTest` covers interleaved two-companion conversations, guest chatter and an inferred fact with insufficient owner evidence. Extend `ConversationExtractionTest` and `ConversationExtractionCoordinatorTest`: two companions, one guest, out-of-order reply callback and malicious unsupported source. Assert only the scoped active owner facts and correct companion trait are written.
+
+  **Related work and integration.** 540, 541, 509; prerequisite for 572, 591, 592 and 595.
+
+- [ ] **572. Make memory extraction retryable and deletion-safe.**
+
+  **Priority:** P0. **Depends on:** 571.
+
+  **Problem and observable result.** Short sessions can lose unprocessed dialogue, and a late extraction can undo an explicit transcript deletion. Valid pending material should survive ordinary reconnects while deleted material remains deleted.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/ConversationExtractionCoordinator.java:121-132,214-220` drops its journal on logout and acknowledges an unreadable nonempty response. `src/main/java/dev/friendai/server/agent/CompanionSessions.java:1036-1040` clears the brain's history but does not invalidate the extraction coordinator.
+
+  **Mini-plan.** Extend ConversationExtractionCoordinator and the existing owner-store lifecycle with a small bounded pending journal/checkpoint and generation/source watermark. Distinguish parse failure, empty valid extraction, retryable transport and cancellation; retain only eligible unacknowledged lines, use bounded retry/backoff, and advance the watermark only after a validated durable commit. Cancel/invalidate all relevant work on clear or disabled memory and recheck identity/generation on the server thread. Specify compatible format and migration if persistence changes.
+
+  **Done when.** A short conversation before reconnect is recoverable; malformed output can retry; clearing during a pending extraction never recreates deleted conversation-derived material. Extend `ConversationExtractionCoordinatorTest` with an unreadable-then-valid response, short-session logout/reload, disabling memory, transcript clear during in-flight work, and retry exhaustion. Assert durable at-most-once application and no resurrection.
+
+  **Related work and integration.** 503–505, 512, 514 and 540; prerequisite for 591–593.
+
+- [ ] **573. Make recovery lessons evidence-based.**
+
+  **Priority:** P0. **Depends on:** none.
+
+  **Problem and observable result.** The companion may mark a recommended repair as already tried before attempting it and fail to reuse a valid remedy. Recovery must react to measured failures and meaningful world changes, preserving proven progress.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/recover/FailureHandler.java:55-78` marks the first advised remedy as tried when it is recommended.
+
+  **Mini-plan.** Trace FailureHandler, RecoveryAdvisor, RecoveryIncidentBook and the terminal TaskEventDispatcher/goal paths. Record suggestions separately from typed attempts and correlated results; only verified failure of the relevant remedy counts against repeat allowance. Add bounded context keys (goal/plan, tool, target, prerequisite, failure class), expiry/reset rules and ranking by applicable evidence. Retain the existing replan budgets and typed blockers; avoid repeating unrelated failed repairs or storing sensitive facts.
+
+  **Done when.** `FailureHandlerTest` covers an unexecuted recommendation, a repeated real failure and a changed prerequisite that makes the remedy useful. `FailureHandlerTest`/`RecoveryIncidentBookTest` must distinguish advisory text, admitted action and terminal evidence, and prove repeated actual failure consumes the existing budget without repeating successful repairs.
+
+  **Related work and integration.** 452–457, 524; coordinate with 574 and 580.
+
+- [ ] **574. Prevent repeated-call loops and false duplicate matches.**
+
+  **Priority:** P0. **Depends on:** none.
+
+  **Problem and observable result.** A read-only success can reopen an identical failed action, and different argument types can share the same canonical failure key. The brain should reject futile repeats without suppressing a genuinely changed call.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/turn/RepeatedCallGuard.java:54-75,121-155` clears all failures after any successful tool, including a read-only observation, and canonicalizes primitives without JSON quoting/type boundaries.
+
+  **Mini-plan.** Make RepeatedCallGuard's canonical representation preserve JSON types, escaped string and key boundaries, array order and object-key sorting. Distinguish observations from mutations using existing ToolCatalog metadata and conservative state/effect revisions; refresh failure entries only for relevant changes. Use bounded intent/receipt correlation to detect accidental duplicate successful mutations while retaining explicit repeated quantities, repeated reads after change, and ordered tool results. Stale/no-op repeats must consume the existing budget rather than start another task.
+
+  **Done when.** A failed call interleaved with `look_around` cannot run indefinitely, distinct JSON strings/numbers/arrays have different identities, and changed state permits a legitimate retry. `RepeatedCallGuardTest` and `CompanionBrainRepeatedCallTest` cover JSON type/delimiter collisions, read-only success between failures, changed prerequisite, duplicate mutation and an authorized second distinct request. Assert ordered results and bounded ledger.
+
+  **Related work and integration.** 518, 524; coordinate with 576 and 580.
+
+- [ ] **575. Make the model-request gate work-conserving and interactive.**
+
+  **Priority:** P0. **Depends on:** none.
+
+  **Problem and observable result.** A saturated owner at the front of the request gate can leave otherwise usable global capacity idle and delay somebody else's active order. Interactive turns should get predictable admission under mixed owner/background traffic.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/foundation/limits/RequestGate.java:69-90` makes every owner wait behind the first waiting owner even when that owner has already reached its own two-request limit. Global capacity can sit unused. `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:1286-1310` also holds a lease across a whole turn and applies one cooldown.
+
+  **Mini-plan.** Reuse RequestGate and CompanionBrain's existing lease/lifecycle. Select the earliest eligible waiting owner with fair aging; represent wait ownership or cancellation without holding an abandoned place. Distinguish urgent player/recovery and optional background admission using typed turn signals, preserve every global/per-owner cap, and avoid holding a slot during an idle wait. Recheck detached planner and retries against the existing budgets, generation and fairness; measure queue delay separately from provider duration.
+
+  **Done when.** `RequestGateTest` and `CompanionBrainRequestGateTest` cover a saturated owner ahead of another eligible owner, cancellation, sustained mixed traffic and bounded wait for owner input. `RequestGateTest` and `CompanionBrainRequestGateTest` must show idle capacity is used under a saturated head waiter, owner turns are admitted within the defined bound, canceled waits vanish and server/per-owner caps hold even with retries.
+
+  **Related work and integration.** 497, 498, 519; prerequisite for 577.
+
+- [ ] **576. Select tools and reasoning depth by the actual intent.**
+
+  **Priority:** P1. **Depends on:** 574.
+
+  **Problem and observable result.** Most clear work requests start with a fixed action catalogue, so common mining, crafting or building directives can spend a model exchange unlocking known tools. Choose a compact first catalogue from intent evidence and reduce irrelevant schemas without turning uncertain dialogue into actions.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/route/TurnRouter.java:69-85` assigns all player messages other than a whole conversational marker to ACTION; `engine/src/main/java/dev/friendai/agent/route/IntentVocabulary.java:116-126` tests exact normalized whole messages. `engine/src/main/java/dev/friendai/agent/tools/ToolCatalog.java:109-121` offers one fixed initial tool family set, so mining, crafting and other common actions require a `request_tools` round trip.
+
+  **Mini-plan.** Extend TurnRouter, IntentVocabulary, RouteSignals and ToolCatalog with conservative intent/capability hints from locale, current goal and referenced entities/items. Preserve the existing request_tools fallback, owner/guest access, trade authority, show-only mode and ambiguous/quoted/negated handling. Separate shortlist selection from permission to perform a tool. Measure route recall, requests, input budget and actual action accuracy on the existing multilingual evaluation scenarios.
+
+  **Done when.** Use the existing multilingual scenario fixtures and `AgentThroughputTest` to measure requests on clear orders, negation, quoted orders, advice and ordinary conversation. Reduce common orders by at least one request without raising false action admissions. `TurnRouterTest`, `ToolPayloadBudgetTest` and `ScenarioLanguageParityTest` cover mixed-language, quoted/negated, conditional, guest and show-only requests. Existing explicit local control and trade-authority scenarios stay green.
+
+  **Related work and integration.** 475, 487, 507, 561 (local controls); prerequisite for 578 and 594.
+
+- [ ] **577. Select the suitable model profile and effort per operation.**
+
+  **Priority:** P1. **Depends on:** 575.
+
+  **Problem and observable result.** Conversation, routine work and difficult planning use fixed effort per profile. Configured profiles should be selectable by operation and complexity so easy requests are fast and uncertain tasks get enough reasoning.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/AgentGatewayFactory.java:50-111` has one main gateway and one optional planner gateway. `src/main/java/dev/friendai/llm/LlmClient.java:168,422` reads effort from the fixed profile.
+
+  **Mini-plan.** Extend AgentGatewayFactory/LlmGateway and ReasoningPolicy with an optional, bounded typed route policy selecting from explicitly configured profiles; keep a profile stable within a tool exchange, and derive budgets from its context and capabilities. Use existing planner profile and retry/telemetry infrastructure, never send a fallback to an unapproved provider, preserve total deadline, and handle unsupported effort through current typed rejection. Document defaults/opt-in and use ConfigStores for settings migration if needed.
+
+  **Done when.** Scripted gateways prove the selected path and shared deadlines, then opt-in matching live scenarios measure p50/p95 latency, token usage and successful goal outcomes per profile. `AgentGatewayFactory`/`LlmClient` existing gateway tests should cover absent/disabled profile, unsupported reasoning, fallback budget, generation cancellation, and stable tool schemas/history. Opt-in live evaluation has a matching baseline; no paid run is required for normal CI.
+
+  **Related work and integration.** 559 (verify recent runtime wiring before implementation), 507, 519; coordinate with 576.
+
+- [ ] **578. Deliver normal dialogue promptly.**
+
+  **Priority:** P1. **Depends on:** 576.
+
+  **Problem and observable result.** Ordinary natural conversation outside exact greetings can wait for the full response before being voiced. A companion should answer promptly while keeping task announcements grounded in accepted work.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:2189` enables early speech only in CHAT mode, whose entry is currently the narrow marker check in I-08.
+
+  **Mini-plan.** Use the conversation/read-only routing from 576, StreamSpeechPolicy, SpeechStreamBuffer and ReplyGuard. Permit sentence release only when the current request cannot mutate work or disclose unauthorized information. Keep action, proposal, failure and team announcements behind verified admission, honor cancellation/audience/quiet mode, and avoid duplicate or partially invalid playback. Instrument first usable frame and first submitted speech separately.
+
+  **Done when.** Multi-sentence ordinary conversation can start audible output before the full provider response; a failed action or speculative claim is never prematurely voiced. Cover English, Russian, mixed-language and interrupted streams in `CompanionBrain` speech tests. `StreamSpeechPolicyTest` and the existing brain speech/announcement tests should confirm no early leak of tool markup, unsupported statements, or wrong audience; partial stream interruption cannot speak a stale reply.
+
+  **Related work and integration.** 475, 474, 502, 516, 517, 520, 521; coordinate with 594.
+
+- [ ] **579. Send relevant context and structured tool evidence.**
+
+  **Priority:** P1. **Depends on:** 570, 599.
+
+  **Problem and observable result.** The brain repeatedly assembles large contextual blocks and truncates tool output by character position, which can hide the crucial inventory row or result. Later steps should get compact relevant facts and still observe actual changes.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:964-1010,2144-2156` builds perception, memory, places and other prompt sections at every request step, and `engine/src/main/java/dev/friendai/agent/turn/ToolResultText.java:15-34` cuts the middle of any large result by characters.
+
+  **Mini-plan.** Extend PromptAssembler/PromptBuilder, RequestBudget and ToolResultText using existing section priorities and tool result data. Preserve required agreements, current intent, active call/result groups and typed outcome/quantity evidence. Add relevance-aware bounded views/continuation for long outputs via the existing query tools so omitted data is identifiable. Reuse unchanged views only on matching caller, mode and relevant revision; invalidate on state change. Compare total tokens, build cost and selected actions before and after.
+
+  **Done when.** A necessary item in the middle of a large inventory remains discoverable; later steps see changed inventory and task outcomes. Compare total input tokens and local prompt build time using `ToolPayloadBudgetTest` and the scenario runner. `ToolResultTextTest`, `RequestBudgetTest`, `PromptAssemblerTest`, `ToolPayloadBudgetTest` and a scenario with a large inventory verify continued access to omitted facts with the active goal and call/results retained. Report median total prompt tokens and assembly time.
+
+  **Related work and integration.** 507–510, 525; coordinate with 576 and 600 before caching model-facing deltas.
+
+- [ ] **580. Repair a malformed plan once using exact validation errors.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** A malformed but easily repairable planner response can discard a useful proposal and add another brain round trip. Valid authority plus precise errors should permit one bounded repair before fallback.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/plan/LlmPlanner.java:165-191` terminates rejected JSON or invalid steps; only transient transport failures resend.
+
+  **Mini-plan.** Extend LlmPlanner, PlannerParser, PlanFailure and ReplanBudget with fixable failure classes. Send the exact bounded redacted error and relevant output/schema on one correction attempt, under the original request/deadline/token/authority budget. Keep normal preflight, stale check and PlanAdmission at apply time, and refuse retry for cancellation, genuine blocker, unsupported scope or expired budget. No world mutation until a corrected proposal passes the standard validator.
+
+  **Done when.** `LlmPlannerTest` accepts invalid-then-valid output once, refuses repeated invalid output within the budget, and executes no unvalidated plan. `LlmPlannerTest`/`PlannerTests` cover invalid JSON, unknown step, bounded corrected success, rejected stale correction, genuine blockers, cancellation and repeated invalid output. The original authority and hard total deadline hold.
+
+  **Related work and integration.** 492, 518, 519, 559; coordinate with 574.
+
+- [ ] **581. Close goals automatically when the world proves them complete.**
+
+  **Priority:** P1. **Depends on:** 569.
+
+  **Problem and observable result.** A goal that is provably satisfied can stay active because the model has to call finish_goal. The goal should close at a verified terminal boundary even without the provider, so idle planning and later dialogue use the true state.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/recover/FailureHandler.java:118-137` emits a textual instruction to call `finish_goal` after all criteria are proven. `src/main/java/dev/friendai/server/agent/tools/GoalTools.java:195-263` already contains completion validation.
+
+  **Mini-plan.** Extract reusable completion criteria coverage from GoalTools into GoalService/GoalOutcomeRecorder and call it from an appropriate TaskFinished/PlanFinished boundary on the server thread. Recheck live facts, verified committed receipts, complete criteria coverage and assignment identity; do not close goals with missing, free-form, stale or partial evidence. Persist result once, retire related lookahead only after valid completion, and enqueue a normal outcome event for later model-authored dialogue.
+
+  **Done when.** `GoalTests` completes a fully proven goal with no live model, while a goal with unverified or free-form requirements stays active. `GoalBoardTest`, `GoalToolsTest` and `GoalTests`/`GoalTickTests` cover auto-closure without a live gateway, a partial result, a goal with unsupported criteria and restart persistence; completed work cannot trigger duplicate lookahead.
+
+  **Related work and integration.** 452–455, 459, 501, 524; prerequisite for 582 and 601.
+
+- [ ] **582. Schedule work using deadlines and remaining cost.**
+
+  **Priority:** P1. **Depends on:** 581.
+
+  **Problem and observable result.** Jobs are ordered largely by static priority and age even when a goal has a closer deadline, and background goals can wait indefinitely. The companion should make feasible urgent progress while preserving holds and important unfinished work.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/goal/GoalBoard.java:508` renders deadlines, `engine/src/main/java/dev/friendai/execution/queue/QueuePolicy.java:14` selects by static priority and insertion order, and `src/main/java/dev/friendai/server/agent/AgentIdleTick.java:107-180` drives the primary goal.
+
+  **Mini-plan.** Extend QueuePolicy and AgentIdleTick/GoalTickPolicy over existing GoalBoard deadlines and JobQueue; derive urgency from explicit priority/deadline, estimate of remaining work, blockers, age and resumability. Start with conservative per-task estimates and integrate calibrated estimates when 589 lands. Re-evaluate only on bounded scheduling events, switch at a safe checkpoint, and avoid interrupting an irreversible interaction or clearing manual stop/pause. Record a diagnosable reason for changed selection and handle infeasible deadlines honestly.
+
+  **Done when.** An urgent shelter/delivery can move ahead of optional mining at a resumable boundary, without interrupting a physical commit or starving older feasible goals. `QueuePolicy` and `GoalTickPolicy` tests plus `QueueTests` exercise explicit urgent deadlines, background fairness, blocked work, safe pause/resume, and manual stop. Verify equal priorities still select reproducibly.
+
+  **Related work and integration.** 501, 524; 589 is a later estimate integration, not a blocking prerequisite.
+
+- [ ] **583. Allocate workers by expected completion time.**
+
+  **Priority:** P1. **Depends on:** 569, 589.
+
+  **Problem and observable result.** A worker close to the owner may be far from the assigned target. Allocate physical work to the eligible worker predicted to finish the target and handover earliest, with balanced loads.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:822` supplies distance to the owner, and `engine/src/main/java/dev/friendai/agent/coordination/TeamAssignment.java:601-655` assigns target groups to ranked available workers.
+
+  **Mini-plan.** Extend TeamAssignment.WorkerFacts and ServerCoordination admission with bounded estimates from worker-to-target position/route, current workload, gear tier and durability, inventory and relevant WorkExperience/actual receipts. Score estimated completion and travel instead of only owner distance, preserve claim/protection, health and disjoint footprints, and recompute only on admission or meaningful terminal changes. Measure skewed target positions and worker delays against the current five-run benchmark.
+
+  **Done when.** Extend the asymmetric crossed-target case in `TeamAssignmentTest` and the existing five-run median `TeamBenchmarkTests`; reduce whole-crew completion ticks with unchanged verified yield. `TeamAssignmentTest` and `TeamBenchmarkTests` compare crossed targets, unavailable workers, tool wear and different route lengths; compare five-run median ticks and equal verified receipts.
+
+  **Related work and integration.** 459, 501; prerequisite for 584 and 585.
+
+- [ ] **584. Split team orders by actual specialization and available stock.**
+
+  **Priority:** P1. **Depends on:** 583, 586.
+
+  **Problem and observable result.** Round-robin unit splitting can make several companions repeat crafting-table setup, tool preparation and travel. Group work by reusable materials, stations and capabilities, then assign economical shares and physical deliveries.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/coordination/LeaderPlanSplit.java:120-136` round-robins requested item units, while `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:1019-1046` selects idle teammates by distance to their leader.
+
+  **Mini-plan.** Extend LeaderPlanSplit and ServerCoordination's existing worker slice admission using recipe/station/resource facts and CrewStock reservations from 586. Estimate setup and delivery cost, combine compatible items within queue limits, respect retained stock and exact requested totals, and choose workers through 583. Revalidate each slice before queueing, roll back reservations on admission failure, and retain viable completed shares on worker failure.
+
+  **Done when.** A multi-item tool order avoids repeated setup across workers, obtains exactly the required total and improves elapsed time in `TeamBenchmarkTests`. `LeaderPlanSplitTest` pins exact shares/retain and deterministic cost ties. `TeamDelegationTests`/`TeamBenchmarkTests` use workers with different tools, station distance, and stock; canceled slice releases its claims.
+
+  **Related work and integration.** 459, 501; prerequisite for 585.
+
+- [ ] **585. Use the existing shared team objective in ordinary play.**
+
+  **Priority:** P1. **Depends on:** 569, 583, 584, 586.
+
+  **Problem and observable result.** The existing shared objective supports a single prerequisite and has no ordinary tool/planner caller; players cannot reliably commission a parallel gather/craft/build mission. Enable real shared objectives with verified multi-branch dependencies.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/coordination/TeamObjective.java:32-40,89-95,134-145` permits one prerequisite per branch. `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2486` exposes `startSharedObjective`, but its only observed caller is `src/gametest/java/dev/friendai/test/TeamDelegationTests.java:1233`.
+
+  **Mini-plan.** Trace startSharedObjective through ServerCoordination and TeamObjective, connect existing plan/tool admission under leader/owner authority, and extend the same branch model to a bounded acyclic dependency set, with multiple prerequisite joins. Maintain per-worker jobs/checkpoints, reservations, stable branch IDs and goal receipts; resume or reassign only unmet branches when stale/disconnected/failed and respect stop/cancel/owner access. Keep the existing execution queues rather than creating a parallel scheduler.
+
+  **Done when.** The owner orders a build. Independent gather/scout/craft branches run together; assembly waits for all verified deliveries, and a worker failure redirects only the unresolved share. `TeamObjectiveTest` and `TeamDelegationTests` must exercise through a normal leader/planner request, multiple prerequisite branches, a partial/wrong receipt, canceled branch, reassignment, a restart, and physical completion.
+
+  **Related work and integration.** 459, 501, 538; coordinate with 581.
+
+- [ ] **586. Reserve and allocate shared crew materials.**
+
+  **Priority:** P1. **Depends on:** 569.
+
+  **Problem and observable result.** Crew stock is visible but simultaneous commitments can count the same items repeatedly. A leader should allocate actual available surplus before producing duplicates and keep reservations reconciled through physical handovers.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/coordination/CrewStock.java:20-49,77-118` already models reservation-subtracted stock and allocation. `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2441,2454` constructs the snapshot using empty reservation maps and displays stock, with no production caller of `CrewStock.plan` found.
+
+  **Mini-plan.** Wire CrewStock.plan and its reservation-subtracted snapshot to ServerCoordination, existing team/job claims, StorageIndexService and HandoffBook/HandoffRun. Reserve only the needed amount per source/recipient with scope and expiry, recheck actual stock/reach before transfer, subtract carried reserves and release or adjust claims on partial receipt, cancellation, failure or reload. Reuse task checkpoint/evidence paths; exchange items through real drop/pickup/container interaction.
+
+  **Done when.** Two simultaneous orders for the same 16 ingots cannot commit 32 from that stock; confirmed physical deliveries, remaining stock and released claims agree. `CrewStockTest`/`TeamDelegationTests` verify simultaneous orders, partially delivered/vanished stock, expired claims, restart and cancellation; sum all reserved/actual items and prevent phantom or duplicate stock movements.
+
+  **Related work and integration.** 459, 564; prerequisite for 584, 585 and 587.
+
+- [ ] **587. Separate achieved progression from replenishable safety reserves.**
+
+  **Priority:** P1. **Depends on:** 586.
+
+  **Problem and observable result.** A well-equipped companion missing a replenishable material can regress to a lower progression stage and gather repeatedly without regard to upcoming work. Distinguish achieved tech progress from flexible operational/safety stock.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/autonomy/ProgressionLadder.java:34-84` derives the first incomplete stage partly from fixed stock targets, so an advanced companion lacking logs appears to be at the wood stage.
+
+  **Mini-plan.** Extend ProgressionLadder, NeedsAssessor, AutonomyFactsBuilder and FreeTime/ShiftPolicy with derived achieved gear/station milestones and item-demand forecast from current/next allowed work, recipe inputs, safety thresholds and assigned crew needs. Use available unreserved stock from 586, preserve autonomy/owner permissions, hold and shift budgets, and prevent incidental stock consumption from losing attained milestones. Keep conditions data-driven and reassess on relevant stock/work changes.
+
+  **Done when.** An iron/diamond-equipped companion retains its attained level while restocking only what its current mission or allowed safety target requires. `ProgressionLadderTest`, `NeedsAssessorTest` and `FreeTimeTests` cover advanced gear with no wood, upcoming demand, reserved team stock, safety restock and denied autonomy/stop. Check decision stability under repeated evaluations.
+
+  **Related work and integration.** 501, 563; coordinate with 582, 589.
+
+- [ ] **588. Pick up eligible ground items as an acquisition source.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** The acquisition planner can mine or craft an item already lying nearby. Prefer a reachable eligible ground source when its actual pickup is cheaper, and revise the route if it disappears.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/search/WorldScan.java:104-118` supplies blocks, mobs, containers and other world facts but omits drops. `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:508-541` has no pickup provider, while `src/main/java/dev/friendai/features/inventory/minecraft/tool/InventoryTools.java:128` exposes the physical `pickup_items` capability.
+
+  **Mini-plan.** Extend existing WorldFacts and ObtainStep/ObtainPlanner providers with bounded visible item-drop facts (identity, quantity, distance, pickup eligibility and claim), populated by WorldScan; reuse PickupItemsTask through MinecraftObtainSubtaskFactory. Count only observed inventory/receipt delta under StepVerification, account for capacity and protection, revalidate target before pickup, and exclude vanished/stolen/unreachable drops without looping. Keep ordinary item physics and task restore behavior.
+
+  **Done when.** `ObtainPlannerTest` and an acquisition GameTest find reachable dropped planks before cutting a new tree, and switch sources on a stolen or despawned drop. `ObtainPlannerTest`, `StepVerificationTest` and the relevant acquisition GameTest (extend `CraftingTests` or `ItemTaskTests`) compare a real ground drop with a mining route, pickup delay, no room, protection, stolen item and cancellation.
+
+  **Related work and integration.** 454, 455, 467; prerequisite for 589.
+
+- [ ] **589. Rank acquisition routes by predicted real elapsed time.**
+
+  **Priority:** P1. **Depends on:** 588, 590, 598.
+
+  **Problem and observable result.** Fixed action-point costs can prefer expensive travel, mining or furnace work over faster equivalent sources. The planner should select the lowest reasonable time/risk route among sources that can yield the required quantity.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:1027,1090,1197,1258,1331` uses fixed per-action cost constants, although remembered sites already include trip cost and tools/fuel are modeled.
+
+  **Mini-plan.** Extend the existing ObtainPlanner cost model and WorldFacts/ResourceCandidate data; estimate bounded travel, return, reach, tool break speed/durability, fuel/recipe cook duration, station setup, available yield and expected risk. Use measured task/route outcomes where sample quality supports them with safe defaults, bounded uncertainty and caps. Use bounded estimates before detailed pathfinding, preserve search/copy budgets and fallback to other providers on failures. Expose measures for reuse by team scheduling.
+
+  **Done when.** `ObtainPlannerTest` compares cheap/slow choices and fast/nearby sources with equal effect; GameTests compare total ticks and verified counts using competing acquisition routes. `ObtainPlannerTest` and an acquisition GameTest compare near and distant sources, worn tools, fuel/recipe timing, existing drops and route failures on fixed worlds; record actual ticks and equal quantities, with bounded planner CPU.
+
+  **Related work and integration.** 452–457, 460; prerequisite for 583 and 601.
+
+- [ ] **590. Rank remembered resource sites before discarding useful distant ones.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** Distance-only truncation can discard a farther fresh and reachable resource site before the planner sees its advantages. Rank a bounded diverse candidate pool by expected availability, yield, risk and approach evidence before final selection.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/knowledge/ResourceQuery.java:50-56` sorts and truncates by distance before `src/main/java/dev/friendai/perception/resource/ResourceCandidates.java:521-558` evaluates visibility, age, trip cost, approach and tooling.
+
+  **Mini-plan.** Extend ResourceQuery and ResourceCandidates/ResourceCandidateRanker while preserving bounded indexes and query work; retain representative sites with freshness, useful quantity and accessible approach as well as nearby sites, then apply final per-resource limits. Include prior observed failure/expiry and dimension rules without treating memory as current visibility. Reuse existing candidate facts and avoid extra chunk loads or unbounded per-tick scans.
+
+  **Done when.** A slightly farther confirmed site wins over the nearest three stale/inaccessible ones; query and per-tick budgets remain bounded. `ResourceQueryTest`/`ResourceCandidateRankerTest` and `PerceptionTests` cover fresh slower-distance vs stale nearest, insufficient yield, protected/unreachable approach and cross-dimension exclusion. Assert query caps.
+
+  **Related work and integration.** 454, 456, 457, 460, 553; prerequisite for 589.
+
+- [ ] **591. Improve multilingual and contextual memory retrieval.**
+
+  **Priority:** P2. **Depends on:** 570, 571, 572.
+
+  **Problem and observable result.** Literal token overlap misses paraphrases, inflections and translated names, so valid memories can remain unavailable. Retrieve useful owner-visible facts in varied language and context with measurable relevance.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/memory/retrieval/LexicalEmbedder.java:6-23` and `engine/src/main/java/dev/friendai/features/memory/retrieval/MemoryRetriever.java:57-68,185` use lexical tokens with mandatory overlap.
+
+  **Mini-plan.** Extend existing MemoryRetriever, MemoryRetrieval, LexicalEmbedder and retrieval index with locale-aware normalization, registry/item aliases, explicit entity references, weighted relevance, recency and correction state. Keep visibility/redaction before candidate selection or embedding, bounded local caches and no-match semantics, and reserve standing agreements from 570. Evaluate optional semantic embedding through the existing Embedder interface only with maintainer approval and explicit permitted backend/data use; lexical fallback must work offline.
+
+  **Done when.** Russian inflections, synonyms, English/Russian item names and paraphrases retrieve the intended fact; irrelevant and unauthorized facts remain excluded. `MemoryRetrieverTest`/`MemoryRetrievalTest` cover Russian morphology, paraphrase/synonym, aliases, no match, private fact exclusion before embedding and backend failure. Measure precision/recall on a labeled phrase set.
+
+  **Related work and integration.** 508–510, 513, 540; coordinate with 592.
+
+- [ ] **592. Resolve changed preferences and contradictory memories.**
+
+  **Priority:** P2. **Depends on:** 570, 571, 572.
+
+  **Problem and observable result.** Exact-text deduplication can leave contradictory preferences active and inferred duplicates may replace the provenance of a direct statement. The companion should distinguish current, historic, superseded and uncertain memory facts.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/memory/MemoryBook.java:444-467` deduplicates exact normalized text and updates author metadata; extracted facts carry category and text (`engine/src/main/java/dev/friendai/features/memory/ConversationExtraction.java:39`).
+
+  **Mini-plan.** Extend MemoryBook/MemoryActions and the existing fact/extraction records with stable identity by subject/category/topic, source references, explicit/inferred status, confidence and supersession/revocation. Use typed or owner-confirmed updates for contradictions rather than automatically overwriting authoritative facts; preserve history with bounded compaction and visibility. Design migration and backup for the existing store, and keep retrieval/menu displaying consistent active state.
+
+  **Done when.** "I liked birch, now I prefer oak" supersedes the older active preference while keeping its appropriate history; extraction cannot overwrite direct provenance. `MemoryBookTest` plus `ConversationExtractionCoordinatorTest` cover explicit correction, contradictory inference, same-text provenance, migration/backup and active fact display after reconnect.
+
+  **Related work and integration.** 509, 513, 540, 541; prerequisite for 595.
+
+- [ ] **593. Keep long conversations coherent across trimming and restart.**
+
+  **Priority:** P2. **Depends on:** 572, 603.
+
+  **Problem and observable result.** A rolling summary of recent truncated lines can lose the decision or open topic that makes a later utterance meaningful. Keep the minimum durable context needed to continue conversations after trimming/restart.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/turn/ConversationSummary.java:19-21,52-87` keeps recent copied dialogue within 1,200 characters and 200 characters per line.
+
+  **Mini-plan.** Extend ConversationSummary, ConversationMemory, RecentConversationSource and the existing session history persistence with bounded source-linked decisions, alternatives, commitments, open questions and unresolved referents. Use the existing pending-intent state from 603, and keep unverified statements distinct from facts or executed actions; retain audience/principal partitioning, ordered active tool exchanges, transcript clear generation and storage caps. Ensure summaries are compacted by relevance and recency.
+
+  **Done when.** A long conversation involving competing building styles survives trimming and restart; "the second one" refers to the right earlier alternative or triggers a precise clarification. `ConversationSummaryTest`, `CompanionBrainHistoryTest` and a restart scenario cover a long discussion, a choice persisting through intervening lines, guest access, clear during a pending turn, and no fabricated action in the digest.
+
+  **Related work and integration.** 504, 505, 508, 512; coordinate with 591 and 592.
+
+- [ ] **594. Make voice orders robust to transcription uncertainty.**
+
+  **Priority:** P2. **Depends on:** 576, 603.
+
+  **Problem and observable result.** A recognizer's single transcript can hide uncertainty about a block, quantity, companion or destination. The companion should resolve clear terms quickly and ask before ambiguous consequential operations.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/protocol/speech/SpeechRequest.java:12` carries text only, and `src/client/java/dev/friendai/client/voice/PushToTalkHandler.java:353-355` consumes `Future<String>`.
+
+  **Mini-plan.** Trace SpeechToText/StreamingSpeechToText, PushToTalkHandler, SpeechRequest and VoiceTranscriptHandler. Carry bounded optional alternatives/confidence from supported recognizers with a backward-compatible codec/protocol path; unsupported recognizers retain text-only behavior. Resolve vocabulary using local Minecraft registry/context, companion names and language, then attach uncertainty to intent/clarification state. Keep local allowlisted controls from 561 immediate and avoid guessing for sensitive/expensive actions; protect voice privacy.
+
+  **Done when.** Similar sounding block names/quantities and low-confidence custom names never trigger the wrong expensive action; clear short controls remain low-latency. `VoiceTranscriptTest`, protocol codec tests and `VoiceTests` cover ambiguous item/name/number, confidence absent, misheard dangerous instruction, explicit correction and deterministic routing of high-confidence local controls. Include a manual real-microphone check if supported.
+
+  **Related work and integration.** 495, 526–528, 558, 561; coordinate with 578.
+
+- [ ] **595. Learn social preferences from relevant answers and explicit rejection.**
+
+  **Priority:** P2. **Depends on:** 571, 592.
+
+  **Problem and observable result.** Any owner utterance in a social response window can be mistaken for liking the topic, even an unrelated work command. Adjust cadence, topics and style based on actual relevant engagement and explicit preferences.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/social/SocialDirector.java:170-179` credits any owner line in the response window to the offered topic. The new adaptive traits and topic bank already provide personalization.
+
+  **Mini-plan.** Extend SocialDirector, ConversationCadence, TopicTaste and the existing adaptive traits/extraction records; associate social proposals with exchange identity, use bounded relevance/acceptance/refusal signals, and store typed cross-language preferences through 592. Give explicit requests and quiet/combat/work constraints precedence. Keep unanswered/rejected topics out of repeated chatter, distinguish no opportunity to answer from disinterest, and retain model-authored dialogue and existing bond policy.
+
+  **Done when.** A work command after a joke is not positive feedback on jokes; a direct multilingual request to stop a topic is honored; casual engagement can gradually increase it again when requested. `TopicTaste`/`ConversationCadence` tests and `SocialOpeningTests` cover unrelated orders, explicit refusal in different languages, silence, interrupted speech and engaged response; ensure quiet/danger gates and model-authored replies remain.
+
+  **Related work and integration.** 476–480, 541, 549–551; coordinate with 603.
+
+- [ ] **596. Expand the intelligence regression and live-provider evaluation suite.**
+
+  **Priority:** P0. **Depends on:** none.
+
+  **Problem and observable result.** Current scripted brain tests, live opt-in tests and world benchmarks measure separate pieces. Establish a repeatable baseline for end-to-end intelligence and report measured improvement in each later item.
+
+  **Evidence and entry points.** `engine/src/test/java/dev/friendai/agent/eval/ScenarioSuiteTest.java` already uses scripted scenario fixtures. `src/test/java/dev/friendai/agent/eval/LiveScenarioRunner.java:22-62` measures live replies against fake tools. `TeamBenchmarkTests` measures actual world work separately.
+
+  **Mini-plan.** Extend ScenarioRunner/ScenarioSuiteTest/AgentThroughputTest, LiveScenarioRunner and the existing GameTest/TeamBenchmarkTests harness. Use fixed seeds, repeatable fake gateways, comparable setup and correctly measured world receipts; capture p50/p95 timestamps for first response, first admitted action and verified completion, request/token count, failure/recovery, actual work per minute, clarification/retrieval quality and server tick budget. Add baseline and regression fixtures across languages, reconnects, multi-agent competition, cancellation and expensive ambiguous orders. Keep live paid runs opt-in, credentials out of reports, and define per-scenario tolerances before comparison.
+
+  **Done when.** Create a reproducible baseline report from scripted scenarios and fixed-seed world runs, with calibrated timings, request counts and verified outcomes; tests must fail on an intentionally wrong receipt, unsafe action or false clarification. Produce p50/p95 only from sufficient comparable samples, retain raw counts and separate simulated from live data.
+
+  **Related work and integration.** 458, 490, 493, 494, 507, 525; start the baseline before the optimization tasks. Extend the suite incrementally.
+
+- [ ] **597. Coordinate emergency actions and search for viable escape routes.**
+
+  **Priority:** P0. **Depends on:** none.
+
+  **Problem and observable result.** The existing self-rescue reflex can overlook an exit due to direction/altitude assumptions or yield to nonurgent combat/eating while drowning or burning. The companion should escape imminent danger via a viable route and resume held work when safe.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/survival/selfcare/RescuePolicy.java:75-94` tests air pockets and pit exits only east and limits a surface scan using absolute altitude. At or above y=64 it checks only one block above. `src/main/java/dev/friendai/features/survival/minecraft/selfcare/RescueReflex.java:87-143` defers escape to combat/self-care and recognizes pits and own columns only while idle.
+
+  **Mini-plan.** Extend RescuePolicy, RescueReflex and CompanionExecution's existing priority/hold order. Probe bounded multi-directional banks, actual air depth, reachable protected-cell-aware alternatives, and pit/column escape stances even during eligible active work; select by hazard severity and safe expected progress. Coordinate hands/navigation holds with combat and self-care without overriding explicit manual safety controls; use tick budgets, retry caps and safe resume cleanup. Preserve physical movement and normal block protection.
+
+  **Done when.** `RecoveryTests` or a dedicated self-rescue fixture covers a west-only exit, air three blocks above y=64, concurrent hostile combat and lava, and an active task that resumes after rescue. `RescuePolicyTest` and `RecoveryTests` or a focused rescue GameTest cover real lava plus combat, an air pocket east/west above sea level, an active task trapped in a pit, stop/pause, protection and resuming a checkpoint. Assert the real survival/movement result.
+
+  **Related work and integration.** 546 and 563 (verify current runtime), 488, 566; prerequisite for 601.
+
+- [ ] **598. Exclude unavailable or protected sources before planning acquisition.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** A visible protected animal may be counted as a valid acquisition source and repeatedly rejected by the hunting task. Shared eligibility facts should exclude unavailable sources before planning.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/search/WorldScan.java:157-169` counts visible living entities other than players; in `src/main/java/dev/friendai/features/combat/minecraft/task/HuntTask.java:134-137` protected entities are explicitly skipped.
+
+  **Mini-plan.** Reuse Threats.isProtected and HuntTask authority/source eligibility in WorldScan and the relevant WorldFacts/ObtainPlanner adapter. Preserve owner-ordered vs autonomous policies, dimension, visibility, actual loot conditions and protected/authorized breeding stock. Do not query hidden entities or assume guaranteed drops; recheck eligibility on task start and return a typed blocker or alternate source. Add the source type and rejection reason to bounded diagnostics.
+
+  **Done when.** Protected-only animals do not cause repeated failed hunts, and the companion either obtains the item from an alternative source or reports the verified blocker. `ObtainPlannerTest` and `ThreatClassificationTests`/`AnimalTests` cover protected-only mobs, eligible alternatives, owner-authorized and autonomous cases, and a target becoming protected after planning.
+
+  **Related work and integration.** 488, 547; prerequisite for 589.
+
+- [ ] **599. Perceive the facts needed for the current goal.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** A rare goal-critical inventory item can be omitted from the top-ten quantity summary. Perception should expose the precise facts a committed goal/order needs and avoid redundant acquisition or queries.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/perception/PerceptionBuilder.java:369-387` limits the inventory summary to the ten most numerous items. A rare key ingredient can disappear behind bulk blocks.
+
+  **Mini-plan.** Extend PerceptionBuilder/PerceptionSnapshot and PlannerInputFactory with a bounded goal-aware selection (referenced item counts including zero/unknown distinction, free slots, relevant gear, nearby hazards, explicit evidence age/confidence). Use caller/goal scope and pure fact types already in the engine, distinguish bag/hands/storage, and mark omitted data. Reuse snapshot/index caches, keep generic look views bounded and permission-filtered.
+
+  **Done when.** A rare required item remains represented when ten bulk stacks are present, allowing the planner to avoid a redundant inventory request or acquisition. `PerceptionSnapshotTest`, `PerceptionTests` and `PlannerInput`/factory tests check rare item behind bulk counts, empty slots, reserved vs carried counts, stale evidence, owner/guest visibility and bounded prompt size.
+
+  **Related work and integration.** 465–470, 486, 507; prerequisite for 579.
+
+- [ ] **600. Preserve the perception delta for the intended recipient.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** A menu snapshot or a perception-radius change can consume the companion's single model-facing delta. The next model turn should retain a comparable change-since-last-look view.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/perception/PerceptionBuilder.java:100-112,167-191` updates a single companion baseline whenever a snapshot is built, including detailed snapshots. A menu refresh or a radius change can consume or distort a later model-facing change report.
+
+  **Mini-plan.** Extend PerceptionBuilder and PerceptionDelta using scoped baseline keys (consumer, relevant principal/audience, snapshot extent and companion identity), with bounded eviction, dimension/teleport/death resets and separate menu/diagnostic sampling. Advance model baseline after the appropriate request was actually accepted for dispatch, and ensure the retry/cancel behavior is deterministic. Reuse the current detailed snapshot cache and keep privacy/visibility boundaries.
+
+  **Done when.** `PerceptionTests` interleaves menu refresh, brief and detailed views, and a real world change. The subsequent model turn still receives that difference without spurious disappearances. `PerceptionDeltaTest` or its existing `PerceptionTests` coverage includes menu/brief/detailed interleave, two distinct access scopes, canceled request, teleport and death resets. Check the subsequent model prompt contains the real delta.
+
+  **Related work and integration.** 469, 486; prerequisite for 579.
+
+- [ ] **601. Plan authorized cross-dimension expeditions end to end.**
+
+  **Priority:** P2. **Depends on:** 581, 589, 597.
+
+  **Problem and observable result.** Current-dimension acquisition cannot itself complete a Nether-specific resource request from the Overworld. An explicitly authorized expedition should prepare, travel, gather and return with the verified result.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/TravelThroughPortalTask.java:44-53` already provides physical portal travel and persistent return anchors. `engine/src/test/java/dev/friendai/features/acquisition/ObtainPlannerTest.java:642` expects a missing resource in another dimension because acquisition plans use current-dimension facts.
+
+  **Mini-plan.** Compose an existing goal/planner stage chain with TravelThroughPortalTask, expedition kit/gear, ObtainTask, recorded return places and receipt-backed completion. Check portal and return feasibility, resources, allowed dimension and owner authorization before leaving; preserve stage/checkpoints across interruption/reconnect and re-evaluate after arrival. Handle return failure as a typed blocker with known safe state; never allow optional free time to infer permission for dimension travel. Use real portal behavior and ordinary pickup.
+
+  **Done when.** An explicit Nether quartz order from the Overworld uses an authorized portal, acquires the requested quantity and returns; when travel is disallowed it reports the blocker without leaving. `ObtainPlannerTest`, `MovementHandoffTests`/portal GameTest and `GoalTests` cover an explicit permitted Nether quartz mission with real movement, actual quantity and return, blocked/missing portal, disconnect/reload and forbidden travel.
+
+  **Related work and integration.** 543, 544, 545, 553; coordinate with 585 for team expeditions.
+
+- [ ] **602. Inspect and verify visible mechanism states.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** The companion can interact with mechanisms but lacks detailed visible state to diagnose why a crop, door or redstone component behaves incorrectly. Expose enough live evidence to inspect, act and confirm a permitted repair.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/mining/minecraft/tool/BlockInfoTools.java:282-322` reports visible block identity, hardness, required tool and light. `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:161-193` already supports setting doors, levers, buttons, repeaters and comparators.
+
+  **Mini-plan.** Extend describe_block and its existing BlockInfoTools/Perception access path with bounded relevant BlockState properties (powered/open/facing, age, delay/mode, fluid level and accessible signal). Read only visible/current or explicitly authorized data on the server thread; distinguish historical block identity from unknown current state. Reuse InteractionTools/UseBlockTask and verification mechanisms for repairs, enforce reach/protection and size budgets, and avoid comprehensive hidden circuits or arbitrary command mutations.
+
+  **Done when.** A mature crop and powered repeater are distinguished from inactive states; a permitted mechanism repair confirms the actual result and unseen state is not invented. `UseBlockTests`, `InteractTests` and `PerceptionTests` verify visible crop and repeater states, a successful permitted correction, a protected target, and historical unseen state reporting unknown. Include a manual redstone diagnosis if not fully automatable.
+
+  **Related work and integration.** 554, 555, 567, 568; coordinate with 579.
+
+- [ ] **603. Bind clarifications to an outstanding intent and its missing information.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** A short answer may consume unrelated pending questions, and an unrelated automatic reply may clear the choice needed to finish an order. Clarifications must stay linked to a particular unresolved request and its authority.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/turn/PendingClarifications.java:37-78` consumes every matching question on the next short text; `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:2497-2505` records questions by punctuation and clears matching questions on other replies.
+
+  **Mini-plan.** Extend PendingClarifications and CompanionBrain's question/approval lifecycle with bounded typed intent/goal/plan IDs, requested slots/options, audience/principal, expiration and relevant-answer matching. Distinguish social questions, actionable clarification and show-only approval; preserve questions across unrelated status updates and clear only on resolution, explicit supersession, expiry or stop/clear. Revalidate live proposal/target/authority before acting, and keep ambiguous yes/no or target/name choices in a question state.
+
+  **Done when.** After "oak or birch?", an unrelated progress update or "wait" does not erase the open choice; "birch" resolves it, while an ambiguous "yes" cannot approve an unrelated operation. `PendingClarificationsTest` or existing `CompanionBrainTest` clarification cases cover an intervening status/independent command, multiple open slots, ambiguous yes/no, plan approval, correction, expired intent, audience separation and a legitimate follow-up.
+
+  **Related work and integration.** 497, 498, 504, 505; prerequisite for 593 and 594.
