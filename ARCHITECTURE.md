@@ -523,7 +523,9 @@ contributor.
     match.
   - Remembered candidates use `ResourceCandidateRanker`: verified approach evidence outranks estimates and unknowns,
     then historical supply, tool readiness and estimated round-trip cost break ties; these are estimates and the
-    selected site is checked again on arrival.
+    selected site is checked again on arrival. `ResourceQuery` builds the ranked pool first from the nearest three
+    sites plus the two freshest, so a confirmed site a little farther away is not cut by pure distance before the
+    ranker sees it; the pool and the final answer stay bounded (`MAX_POOL`, the request limit).
   - A route refusal can move to another eligible site in the bounded attempt without deleting valid resource evidence;
     `known_resources` exposes at most three candidates.
   - Shearing is planned from animals that can actually supply the item: `WorldScan` counts ready, reachable shearables

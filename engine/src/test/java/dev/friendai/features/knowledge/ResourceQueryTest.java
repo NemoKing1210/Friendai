@@ -49,4 +49,41 @@ class ResourceQueryTest {
         assertEquals(5.0, result.distanceBlocks());
         assertEquals(99, result.ageTicks());
     }
+
+    @Test
+    void aFreshFarSiteIsNotCutByTheNearestThreeStaleOnes() {
+        ResourceKnowledge book = new ResourceKnowledge(KnowledgeLimits.DEFAULTS);
+        // Three stale sites very close, one confirmed site a little farther but still inside the requested range.
+        observe(book, "minecraft:coal_ore", "minecraft:overworld", new Pos(2, 10, 0), 1);
+        observe(book, "minecraft:deepslate_coal_ore", "minecraft:overworld", new Pos(3, 10, 0), 1);
+        observe(book, "minecraft:coal_ore", "minecraft:overworld", new Pos(4, 10, 0), 1);
+        observe(book, "minecraft:coal_ore", "minecraft:overworld", new Pos(12, 10, 0), 100);
+
+        // The nearest three would fill a limit-3 pure-distance result; the fresh one is still in the returned pool.
+        var request = new ResourceQuery.Request(
+                Set.of("minecraft:coal_ore", "minecraft:deepslate_coal_ore"),
+                "minecraft:overworld",
+                new Pos(0, 10, 0),
+                100,
+                5,
+                true);
+        var results = ResourceQuery.find(book, request, 120);
+
+        assertTrue(
+                results.stream().anyMatch(result -> result.distanceBlocks() == 12.0),
+                "a fresh farther site survives the nearest-only cut: " + results);
+        assertTrue(results.size() <= 5, "the final limit still bounds the answer");
+    }
+
+    @Test
+    void theReturnedPoolIsStillBounded() {
+        ResourceKnowledge book = new ResourceKnowledge(KnowledgeLimits.DEFAULTS);
+        for (int i = 1; i <= 40; i++) {
+            observe(book, "minecraft:coal_ore", "minecraft:overworld", new Pos(i, 10, 0), i);
+        }
+        var request = new ResourceQuery.Request(
+                Set.of("minecraft:coal_ore"), "minecraft:overworld", new Pos(0, 10, 0), 100, 5, true);
+        var results = ResourceQuery.find(book, request, 100);
+        assertTrue(results.size() <= 5, "a large remembered set is bounded: " + results.size());
+    }
 }

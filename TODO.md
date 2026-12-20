@@ -1358,7 +1358,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 452–457, 460; prerequisite for 583 and 601.
 
-- [ ] **590. Rank remembered resource sites before discarding useful distant ones.**
+- [x] **590. Rank remembered resource sites before discarding useful distant ones.**
 
   **Priority:** P1. **Depends on:** none.
 
