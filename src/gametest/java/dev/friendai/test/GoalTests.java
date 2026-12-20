@@ -725,7 +725,8 @@ public class GoalTests {
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
         CompanionEntity c = CompanionManager.get(h.getLevel().getServer()).summon(player);
         long now = h.getLevel().getGameTime();
-        net.minecraft.world.item.ItemStack deliveredStack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG, 3);
+        net.minecraft.world.item.ItemStack deliveredStack =
+                new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG, 3);
         var delivered = new net.minecraft.world.entity.item.ItemEntity(
                 h.getLevel(), player.getX(), player.getY(), player.getZ(), deliveredStack);
         delivered.setPickUpDelay(0);

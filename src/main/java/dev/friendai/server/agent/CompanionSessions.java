@@ -2113,6 +2113,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 ? dev.friendai.foundation.teaching.TeachingContext.OutcomeKind.GOAL_SUCCESS
                                 : dev.friendai.foundation.teaching.TeachingContext.OutcomeKind.GOAL_FAILURE,
                         text));
+        agent.onGoalClosed(() -> lookahead.invalidate(owner));
         companion.executionCoordinator().setStructureBuilder(new ConstructionStructureBuilder());
         // The building switch is enforced where a step starts, from the registry's own classification of the tool.
         companion.executionCoordinator().setBuildTools(taskTools);

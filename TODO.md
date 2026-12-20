@@ -1232,7 +1232,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 492, 518, 519, 559; coordinate with 574.
 
-- [ ] **581. Close goals automatically when the world proves them complete.**
+- [x] **581. Close goals automatically when the world proves them complete.**
 
   **Priority:** P1. **Depends on:** 569.
 

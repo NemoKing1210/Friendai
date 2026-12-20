@@ -346,6 +346,10 @@ plan; there is no second scheduler.
     tool loop, while a truncation, a named blocker or a cancellation is never repaired, and a cancelled turn sends
     nothing further; `PlanAuthority` decides whether the failed
     or next-pending job's principal still holds every step's access, and `ReplanBudget` bounds goal-less repairs;
+    `GoalCompletion` is the one reusable rule for whether a goal the world already proves is done — every criterion
+    checkable and holding and the order covered — shared by `finish_goal`'s validation and the automatic close
+    `SessionEvents` runs at a successful task or plan boundary: a fully proven goal closes with no provider call, its
+    lookahead is retired through `onGoalClosed`, and a free-form or unmet criterion leaves it open.
     `PlanFailure` carries a code, bounded diagnostic, attempt and measured facts, `PlannerException` transports it and
     `PlanFailure.ownerMessage` supplies localized actionable guidance for UI and compatibility while `PlanFailure.ownerFact`
     gives a safe English fact for the model prompt; `PlanShape` says what one consultation can

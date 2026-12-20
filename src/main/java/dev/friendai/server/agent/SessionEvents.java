@@ -51,6 +51,9 @@ final class SessionEvents {
     private final GoalOutcomeRecorder goalOutcomes;
     private final DebugService debug;
     private final GoalOutcome goalOutcome;
+    /** Retires a goal's lookahead once it closes, so no draft is prepared for a goal that already ended. */
+    private Runnable retirement = () -> {};
+
     private final FailureHandler handler;
     private final Map<Long, WorldSnapshot> starts = new LinkedHashMap<>();
 
@@ -97,6 +100,34 @@ final class SessionEvents {
                                     facts,
                                     null));
                 });
+    }
+
+    /** Sets what retires a closed goal's lookahead, supplied by the owner of the driver. */
+    void onGoalClosed(Runnable retirement) {
+        this.retirement = retirement == null ? () -> {} : retirement;
+    }
+
+    /**
+     * Closes the primary goal whose criteria the world already proves, right after a successful task. The close is
+     * the same validated finish the model would ask for, recorded through the goal outcome path; a free-form
+     * criterion, an unmet check or an uncovered order leaves it open.
+     */
+    private void autoCloseProvenGoal(long planId, String text) {
+        var board = goals.board(owner);
+        var primary = board.primary().orElse(null);
+        if (primary == null || primary.status() != dev.friendai.agent.goal.GoalStatus.ACTIVE) return;
+        // Only the goal this companion's own finished plan belongs to, never a sibling's. A plan link is released at
+        // the plan boundary, so the goal may legitimately carry plan id 0 by the time this runs.
+        if (planId > 0 && primary.planId() != 0 && primary.planId() != planId) return;
+        var facts = new CompanionGuardFacts(companion);
+        facts.refresh();
+        var verdict = dev.friendai.agent.goal.GoalCompletion.check(primary, facts);
+        if (!verdict.complete()) return;
+        var result = board.finish(primary.id(), true, "every criterion confirmed in the world");
+        if (result.ok()) {
+            companion.executionCoordinator().loopMetrics().goalVerified();
+            goalOutcome.posted(primary.id(), true, text);
+        }
     }
 
     /** Captures the server-thread evidence window when the existing task lifecycle publishes its start. */
@@ -235,11 +266,25 @@ final class SessionEvents {
             } else {
                 extra = handler.onTerminal(board, planId, tool, disposition, text, factsLine);
             }
+            // A goal the world now proves complete closes at this task boundary even if the provider never speaks:
+            // only complete, checkable evidence closes it, and only for this companion's own linked goal.
+            if (disposition == TaskDisposition.SUCCESS) {
+                autoCloseProvenGoal(planId, text);
+            }
             goals.save(owner);
+            boolean closedAny = false;
             for (var prior : priorGoals) {
                 if (board.find(prior.id()).isEmpty()) {
                     handler.forget(prior.id());
                     goalOutcome.posted(prior.id(), disposition == TaskDisposition.SUCCESS, text);
+                    closedAny = true;
+                }
+            }
+            if (closedAny) {
+                try {
+                    retirement.run();
+                } catch (RuntimeException ignored) {
+                    // Diagnostics-adjacent cleanup must never undo the goal outcome.
                 }
             }
             return extra;
