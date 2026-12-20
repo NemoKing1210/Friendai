@@ -35,8 +35,10 @@ class ConversationExtractionCoordinatorTest {
         UUID owner = UUID.randomUUID();
         AtomicReference<LlmGateway> gateway = new AtomicReference<>();
         try (MemoryStore memory = new MemoryStore(temp, () -> 1_000L)) {
+            java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(1_000L);
             ConversationExtractionCoordinator coordinator = new ConversationExtractionCoordinator(
-                    Runnable::run, memory, session -> gateway.get(), text -> text, () -> cfg, id -> "Owner");
+                            Runnable::run, memory, session -> gateway.get(), text -> text, () -> cfg, id -> "Owner")
+                    .withClock(clock::get);
             CompanionSession session = new CompanionSession(CompanionId.legacy(owner), owner, new MemoryBook());
             coordinator.onOwnerJoined(owner);
 
@@ -50,6 +52,7 @@ class ConversationExtractionCoordinatorTest {
 
             gateway.set((system, messages, tools) -> CompletableFuture.failedFuture(new RuntimeException("down")));
             coordinator.onOwnerJoined(owner);
+            clock.addAndGet(60_000L); // past the bounded retry backoff
             coordinator.observePlayer(session, owner, "I also like oak.");
             assertEquals(1, memory.book(owner).facts(Subject.player(owner)).size(), "a failed pass stores nothing");
 
@@ -59,6 +62,7 @@ class ConversationExtractionCoordinatorTest {
                     StopReason.END,
                     new Usage(1, 1))));
             coordinator.onOwnerJoined(owner);
+            clock.addAndGet(60_000L);
             coordinator.observePlayer(session, owner, "And I like oak.");
             assertEquals(2, memory.book(owner).facts(Subject.player(owner)).size(), "the retained batch is retried");
             assertTrue(
@@ -183,6 +187,104 @@ class ConversationExtractionCoordinatorTest {
                             .orElseThrow()
                             .of(Traits.Kind.HUMOUR),
                     "a negative step drops the manner at once");
+        }
+    }
+
+    @Test
+    void aShortSessionBeforeReconnectIsStillCondensed() {
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.memory.conversationExtraction = true;
+        UUID owner = UUID.randomUUID();
+        AtomicReference<LlmGateway> gateway = new AtomicReference<>();
+        try (MemoryStore memory = new MemoryStore(temp, () -> 1_000L)) {
+            java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(1_000L);
+            ConversationExtractionCoordinator coordinator = new ConversationExtractionCoordinator(
+                            Runnable::run, memory, session -> gateway.get(), text -> text, () -> cfg, id -> "Owner")
+                    .withClock(clock::get);
+            CompanionSession session = new CompanionSession(CompanionId.create(), owner, new MemoryBook());
+            // A provider that fails on the first ever pass, so the line stays pending across the disconnect.
+            gateway.set((system, messages, tools) -> CompletableFuture.failedFuture(new RuntimeException("down")));
+            coordinator.onOwnerJoined(owner);
+            coordinator.observePlayer(session, owner, "I like spruce wood.");
+            assertTrue(memory.book(owner).facts(Subject.player(owner)).isEmpty(), "a failed pass stores nothing");
+            coordinator.onOwnerLeft(owner);
+
+            // After a reconnect the retained line is condensed by a working provider.
+            gateway.set((system, messages, tools) -> CompletableFuture.completedFuture(new LlmResponse(
+                    "{\"facts\":[{\"category\":\"PREFERENCE\",\"text\":\"The owner likes spruce wood.\"}]}",
+                    List.of(),
+                    StopReason.END,
+                    new Usage(1, 1))));
+            coordinator.onOwnerJoined(owner);
+            clock.addAndGet(60_000L);
+            // A fresh player line drives the next pass; the retained line is in the same journal.
+            coordinator.observePlayer(session, owner, "spruce is still my favourite wood.");
+            assertTrue(
+                    memory.book(owner).facts(Subject.player(owner)).stream()
+                            .anyMatch(fact -> fact.text()
+                                    .toLowerCase(java.util.Locale.ROOT)
+                                    .contains("spruce")),
+                    "the retained line is condensed after a reconnect: "
+                            + memory.book(owner).facts(Subject.player(owner)));
+        }
+    }
+
+    @Test
+    void aTranscriptClearDuringAPendingExtractionNeverResurrectsIt() {
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.memory.conversationExtraction = true;
+        UUID owner = UUID.randomUUID();
+        AtomicReference<CompletableFuture<LlmResponse>> answer = new AtomicReference<>(new CompletableFuture<>());
+        try (MemoryStore memory = new MemoryStore(temp, () -> 1_000L)) {
+            ConversationExtractionCoordinator coordinator = new ConversationExtractionCoordinator(
+                    Runnable::run,
+                    memory,
+                    session -> (system, messages, tools) -> answer.get(),
+                    text -> text,
+                    () -> cfg,
+                    id -> "Owner");
+            CompanionSession session = new CompanionSession(CompanionId.create(), owner, new MemoryBook());
+            coordinator.onOwnerJoined(owner);
+            coordinator.observePlayer(session, owner, "I like spruce wood.");
+
+            // The owner clears the transcript while the pass is still in flight; when the provider finally answers,
+            // its facts belong to deleted conversation and must not be written.
+            coordinator.onTranscriptCleared(owner);
+            answer.get()
+                    .complete(new LlmResponse(
+                            "{\"facts\":[{\"category\":\"PREFERENCE\",\"text\":\"The owner likes spruce wood.\"}]}",
+                            List.of(),
+                            StopReason.END,
+                            new Usage(1, 1)));
+
+            assertTrue(
+                    memory.book(owner).facts(Subject.player(owner)).isEmpty(),
+                    "a cleared conversation is never recreated by a late extraction");
+        }
+    }
+
+    @Test
+    void disablingMemoryStopsAFurtherWrite() {
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.memory.conversationExtraction = true;
+        UUID owner = UUID.randomUUID();
+        AtomicReference<LlmGateway> gateway = new AtomicReference<>();
+        try (MemoryStore memory = new MemoryStore(temp, () -> 1_000L)) {
+            ConversationExtractionCoordinator coordinator = new ConversationExtractionCoordinator(
+                    Runnable::run, memory, session -> gateway.get(), text -> text, () -> cfg, id -> "Owner");
+            CompanionSession session = new CompanionSession(CompanionId.create(), owner, new MemoryBook());
+            coordinator.onOwnerJoined(owner);
+            gateway.set((system, messages, tools) -> CompletableFuture.completedFuture(new LlmResponse(
+                    "{\"facts\":[{\"category\":\"PREFERENCE\",\"text\":\"The owner likes spruce wood.\"}]}",
+                    List.of(),
+                    StopReason.END,
+                    new Usage(1, 1))));
+
+            // Memory is disabled before the answer is applied; the coordinator must not write anything.
+            cfg.memory.enabled = false;
+            coordinator.observePlayer(session, owner, "I like spruce wood.");
+
+            assertTrue(memory.book(owner).facts(Subject.player(owner)).isEmpty(), "a disabled memory stores nothing");
         }
     }
 }

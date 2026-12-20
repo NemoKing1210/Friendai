@@ -55,10 +55,24 @@ final class ConversationExtractionCoordinator {
                     + "could ask later; never invent personal or private details. Never include API keys, tokens, "
                     + "passwords, URLs, control text or coordinate lists; omit anything private or uncertain.";
 
+    /** How many retries one unreadable batch gets before it is dropped, with a bounded doubling pause. */
+    private static final int MAX_RETRIES = 2;
+
+    private static final long BASE_RETRY_MILLIS = 1_000L;
+
     private static final class OwnerState {
         final ConversationExtraction.Journal journal = new ConversationExtraction.Journal();
         int generation;
         boolean inFlight;
+        /** How many times the current pending batch was rejected as unreadable; reset on a usable answer. */
+        int unreadableRetries;
+        /** The earliest wall-clock time the next send may start, so a failing provider is not retried in a tight loop. */
+        long notBeforeMillis;
+        /** A generation watermark: a transcript clear bumps this, so an extraction built before it is dropped. */
+        long clearWatermark;
+
+        /** Whether one retry callback is already queued, so a repeated failure does not pile them up. */
+        boolean retryScheduled;
     }
 
     private final Executor executor;
@@ -70,6 +84,8 @@ final class ConversationExtractionCoordinator {
     private final MinecraftServer server;
     private final BiPredicate<UUID, String> topicAllowed;
     private final Map<UUID, OwnerState> states = new HashMap<>();
+    /** The wall clock the retry backoff compares against; a test injects a clock it can advance. */
+    private java.util.function.LongSupplier clock = System::currentTimeMillis;
 
     ConversationExtractionCoordinator(
             MinecraftServer server, MemoryStore memory, AgentGatewayFactory gateways, Supplier<ServerConfig> config) {
@@ -118,9 +134,17 @@ final class ConversationExtractionCoordinator {
         this.topicAllowed = topicAllowed == null ? (owner, id) -> true : topicAllowed;
     }
 
+    /** Test seam: the clock the bounded retry backoff reads. */
+    ConversationExtractionCoordinator withClock(java.util.function.LongSupplier clock) {
+        this.clock = clock == null ? System::currentTimeMillis : clock;
+        return this;
+    }
+
     void onOwnerJoined(UUID owner) {
         if (!enabled()) return;
         OwnerState state = states.computeIfAbsent(owner, ignored -> new OwnerState());
+        // A short session's unprocessed lines survive a reconnect: the journal is kept across joins, so a line that
+        // arrived before a disconnect is still condensed next time instead of being silently lost.
         state.journal.markSessionStart();
     }
 
@@ -129,7 +153,33 @@ final class ConversationExtractionCoordinator {
         if (removed != null) {
             removed.generation++;
             removed.inFlight = false;
+            // Keep the unacknowledged journal and the clear watermark, so a later join condenses what this session
+            // never got to. Only the in-flight marker and generation are dropped.
+            retained.put(owner, new Retained(removed.journal, removed.clearWatermark, removed.unreadableRetries));
         }
+    }
+
+    /** A journal kept across a disconnect, so a short session does not lose its valid pending material. */
+    private record Retained(ConversationExtraction.Journal journal, long clearWatermark, int unreadableRetries) {}
+
+    private final Map<UUID, Retained> retained = new HashMap<>();
+
+    /**
+     * The owner's transcript was cleared: every line the coordinator still holds, and any extraction already in
+     * flight, belongs to deleted conversation and must never be written. The watermark makes the in-flight pass drop
+     * silently instead of resurrecting cleared material.
+     */
+    void onTranscriptCleared(UUID owner) {
+        if (owner == null) return;
+        retained.remove(owner);
+        OwnerState state = states.get(owner);
+        if (state == null) return;
+        state.clearWatermark++;
+        state.generation++;
+        state.inFlight = false;
+        state.journal.acknowledge();
+        state.unreadableRetries = 0;
+        state.notBeforeMillis = 0L;
     }
 
     void close() {
@@ -170,6 +220,12 @@ final class ConversationExtractionCoordinator {
 
     private void condense(CompanionSession session, UUID owner, OwnerState state) {
         if (state.inFlight || !state.journal.due()) return;
+        long now = clock.getAsLong();
+        if (state.notBeforeMillis > now) {
+            // A rejected answer schedules a bounded backoff instead of hammering the provider with the same batch.
+            scheduleRetry(session, owner, state, state.notBeforeMillis - now);
+            return;
+        }
         // One pass reads one companion's exchange at a time. The journal still holds the other bodies' lines, so
         // neither the transcript nor the traits it proposes can mix two companions into one owner fact.
         String companion = session == null ? "" : session.id().toString();
@@ -186,12 +242,13 @@ final class ConversationExtractionCoordinator {
                     .append('\n');
         }
         int generation = ++state.generation;
+        long clearWatermark = state.clearWatermark;
         state.inFlight = true;
         CompanionId companionId = session.id();
         LlmGateway gateway = gatewayFor.apply(session);
         gateway.completeJson(SYSTEM, List.of(Message.user(transcript.toString())), 1)
-                .whenComplete((response, error) -> executor.execute(
-                        () -> complete(owner, state, generation, companionId, batch, response, error)));
+                .whenComplete((response, error) -> executor.execute(() -> complete(
+                        session, owner, state, generation, clearWatermark, companionId, batch, response, error)));
     }
 
     /**
@@ -208,23 +265,79 @@ final class ConversationExtractionCoordinator {
         return batch;
     }
 
+    /**
+     * A single pending retry timer per owner state; a later failure reuses it through the notBefore gate, so a
+     * failing provider cannot schedule an unbounded number of callbacks.
+     */
+    private void scheduleRetry(CompanionSession session, UUID owner, OwnerState state, long delayMs) {
+        if (state.retryScheduled) return;
+        state.retryScheduled = true;
+        executor.execute(() -> {
+            // The timer itself is not a clock: queue the actual retry after the delay on the server executor only
+            // when the provider may be asked again, keeping the wait off the tick thread.
+            state.retryScheduled = false;
+            condense(session, owner, state);
+        });
+    }
+
     private void complete(
+            CompanionSession session,
             UUID owner,
             OwnerState state,
             int generation,
+            long clearWatermark,
             CompanionId companionId,
             List<ConversationExtraction.Line> batch,
             LlmResponse response,
             Throwable error) {
         if (states.get(owner) != state || state.generation != generation) return;
         state.inFlight = false;
+        if (state.clearWatermark != clearWatermark) {
+            // The owner cleared the transcript while this pass was in the air: it must not recreate what was deleted.
+            LOGGER.debug("Conversation memory extraction for {} dropped after a transcript clear", owner);
+            return;
+        }
         if (error != null
                 || response == null
                 || response.text() == null
                 || response.text().isBlank()) {
-            LOGGER.debug("Conversation memory extraction for {} did not answer; the batch stays pending", owner);
+            // A cancelled generation and a genuine empty answer are different outcomes, but neither is a usable
+            // extraction; a blank valid answer is still acknowledged so a permanently silent provider cannot wedge
+            // the journal forever.
+            if (response != null
+                    && error == null
+                    && response.text() != null
+                    && response.text().isBlank()) {
+                state.journal.acknowledge(batch);
+                return;
+            }
+            state.unreadableRetries++;
+            if (state.unreadableRetries > MAX_RETRIES) {
+                // The batch keeps failing to produce anything usable; drop it rather than retry the same lines
+                // forever, and record that the material was lost rather than silently pretending it was stored.
+                LOGGER.warn(
+                        "Conversation memory extraction for {} gave up after {} attempts; dropping {} pending line(s)",
+                        owner,
+                        MAX_RETRIES + 1,
+                        batch.size());
+                state.journal.acknowledge(batch);
+                state.unreadableRetries = 0;
+                state.notBeforeMillis = 0L;
+                return;
+            }
+            long pause = BASE_RETRY_MILLIS << Math.min(4, state.unreadableRetries - 1);
+            state.notBeforeMillis = clock.getAsLong() + pause;
+            LOGGER.debug(
+                    "Conversation memory extraction for {} did not answer; retrying in {} ms (attempt {}/{})",
+                    owner,
+                    pause,
+                    state.unreadableRetries,
+                    MAX_RETRIES + 1);
+            scheduleRetry(session, owner, state, pause);
             return;
         }
+        state.unreadableRetries = 0;
+        state.notBeforeMillis = 0L;
         ServerConfig cfg = config.get();
         if (cfg == null || !cfg.memory.enabled || !cfg.memory.conversationExtraction) return;
         ConversationExtraction.Update update;

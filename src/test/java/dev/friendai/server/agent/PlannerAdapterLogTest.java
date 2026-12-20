@@ -158,6 +158,7 @@ class PlannerAdapterLogTest {
         LogRecord attempt = records.stream()
                 .filter(record -> "planner.attempt".equals(record.event()))
                 .filter(record -> record.data().get("failure") != null)
+                .filter(record -> "given up".equals(record.data().get("disposition")))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("no terminal planner.attempt record in " + lines));
         assertEquals(LogCategory.BRAIN, attempt.category());

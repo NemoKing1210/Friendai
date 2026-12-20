@@ -914,6 +914,11 @@ loop are kernel code in `world/food/`.
   - A proposed owner fact must be grounded in the owner's own lines of that exchange (`supportedBy`, lexical and
     deliberately conservative); a fact drawn only from the companion's small talk or a guest remark is dropped and
     counted in the pass's log line, never stored.
+  - The pending journal survives an ordinary disconnect: an owner who leaves before the batch was condensed keeps its
+    unacknowledged lines, and the next join condenses them. A failed send retries with a bounded doubling backoff (at
+    most `MAX_RETRIES`) and then drops the batch with a warning instead of wedging the journal; an empty valid answer
+    is acknowledged. A transcript clear bumps the owner's clear watermark and generation, acknowledges the journal and
+    drops any in-flight pass, so a late extraction never recreates deleted conversation.
 
 - `features/memory/StandingAgreements` keeps the owner's `PROMISE` facts in the prompt whatever the message is about:
   keyword retrieval would never match an unrelated order, so the block is rendered before any retrieved facts, with

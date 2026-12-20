@@ -1063,6 +1063,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     /** Drops every companion's live conversation after the owner cleared the transcript; owner-wide. */
     public void clearConversationHistory(UUID owner) {
+        // An extraction still holding lines from the cleared transcript, or already in the air, must not write them
+        // back: the coordinator's watermark makes that pass drop silently instead of resurrecting deleted material.
+        conversationExtraction.onTranscriptCleared(owner);
         for (CompanionSession session : sessions.of(owner)) {
             if (session.brain() != null) session.brain().clearConversationHistory();
         }
