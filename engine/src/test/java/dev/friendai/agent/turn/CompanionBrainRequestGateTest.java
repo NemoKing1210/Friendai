@@ -192,6 +192,31 @@ class CompanionBrainRequestGateTest {
     }
 
     @Test
+    void anOwnerLineIsAdmittedBeforeAFreeTimeShift() {
+        UUID other = UUID.fromString("00000000-0000-0000-0000-000000000006");
+        CompanionBrain otherBrain = brainOf(other);
+        CompanionBrain shiftBrain = brainOf(OWNER);
+        // Fill the server allowance so both waits start in a known order.
+        List<RequestGate.Lease> held = new java.util.ArrayList<>();
+        for (UUID owner : List.of(
+                UUID.fromString("00000000-0000-0000-0000-000000000007"),
+                UUID.fromString("00000000-0000-0000-0000-000000000008"),
+                UUID.fromString("00000000-0000-0000-0000-000000000009"),
+                UUID.fromString("00000000-0000-0000-0000-00000000000a"))) {
+            held.add(gate.admit(owner));
+            held.add(gate.admit(owner));
+        }
+        assertEquals(RequestGate.MAX_TOTAL, gate.running());
+
+        shiftBrain.post(new BrainEvent.FreeTimeShift(List.of(), "", List.of(), List.of(), ""));
+        otherBrain.post(said("hello"));
+
+        assertEquals(RequestGate.Priority.BACKGROUND, gate.waitingAs(OWNER), "a free-time shift is optional work");
+        assertEquals(RequestGate.Priority.INTERACTIVE, gate.waitingAs(other), "a player line is not");
+        for (RequestGate.Lease lease : held) gate.release(lease);
+    }
+
+    @Test
     void anUnboundedGateLeavesTheTurnLoopUnchanged() {
         CompanionBrain standalone = new CompanionBrain(
                 () -> new Persona("Friendai", "friendly", "auto"),

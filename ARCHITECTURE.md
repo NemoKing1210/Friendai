@@ -197,6 +197,11 @@ ordered server bootstrap is `server/agent/tools/FriendaiTools`.
     server and two per owner, a turn that is refused keeps its queued events and retries with one timer instead of
     failing, an owner turned away keeps its place in the waiting line, and an out-of-turn planner consultation is
     bounded separately by its own per-owner `PendingRequests.begin`, which replaces and cancels the previous one.
+    Admission is work-conserving: a waiting owner that already holds its own two requests cannot hold the server's
+    idle capacity, because the next waiter that fits is served in its place while the saturated owner keeps its
+    more-desirable position. Player orders, crew lines and recovery reports wait as `INTERACTIVE` and free-time shifts
+    as `BACKGROUND`, so a real order is served before optional work whenever both fit, and an upgraded wait keeps its
+    arrival order.
   - A principal's conversation starts from `RecentConversationSource`: when a brain first answers a principal it
     restores at most eight delivered messages (four exchanges, oldest first, starting at a player line) from the
     transcript, so a follow-up after a reload or a re-summon can refer to the exchange before it; only player text and

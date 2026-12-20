@@ -1276,6 +1276,16 @@ public final class CompanionBrain {
                 REQUEST_RETRY_MS);
     }
 
+    /**
+     * The request class of the next turn: an owner line, a crew line or a recovery report is what someone is waiting
+     * for, while a free-time shift is optional work that yields to it.
+     */
+    private RequestGate.Priority pendingPriority() {
+        BrainEvent first = queue.peekFirst();
+        if (first == null || first instanceof BrainEvent.FreeTimeShift) return RequestGate.Priority.BACKGROUND;
+        return RequestGate.Priority.INTERACTIVE;
+    }
+
     /** Gives the running turn's request slot back; a turn that never held one releases nothing. */
     private void releaseRequestSlot() {
         RequestGate.Lease lease = requestLease;
@@ -1303,7 +1313,7 @@ public final class CompanionBrain {
         // One turn spends provider requests, and several bodies of one owner must not start a burst of them at once.
         // A turn that cannot get a slot keeps its queued events and asks again shortly; nothing is dropped.
         if (requestLease == null) {
-            RequestGate.Lease lease = requestGate.admit(access.owner());
+            RequestGate.Lease lease = requestGate.admit(access.owner(), pendingPriority());
             if (lease == null) {
                 scheduleGateRetry();
                 return;

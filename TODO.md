@@ -1148,7 +1148,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 518, 524; coordinate with 576 and 580.
 
-- [ ] **575. Make the model-request gate work-conserving and interactive.**
+- [x] **575. Make the model-request gate work-conserving and interactive.**
 
   **Priority:** P0. **Depends on:** none.
 

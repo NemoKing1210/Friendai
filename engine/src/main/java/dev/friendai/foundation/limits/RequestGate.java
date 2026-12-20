@@ -1,8 +1,10 @@
 package dev.friendai.foundation.limits;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -16,9 +18,12 @@ import java.util.UUID;
  * cannot take the server's whole allowance. A turn that cannot start is retried by its brain after a short delay,
  * which delays work rather than dropping it.
  *
- * <p>An owner turned away keeps its place in a waiting line, and an owner that frees a slot cannot take it while
- * another owner still waits; that is what stops a busy owner from re-taking its own share turn after turn while
- * another owner waits forever. All calls are expected on the thread that owns the brains; nothing here is
+ * <p>Admission is work-conserving: a waiting owner that has already reached its own limit cannot hold the server's
+ * idle capacity hostage, because every other waiting owner that fits is served in its place while the saturated owner
+ * keeps its position. An owner turned away keeps its place in a waiting line, and an owner that frees a slot cannot
+ * take it while another owner that fits still waits. Player and recovery turns wait in their own queue ahead of
+ * optional background work, so an interactive order is admitted before a free-time draft; each class is otherwise
+ * served first-come first-served. All calls are expected on the thread that owns the brains; nothing here is
  * synchronized.
  */
 public final class RequestGate {
@@ -26,6 +31,14 @@ public final class RequestGate {
     public static final int MAX_TOTAL = 8;
     /** The most model requests one owner runs at once, however many bodies the owner has. */
     public static final int MAX_PER_OWNER = 2;
+
+    /** Why a turn asks for a slot: an answer someone is waiting for, or optional work that may wait longer. */
+    public enum Priority {
+        /** A player's own order and a recovery turn: admitted before background work whenever both fit. */
+        INTERACTIVE,
+        /** Optional work such as a free-time draft or a lookahead plan. */
+        BACKGROUND
+    }
 
     private final boolean unbounded;
 
@@ -61,33 +74,57 @@ public final class RequestGate {
         }
     }
 
+    /** One owner waiting for a slot, with the class it was first seen in; a later interactive ask upgrades it. */
+    private static final class Waiter {
+        private final UUID owner;
+        private Priority priority;
+
+        private Waiter(UUID owner, Priority priority) {
+            this.owner = owner;
+            this.priority = priority;
+        }
+    }
+
+    /** Every waiter in arrival order; the class decides service order, this order breaks ties inside a class. */
+    private final Map<UUID, Waiter> waiting = new LinkedHashMap<>();
+
     private final Map<UUID, Integer> admitted = new HashMap<>();
-    private final Deque<UUID> waiting = new ArrayDeque<>();
     private int total;
 
     /** Asks for one request slot for {@code owner}; null when this owner has to wait for one. */
     public Lease admit(UUID owner) {
+        return admit(owner, Priority.BACKGROUND);
+    }
+
+    /**
+     * Asks for one slot in an explicit class. The caller must keep retrying while it gets null; a slot that is never
+     * held during the wait is what keeps an abandoned wait from reserving capacity.
+     */
+    public Lease admit(UUID owner, Priority priority) {
         if (owner == null) return null;
         if (unbounded) {
             total++;
             return new Lease(owner);
         }
-        if (!waiting.isEmpty()) {
-            // Owners turned away earlier go first: an owner that is not at the head waits even when a slot is free.
-            if (!waiting.peekFirst().equals(owner)) {
-                remember(owner);
-                return null;
-            }
-            if (!fits(owner)) {
-                return null; // keep its place; its own requests must end before it can start more
-            }
-            waiting.pollFirst();
-            return take(owner);
+        Priority asked = priority == null ? Priority.BACKGROUND : priority;
+        Waiter waiter = waiting.get(owner);
+        if (waiter != null) {
+            // A turn upgraded from background to interactive keeps its arrival order but moves to the front class.
+            if (asked == Priority.INTERACTIVE) waiter.priority = Priority.INTERACTIVE;
+        } else {
+            waiting.put(owner, new Waiter(owner, asked));
         }
-        if (!fits(owner)) {
-            remember(owner);
+        Waiter next = nextEligible();
+        if (next == null) {
+            // Nothing waiting fits. Staying in the line is what makes the retry fair; a request that fits later is
+            // served by its own retry, which finds itself as the next eligible waiter.
             return null;
         }
+        if (!next.owner.equals(owner)) {
+            // Capacity is free for somebody else, but not for this owner yet: it keeps waiting in order.
+            return null;
+        }
+        waiting.remove(owner);
         return take(owner);
     }
 
@@ -101,14 +138,20 @@ public final class RequestGate {
         return total;
     }
 
-    /** How many owners wait for a slot, in the order they will be served. */
+    /** How many owners wait for a slot. */
     public int waiting() {
         return waiting.size();
     }
 
     /** True when this owner is waiting for a slot and must be retried later. */
     public boolean waiting(UUID owner) {
-        return waiting.contains(owner);
+        return waiting.containsKey(owner);
+    }
+
+    /** The class this owner waits in, or null when it is not waiting. */
+    public Priority waitingAs(UUID owner) {
+        Waiter waiter = waiting.get(owner);
+        return waiter == null ? null : waiter.priority;
     }
 
     /** Releases a lease back to the gate; a second release of the same lease does nothing. */
@@ -136,16 +179,27 @@ public final class RequestGate {
         return total < MAX_TOTAL && running(owner) < MAX_PER_OWNER;
     }
 
+    /**
+     * The earliest waiter that can be served right now: every interactive waiter ahead of every background one, and
+     * within a class in arrival order. A waiters whose own per-owner limit is reached does not fit, so it cannot hold
+     * capacity other owners could use; when its own request ends it becomes eligible again at its original place.
+     */
+    private Waiter nextEligible() {
+        if (total >= MAX_TOTAL) return null;
+        List<UUID> order = new ArrayList<>(waiting.keySet());
+        for (Priority priority : Priority.values()) {
+            for (Iterator<UUID> it = order.iterator(); it.hasNext(); ) {
+                Waiter candidate = waiting.get(it.next());
+                if (candidate.priority != priority) continue;
+                if (running(candidate.owner) < MAX_PER_OWNER) return candidate;
+            }
+        }
+        return null;
+    }
+
     private Lease take(UUID owner) {
         total++;
         admitted.merge(owner, 1, Integer::sum);
         return new Lease(owner);
-    }
-
-    /** Records an owner that was turned away; it waits once, however often it asks. */
-    private void remember(UUID owner) {
-        if (!waiting.contains(owner)) {
-            waiting.addLast(owner);
-        }
     }
 }
