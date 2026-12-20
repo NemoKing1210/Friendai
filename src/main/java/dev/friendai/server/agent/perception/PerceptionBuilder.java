@@ -73,10 +73,17 @@ public final class PerceptionBuilder {
     /** Most companions whose previous look is retained; a loaded world normally stays far below this. */
     private static final int MAX_LAST_LOOKS = 128;
 
-    /** The previous snapshot and its identity, kept weakly per companion beside the detailed cache. */
-    private static final Map<CompanionEntity, LastLook> LAST_LOOK = new java.util.WeakHashMap<>();
+    /**
+     * The previous look per consumer scope, kept weakly per companion. A menu refresh, a detailed perception tool and
+     * a model turn must not consume each other's delta: the menu opening is not the world changing, so only the
+     * model-facing turn advances the baseline the next model turn diffs against.
+     */
+    private static final Map<CompanionEntity, Map<String, LastLook>> LAST_LOOK = new java.util.WeakHashMap<>();
 
     private record LastLook(PerceptionSnapshot snapshot, PerceptionDelta.Context context) {}
+
+    private static final String SCOPE_MODEL = "model";
+    private static final String SCOPE_MENU = "menu";
 
     public static PerceptionSnapshot brief(CompanionEntity c, PerceptionContext context) {
         return build(c, BRIEF_RADIUS, null, context, null);
@@ -105,7 +112,7 @@ public final class PerceptionBuilder {
                 return cached.snapshot();
             }
         }
-        PerceptionSnapshot snapshot = build(c, DETAILED_RADIUS, null, context, null);
+        PerceptionSnapshot snapshot = build(c, DETAILED_RADIUS, SCOPE_MENU, null, context, null);
         synchronized (DETAILED) {
             DETAILED.put(c, new DetailedCache(context, tick, snapshot));
         }
@@ -114,6 +121,20 @@ public final class PerceptionBuilder {
 
     private static PerceptionSnapshot build(
             CompanionEntity c, int blockRadius, OwnerFocus focus, PerceptionContext context, UUID principal) {
+        return build(c, blockRadius, SCOPE_MODEL, focus, context, principal);
+    }
+
+    /**
+     * @param scope which consumer owns the delta baseline: the model turn is advanced by its own request, while a
+     *     menu or diagnostic view keeps a separate one so its refresh cannot consume the model's change
+     */
+    private static PerceptionSnapshot build(
+            CompanionEntity c,
+            int blockRadius,
+            String scope,
+            OwnerFocus focus,
+            PerceptionContext context,
+            UUID principal) {
         ServerLevel level = (ServerLevel) c.level();
         BlockPos pos = c.blockPosition();
         String biome = BiomeLookup.label(level.getBiome(pos));
@@ -164,7 +185,7 @@ public final class PerceptionBuilder {
                 visible.players(),
                 "",
                 structure);
-        String sinceLastLook = recordAndDelta(c, base);
+        String sinceLastLook = recordAndDelta(c, scope, principal, base);
         return sinceLastLook.isEmpty() ? base : base.withSinceLastLook(sinceLastLook);
     }
 
@@ -173,22 +194,32 @@ public final class PerceptionBuilder {
      * previous look. A dead companion drops its baseline; reset conditions (dimension, owner, teleport) are decided by
      * {@link PerceptionDelta#resets}.
      */
-    private static String recordAndDelta(CompanionEntity c, PerceptionSnapshot current) {
+    private static String recordAndDelta(CompanionEntity c, String scope, UUID principal, PerceptionSnapshot current) {
         PerceptionDelta.Context context =
                 new PerceptionDelta.Context(current.dimension(), current.position(), c.ownerUuid(), c.isAlive());
+        // The same body seen by two principals is two observations: one player looking does not consume the change
+        // another player's next turn would have seen.
+        String key = scope + ":" + (principal == null ? "" : principal);
         synchronized (LAST_LOOK) {
             if (!context.alive()) {
                 LAST_LOOK.remove(c);
                 return "";
             }
-            LastLook previous = LAST_LOOK.get(c);
+            Map<String, LastLook> perScope = LAST_LOOK.get(c);
+            if (perScope == null) {
+                if (LAST_LOOK.size() >= MAX_LAST_LOOKS) LAST_LOOK.clear();
+                perScope = new java.util.HashMap<>();
+                LAST_LOOK.put(c, perScope);
+            }
+            LastLook previous = perScope.get(key);
             String delta = previous == null
                     ? ""
                     : PerceptionDelta.delta(previous.snapshot(), current, previous.context(), context);
-            if (previous == null && LAST_LOOK.size() >= MAX_LAST_LOOKS) {
-                LAST_LOOK.clear();
+            perScope.put(key, new LastLook(current, context));
+            // A body seen by many principals must not grow one map without bound.
+            if (perScope.size() > 8) {
+                perScope.keySet().removeIf(existing -> !existing.equals(key) && existing.startsWith(SCOPE_MENU + ":"));
             }
-            LAST_LOOK.put(c, new LastLook(current, context));
             return delta;
         }
     }

@@ -1140,7 +1140,10 @@ and the root skill-teaching adapter.
   pure `Threat`, `Landmark`, `TreeSummary`, and `TreeText` stay with combat, knowledge, and mining respectively, and
   `RelativeDirection` lives in `foundation/spatial` with the geometry it names.
   - `server/agent/perception/` builds world-backed views; `features/knowledge/minecraft/LandmarkScanner` serves both
-    knowledge tools and perception.
+    knowledge tools and perception. The "since last look" delta keeps a baseline per consumer scope: a model turn
+    advances its own defined at `PerceptionBuilder.brief`, while the menu and the `perceive` tool build under a
+    separate `SCOPE_MENU`, so a menu refresh cannot consume the change the next model turn would report, and two
+    principals watching one body each keep their own baseline.
   - `perception/resource/` retains resource-observation adapters: `ObservationScheduler` anchors its one-millisecond
     soft deadline at the start of the tick, so filtering, sorting and enqueuing the companion sweeps share the sight
     budget instead of preceding it, and reports the scheduling phase separately as `TickMetrics.setupNanos`.

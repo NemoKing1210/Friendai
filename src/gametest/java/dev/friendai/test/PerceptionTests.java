@@ -113,6 +113,36 @@ public class PerceptionTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)
+    public void aMenuRefreshDoesNotConsumeTheModelTurnDelta(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        var runtime = GameTestSupport.runtime(h);
+        var context = new dev.friendai.server.agent.perception.PerceptionContext(
+                runtime.resourceCandidates(),
+                runtime.settings(),
+                runtime.freeTime(),
+                dev.friendai.server.agent.perception.PlayerRelation.of(runtime.trustAccess()));
+        // Establish both baselines, then change the world.
+        brief(c);
+        dev.friendai.server.agent.perception.PerceptionBuilder.detailed(c, context);
+        c.setHealth(12.0F);
+
+        // The menu opening is not the world change: a refresh must not erase what the next model turn would report.
+        // A different relationship context forces the menu path to rebuild instead of reading this tick's cache.
+        var otherContext = new dev.friendai.server.agent.perception.PerceptionContext(
+                context.resources(),
+                context.settings(),
+                context.freeTime(),
+                dev.friendai.server.agent.perception.PlayerRelation.UNKNOWN);
+        dev.friendai.server.agent.perception.PerceptionBuilder.detailed(c, otherContext);
+        String model = brief(c).toPromptText();
+
+        h.assertTrue(model.contains("Since last look: "), model);
+        h.assertTrue(model.contains("health 20/20 -> 12/20"), model);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
     public void perceptionReportsChangesSinceLastLookOnce(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
