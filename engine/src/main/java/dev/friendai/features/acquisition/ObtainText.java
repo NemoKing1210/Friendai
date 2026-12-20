@@ -106,6 +106,7 @@ public final class ObtainText {
     public static String stepText(ObtainStep step) {
         return switch (step) {
             case ObtainStep.Take take -> "take " + take.count() + " × " + take.item();
+            case ObtainStep.Pickup pickup -> "pick up " + pickup.count() + " × " + pickup.item();
             case ObtainStep.Craft craft ->
                 craft.count() == 1 ? "craft " + craft.item() : "craft " + craft.count() + " × " + craft.item();
             case ObtainStep.Smelt smelt -> "smelt " + smelt.count() + " × " + smelt.input();

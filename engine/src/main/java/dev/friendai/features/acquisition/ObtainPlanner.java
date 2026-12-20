@@ -157,6 +157,11 @@ public final class ObtainPlanner {
                 sim.containers.put(item, amount);
             }
         });
+        world.groundItems().forEach((item, amount) -> {
+            if (item != null && amount != null && amount > 0) {
+                sim.groundItems.put(item, amount);
+            }
+        });
         Search search = new Search(recipes, sources, world, trading, maxEvaluations, maxCopies);
         Attempt attempt = search.need(target, count, 0, new LinkedHashSet<>(), sim, true, true);
         List<ObtainStep> steps = merge(attempt.steps);
@@ -240,6 +245,9 @@ public final class ObtainPlanner {
     private static final class Sim {
         final Map<String, Integer> items = new LinkedHashMap<>();
         final Map<String, Integer> containers = new LinkedHashMap<>();
+        /** Items already lying on the ground within pickup reach of a visible claim. */
+        final Map<String, Integer> groundItems = new LinkedHashMap<>();
+
         final Set<String> reserved = new LinkedHashSet<>();
         final Set<Long> reservedSites = new LinkedHashSet<>();
         final Map<Long, Integer> siteBlocks = new LinkedHashMap<>();
@@ -253,6 +261,7 @@ public final class ObtainPlanner {
             Sim copy = new Sim();
             copy.items.putAll(items);
             copy.containers.putAll(containers);
+            copy.groundItems.putAll(groundItems);
             copy.reserved.addAll(reserved);
             copy.reservedSites.addAll(reservedSites);
             copy.siteBlocks.putAll(siteBlocks);
@@ -268,6 +277,8 @@ public final class ObtainPlanner {
             items.putAll(other.items);
             containers.clear();
             containers.putAll(other.containers);
+            groundItems.clear();
+            groundItems.putAll(other.groundItems);
             reserved.clear();
             reserved.addAll(other.reserved);
             reservedSites.clear();
@@ -509,6 +520,11 @@ public final class ObtainPlanner {
             List<Provider> providers = new ArrayList<>();
             if (sim.containers.getOrDefault(item, 0) > 0) {
                 providers.add(new ContainerProvider(item));
+            }
+            // An eligible pile of the item already on the ground is the cheapest source: it costs a walk, not a
+            // mine or a craft, and it revises itself when the drop is gone or stolen.
+            if (sim.groundItems.getOrDefault(item, 0) > 0) {
+                providers.add(new PickupProvider(item));
             }
             // On 2026-11-07 a real `obtain_items minecraft:cobblestone` planned
             // `cobblestone_from_stone_stonecutting` and believed it could craft the stonecutter that
@@ -1026,6 +1042,42 @@ public final class ObtainPlanner {
                 attempt.add(new ObtainStep.Take(item, taken));
                 attempt.cost += (taken + 63) / 64;
                 return new Candidate(this, attempt, sim, taken);
+            }
+        }
+
+        /**
+         * Items already lying on the ground: the cheapest source, walked to and collected through the ordinary pickup
+         * path. The simulated inventory loses that pile so a later step cannot claim it twice.
+         */
+        private final class PickupProvider implements Provider {
+            private final String item;
+
+            PickupProvider(String item) {
+                this.item = item;
+            }
+
+            @Override
+            public int capacity(Sim sim, int want) {
+                return Math.min(want, sim.groundItems.getOrDefault(item, 0));
+            }
+
+            @Override
+            public Candidate take(Search search, Sim sim, int want, int depth, Set<String> path, boolean emitCraft) {
+                int picked = Math.min(want, sim.groundItems.getOrDefault(item, 0));
+                if (picked <= 0) {
+                    return null;
+                }
+                int left = sim.groundItems.get(item) - picked;
+                if (left <= 0) {
+                    sim.groundItems.remove(item);
+                } else {
+                    sim.groundItems.put(item, left);
+                }
+                Attempt attempt = new Attempt();
+                attempt.add(new ObtainStep.Pickup(item, picked));
+                // A short walk to a visible pile: cheaper than a mine, costlier than a container already in reach.
+                attempt.cost += 1;
+                return new Candidate(this, attempt, sim, picked);
             }
         }
 

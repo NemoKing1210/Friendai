@@ -13,6 +13,15 @@ public sealed interface ObtainStep {
         }
     }
 
+    /** Walk to and pick up {@code count} of an item already lying on the ground nearby. */
+    record Pickup(String item, int count) implements ObtainStep {
+        public Pickup {
+            if (count <= 0) {
+                throw new IllegalArgumentException("pickup count must be positive");
+            }
+        }
+    }
+
     /** Craft items; the crafting task plans its own intermediates. */
     record Craft(String item, int count) implements ObtainStep {
         public Craft {

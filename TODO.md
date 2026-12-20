@@ -1330,7 +1330,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 501, 563; coordinate with 582, 589.
 
-- [ ] **588. Pick up eligible ground items as an acquisition source.**
+- [x] **588. Pick up eligible ground items as an acquisition source.**
 
   **Priority:** P1. **Depends on:** none.
 

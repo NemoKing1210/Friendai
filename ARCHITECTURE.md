@@ -481,11 +481,14 @@ set with each need's candidate ids; selected batch branches share carried materi
 craftable from obtainable materials, so the pass tries the next recipe route or names the shortfall). Minecraft
 adapters: `features/crafting/minecraft/RecipeIndex`, `Stations`, `task/CraftTask`, and the `CraftingTools`
 contributor.
-- `features/acquisition/` — acquisition planning: `ObtainPlanner` (inventory → containers →
-  craft/smelt/mine/hunt/harvest/shear/milk/explore, depth ≤ 8), `ObtainStep` (sealed; 9 kinds), `ObtainCapacity` (the
+- `features/acquisition/` — acquisition planning: `ObtainPlanner` (inventory → ground drops → containers →
+  craft/smelt/mine/hunt/harvest/shear/milk/explore, depth ≤ 8), `ObtainStep` (sealed; 10 kinds), `ObtainCapacity` (the
   empty slots one step needs, from what it produces and consumes, against the live room, stack limits and freed stacks
   the caller measures), `Source`/`SourceBook`, `WorldFacts`, `AcquisitionAttempts` (a bounded 16-entry ledger of
   failed material family, source and short cause; `WorldFacts.attemptedSources` carries its counts into the planner),
+  `WorldScan.groundItems` (visible, past-pickup-delay drops) feeds `ObtainStep.Pickup`, so a reachable pile of the
+  item is the cheapest source: the pickup walks to the real drop through `PickupItemsTask` and the normal item
+  physics, and a pile that is gone or stolen is simply not planned,
   `OreDepths`, `ToolKind`/`ToolNeed`, `SearchScope` (the one rule that resolves a requested scope against the caller
   and the server settings, so the preview and the queued task authorize exactly the same search),
   `StepVerification`/`StepEvidence` (a settled step is judged by its own products and its own block's sites),

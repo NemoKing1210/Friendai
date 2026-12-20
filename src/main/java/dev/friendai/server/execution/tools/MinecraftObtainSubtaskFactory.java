@@ -49,6 +49,10 @@ public final class MinecraftObtainSubtaskFactory
     public Created create(TaskContext context, ObtainStep step, Options options) {
         Task task = switch (step) {
             case ObtainStep.Take ignored -> throw new IllegalArgumentException("container steps are acquisition-owned");
+            // A pickup walks to and collects the actual drops through the normal item-physics path.
+            case ObtainStep.Pickup pickup ->
+                new dev.friendai.features.inventory.minecraft.task.PickupItemsTask(
+                        RESOURCE_RADIUS, itemMatcher(pickup.item()));
             case ObtainStep.Craft craft -> new CraftTask(craft.item(), craft.count(), StationPolicy.AUTO);
             case ObtainStep.Smelt smelt ->
                 new SmeltTask(

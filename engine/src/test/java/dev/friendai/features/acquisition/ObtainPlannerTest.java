@@ -1348,4 +1348,35 @@ class ObtainPlannerTest {
                         .count(),
                 resumed.steps().toString());
     }
+
+    @Test
+    void aGroundDropIsPreferredOverCuttingAFreshSource() {
+        // No logs on the ground to chop are needed: a dropped pile of planks should be picked up, not crafted from
+        // logs.
+        WorldFacts withDrop = new WorldFacts(Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), false, true)
+                .withGroundItems(Map.of("minecraft:oak_planks", 8));
+
+        ObtainPlan plan = plan("minecraft:oak_planks", 4, Map.of(), withDrop);
+
+        assertTrue(
+                plan.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Pickup pickup
+                                && pickup.item().equals("minecraft:oak_planks")),
+                "the visible ground pile is the cheapest source: " + plan.steps());
+        assertTrue(
+                plan.steps().stream().noneMatch(ObtainStep.Craft.class::isInstance),
+                "no craft is planned while the item lies on the ground: " + plan.steps());
+    }
+
+    @Test
+    void aGoneDropIsNotPlanned() {
+        WorldFacts noDrop =
+                new WorldFacts(Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), false, true).withGroundItems(Map.of());
+
+        ObtainPlan plan = plan("minecraft:oak_planks", 4, Map.of(), noDrop);
+
+        assertTrue(
+                plan.steps().stream().noneMatch(ObtainStep.Pickup.class::isInstance),
+                "a pile that is gone is not planned: " + plan.steps());
+    }
 }

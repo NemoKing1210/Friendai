@@ -819,6 +819,8 @@ public final class ObtainTask implements Task {
         Set<String> keep = new LinkedHashSet<>();
         switch (step) {
             case ObtainStep.Take take -> produced.put(take.item(), take.count());
+            // A pickup adds its own real drop to the bag, exactly like a take from a container.
+            case ObtainStep.Pickup pickup -> produced.put(pickup.item(), pickup.count());
             case ObtainStep.Craft craft -> craftDemand(c, craft, produced, consumed, keep);
             case ObtainStep.Smelt smelt -> {
                 produced.put(smelt.output(), smelt.count());
@@ -973,6 +975,7 @@ public final class ObtainTask implements Task {
         for (ObtainStep step : plan.steps()) {
             switch (step) {
                 case ObtainStep.Take take -> used.add(take.item());
+                case ObtainStep.Pickup pickup -> used.add(pickup.item());
                 case ObtainStep.Craft craft -> used.add(craft.item());
                 case ObtainStep.Smelt smelt -> {
                     used.add(smelt.input());
@@ -1095,6 +1098,7 @@ public final class ObtainTask implements Task {
     private static String stepKey(ObtainStep step) {
         return switch (step) {
             case ObtainStep.Take take -> "take:" + take.item();
+            case ObtainStep.Pickup pickup -> "pickup:" + pickup.item();
             case ObtainStep.Craft craft -> "craft:" + craft.item();
             case ObtainStep.Smelt smelt -> "smelt:" + smelt.input() + "->" + smelt.output();
             case ObtainStep.Mine mine -> "mine:" + mine.block();
@@ -1114,6 +1118,7 @@ public final class ObtainTask implements Task {
     private static String pastText(ObtainStep step) {
         return switch (step) {
             case ObtainStep.Take take -> "took " + take.count() + " " + take.item();
+            case ObtainStep.Pickup pickup -> "picked up " + pickup.count() + " " + pickup.item();
             case ObtainStep.Craft craft ->
                 craft.count() == 1 ? "crafted " + craft.item() : "crafted " + craft.count() + " × " + craft.item();
             case ObtainStep.Smelt smelt -> "smelted " + smelt.count() + " " + smelt.input();

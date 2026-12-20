@@ -95,6 +95,7 @@ public final class WorldScan {
             blocks.merge(observation.blockId(), 1, Integer::sum);
         }
         Map<String, Integer> mobs = countVisibleMobs(level, companion, MOB_RADIUS);
+        Map<String, Integer> groundItems = countVisibleDrops(level, companion, MOB_RADIUS);
         Map<String, Integer> crops = countVisibleCrops(level, companion, evidence);
         Map<String, Integer> containerItems = containers ? countKnownContainerItems(context) : Map.of();
         Set<String> stations = new LinkedHashSet<>();
@@ -113,6 +114,7 @@ public final class WorldScan {
                         verifiedSiteIds,
                         excludedSiteIds,
                         Map.of())
+                .withGroundItems(groundItems)
                 .withShearableNearby(countShearable(level, companion, MOB_RADIUS))
                 .withToolBlocks(carriedToolBlocks(companion))
                 .withFuelBurnTicks(FuelTimings.burnTable(level, companion.blockPosition()));
@@ -170,6 +172,30 @@ public final class WorldScan {
                             .getType()
                     != HitResult.Type.MISS) continue;
             counts.merge(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(), 1, Integer::sum);
+        }
+        return counts;
+    }
+
+    /**
+     * Item stacks the companion can see lying on the ground, keyed by item id. Only a visible, past-its-pickup-delay
+     * drop counts, so the planner does not plan a walk to something it cannot collect yet or that a wall hides.
+     */
+    private static Map<String, Integer> countVisibleDrops(ServerLevel level, CompanionEntity companion, int radius) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        BlockPos origin = companion.blockPosition();
+        for (net.minecraft.world.entity.item.ItemEntity drop : level.getEntitiesOfClass(
+                net.minecraft.world.entity.item.ItemEntity.class, new AABB(origin).inflate(radius))) {
+            if (drop.getItem().isEmpty() || drop.hasPickUpDelay() || drop.isRemoved()) continue;
+            Vec3 eye = companion.getEyePosition();
+            Vec3 target = drop.getBoundingBox().getCenter();
+            if (eye.distanceToSqr(target) > (double) radius * radius) continue;
+            if (level.clip(new ClipContext(eye, target, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, companion))
+                            .getType()
+                    != HitResult.Type.MISS) continue;
+            counts.merge(
+                    BuiltInRegistries.ITEM.getKey(drop.getItem().getItem()).toString(),
+                    drop.getItem().getCount(),
+                    Integer::sum);
         }
         return counts;
     }

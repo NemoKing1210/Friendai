@@ -221,6 +221,25 @@ public class DropPickupTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aPickupStepCollectsTheRealGroundDrop(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        // A matching pile and an unmatched one: the filtered pickup must take only the planks it was planned for.
+        drop(h, 6.5, 2.0, 2.5, new ItemStack(Items.OAK_PLANKS, 4));
+        drop(h, 6.5, 2.0, 4.5, new ItemStack(Items.DIRT, 3));
+        var matcher = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:oak_planks")
+                .orElseThrow();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.start(new PickupItemsTask(8, matcher), "pickup_items");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (companion.inventory().countItem(Items.OAK_PLANKS) < 4) return;
+            // The other pile is left alone: the plan named one item, so the pickup must not vacuum unrelated drops.
+            h.assertValueEqual(companion.inventory().countItem(Items.DIRT), 0, "an unrelated drop is not collected");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void collectorWalksToADrop(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
