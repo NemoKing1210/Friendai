@@ -3,13 +3,21 @@ package dev.friendai.features.survival.selfcare;
 import java.util.Optional;
 
 /**
- * Narrow movement self-rescue decisions: at most one action at a time for lava, drowning, walled pits and columns,
- * with a cooldown and stall cap so the layer never fights a task, combat or fire connect. Pure; the server adapter
- * supplies only bounded local facts and uses normal movement/block interaction.
+ * Narrow movement self-rescue decisions: at most one action at a time for lava, drowning, walled pits and columns, with
+ * a cooldown and stall cap so the layer never fights a task, combat or fire connect. Pure; the server adapter supplies
+ * only bounded local facts and uses normal movement/block interaction.
+ *
+ * <p>Every escape sweep is omnidirectional and prefers the nearest viable cell, with a stable direction order so two
+ * equal distances always choose the same way. The air scan is relative to the companion's own head, never an absolute
+ * altitude, so the same decision holds at sea level and deep underground. An imminent hazard (lava, drowning, air
+ * running out) is allowed to act even while another reflex holds the body; only an explicit owner pause stops it.
  */
 public final class RescuePolicy {
     public static final int DEFAULT_COOLDOWN_TICKS = 20;
     public static final int MAX_STALL_TICKS = 160;
+
+    /** The horizontal reach of an air-pocket, pit-exit or bank sweep; bounded so no decision scans further. */
+    public static final int SWEEP_RADIUS = 2;
 
     public enum Action {
         NONE,
@@ -21,6 +29,10 @@ public final class RescuePolicy {
         STEP_DOWN
     }
 
+    /**
+     * One bounded observation for a rescue decision. {@code busy} means another reflex (combat, self-care, a task)
+     * holds the body; {@code paused} means the owner paused or stopped the work, which outranks even a hazard.
+     */
     public record Facts(
             boolean inLava,
             boolean headUnderwater,
@@ -31,9 +43,44 @@ public final class RescuePolicy {
             boolean enclosed,
             boolean walledPit,
             boolean onOwnColumn,
-            boolean pausedOrBusy,
+            boolean busy,
+            boolean paused,
             int cooldownTicks,
-            int stallTicks) {}
+            int stallTicks) {
+        /**
+         * A fact set from before an owner pause was a separate field. The old flag meant "another reflex holds the
+         * body", so it maps to busy only: a hazard may still preempt a busy sibling, which is the whole point of the
+         * split. Callers that know about an owner pause pass it explicitly.
+         */
+        public Facts(
+                boolean inLava,
+                boolean headUnderwater,
+                int airTicks,
+                int feetY,
+                boolean onGround,
+                int ownerY,
+                boolean enclosed,
+                boolean walledPit,
+                boolean onOwnColumn,
+                boolean busy,
+                int cooldownTicks,
+                int stallTicks) {
+            this(
+                    inLava,
+                    headUnderwater,
+                    airTicks,
+                    feetY,
+                    onGround,
+                    ownerY,
+                    enclosed,
+                    walledPit,
+                    onOwnColumn,
+                    busy,
+                    false,
+                    cooldownTicks,
+                    stallTicks);
+        }
+    }
 
     /** Bounded local probes; none of these may load a chunk or scan more than a small neighbourhood. */
     public interface World {
@@ -50,54 +97,104 @@ public final class RescuePolicy {
         public static final Plan NONE = new Plan(Action.NONE, 0, 0, 0, 0);
     }
 
+    /**
+     * The four horizontal escape directions, nearest-first by squared distance (the axis directions before the
+     * diagonals) and otherwise in a fixed order, so an equal-distance choice is always the same one.
+     */
+    private static final int[][] DIRECTIONS = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}};
+
     private RescuePolicy() {}
 
     public static Plan decide(Facts facts, World world) {
-        if (facts == null || world == null || facts.pausedOrBusy()) return Plan.NONE;
+        if (facts == null || world == null) return Plan.NONE;
+        if (facts.paused()) return Plan.NONE;
+        if (urgent(facts)) {
+            // A life-threatening hazard outranks another reflex: combat, eating or a running task must not keep the
+            // companion in lava or under water. The cooldown still applies so the rescue cannot restart every tick.
+            if (facts.cooldownTicks() > 0 || facts.stallTicks() > MAX_STALL_TICKS) return Plan.NONE;
+            return urgentPlan(facts, world);
+        }
+        if (facts.busy()) return Plan.NONE;
         if (facts.cooldownTicks() > 0 || facts.stallTicks() > MAX_STALL_TICKS) return Plan.NONE;
-        if (facts.inLava()) {
-            for (int radius = 1; radius <= 2; radius++) {
-                for (int dx = -radius; dx <= radius; dx++) {
-                    for (int dz = -radius; dz <= radius; dz++) {
-                        if ((dx != 0 || dz != 0) && world.safeBank(dx, dz)) {
-                            return new Plan(
-                                    Action.MOVE_TO_LAVA_BANK,
-                                    Integer.signum(dx),
-                                    Integer.signum(dz),
-                                    0,
-                                    DEFAULT_COOLDOWN_TICKS);
-                        }
-                    }
-                }
-            }
-            return Plan.NONE;
-        }
-        if (facts.headUnderwater() || (facts.airTicks() >= 0 && facts.airTicks() <= 40)) {
-            if (world.openAirAbove(Math.min(8, Math.max(1, 64 - Math.max(0, facts.feetY()))))) {
-                return new Plan(Action.SURFACE_WATER, 0, 0, 1, DEFAULT_COOLDOWN_TICKS);
-            }
-            for (int dy = 1; dy <= 2; dy++) {
-                if (world.naturalCell(1, dy, 0) && !world.protectedCell(1, dy, 0)) {
-                    return new Plan(Action.DIG_AIR_POCKET, 1, 0, dy, DEFAULT_COOLDOWN_TICKS);
-                }
-            }
-            return Plan.NONE;
-        }
         if (facts.onOwnColumn()) {
             return new Plan(Action.DESCEND_COLUMN, 0, 0, -1, DEFAULT_COOLDOWN_TICKS);
         }
         if (facts.walledPit() && facts.ownerY() > facts.feetY()) {
-            for (int count = 1; count <= 2; count++) {
-                if (world.naturalCell(1, count, 0) && !world.protectedCell(1, count, 0)) {
-                    return new Plan(Action.CLIMB_OUT_OF_PIT, 1, 0, 1, DEFAULT_COOLDOWN_TICKS);
-                }
-            }
-            return Plan.NONE;
+            Plan climb = climbOut(world);
+            return climb == null ? Plan.NONE : climb;
         }
         if (!facts.onGround() && facts.ownerY() < facts.feetY() - 1) {
             return new Plan(Action.STEP_DOWN, 0, 0, -1, DEFAULT_COOLDOWN_TICKS);
         }
         return Plan.NONE;
+    }
+
+    /** Lava, drowning or a nearly empty air bar: the hazards a rescue must act on immediately. */
+    public static boolean urgent(Facts facts) {
+        if (facts == null) return false;
+        return facts.inLava() || facts.headUnderwater() || (facts.airTicks() >= 0 && facts.airTicks() <= 40);
+    }
+
+    private static Plan urgentPlan(Facts facts, World world) {
+        if (facts.inLava()) {
+            Plan bank = nearestBank(world);
+            return bank == null ? Plan.NONE : bank;
+        }
+        // Drowning: swim to open air directly above the head first, then look for a pocket in any direction. The scan
+        // is bounded and relative to the head, so a deep cave and a shallow lake take the same decision.
+        if (world.openAirAbove(AIR_SCAN)) {
+            return new Plan(Action.SURFACE_WATER, 0, 0, 1, DEFAULT_COOLDOWN_TICKS);
+        }
+        Plan pocket = airPocket(world);
+        return pocket == null ? Plan.NONE : pocket;
+    }
+
+    /** The most cells above the head one drowning decision inspects. */
+    public static final int AIR_SCAN = 16;
+
+    /** The nearest safe lava bank, preferring the axis directions and using a fixed order for equal distances. */
+    private static Plan nearestBank(World world) {
+        for (int[] direction : DIRECTIONS) {
+            for (int radius = 1; radius <= SWEEP_RADIUS; radius++) {
+                int dx = direction[0] * radius;
+                int dz = direction[1] * radius;
+                if (world.safeBank(dx, dz)) {
+                    return new Plan(
+                            Action.MOVE_TO_LAVA_BANK,
+                            Integer.signum(dx),
+                            Integer.signum(dz),
+                            0,
+                            DEFAULT_COOLDOWN_TICKS);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** An enclosed air pocket one or two blocks away in any direction, preferring the nearest unprotected natural one. */
+    private static Plan airPocket(World world) {
+        for (int[] direction : DIRECTIONS) {
+            for (int dy = 1; dy <= 2; dy++) {
+                if (world.naturalCell(direction[0], dy, direction[1])
+                        && !world.protectedCell(direction[0], dy, direction[1])) {
+                    return new Plan(Action.DIG_AIR_POCKET, direction[0], direction[1], dy, DEFAULT_COOLDOWN_TICKS);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** A natural, unprotected cell one or two blocks up in any direction that leads out of the pit. */
+    private static Plan climbOut(World world) {
+        for (int[] direction : DIRECTIONS) {
+            for (int count = 1; count <= 2; count++) {
+                if (world.naturalCell(direction[0], count, direction[1])
+                        && !world.protectedCell(direction[0], count, direction[1])) {
+                    return new Plan(Action.CLIMB_OUT_OF_PIT, direction[0], direction[1], 1, DEFAULT_COOLDOWN_TICKS);
+                }
+            }
+        }
+        return null;
     }
 
     /** Exposes a selected plan only when its action is not NONE. */

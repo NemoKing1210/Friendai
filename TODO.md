@@ -1458,7 +1458,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Baseline evidence (2026-12-20).** The offline engine evaluation passed 126 tests, with 93 scenarios repeated 20 times each; a repeated baseline comparison returned zero measured deltas on all 93 matching fixtures. The 40 labeled scripted clarification cases passed, and the small labeled lexical-memory set measured precision 1.0 and recall 2/3. The opted-in world benchmark passed its four GameTests; the 1/2/10-worker medians were 2554/1802/517 world ticks for 80 requested logs, with one recorded 79/80 run for a solo worker and no invalid or duplicate receipts. Reproduce the machine-readable reports using the commands in `ARCHITECTURE.md` (evaluation section). Paid live-provider and audible-client measurements remain opt-in.
 
-- [ ] **597. Coordinate emergency actions and search for viable escape routes.**
+- [x] **597. Coordinate emergency actions and search for viable escape routes.**
 
   **Priority:** P0. **Depends on:** none.
 

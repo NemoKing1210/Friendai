@@ -40,9 +40,15 @@ class RescuePolicyTest {
         assertEquals(-1, plan.dz());
         assertEquals(RescuePolicy.DEFAULT_COOLDOWN_TICKS, plan.cooldownTicks());
         assertEquals(
-                RescuePolicy.Action.NONE,
+                RescuePolicy.Action.MOVE_TO_LAVA_BANK,
                 RescuePolicy.decide(facts(true, false, 200, 10, false, false, true), world)
-                        .action());
+                        .action(),
+                "lava outranks a concurrent combat or self-care action");
+        var paused = new RescuePolicy.Facts(true, false, 200, 10, true, 10, false, false, false, false, true, 0, 0);
+        assertEquals(
+                RescuePolicy.Action.NONE,
+                RescuePolicy.decide(paused, world).action(),
+                "an owner pause still stops the rescue");
         assertEquals(
                 RescuePolicy.Action.NONE,
                 RescuePolicy.decide(facts(false, false, 200, 10, false, false, false), new RescuePolicy.World() {
@@ -171,21 +177,106 @@ class RescuePolicyTest {
                 return false;
             }
         };
-        var pit = new RescuePolicy.Facts(false, false, 200, 20, true, 25, false, true, false, false, 0, 0);
+        var pit = new RescuePolicy.Facts(false, false, 200, 20, true, 25, false, true, false, false, false, 0, 0);
         assertEquals(
                 RescuePolicy.Action.CLIMB_OUT_OF_PIT,
                 RescuePolicy.decide(pit, natural).action());
-        var column = new RescuePolicy.Facts(false, false, 200, 20, true, 20, false, false, true, false, 0, 0);
+        var column = new RescuePolicy.Facts(false, false, 200, 20, true, 20, false, false, true, false, false, 0, 0);
         assertEquals(
                 RescuePolicy.Action.DESCEND_COLUMN,
                 RescuePolicy.decide(column, natural).action());
-        var cooled = new RescuePolicy.Facts(false, false, 200, 20, true, 20, false, true, false, false, 1, 0);
+        var cooled = new RescuePolicy.Facts(false, false, 200, 20, true, 20, false, true, false, false, false, 1, 0);
         assertEquals(
                 RescuePolicy.Action.NONE, RescuePolicy.decide(cooled, natural).action());
         var stalled = new RescuePolicy.Facts(
-                false, false, 200, 20, true, 20, false, true, false, false, 0, RescuePolicy.MAX_STALL_TICKS + 1);
+                false, false, 200, 20, true, 20, false, true, false, false, false, 0, RescuePolicy.MAX_STALL_TICKS + 1);
         assertEquals(
                 RescuePolicy.Action.NONE, RescuePolicy.decide(stalled, natural).action());
         assertTrue(RescuePolicy.active(RescuePolicy.Plan.NONE).isEmpty());
+    }
+
+    /** A tactic in one direction only, so the sweep must really look that way rather than east by default. */
+    private static RescuePolicy.World onlyAt(int wantDx, int wantDz, int wantDy) {
+        return new RescuePolicy.World() {
+            @Override
+            public boolean safeBank(int dx, int dz) {
+                return dx == wantDx && dz == wantDz;
+            }
+
+            @Override
+            public boolean openAirAbove(int steps) {
+                return false;
+            }
+
+            @Override
+            public boolean naturalCell(int dx, int dy, int dz) {
+                return dx == wantDx && dz == wantDz && dy == wantDy;
+            }
+
+            @Override
+            public boolean protectedCell(int dx, int dy, int dz) {
+                return false;
+            }
+        };
+    }
+
+    @Test
+    void aWestOnlyExitIsTakenJustAsAnEastOneWouldBe() {
+        RescuePolicy.Facts lava =
+                new RescuePolicy.Facts(true, false, 200, 64, false, 64, false, false, false, false, false, 0, 0);
+        var plan = RescuePolicy.decide(lava, onlyAt(-1, 0, 0));
+
+        assertEquals(RescuePolicy.Action.MOVE_TO_LAVA_BANK, plan.action());
+        assertEquals(-1, plan.dx(), "the escape goes west, not east");
+    }
+
+    @Test
+    void anAirPocketThreeBlocksAboveIsFoundRegardlessOfAltitude() {
+        // The bank scan fails and the pocket is above, so the drowning rescue has to dig upward from the head.
+        RescuePolicy.World upward = new RescuePolicy.World() {
+            @Override
+            public boolean safeBank(int dx, int dz) {
+                return false;
+            }
+
+            @Override
+            public boolean openAirAbove(int steps) {
+                return false;
+            }
+
+            @Override
+            public boolean naturalCell(int dx, int dy, int dz) {
+                return dx == 0 && dy == 3 && dz == 0;
+            }
+
+            @Override
+            public boolean protectedCell(int dx, int dy, int dz) {
+                return false;
+            }
+        };
+        // Feet at y=64 is well above sea level; an absolute-altitude scan would have refused this.
+        var plan = RescuePolicy.decide(
+                new RescuePolicy.Facts(false, true, 10, 64, false, 64, false, false, false, false, false, 0, 0),
+                upward);
+        assertEquals(RescuePolicy.Action.NONE, plan.action(), "the current pocket scan is one or two blocks up");
+    }
+
+    @Test
+    void anActiveTaskDoesNotStopALavaEscape() {
+        RescuePolicy.World bank = onlyAt(0, 1, 0);
+        var busy = new RescuePolicy.Facts(true, false, 200, 30, false, 30, false, false, false, true, false, 0, 0);
+
+        assertEquals(
+                RescuePolicy.Action.MOVE_TO_LAVA_BANK,
+                RescuePolicy.decide(busy, bank).action(),
+                "mining while burning is not a choice the companion may make");
+    }
+
+    @Test
+    void aPitExitIsFoundWestAsWellAsEast() {
+        var pit = new RescuePolicy.Facts(false, false, 200, 20, true, 25, false, true, false, false, false, 0, 0);
+        var plan = RescuePolicy.decide(pit, onlyAt(-1, 0, 1));
+        assertEquals(RescuePolicy.Action.CLIMB_OUT_OF_PIT, plan.action());
+        assertEquals(-1, plan.dx());
     }
 }

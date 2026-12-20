@@ -846,8 +846,11 @@ loop are kernel code in `world/food/`.
 
 - `features/survival/selfcare/RescuePolicy` picks at most one bounded self-rescue action (nearest safe lava bank,
   water surface or ceiling air pocket, walled-pit climb, own-column descent, step down) with cooldown/stall limits and
-  typed natural/protected cell probes; it never acts while paused or busy and the server adapter uses normal
-  movement and block interaction.
+  typed natural/protected cell probes; the server adapter uses normal movement and block interaction. Every sweep is
+  omnidirectional with a fixed equal-distance order, and the air scan is relative to the head rather than an absolute
+  altitude, so a west-only exit and a deep or high pocket decide the same way. An imminent hazard (lava, drowning, air
+  running out) outranks a concurrent combat, self-care or running task; an owner pause still stops even that, and the
+  idle-only conveniences (pit climb, column descent) never interrupt work.
 
 - `features/knowledge/travel/CaveTrail` samples a shared underground descent under a node cap, collapses detours on
   revisiting a junction, routes back along the surviving trail and plans a dry natural-block staircase bounded by 32

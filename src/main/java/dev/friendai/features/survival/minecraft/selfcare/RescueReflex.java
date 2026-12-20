@@ -89,7 +89,7 @@ public final class RescueReflex {
         if (!urgent && ++checkTicker % CHECK_INTERVAL != 0) {
             return;
         }
-        if (externalBusy()) {
+        if (externalBusy(urgent)) {
             Probe probe = new Probe(level);
             resetStallIfSafe(facts(level, probe));
             return;
@@ -104,19 +104,34 @@ public final class RescueReflex {
         start(level, probe, plan);
     }
 
-    private boolean externalBusy() {
-        if (companion.selfCare().busy() || companion.combatController().busy()) {
-            return true;
-        }
+    /**
+     * Whether another reflex holds the body. Combat, eating and a running task keep an ordinary rescue away, but an
+     * imminent hazard (lava, drowning, air running out) outranks them: fighting or eating while drowning is not a
+     * choice the companion may make. An explicit owner pause or stop still wins, as does riding a mount, where the
+     * key controls belong to the vehicle rather than to the body.
+     */
+    private boolean externalBusy(boolean urgent) {
         TaskExecutionPort runner = companion.taskExecution();
         if (runner.paused() || runner.suspended()) {
+            return true;
+        }
+        if (companion.isPassenger()) {
+            return true;
+        }
+        if (urgent) {
+            // The fire and water tools are the only reflexes a liquid hazard must still yield to, because they act on
+            // the very hazard this reflex would otherwise fight.
+            String tool = runner.currentToolName();
+            return FIRE_TOOL.equals(tool) || WATER_TOOL.equals(tool);
+        }
+        if (companion.selfCare().busy() || companion.combatController().busy()) {
             return true;
         }
         String tool = runner.currentToolName();
         if (FIRE_TOOL.equals(tool) || WATER_TOOL.equals(tool)) {
             return true;
         }
-        return companion.isSleeping() || companion.isPassenger();
+        return companion.isSleeping();
     }
 
     private RescuePolicy.Facts facts(ServerLevel level, Probe probe) {
@@ -128,10 +143,14 @@ public final class RescueReflex {
         boolean idle = companion.idle();
         boolean urgent =
                 companion.isInLava() || companion.isEyeInFluid(FluidTags.WATER) || companion.getAirSupply() <= 40;
+        // Pit and column recovery stay idle-only: they are conveniences, not hazards, and must not interrupt work.
         boolean walledPit = idle && isWalledPit(level, feet);
         boolean onOwnColumn = idle && !walledPit && isOnOwnColumn(level, feet);
-        // Non-emergency rescue never interrupts a task (flight, climbing, mining); real hazards may.
+        // The policy itself may act on an imminent hazard even while a sibling reflex is busy; this flag only keeps
+        // the non-emergency conveniences away from a running task. An owner pause is reported separately so it can
+        // stop even a hazard rescue.
         boolean busy = !urgent && !idle;
+        boolean paused = companion.taskExecution().paused();
         return new RescuePolicy.Facts(
                 companion.isInLava(),
                 companion.isEyeInFluid(FluidTags.WATER),
@@ -143,6 +162,7 @@ public final class RescueReflex {
                 walledPit,
                 onOwnColumn,
                 busy,
+                paused,
                 cooldown,
                 stallTicks);
     }
@@ -634,7 +654,9 @@ public final class RescueReflex {
 
         @Override
         public boolean openAirAbove(int steps) {
-            int limit = Math.max(8, Math.min(16, steps));
+            // Relative to the companion's own head and bounded: an absolute altitude would miss a shallow lake high
+            // up and falsely open a deep cave, so the scan starts at the head whatever the world height.
+            int limit = Math.max(1, Math.min(RescuePolicy.AIR_SCAN, steps));
             BlockPos head = feet.above();
             for (int i = 0; i <= limit; i++) {
                 BlockPos cell = head.above(i);
