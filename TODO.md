@@ -1274,7 +1274,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 459, 501; prerequisite for 584 and 585.
 
-- [ ] **584. Split team orders by actual specialization and available stock.**
+- [x] **584. Split team orders by actual specialization and available stock.**
 
   **Priority:** P1. **Depends on:** 583, 586.
 

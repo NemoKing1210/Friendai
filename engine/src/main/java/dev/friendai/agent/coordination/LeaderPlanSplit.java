@@ -122,18 +122,12 @@ public final class LeaderPlanSplit {
             return unsplit;
         }
         int participants = workerCount + 1;
-        Map<String, int[]> allocation = new LinkedHashMap<>();
-        int unit = 0;
-        for (Item item : items) {
-            int[] counts = new int[participants];
-            Give give = gives.get(item.id());
-            if (give != null) {
-                for (int i = 0; i < give.count(); i++) {
-                    counts[unit++ % participants]++;
-                }
-            }
-            allocation.put(item.id(), counts);
-        }
+        // Specialisation without losing the intra-item split: when there is one requested item, every participant
+        // takes an equal share of that item (the original behaviour). When several items are requested, the owner's
+        // units are dealt one item at a time — item by item, round-robin inside an item — so a worker still gets a
+        // tenth of a large stack but is not handed a slice of every material, which would repeat the station and tool
+        // setup another worker already paid.
+        Map<String, int[]> allocation = specialised(items, gives, participants, workerCount);
 
         List<LeaderStep> leaderSteps = leaderSteps(acquisition, batch, steps, items, gives, allocation);
         if (leaderSteps.isEmpty()) {
@@ -148,6 +142,47 @@ public final class LeaderPlanSplit {
             workers.add(slice);
         }
         return new Result(true, leaderSteps, workers);
+    }
+
+    /**
+     * How the owner's units are dealt. One requested item keeps the equal-split behaviour: every participant takes a
+     * share of that item. Several items are grouped by material, so a worker is handed whole items rather than a slice
+     * of each, which would make several workers repeat the same station and tool setup; the leader keeps the first
+     * group so its slice is non-empty and the remaining groups go to workers round-robin. Any item that has no owner
+     * delivery is left wholly on the leader, because no worker is asked to give it away.
+     */
+    private static Map<String, int[]> specialised(
+            List<Item> items, Map<String, Give> gives, int participants, int workerCount) {
+        Map<String, int[]> allocation = new LinkedHashMap<>();
+        long requested =
+                items.stream().filter(item -> gives.containsKey(item.id())).count();
+        if (requested <= 1) {
+            int unit = 0;
+            for (Item item : items) {
+                int[] counts = new int[participants];
+                Give give = gives.get(item.id());
+                if (give != null) {
+                    for (int i = 0; i < give.count(); i++) {
+                        counts[unit++ % participants]++;
+                    }
+                }
+                allocation.put(item.id(), counts);
+            }
+            return allocation;
+        }
+        int group = 0;
+        for (Item item : items) {
+            int[] counts = new int[participants];
+            Give give = gives.get(item.id());
+            if (give != null) {
+                // The first group is the leader's; each later group goes to one worker in turn.
+                int owner = group == 0 ? 0 : 1 + (group - 1) % Math.max(1, workerCount);
+                counts[owner] = give.count();
+                group++;
+            }
+            allocation.put(item.id(), counts);
+        }
+        return allocation;
     }
 
     private static List<Item> parseItems(Step acquisition, boolean batch) {

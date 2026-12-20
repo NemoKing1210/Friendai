@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -175,6 +176,35 @@ class LeaderPlanSplitTest {
                         .split(),
                 "an unrelated step is not split");
         assertFalse(LeaderPlanSplit.split(oneUnit, 0).split(), "no workers means no split");
+    }
+
+    @Test
+    void severalMaterialsGoWholeToDifferentWorkers() {
+        // Two requested materials, each with its own owner delivery: a worker must get a whole material, not a slice
+        // of both, so the station and tool setup is not repeated across workers.
+        JsonArray batchItems = new JsonArray();
+        batchItems.add(entry("minecraft:oak_log", 4));
+        batchItems.add(entry("minecraft:stick", 4));
+        JsonObject batch = new JsonObject();
+        batch.add("items", batchItems);
+        List<LeaderPlanSplit.Step> steps = new ArrayList<>();
+        steps.add(new LeaderPlanSplit.Step(0, "obtain_items", batch));
+        steps.add(new LeaderPlanSplit.Step(1, "give_items", entry("minecraft:oak_log", 4)));
+        steps.add(new LeaderPlanSplit.Step(2, "give_items", entry("minecraft:stick", 4)));
+
+        LeaderPlanSplit.Result result = LeaderPlanSplit.split(steps, 1);
+
+        assertTrue(result.split(), "a three-material order is divisible");
+        // Each participant's acquisition carries only whole materials: no worker's obtain has a partial stack of more
+        // than one distinct item.
+        for (LeaderPlanSplit.WorkerSlice slice : result.workerSlices()) {
+            JsonArray obtained = slice.steps().getFirst().args().getAsJsonArray("items");
+            int nonEmpty = 0;
+            for (var element : obtained) {
+                if (element.getAsJsonObject().get("count").getAsInt() > 0) nonEmpty++;
+            }
+            assertEquals(1, nonEmpty, "one worker receives exactly one material, not a slice of each: " + slice);
+        }
     }
 
     private static JsonObject entry(String item, int count) {

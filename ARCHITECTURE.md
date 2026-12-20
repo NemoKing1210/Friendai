@@ -1675,7 +1675,10 @@ menus and server adapters. Feature services live with their feature; server-faci
     matching `give_items`) is queued on the leader, `LeaderPlanSplit` divides its owner share across the leader and
     idle companions in hearing: each worker slice is queued as a flat plan with the team token and the owner as
     principal, retained stock stays on the leader, and a worker's verified `give_items` delivery is mirrored into the
-    leader's `DeliveredLedger` so the same goal criteria see it.
+    leader's `DeliveredLedger` so the same goal criteria see it. A one-material order keeps the equal split; an order
+    with several materials is specialised group by group — the leader takes the first group and each worker a whole
+    later material — so a worker is not handed a slice of every material and forced to repeat a station and tool setup
+    another worker already paid.
   - `assign_task` stages one teammate per model step: `ServerCoordination.assignTask` holds the worker's queued job
     through `ExecutionCoordinator.beginAnnouncement`, emits the leader's chat and speech line via
     `CompanionSpeaker.teammateLine`, records the pending reply, posts `AssignmentGiven`, emits the existing
