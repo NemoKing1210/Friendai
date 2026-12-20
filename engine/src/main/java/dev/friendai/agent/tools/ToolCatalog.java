@@ -308,6 +308,16 @@ public final class ToolCatalog {
                 "reset_food_rule",
                 "get_food_rules",
                 "sleep");
+        group(
+                metas,
+                ToolGroup.SURVIVAL,
+                Cost.LOW,
+                "owner_deaths",
+                "forget_death_place",
+                "read_terrain",
+                "remember_sighting",
+                "terrain_sightings");
+        group(metas, ToolGroup.SURVIVAL, Cost.MEDIUM, "guide_to_death_place", "find_cave_exit", "guide_to_sighting");
         group(metas, ToolGroup.FARMING, Cost.HIGH, "farm", "establish_farm", "plan_farm", "tend_farm", "use_bonemeal");
         group(
                 metas,
@@ -524,6 +534,34 @@ public final class ToolCatalog {
                 metas,
                 "search_hint",
                 "- Use search_hint only after look_around or survey_area gave you evidence: a direction, landmark, biome or rough area with one line of reason. It steers the next search; it never issues a waypoint, and a bad hint costs one leg.");
+        hint(
+                metas,
+                "owner_deaths",
+                "- Use owner_deaths (owner only) to answer where the owner last died or list recent death places; coordinates are revealed only for this explicit query. Use guide_to_death_place to walk them back and wait if they lag.");
+        hint(
+                metas,
+                "guide_to_death_place",
+                "- Use guide_to_death_place after the owner asks to be taken back to where they died; pass index (1 = newest) from owner_deaths. It walks on the normal navigator, waits for the owner and crosses only through a supported portal route.");
+        hint(
+                metas,
+                "find_cave_exit",
+                "- Use find_cave_exit when you and the owner are underground and need to get back out: follow the recorded descent trail, check nearby openings, and only cut a dry natural-block staircase when the route is blocked. Refuses player-built blocks, fluids, unsafe drops and missing tools.");
+        hint(
+                metas,
+                "read_terrain",
+                "- Use read_terrain for a compact view of the biome, surface height, water, cave openings, slope and nearby visible blocks. It only reports facts already observed within the sight budget and never scans hidden blocks or loads chunks.");
+        hint(
+                metas,
+                "remember_sighting",
+                "- Use remember_sighting when the owner wants to return to a cave opening or an ore block you actually saw. Pass kind cave or an ore block id; it remembers your current vantage point and refuses unseen or unloaded targets.");
+        hint(
+                metas,
+                "terrain_sightings",
+                "- Use terrain_sightings to list remembered cave and ore sightings and whether their targets are still present; gone targets are invalidated.");
+        hint(
+                metas,
+                "guide_to_sighting",
+                "- Use guide_to_sighting to walk the owner to a remembered sighting's vantage point and wait if they lag; it re-observes on arrival and reports found, disproved or unreachable.");
         hint(
                 metas,
                 "survey_underground",

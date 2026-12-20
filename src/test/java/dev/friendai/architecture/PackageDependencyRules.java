@@ -113,6 +113,7 @@ final class PackageDependencyRules {
             "dev.friendai.features.memory.MemoryView$TranscriptRow",
             "dev.friendai.features.memory.MenuStatus",
             "dev.friendai.features.memory.OwnerProfile",
+            "dev.friendai.features.survival.OwnerDeathView",
             "dev.friendai.features.places.PlaceView",
             "dev.friendai.features.places.PlaceView$Row",
             "dev.friendai.features.trading.TradeView",

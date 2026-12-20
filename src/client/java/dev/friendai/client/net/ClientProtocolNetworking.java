@@ -27,6 +27,7 @@ import dev.friendai.protocol.debug.MovementDebugProtocolViewCodec;
 import dev.friendai.protocol.debug.PromptProtocolViewCodec;
 import dev.friendai.protocol.instructions.SkillProtocolViewCodec;
 import dev.friendai.protocol.memory.MemoryProtocolViewCodec;
+import dev.friendai.protocol.places.OwnerDeathProtocolViewCodec;
 import dev.friendai.protocol.places.PlaceProtocolViewCodec;
 import dev.friendai.protocol.speech.CompanionSpeechProtocolViewCodec;
 import dev.friendai.protocol.speech.CompanionTextSpeechProtocolViewCodec;
@@ -155,10 +156,17 @@ public final class ClientProtocolNetworking {
                 else warnView("memory", decoded);
             }
             case PLACES -> {
-                var decoded = PlaceProtocolViewCodec.decode(bytes);
-                var view = decodedView(decoded);
-                if (view != null) session.viewState().onPlaceView(sessionId, view.value());
-                else warnView("places", decoded);
+                if (frame.operationId() == OwnerDeathProtocolViewCodec.OPERATION) {
+                    var decoded = OwnerDeathProtocolViewCodec.decode(bytes);
+                    var view = decodedView(decoded);
+                    if (view != null) session.viewState().onOwnerDeathView(sessionId, view.value());
+                    else warnView("recovery", decoded);
+                } else {
+                    var decoded = PlaceProtocolViewCodec.decode(bytes);
+                    var view = decodedView(decoded);
+                    if (view != null) session.viewState().onPlaceView(sessionId, view.value());
+                    else warnView("places", decoded);
+                }
             }
             case INSTRUCTIONS -> {
                 var decoded = SkillProtocolViewCodec.decode(bytes);

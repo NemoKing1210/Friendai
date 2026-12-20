@@ -3,8 +3,10 @@ package dev.friendai.server.agent.tools;
 import dev.friendai.agent.tools.ToolCatalog;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.ToolRegistry;
+import dev.friendai.features.acquisition.minecraft.tool.CaveTools;
 import dev.friendai.features.acquisition.minecraft.tool.ObtainTools;
 import dev.friendai.features.acquisition.minecraft.tool.ResourceTools;
+import dev.friendai.features.acquisition.minecraft.tool.TerrainTools;
 import dev.friendai.features.animals.minecraft.tool.AnimalTools;
 import dev.friendai.features.brewing.minecraft.tool.BrewTools;
 import dev.friendai.features.combat.minecraft.tool.CombatTools;
@@ -147,6 +149,9 @@ public final class FriendaiTools {
                 new SurvivalTools(),
                 new AnimalTools(),
                 new PlaceTools(dependencies.places()),
+                new OwnerDeathTools(),
+                new CaveTools(),
+                new TerrainTools(),
                 new StorageTools(dependencies.storage()),
                 new CraftingTools(),
                 new BlockInfoTools(mineRadius, treeRadius, dependencies.resourceCandidates(), dependencies.places()),

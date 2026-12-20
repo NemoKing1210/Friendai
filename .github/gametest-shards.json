@@ -64,6 +64,7 @@
 				"TargetSearchTests",
 				"ResourceObservationTests",
 				"ResourceToolsTests",
+				"RecoveryTerrainTests",
 				"ResourceSearchTests",
 				"ResourceJourneyTests",
 				"TradingMenuTests",

@@ -4,6 +4,7 @@ import dev.friendai.features.cartography.view.TerrainMapView;
 import dev.friendai.features.instructions.SkillView;
 import dev.friendai.features.memory.MemoryView;
 import dev.friendai.features.places.PlaceView;
+import dev.friendai.features.survival.OwnerDeathView;
 import dev.friendai.features.trading.TradeView;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.session.ClientSessionId;
@@ -35,6 +36,7 @@ public final class CompanionViewState {
     private String prompt = "";
     private MemoryView memoryView;
     private PlaceView placeView;
+    private OwnerDeathView ownerDeathView;
     private TradeView tradeView;
     private SkillView skillsView;
     private SkillView skillsResponse;
@@ -176,6 +178,13 @@ public final class CompanionViewState {
         return true;
     }
 
+    /** Owner-only recovery view of the connection's own death places. */
+    public boolean onOwnerDeathView(ClientSessionId source, OwnerDeathView received) {
+        if (!accepts(source)) return false;
+        ownerDeathView = Objects.requireNonNull(received, "received");
+        return true;
+    }
+
     public boolean onTradeView(ClientSessionId source, TradeView received) {
         if (!accepts(source)) return false;
         tradeView = Objects.requireNonNull(received, "received");
@@ -228,6 +237,10 @@ public final class CompanionViewState {
 
     public Optional<PlaceView> placeView() {
         return Optional.ofNullable(placeView);
+    }
+
+    public Optional<OwnerDeathView> ownerDeathView() {
+        return Optional.ofNullable(ownerDeathView);
     }
 
     public Optional<TradeView> tradeView() {
@@ -284,6 +297,7 @@ public final class CompanionViewState {
         prompt = "";
         memoryView = null;
         placeView = null;
+        ownerDeathView = null;
         tradeView = null;
         skillsView = null;
         skillsResponse = null;

@@ -95,6 +95,15 @@ public final class CompanionRequestHandler {
             runtime.placeViewStream().close(runtime, player);
             return;
         }
+        if (request instanceof PlaceRequest.RecoveryOpen) {
+            if (!mayOpen(runtime, owner, "recovery", server)) return;
+            runtime.recoveryViewStream().open(runtime, player, requestId);
+            return;
+        }
+        if (request instanceof PlaceRequest.RecoveryClose) {
+            runtime.recoveryViewStream().close(runtime, player);
+            return;
+        }
         if (!runtime.protocolConnections().supports(player, "friendai:control.roster") && isRosterOperation(request)) {
             // A client that did not negotiate the roster family keeps the legacy handlers and is never served these.
             return;
@@ -311,6 +320,9 @@ public final class CompanionRequestHandler {
                     player.level().getGameTime());
         } else if (request instanceof PlaceRequest.Forget forget) {
             placeStatus = forgetPlace(runtime.placeService(), runtime.places().book(owner), forget.name());
+        } else if (request instanceof PlaceRequest.RecoveryForget forget) {
+            dev.friendai.server.agent.social.OwnerDeathStore.get(server).forget(owner, forget.newestIndex());
+            runtime.recoveryViewStream().sendNow(runtime, player, requestId);
         }
 
         if (memoryStatus != null) {
@@ -367,6 +379,9 @@ public final class CompanionRequestHandler {
         if (request instanceof MemoryRequest) return DebugAccess.Action.EDIT_MEMORY;
         if (request instanceof PlaceRequest.Open || request instanceof PlaceRequest.Close)
             return DebugAccess.Action.VIEW_PLACES;
+        if (request instanceof PlaceRequest.RecoveryOpen || request instanceof PlaceRequest.RecoveryClose)
+            return DebugAccess.Action.VIEW_RECOVERY;
+        if (request instanceof PlaceRequest.RecoveryForget) return DebugAccess.Action.EDIT_RECOVERY;
         if (request instanceof PlaceRequest) return DebugAccess.Action.EDIT_PLACES;
         if (request instanceof DebugRequest.PromptGet) return DebugAccess.Action.VIEW_PROMPT;
         if (request instanceof DebugRequest.MovementStreamSet) return DebugAccess.Action.VIEW_MOVEMENT;

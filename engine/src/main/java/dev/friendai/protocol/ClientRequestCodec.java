@@ -111,7 +111,11 @@ public final class ClientRequestCodec {
             out.writeString(rename.oldName(), 128);
             out.writeString(rename.newName(), 128);
         } else if (request instanceof PlaceRequest.Forget forget) out.writeString(forget.name(), 128);
-        else if (!(request instanceof PlaceRequest.Open || request instanceof PlaceRequest.Close))
+        else if (request instanceof PlaceRequest.RecoveryForget forget) writePositiveInt(out, forget.newestIndex());
+        else if (!(request instanceof PlaceRequest.Open
+                || request instanceof PlaceRequest.Close
+                || request instanceof PlaceRequest.RecoveryOpen
+                || request instanceof PlaceRequest.RecoveryClose))
             throw new IllegalArgumentException("unsupported places request");
         return out.toByteArray();
     }
@@ -123,6 +127,9 @@ public final class ClientRequestCodec {
             case 2 -> new PlaceRequest.Close();
             case 3 -> new PlaceRequest.Rename(in.readString(128), in.readString(128));
             case 4 -> new PlaceRequest.Forget(in.readString(128));
+            case 5 -> new PlaceRequest.RecoveryOpen();
+            case 6 -> new PlaceRequest.RecoveryClose();
+            case 7 -> new PlaceRequest.RecoveryForget(readPositiveInt(in));
             default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         };
         in.requireEnd();

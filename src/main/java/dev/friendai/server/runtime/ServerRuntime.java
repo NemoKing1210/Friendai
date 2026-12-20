@@ -43,6 +43,7 @@ import dev.friendai.server.net.DebugStream;
 import dev.friendai.server.net.MemoryViewStream;
 import dev.friendai.server.net.MovementDebugStream;
 import dev.friendai.server.net.PlaceViewStream;
+import dev.friendai.server.net.RecoveryViewStream;
 import dev.friendai.server.net.ServerProtocolConnections;
 import dev.friendai.server.net.SkillsViewStream;
 import dev.friendai.server.net.SkinHandler;
@@ -71,6 +72,7 @@ public final class ServerRuntime implements AutoCloseable {
     private final ActionDebugStream actionDebugStream;
     private final MemoryViewStream memoryViewStream;
     private final PlaceViewStream placeViewStream;
+    private final RecoveryViewStream recoveryViewStream;
     /** When this server's players left, so a genuine return can be mentioned once; dropped with the runtime. */
     private final AwayBook awayBook = new AwayBook();
     /** One search allowance shared by every companion route in the same server tick. */
@@ -121,6 +123,7 @@ public final class ServerRuntime implements AutoCloseable {
         this.actionDebugStream = new ActionDebugStream();
         this.memoryViewStream = new MemoryViewStream();
         this.placeViewStream = new PlaceViewStream();
+        this.recoveryViewStream = new RecoveryViewStream();
     }
 
     /** Starts runtime-only chunk restoration after the server has finished starting. */
@@ -180,6 +183,7 @@ public final class ServerRuntime implements AutoCloseable {
         memoryViewStream.onDisconnect(this, player);
         SkillsViewStream.onDisconnect(player);
         placeViewStream.onDisconnect(this, player);
+        recoveryViewStream.onDisconnect(this, player);
         // A suspended companion cannot walk the leg it leased, so the owner's absence releases that ticket now
         // instead of leaving a loaded chunk behind until the lease expires.
         chunkLoader().expeditionHorizon().release(player.getUUID());
@@ -351,6 +355,22 @@ public final class ServerRuntime implements AutoCloseable {
 
     public PlaceViewStream placeViewStream() {
         return placeViewStream;
+    }
+
+    public RecoveryViewStream recoveryViewStream() {
+        return recoveryViewStream;
+    }
+
+    public MemoryViewers recoveryViewers() {
+        return services.recoveryViewers();
+    }
+
+    public dev.friendai.features.knowledge.minecraft.CaveTrailService caveTrails() {
+        return services.caveTrails();
+    }
+
+    public dev.friendai.features.knowledge.minecraft.SightingBook sightings() {
+        return services.sightings();
     }
 
     public DebugStream debugStream() {

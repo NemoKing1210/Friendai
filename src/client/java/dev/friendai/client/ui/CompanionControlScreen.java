@@ -46,6 +46,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         MEMORY("friendai.menu.tab.memory", MemoryTab::new),
         SKILLS("friendai.menu.tab.skills", SkillsTab::new),
         PLACES("friendai.menu.tab.places", PlacesTab::new),
+        RECOVERY("friendai.menu.reason.recover", RecoveryTab::new),
         MAP("friendai.menu.tab.map", MapTab::new),
         APPEARANCE("friendai.menu.tab.appearance", AppearanceTab::new),
         TRADERS("friendai.menu.tab.traders", TradersTab::new),
@@ -69,6 +70,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
             Page.MEMORY,
             Page.SKILLS,
             Page.PLACES,
+            Page.RECOVERY,
             Page.MAP,
             Page.APPEARANCE,
             Page.TRADERS);
@@ -143,6 +145,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
                 CompanionRequests.skills("close", "{}");
             }
             case PLACES -> CompanionRequests.send(new PlaceRequest.Close());
+            case RECOVERY -> CompanionRequests.send(new PlaceRequest.RecoveryClose());
             case TRADERS -> {
                 StatefulMenuTab tab = pages.tabs.get(Page.TRADERS);
                 if (tab instanceof TradersTab traders) traders.close();
@@ -159,6 +162,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
                 CompanionRequests.send(new MemoryRequest.Open());
             }
             case PLACES -> CompanionRequests.send(new PlaceRequest.Open());
+            case RECOVERY -> CompanionRequests.send(new PlaceRequest.RecoveryOpen());
             case TRADERS -> ((TradersTab) currentTab()).open();
             case SKILLS -> SkillsTab.open();
             default -> {}

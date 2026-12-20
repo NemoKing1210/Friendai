@@ -60,6 +60,7 @@ public final class ServerTickPipeline {
 
         mark = stageTimer.begin();
         runtime.socialDirector().tick(runtime);
+        services.caveTrails().tick(server);
         stageTimer.end("social", mark);
 
         mark = stageTimer.begin();
@@ -92,6 +93,7 @@ public final class ServerTickPipeline {
         runtime.memoryViewStream().tick(runtime);
         SkillsViewStream.tick(runtime);
         runtime.placeViewStream().tick(runtime);
+        runtime.recoveryViewStream().tick(runtime);
         runtime.movementDebugStream().tick(runtime);
         runtime.actionDebugStream().tick(runtime);
         stageTimer.end("debug_views", mark);

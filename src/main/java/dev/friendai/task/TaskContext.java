@@ -14,6 +14,8 @@ import dev.friendai.features.acquisition.WorkAllowance;
 import dev.friendai.features.creative.CreativeAction;
 import dev.friendai.features.creative.CreativeActionContext;
 import dev.friendai.features.knowledge.ResourceKnowledge;
+import dev.friendai.features.knowledge.minecraft.CaveTrailService;
+import dev.friendai.features.knowledge.minecraft.SightingBook;
 import dev.friendai.features.knowledge.search.SearchHintStore;
 import dev.friendai.features.memory.MemoryViewers;
 import dev.friendai.features.mining.MiningRuntimeSettings;
@@ -28,6 +30,7 @@ import dev.friendai.foundation.diagnostics.LogContext;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.spatial.BlockList;
 import dev.friendai.foundation.spatial.PathingConfig;
+import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.foundation.spatial.TickWorkBudget;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.infrastructure.persistence.knowledge.KnowledgeStore;
@@ -450,6 +453,25 @@ public record TaskContext(
     /** Feature-owned placed-ledger operations, backed by this server's owner books. */
     public PlacedService placedService() {
         return runtime().placedService();
+    }
+
+    /** Whether the companion itself placed this cell (its placement ledger), independent of feature types. */
+    public boolean companionPlaced(net.minecraft.core.BlockPos pos) {
+        if (pos == null || !(companion.level() instanceof ServerLevel level)) return false;
+        String dimension = level.dimension().identifier().toString();
+        Pos cell = new Pos(pos.getX(), pos.getY(), pos.getZ());
+        return runtime().placedService().book(companion).inDimension(dimension).stream()
+                .anyMatch(entry -> entry.pos().equals(cell));
+    }
+
+    /** Recorded shared cave descents for this server, sampled by the tick pipeline. */
+    public CaveTrailService caveTrails() {
+        return runtime().caveTrails();
+    }
+
+    /** Bounded per-owner cave and ore sightings remembered by the companion. */
+    public SightingBook sightings() {
+        return runtime().sightings();
     }
 
     public dev.friendai.features.inventory.minecraft.storage.StorageIndexService storage() {

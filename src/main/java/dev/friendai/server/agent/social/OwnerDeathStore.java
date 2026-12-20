@@ -39,6 +39,7 @@ public final class OwnerDeathStore extends SavedData {
     private final Map<UUID, List<OwnerDeathLog.Entry>> owners;
     private final int version;
     private final boolean readOnly;
+    private long revision;
 
     public OwnerDeathStore() {
         this(VERSION, Map.of());
@@ -63,7 +64,13 @@ public final class OwnerDeathStore extends SavedData {
     public void record(UUID owner, OwnerDeathLog.Entry entry) {
         if (owner == null || entry == null || readOnly) return;
         owners.put(owner, OwnerDeathLog.record(owners.get(owner), entry));
+        revision++;
         setDirty();
+    }
+
+    /** Monotonic change counter for the recovery view stream; never persisted. */
+    public long revision() {
+        return revision;
     }
 
     public List<OwnerDeathLog.Entry> entries(UUID owner) {
@@ -81,6 +88,7 @@ public final class OwnerDeathStore extends SavedData {
         if (next.size() == (current == null ? 0 : current.size())) return false;
         if (next.isEmpty()) owners.remove(owner);
         else owners.put(owner, next);
+        revision++;
         setDirty();
         return true;
     }

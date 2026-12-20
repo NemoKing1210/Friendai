@@ -101,6 +101,11 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
     private final ResourceCandidates resources;
     private final MemoryViewers memoryViewers = new MemoryViewers();
     private final MemoryViewers placeViewers = new MemoryViewers();
+    private final MemoryViewers recoveryViewers = new MemoryViewers();
+    private final dev.friendai.features.knowledge.minecraft.CaveTrailService caveTrails =
+            new dev.friendai.features.knowledge.minecraft.CaveTrailService();
+    private final dev.friendai.features.knowledge.minecraft.SightingBook sightingBook =
+            new dev.friendai.features.knowledge.minecraft.SightingBook();
     private final dev.friendai.features.knowledge.search.SearchHintStore searchHints =
             new dev.friendai.features.knowledge.search.SearchHintStore();
     private final TrustConfirmations trust;
@@ -556,6 +561,21 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
     /** Who has the places tab open, and the last registry revision each received. */
     public MemoryViewers placeViewers() {
         return placeViewers;
+    }
+
+    /** Who has the recovery tab open, and the last death-store revision each received. */
+    public MemoryViewers recoveryViewers() {
+        return recoveryViewers;
+    }
+
+    /** Shared cave descent recordings sampled by the tick pipeline. */
+    public dev.friendai.features.knowledge.minecraft.CaveTrailService caveTrails() {
+        return caveTrails;
+    }
+
+    /** Bounded per-owner cave and ore sightings. */
+    public dev.friendai.features.knowledge.minecraft.SightingBook sightings() {
+        return sightingBook;
     }
 
     /** Per-owner search hints: short-lived model steering, never a waypoint. */
