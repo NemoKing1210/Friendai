@@ -94,6 +94,14 @@ public final class CompanionHands {
         return place(stack, against, face, true, true);
     }
 
+    /**
+     * Places a two-cell block such as a bed whose orientation comes from the player's facing, with the fake player
+     * turned to {@code yaw}. Bed orientation uses {@code Player.getDirection()}, which reads that yaw.
+     */
+    public InteractionResult placeFacing(ItemStack stack, BlockPos against, Direction face, float yaw) {
+        return place(stack, against, face, true, true, yaw);
+    }
+
     /** Uses a temporary creative item that must never be inserted into either inventory. */
     public InteractionResult placeTemporary(ItemStack stack, BlockPos against, Direction face) {
         if (!companion.creativeMode()) {
@@ -120,10 +128,24 @@ public final class CompanionHands {
 
     private InteractionResult place(
             ItemStack stack, BlockPos against, Direction face, boolean returnRemainder, boolean record) {
+        return place(stack, against, face, returnRemainder, record, null);
+    }
+
+    private InteractionResult place(
+            ItemStack stack,
+            BlockPos against,
+            Direction face,
+            boolean returnRemainder,
+            boolean record,
+            @Nullable Float forcedYaw) {
         ServerLevel level = level();
         FakePlayer hands = handsPlayer();
         Vec3 hitPoint = Vec3.atCenterOf(against).relative(face, 0.5);
         sync(hands, hitPoint);
+        if (forcedYaw != null) {
+            hands.setYRot(forcedYaw);
+            hands.setYHeadRot(forcedYaw);
+        }
         ItemStack held = stack.copy();
         hands.setItemInHand(InteractionHand.MAIN_HAND, held);
         BlockHitResult hit = new BlockHitResult(hitPoint, face, against, false);

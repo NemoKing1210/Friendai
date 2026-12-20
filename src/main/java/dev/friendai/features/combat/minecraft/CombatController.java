@@ -204,6 +204,7 @@ public final class CombatController implements EatingController {
     private boolean cachedHasFood;
     private boolean cachedHasGolden;
     private boolean cachedHasHealingPotion;
+
     private int lastThreatScanTick = Integer.MIN_VALUE;
     private int lastThreatHurtTick = Integer.MIN_VALUE;
     private List<LivingEntity> cachedThreats = List.of();
@@ -422,8 +423,6 @@ public final class CombatController implements EatingController {
             if (!passiveThreats.isEmpty()) {
                 beginRetreat(level, passiveThreats, false);
                 tickRetreat(level, now, passiveThreats);
-            } else {
-                tryEat(level);
             }
             return;
         }
@@ -435,30 +434,6 @@ public final class CombatController implements EatingController {
                 return;
             }
         }
-        tryEat(level);
-    }
-
-    private void tryEat(ServerLevel level) {
-        if (companion.selfCareGate().busy()) {
-            // The self-care reflex is using the hands; two eaters would take each other's item out of the hand.
-            return;
-        }
-        int food = companion.hunger().food();
-        float health = companion.getHealth();
-        float maxHealth = companion.getMaxHealth();
-        boolean hungry = food <= 14
-                || (health < maxHealth && food < HungerModel.MAX_FOOD && food <= 17)
-                || (health <= maxHealth * 0.5F && food < HungerModel.MAX_FOOD);
-        if (!hungry) {
-            return;
-        }
-        boolean threatClose = ruleOneThreats(level).stream().anyMatch(threat -> companion.distanceTo(threat) <= 3.0);
-        if (threatClose) {
-            return;
-        }
-        boolean goldenAllowed =
-                health <= maxHealth * 0.3F && !threatsNear(level).isEmpty();
-        Food.choose(companion, goldenAllowed).ifPresent(this::startEating);
     }
 
     private void tickCarry() {
@@ -552,10 +527,11 @@ public final class CombatController implements EatingController {
                 // Vanilla finishUsingItem already applied the potion effects and replaced the stack.
                 consumed = !ItemStack.isSameItemSameComponents(eatingItem, current);
             } else {
-                // Only a stack that really lost one item was eaten: an emptied hand is no evidence (a task could not
-                // run here while the self-care hold is held, but a vanished food stack must never credit nutrition).
-                int remaining = current.isEmpty() ? 0 : current.getCount();
-                consumed = eatingItem.getCount() - remaining == 1;
+                // Only a stack that really lost one item was eaten: a remainder (a bowl from stew) replaces the stack
+                // with a different item, which is still one consumed portion; a vanished hand credits nothing.
+                consumed = current.isEmpty()
+                        || !ItemStack.isSameItemSameComponents(eatingItem, current)
+                        || current.getCount() < eatingItem.getCount();
                 if (consumed) {
                     FoodProperties food = eatingItem.get(DataComponents.FOOD);
                     if (food != null) {

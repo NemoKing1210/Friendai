@@ -16,6 +16,9 @@ import dev.friendai.features.inventory.OwnerGiftRetries;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.survival.ExperienceModel;
 import dev.friendai.features.survival.minecraft.HungerWatcher;
+import dev.friendai.features.survival.minecraft.SleepTogetherReflex;
+import dev.friendai.features.survival.minecraft.selfcare.AutoMealReflex;
+import dev.friendai.features.survival.minecraft.selfcare.RescueReflex;
 import dev.friendai.features.survival.minecraft.selfcare.SelfCareReflex;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
 import dev.friendai.foundation.body.Difficulty;
@@ -237,6 +240,8 @@ public class CompanionEntity extends PathfinderMob {
     private final CombatController combatController = new CombatController(this);
     private final FireReflex fireReflex = new FireReflex(this);
     private final SelfCareReflex selfCare = new SelfCareReflex(this);
+    private final RescueReflex rescue = new RescueReflex(this);
+    private final AutoMealReflex autoMeal = new AutoMealReflex(this);
     private final dev.friendai.features.survival.minecraft.RecoveryReflex recoveryReflex =
             new dev.friendai.features.survival.minecraft.RecoveryReflex(this);
     private final dev.friendai.features.interaction.minecraft.RoomGuard roomGuard =
@@ -248,6 +253,7 @@ public class CompanionEntity extends PathfinderMob {
     private final FurnaceJobs furnaceJobs = new FurnaceJobs();
     private final HungerWatcher hungerWatcher =
             new HungerWatcher(this, HungerWatcher.DEFAULT_AUTO_DELAY_TICKS, HungerWatcher.DEFAULT_COOL_DOWN_TICKS);
+    private final SleepTogetherReflex sleepTogether = new SleepTogetherReflex(this);
     private final StationLease stationLease = new StationLease();
     /** The listener a reply was addressed to and the ticks left to face them; runtime only, never saved. */
     private transient UUID speechLookTarget;
@@ -604,6 +610,21 @@ public class CompanionEntity extends PathfinderMob {
         return selfCare;
     }
 
+    /** The bounded self-rescue movement reflex; ticked before the task runner. */
+    public RescueReflex rescueReflex() {
+        return rescue;
+    }
+
+    /** Routine carried-food meals; ticked before the task runner. */
+    public AutoMealReflex autoMeal() {
+        return autoMeal;
+    }
+
+    /** True while a player has the companion inventory window open. */
+    public boolean inventoryOpen() {
+        return inventoryViewers > 0;
+    }
+
     /** The self-care reflex through the world-layer port, so combat never names the survival feature. */
     public dev.friendai.world.food.BodyUse selfCareGate() {
         return selfCare;
@@ -623,6 +644,21 @@ public class CompanionEntity extends PathfinderMob {
     /** Hunger stages and the self-starting food quest; ticked every 20 server ticks. Not saved. */
     public HungerWatcher hungerWatcher() {
         return hungerWatcher;
+    }
+
+    /** Joins the owner's night sleep once per owner sleep when free. */
+    public SleepTogetherReflex sleepTogether() {
+        return sleepTogether;
+    }
+
+    /** True when no owner work is queued or running and the body is free for a small automatic errand. */
+    public boolean freeForAutomaticErrand() {
+        return idle()
+                && !executionCoordinator.hasWork()
+                && !executionCoordinator.paused()
+                && !executionCoordinator.stoppedByOrder()
+                && getTarget() == null
+                && !isSleeping();
     }
     /** The fake player that performs placements and right-clicks. Not saved. */
     public CompanionHands hands() {
@@ -727,6 +763,7 @@ public class CompanionEntity extends PathfinderMob {
             placement.tick();
             CompanionExecution.tick(this);
             passageYield.tick();
+            sleepTogether.tick();
             tickAutomaticBedRest((ServerLevel) level());
             body.tick();
             swim.tick();

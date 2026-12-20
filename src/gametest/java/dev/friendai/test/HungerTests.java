@@ -5,6 +5,7 @@ import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.queue.FailurePolicy;
 import dev.friendai.execution.queue.GuardAction;
 import dev.friendai.execution.queue.QueuedStep;
+import dev.friendai.execution.tool.InventoryAccess;
 import dev.friendai.features.inventory.OwnerGiftRetries;
 import dev.friendai.features.inventory.minecraft.task.CollectOwnerGiftTask;
 import dev.friendai.features.navigation.minecraft.task.GoToTask;
@@ -14,6 +15,7 @@ import dev.friendai.features.survival.minecraft.HungerWatcher;
 import dev.friendai.features.survival.minecraft.task.GetFoodTask;
 import dev.friendai.foundation.body.HungerModel;
 import dev.friendai.foundation.movement.PaceMode;
+import dev.friendai.menu.FriendaiMenus;
 import dev.friendai.server.agent.perception.PerceptionBuilder;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.TaskContext;
@@ -497,6 +499,59 @@ public class HungerTests {
     }
 
     // Getting food: on request (GetFoodTask) and by the hunger watcher when starving.
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void stewLeavesItsBowlBackInTheBag(GameTestHelper h) {
+        GameTestSupport.platform(h, 10);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.hunger().load(6, 0.0f, 0.0f);
+        c.inventory().addItem(new ItemStack(Items.RABBIT_STEW));
+        h.runAfterDelay(120, () -> {
+            h.assertValueEqual(c.inventory().countItem(Items.RABBIT_STEW), 0, "the stew was not eaten");
+            h.assertValueEqual(c.inventory().countItem(Items.BOWL), 1, "the bowl remainder was not returned");
+            h.assertValueEqual(c.hunger().food(), 16, "stew nutrition was not credited");
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void openInventoryWindowBlocksRoutineMeal(GameTestHelper h) {
+        GameTestSupport.platform(h, 10);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "meal-owner", 4, 2, 2, true).player();
+        c.setOwner(owner.getUUID());
+        c.hunger().load(10, 0.0f, 0.0f);
+        c.inventory().addItem(new ItemStack(Items.BREAD));
+        h.assertTrue(FriendaiMenus.open(owner, c) == InventoryAccess.Denial.NONE, "the window was refused");
+        h.assertTrue(c.inventoryOpen(), "the companion did not record the open window");
+        h.runAfterDelay(100, () -> {
+            h.assertValueEqual(c.inventory().countItem(Items.BREAD), 1, "bread eaten while the window was open");
+            h.assertValueEqual(c.hunger().food(), 10, "food changed while the window was open");
+            owner.closeContainer();
+        });
+        h.succeedWhen(() -> {
+            h.assertFalse(c.inventoryOpen(), "the window did not close");
+            h.assertValueEqual(c.inventory().countItem(Items.BREAD), 0, "bread was not eaten after the window closed");
+            h.assertTrue(c.hunger().food() > 10, "bread nutrition was not credited");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void eatsAtSeventeenButNeverASafeRoutineGoldenApple(GameTestHelper h) {
+        GameTestSupport.platform(h, 10);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.hunger().load(17, 0.0f, 0.0f);
+        c.inventory().addItem(new ItemStack(Items.BREAD));
+        c.inventory().addItem(new ItemStack(Items.GOLDEN_APPLE));
+        h.runAfterDelay(120, () -> {
+            h.assertValueEqual(c.inventory().countItem(Items.BREAD), 0, "bread was not eaten at food 17");
+            h.assertValueEqual(c.hunger().food(), 20, "food after bread");
+            h.assertValueEqual(
+                    c.inventory().countItem(Items.GOLDEN_APPLE), 1, "a golden apple was spent as a routine meal");
+            h.succeed();
+        });
+    }
 
     /** Records the notices and the outcomes of the get_food runs for the food tests. */
     private static final class FoodListener implements TaskEventSink {

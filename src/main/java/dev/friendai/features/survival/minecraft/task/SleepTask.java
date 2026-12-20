@@ -286,8 +286,8 @@ public final class SleepTask implements Task {
     }
 
     /** The head half of the bed at pos (the half a sleeper lies on), or null if there is no bed there. */
-    private static @Nullable BlockPos head(TaskContext c, BlockPos pos) {
-        BlockState state = c.level().getBlockState(pos);
+    public static @Nullable BlockPos headAt(ServerLevel level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
         if (!state.is(BlockTags.BEDS)
                 || !state.hasProperty(BlockStateProperties.BED_PART)
                 || !state.hasProperty(HorizontalDirectionalBlock.FACING)) {
@@ -298,8 +298,13 @@ public final class SleepTask implements Task {
                 : pos;
     }
 
-    private static @Nullable BlockPos foot(TaskContext c, BlockPos head) {
-        BlockState state = c.level().getBlockState(head);
+    private static @Nullable BlockPos head(TaskContext c, BlockPos pos) {
+        return headAt(c.level(), pos);
+    }
+
+    /** The foot half of the bed at {@code head}, or null when that position is not a bed. */
+    public static @Nullable BlockPos footAt(ServerLevel level, BlockPos head) {
+        BlockState state = level.getBlockState(head);
         if (!state.is(BlockTags.BEDS)
                 || !state.hasProperty(BlockStateProperties.BED_PART)
                 || !state.hasProperty(HorizontalDirectionalBlock.FACING)) {
@@ -312,13 +317,18 @@ public final class SleepTask implements Task {
         return head.relative(facing.getOpposite());
     }
 
-    private static boolean isBed(TaskContext c, BlockPos head) {
-        BlockPos foot = foot(c, head);
+    private static @Nullable BlockPos foot(TaskContext c, BlockPos head) {
+        return footAt(c.level(), head);
+    }
+
+    /** True when {@code head} is the head of a complete, matching bed pair. */
+    public static boolean isBedAt(ServerLevel level, BlockPos head) {
+        BlockPos foot = footAt(level, head);
         if (foot == null) {
             return false;
         }
-        BlockState footState = c.level().getBlockState(foot);
-        BlockState headState = c.level().getBlockState(head);
+        BlockState footState = level.getBlockState(foot);
+        BlockState headState = level.getBlockState(head);
         return footState.is(BlockTags.BEDS)
                 && headState.is(BlockTags.BEDS)
                 && footState.hasProperty(BlockStateProperties.BED_PART)
@@ -327,6 +337,10 @@ public final class SleepTask implements Task {
                 && headState.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD
                 && footState.getValue(HorizontalDirectionalBlock.FACING)
                         == headState.getValue(HorizontalDirectionalBlock.FACING);
+    }
+
+    private static boolean isBed(TaskContext c, BlockPos head) {
+        return isBedAt(c.level(), head);
     }
 
     private static @Nullable BlockPos findBed(TaskContext c) {
