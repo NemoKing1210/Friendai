@@ -832,7 +832,11 @@ public final class ServerCoordination {
                     (int) runner.queue().jobs().stream()
                             .filter(job -> !JobQueue.terminal(job))
                             .count(),
-                    experienceOf(ownerOf(sender), id)));
+                    experienceOf(ownerOf(sender), id),
+                    new TeamAssignment.Cell(
+                            body.blockPosition().getX(),
+                            body.blockPosition().getY(),
+                            body.blockPosition().getZ())));
         }
         return facts;
     }
@@ -2174,7 +2178,11 @@ public final class ServerCoordination {
                     body.getMaxHealth() <= 0 ? 0 : Math.round(body.getHealth() * 100f / body.getMaxHealth()),
                     body.hunger().food(),
                     active,
-                    experienceOf(owner, id)));
+                    experienceOf(owner, id),
+                    new TeamAssignment.Cell(
+                            body.blockPosition().getX(),
+                            body.blockPosition().getY(),
+                            body.blockPosition().getZ())));
         }
         return facts;
     }

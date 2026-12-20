@@ -648,4 +648,56 @@ final class TeamAssignmentTest {
     private static WorkTarget dataTarget(int n) {
         return new WorkTarget(OW, new Cell(n, 64, 0), List.of(new Cell(n, 64, 0)));
     }
+
+    @Test
+    void theWorkerNearestItsTargetIsChosenFirst() {
+        // Worker 1 ranks first by owner distance (0) but stands beside the far tree; worker 2 is further from the owner
+        // yet right beside the near tree. Ranking by owner distance alone would give worker 1 the first group in list
+        // order (the near tree) and force it to walk; predicted completion must give each worker the tree it can cut
+        // soonest, so worker 2 must receive the near tree.
+        WorkerFacts first = new WorkerFacts(
+                id(1),
+                true,
+                false,
+                false,
+                0.0,
+                1,
+                List.of(),
+                3,
+                3,
+                100,
+                20,
+                0,
+                java.util.Map.of(),
+                new Cell(35, 64, 10));
+        WorkerFacts second = new WorkerFacts(
+                id(2),
+                true,
+                false,
+                false,
+                6.0,
+                2,
+                List.of(),
+                3,
+                3,
+                100,
+                20,
+                0,
+                java.util.Map.of(),
+                new Cell(10, 64, 10));
+
+        Decision decision = TeamAssignment.allocate(FELL, List.of(first, second), List.of(tree(10, 10), tree(30, 10)));
+
+        assertEquals(Decision.Kind.ASSIGNED, decision.kind(), decision.reason());
+        Assignment toSecond = decision.assignments().stream()
+                .filter(assignment -> assignment.worker().equals(id(2)))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("worker 2 took nothing: " + decision.assignments()));
+        assertEquals(new Cell(10, 64, 10), toSecond.target().base(), "worker 2 takes the tree beside it");
+        Assignment toFirst = decision.assignments().stream()
+                .filter(assignment -> assignment.worker().equals(id(1)))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("worker 1 took nothing: " + decision.assignments()));
+        assertEquals(new Cell(30, 64, 10), toFirst.target().base(), "worker 1 takes the tree beside it");
+    }
 }

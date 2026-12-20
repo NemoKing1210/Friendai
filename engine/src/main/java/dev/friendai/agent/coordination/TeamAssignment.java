@@ -63,6 +63,15 @@ public final class TeamAssignment {
 
     /** A block position in the pure layer. */
     public record Cell(int x, int y, int z) implements Comparable<Cell> {
+        /** Straight-line distance to another cell, for a cheap completion estimate with no pathfinding. */
+        public double distanceTo(Cell other) {
+            if (other == null) return Double.MAX_VALUE;
+            double dx = x - other.x;
+            double dy = y - other.y;
+            double dz = z - other.z;
+            return Math.sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
         @Override
         public int compareTo(Cell other) {
             int byX = Integer.compare(x, other.x);
@@ -124,7 +133,8 @@ public final class TeamAssignment {
             int healthPercent,
             int foodPoints,
             int load,
-            Map<String, Integer> experience) {
+            Map<String, Integer> experience,
+            Cell position) {
         public WorkerFacts {
             if (id == null) throw new IllegalArgumentException("id");
             claims = claims == null ? List.of() : List.copyOf(claims);
@@ -136,6 +146,38 @@ public final class TeamAssignment {
             experience = experience == null ? Map.of() : Map.copyOf(experience);
         }
 
+        /** The pre-position shape: the worker's own cell is unknown, so only owner distance ranks. */
+        public WorkerFacts(
+                CompanionId id,
+                boolean present,
+                boolean paused,
+                boolean busy,
+                double distance,
+                long creationOrder,
+                List<WorkTarget> claims,
+                int pickaxeTier,
+                int axeTier,
+                int healthPercent,
+                int foodPoints,
+                int load,
+                Map<String, Integer> experience) {
+            this(
+                    id,
+                    present,
+                    paused,
+                    busy,
+                    distance,
+                    creationOrder,
+                    claims,
+                    pickaxeTier,
+                    axeTier,
+                    healthPercent,
+                    foodPoints,
+                    load,
+                    experience,
+                    null);
+        }
+
         /** The historical shape: unknown capabilities and a healthy idle body. */
         public WorkerFacts(
                 CompanionId id,
@@ -145,7 +187,7 @@ public final class TeamAssignment {
                 double distance,
                 long creationOrder,
                 List<WorkTarget> claims) {
-            this(id, present, paused, busy, distance, creationOrder, claims, 3, 3, 100, 20, 0, Map.of());
+            this(id, present, paused, busy, distance, creationOrder, claims, 3, 3, 100, 20, 0, Map.of(), null);
         }
 
         /** The capability-aware shape before durable work experience was added. */
@@ -175,7 +217,8 @@ public final class TeamAssignment {
                     healthPercent,
                     foodPoints,
                     load,
-                    Map.of());
+                    Map.of(),
+                    null);
         }
 
         /** Verified experience for one workload as a soft preference; no tool, damage or speed is implied. */
@@ -190,6 +233,12 @@ public final class TeamAssignment {
             if (workload == Workload.BLOCK_MINING) return pickaxeTier;
             if (workload == Workload.TREE_FELLING) return axeTier;
             return Math.max(pickaxeTier, axeTier);
+        }
+
+        /** The straight-line distance to a target's base, or {@link Double#MAX_VALUE} when the worker cell is unknown. */
+        public double targetDistance(WorkTarget target) {
+            if (position == null || target == null) return Double.MAX_VALUE;
+            return position.distanceTo(target.base());
         }
 
         /** Busy, injured or overburdened bodies are deprioritized behind equally capable healthy idle siblings. */
@@ -598,6 +647,17 @@ public final class TeamAssignment {
      * on one worker, then the groups are dealt in a stable order: eligible workers by creation order, groups by
      * base. A workload this policy cannot divide safely runs whole on the first eligible worker.
      */
+    /** The distance from one worker to the nearest target it could take, or the owner distance when unknown. */
+    private static double nearestTargetDistance(WorkerFacts worker, List<WorkTarget> targets) {
+        if (worker == null || targets == null || targets.isEmpty()) return Double.MAX_VALUE;
+        double best = Double.MAX_VALUE;
+        for (WorkTarget target : targets) {
+            double distance = worker.targetDistance(target);
+            if (distance < best) best = distance;
+        }
+        return best == Double.MAX_VALUE ? worker.distance() : best;
+    }
+
     public static Decision allocate(TeamOrder order, List<WorkerFacts> workers, List<WorkTarget> targets) {
         List<WorkerFacts> eligible = workers == null
                 ? List.of()
@@ -607,6 +667,10 @@ public final class TeamAssignment {
                                         (WorkerFacts worker) -> -worker.capability(order.workload()))
                                 .thenComparingInt(worker -> -worker.suitability())
                                 .thenComparingInt(worker -> -worker.experienceFor(order.workload()))
+                                // Predicted completion: an eligible worker nearest any target finishes first, so it
+                                // outranks one that merely stands near the owner. Unknown positions fall back to the
+                                // owner distance.
+                                .thenComparingDouble(worker -> nearestTargetDistance(worker, targets))
                                 .thenComparingDouble(WorkerFacts::distance)
                                 .thenComparingLong(WorkerFacts::creationOrder)
                                 .thenComparing(WorkerFacts::id))
@@ -635,20 +699,25 @@ public final class TeamAssignment {
         List<Assignment> assignments = new ArrayList<>();
         List<WorkTarget> unassigned = new ArrayList<>();
         java.util.Set<CompanionId> owning = new java.util.HashSet<>();
-        for (List<WorkTarget> group : groups(free)) {
-            // One group of touching footprints per worker in this slice: the whole group is cut one target after
-            // another on one worker, and the next group goes to the next eligible worker. The rest waits.
-            WorkerFacts owner = null;
-            for (WorkerFacts candidate : eligible) {
-                if (!owning.contains(candidate.id())) {
-                    owner = candidate;
-                    break;
+        List<List<WorkTarget>> remaining = new ArrayList<>(groups(free));
+        // Each eligible worker, in the predicted-completion order, takes the group nearest its own position, so a
+        // worker beside a target finishes it before one that would only walk to it. A worker with an unknown position
+        // takes the earliest remaining group, keeping the old stable order.
+        for (WorkerFacts owner : eligible) {
+            if (remaining.isEmpty()) break;
+            if (owning.contains(owner.id())) continue;
+            int bestIndex = 0;
+            double bestDistance = Double.MAX_VALUE;
+            for (int i = 0; i < remaining.size(); i++) {
+                for (WorkTarget target : remaining.get(i)) {
+                    double distance = owner.targetDistance(target);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        bestIndex = i;
+                    }
                 }
             }
-            if (owner == null) {
-                unassigned.addAll(group);
-                continue;
-            }
+            List<WorkTarget> group = remaining.remove(bestIndex);
             owning.add(owner.id());
             int share = 0;
             for (WorkTarget target : group) {
@@ -660,6 +729,7 @@ public final class TeamAssignment {
                 share++;
             }
         }
+        for (List<WorkTarget> group : remaining) unassigned.addAll(group);
         Decision.Kind kind;
         if (!order.supported() || (allShareOneWorker(assignments) && assignments.size() > 1)) {
             kind = Decision.Kind.SINGLE_WORKER;

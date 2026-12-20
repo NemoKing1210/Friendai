@@ -270,10 +270,13 @@ plan; there is no second scheduler.
   - `TeamAssignment` is the pure policy that divides one explicit team order: eligible workers are present, not
     paused, not busy, holding no live claim and within 64 blocks; capable, healthy, fed and lightly loaded workers are
     preferred, verified durable work experience (`WorkExperience`, one bounded level per productive measured outcome,
-    stored per companion identity in `MemoryRecord`) is a soft tie-breaker after those and travel distance and
-    creation order break remaining ties; no tool, damage or speed bonus is granted; a target another worker still
-    claims is never handed out again, touching footprints are serialized on one worker, and the decision is stable
-    across rechecks so a restart reaches the same split.
+    stored per companion identity in `MemoryRecord`) is a soft tie-breaker after those, and predicted completion —
+    each worker's straight-line distance to the nearest target, from the body position the server passes — outranks
+    owner distance, so a worker beside a target is chosen before one that would only walk to it; owner distance and
+    creation order break remaining ties, and each eligible worker takes the group nearest its own position; no tool,
+    damage or speed bonus is granted; a target another worker still claims is never handed out again, touching
+    footprints are serialized on one worker, and the decision is stable across rechecks so a restart reaches the same
+    split.
   - Targets an initial crew allocation could not hand out stay in the run as outstanding work and are offered in
     further bounded waves as workers become free, while the original requested quantity remains the report's
     denominator.

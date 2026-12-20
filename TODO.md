@@ -1260,7 +1260,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 501, 524; 589 is a later estimate integration, not a blocking prerequisite.
 
-- [ ] **583. Allocate workers by expected completion time.**
+- [x] **583. Allocate workers by expected completion time.**
 
   **Priority:** P1. **Depends on:** 569, 589.
 
