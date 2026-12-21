@@ -53,11 +53,25 @@ public final class FailureHandler {
      * @return text to append to the event line, possibly empty
      */
     public String onFailure(GoalBoard board, long planId, String tool, String failureText, String factsLine) {
+        return onFailure(board, planId, null, tool, failureText, factsLine);
+    }
+
+    /**
+     * As above, attributed to the companion that owns the failing plan. Its plan id is counted in its own queue, so
+     * only the goal linked to that plan with the same owner may take the replan, lesson or blocker.
+     */
+    public String onFailure(
+            GoalBoard board,
+            long planId,
+            dev.friendai.foundation.companion.CompanionId planOwner,
+            String tool,
+            String failureText,
+            String factsLine) {
         if (isCancellation(failureText)) {
             // The player or the brain ended the work on purpose; that is no reason to diagnose, learn or replan.
             return factsLine;
         }
-        Optional<Goal> goal = goalOfPlan(board, planId);
+        Optional<Goal> goal = board.goalOfPlan(planId, planOwner);
         long goalId = goal.map(Goal::id).orElse(0L);
         String context = contextOf(tool, failureText);
         // The budget decides before anything else. A failure that spends the last replan blocks the goal, so it can
@@ -145,13 +159,24 @@ public final class FailureHandler {
     /** Routes terminal results without inferring owner intent from user-facing summary text. */
     public String onTerminal(
             GoalBoard board, long planId, String tool, TaskDisposition disposition, String summary, String factsLine) {
+        return onTerminal(board, planId, null, tool, disposition, summary, factsLine);
+    }
+
+    public String onTerminal(
+            GoalBoard board,
+            long planId,
+            dev.friendai.foundation.companion.CompanionId planOwner,
+            String tool,
+            TaskDisposition disposition,
+            String summary,
+            String factsLine) {
         TaskDisposition terminal = disposition == null ? TaskDisposition.FAILED : disposition;
         if (terminal == TaskDisposition.CANCELLED) {
             detector.reset();
             return factsLine == null ? "" : factsLine;
         }
         if (!terminal.failure()) return factsLine == null ? "" : factsLine;
-        return onFailure(board, planId, tool, summary, factsLine);
+        return onFailure(board, planId, planOwner, tool, summary, factsLine);
     }
 
     /** True for the summaries of work that was stopped or cancelled on purpose rather than failed. */
@@ -169,12 +194,21 @@ public final class FailureHandler {
      * @return text to append to the event line, possibly empty
      */
     public String onSuccess(GoalBoard board, long planId, String factsLine, GuardFacts facts) {
+        return onSuccess(board, planId, null, factsLine, facts);
+    }
+
+    public String onSuccess(
+            GoalBoard board,
+            long planId,
+            dev.friendai.foundation.companion.CompanionId planOwner,
+            String factsLine,
+            GuardFacts facts) {
         detector.reset();
         List<String> parts = new ArrayList<>();
         if (!factsLine.isBlank()) {
             parts.add(factsLine);
         }
-        Optional<Goal> goal = goalOfPlan(board, planId);
+        Optional<Goal> goal = board.goalOfPlan(planId, planOwner);
         if (goal.isPresent()) {
             var unmet = board.unmet(goal.get().id(), facts);
             if (!unmet.isEmpty()) {
@@ -217,12 +251,5 @@ public final class FailureHandler {
                         // Diagnostics must never change recovery.
                     }
                 });
-    }
-
-    private static Optional<Goal> goalOfPlan(GoalBoard board, long planId) {
-        if (planId == 0) {
-            return Optional.empty();
-        }
-        return board.all().stream().filter(g -> g.planId() == planId).findFirst();
     }
 }

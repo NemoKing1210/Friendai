@@ -218,6 +218,22 @@ public final class GoalBoard {
         return nextId;
     }
 
+    /**
+     * The goal a plan id belongs to, judged by the companion whose queue counted that id. Plan ids are counted per
+     * companion queue, so the number alone does not say which body runs the plan: a failure of companion B's plan #N
+     * must never charge, teach or block companion A's goal #N. A legacy link without an owner matches as before when
+     * the acting companion is unknown; with a known acting body it matches only a goal that names no other owner.
+     */
+    public Optional<Goal> goalOfPlan(long planId, CompanionId owner) {
+        if (planId == 0) return Optional.empty();
+        for (Goal goal : goals) {
+            if (goal.planId() != planId) continue;
+            if (owner == null) return Optional.of(goal);
+            if (goal.planOwner() == null || goal.planOwner().equals(owner)) return Optional.of(goal);
+        }
+        return Optional.empty();
+    }
+
     public Optional<Goal> find(long id) {
         return goals.stream().filter(g -> g.id() == id).findFirst();
     }

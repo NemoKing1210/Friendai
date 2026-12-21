@@ -31,6 +31,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- With two companions under one owner, a failure of one companion's plan is now charged to that companion's own goal, and its planner gets its own goal and its own free-time activity instead of a sibling's.
 - Queueing a conditional plan is now judged against the queue's own clock and distance, so a "time elapsed" or "distance travelled" branch is no longer refused or accepted for the wrong reason.
 - A hungry companion whose free-time meal was ordered as a batch is now offered the documented food fallback instead of being refused outright.
 - A malformed saved plan now loads without its broken plan while the rest of the queue resumes, instead of one bad cursor replayed-throwing every tick or discarding the whole queue.

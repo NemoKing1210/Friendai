@@ -217,6 +217,19 @@ public record FreeTime(
         return List.copyOf(companionShifts.values());
     }
 
+    /**
+     * The active shift with this id, whichever companion owns it. A shift id is unique per owner record, so planning
+     * a sibling's shift by id must not resolve the owner's newest shift and then fail its identity check.
+     */
+    public Shift shiftById(long shiftId) {
+        if (shiftId <= 0) return null;
+        for (Shift active : companionShifts.values()) {
+            if (active.id() == shiftId) return active;
+        }
+        if (shift != null && shift.id() == shiftId) return shift;
+        return null;
+    }
+
     static String cut(String text, int max) {
         return text.length() <= max ? text : text.substring(0, max);
     }

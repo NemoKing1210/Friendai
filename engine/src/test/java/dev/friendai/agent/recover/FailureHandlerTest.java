@@ -11,6 +11,7 @@ import dev.friendai.agent.verify.LoopMetrics;
 import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.queue.Guard;
 import dev.friendai.execution.queue.GuardFacts;
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -306,5 +307,35 @@ class FailureHandlerTest {
                 afterFirst,
                 board.primary().orElseThrow().lessons(),
                 "a blocked goal learns nothing new and the remedy stays unproven");
+    }
+
+    @Test
+    void twoSiblingsWithTheSamePlanIdChargeOnlyTheirOwnGoal() {
+        CompanionId a = CompanionId.create();
+        CompanionId b = CompanionId.create();
+        GoalBoard board = new GoalBoard(3, 5);
+        // B is the primary (first on the board), so a scanner that picks the first goal with the matching plan id
+        // would charge B; the failure comes from A and must charge A only.
+        long goalB = board.set("B digs", List.of(), false, 1).value().id();
+        long goalA = board.set("A digs", List.of(), true, 1).value().id();
+        board.linkPlan(goalA, 3, List.of(), a);
+        board.linkPlan(goalB, 3, List.of(), b);
+
+        handler.onFailure(board, 3, a, "build_structure", MISSING, "");
+
+        assertEquals(1, board.find(goalA).orElseThrow().replans(), "only A spent its replan");
+        assertEquals(0, board.find(goalB).orElseThrow().replans(), "B's count is untouched");
+        assertTrue(
+                board.find(goalA).orElseThrow().lessons().contains("missing 3 minecraft:iron_ingot"),
+                "A learned the lesson");
+        assertTrue(board.find(goalB).orElseThrow().lessons().isEmpty(), "B learned nothing");
+    }
+
+    @Test
+    void aLegacyGoalWithoutAnOwnerStillMatches() {
+        GoalBoard board = boardWithPlan(3, 7);
+        // The link was recorded before owners were kept, so it names none; the acting companion may still take it.
+        handler.onFailure(board, 7, CompanionId.create(), "build_structure", MISSING, "");
+        assertEquals(1, board.primary().orElseThrow().replans());
     }
 }

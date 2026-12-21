@@ -109,6 +109,9 @@ class FreeTimeSaveTest {
         assertEquals(first, decoded.shiftFor(a));
         assertEquals(second, decoded.shiftFor(b));
         assertEquals(2, decoded.activeShifts().size());
+        assertEquals(first, decoded.shiftById(first.id()), "looked up by id, not the newest shift");
+        assertEquals(second, decoded.shiftById(second.id()));
+        assertEquals(null, decoded.shiftById(first.id() + second.id() + 99), "an unknown id resolves nothing");
         assertTrue(decoded.awaitingChoiceFor(b));
         assertFalse(decoded.awaitingChoiceFor(a));
     }

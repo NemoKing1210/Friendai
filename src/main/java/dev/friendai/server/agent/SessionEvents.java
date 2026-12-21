@@ -117,8 +117,14 @@ final class SessionEvents {
         var primary = board.primary().orElse(null);
         if (primary == null || primary.status() != dev.friendai.agent.goal.GoalStatus.ACTIVE) return;
         // Only the goal this companion's own finished plan belongs to, never a sibling's. A plan link is released at
-        // the plan boundary, so the goal may legitimately carry plan id 0 by the time this runs.
+        // the plan boundary, so the goal may legitimately carry plan id 0 by the time this runs — but a goal whose
+        // live plan is owned by another companion's queue is not this body's to close.
         if (planId > 0 && primary.planId() != 0 && primary.planId() != planId) return;
+        var self = companion.companionId().orElse(null);
+        if (planId > 0
+                && primary.planOwner() != null
+                && self != null
+                && !primary.planOwner().equals(self)) return;
         var facts = new CompanionGuardFacts(companion);
         facts.refresh();
         var verdict = dev.friendai.agent.goal.GoalCompletion.check(primary, facts);
@@ -262,9 +268,10 @@ final class SessionEvents {
             if (disposition == TaskDisposition.SUCCESS) {
                 var facts = new CompanionGuardFacts(companion);
                 facts.refresh();
-                extra = handler.onSuccess(board, planId, factsLine, facts);
+                extra = handler.onSuccess(board, planId, companion.companionId().orElse(null), factsLine, facts);
             } else {
-                extra = handler.onTerminal(board, planId, tool, disposition, text, factsLine);
+                extra = handler.onTerminal(
+                        board, planId, companion.companionId().orElse(null), tool, disposition, text, factsLine);
             }
             // A goal the world now proves complete closes at this task boundary even if the provider never speaks:
             // only complete, checkable evidence closes it, and only for this companion's own linked goal.

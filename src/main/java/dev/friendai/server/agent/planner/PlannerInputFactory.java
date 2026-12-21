@@ -219,8 +219,10 @@ public final class PlannerInputFactory {
         UUID owner = companion.ownerUuid();
         if (service == null || owner == null) return Optional.empty();
         FreeTime state = service.state(owner);
-        Shift shift = state == null ? null : state.shift();
-        if (shift == null || shift.id() != subject.shiftId()) return Optional.empty();
+        // Look the shift up by its id among every active shift: the owner's newest shift may belong to a sibling,
+        // and planning this companion's own shift must not read that one and then fail its identity check.
+        Shift shift = state == null ? null : state.shiftById(subject.shiftId());
+        if (shift == null) return Optional.empty();
         return Optional.of(
                 base(subject, PlannerObjective.forShift(shift, lessons(state)), caller, failure, 0L, "", referent));
     }
@@ -228,7 +230,9 @@ public final class PlannerInputFactory {
     private Optional<Goal> linkedGoal(long planId) {
         GoalBoard board = goals == null ? null : goals.get();
         if (board == null) return Optional.empty();
-        return board.all().stream().filter(goal -> goal.planId() == planId).findFirst();
+        // Plan ids are counted per companion queue, so a troubled plan on a sibling must not receive this
+        // companion's goal text, criteria or lessons.
+        return board.goalOfPlan(planId, companion.companionId().orElse(null));
     }
 
     private Goal findGoal(long goalId) {

@@ -1668,7 +1668,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A focused `ActiveTaskLifecycleTests` or `QueueTests` GameTest restores a saved `RUNNING` job under a hold, calls Stop, asserts no queue job remains `RUNNING`, the queue is idle/default, and a reload does not run the stopped work. Existing restore, pause and resume tests stay green.
 
-- [ ] **613. Attribute plan failures only to the goal whose companion owns the plan.**
+- [x] **613. Attribute plan failures only to the goal whose companion owns the plan.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -1680,7 +1680,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `FailureHandlerTest`/`GoalTests` cover two sibling goals on one board with the same `planId` but different `planOwner`: a failure from A only updates A's replan count, lessons and blocker; a legacy goal with `planOwner == null` still matches; single-companion behaviour is unchanged.
 
-- [ ] **614. Resolve a free-time shift for the companion being planned.**
+- [x] **614. Resolve a free-time shift for the companion being planned.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -1932,7 +1932,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Tests assert that an owner-present failure posts the grounded event/delivery (not only a log line), an offline failure stores the translated away fact with its arguments, duplicate blockers stay silent and a successful shift reports nothing; existing shift/history tests stay green.
 
-- [ ] **635. Attribute automatic goal closure and planner goal lookup to the owning companion.**
+- [x] **635. Attribute automatic goal closure and planner goal lookup to the owning companion.**
 
   **Priority:** P1. **Depends on:** none.
 
