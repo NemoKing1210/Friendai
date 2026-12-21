@@ -325,6 +325,38 @@ class CompanionBrainStreamTest {
     }
 
     @Test
+    void aWorkOrderDoesNotStreamEarlyEvenAsAnActionTurn() {
+        ScriptedStreamingGateway gateway = new ScriptedStreamingGateway();
+        CompletableFuture<LlmResponse> order = new CompletableFuture<>();
+        gateway.answers.add(order);
+        RecordingSpeaker speaker = new RecordingSpeaker();
+        CompanionBrain brain = brain(gateway, new FakeToolExecutor().offers("queue_add"), speaker);
+
+        brain.post(said("mine three stone"));
+        if (!gateway.deltas.isEmpty()) gateway.deltas.getFirst().accept(new StreamDelta.Text("On it."));
+        assertTrue(speaker.streamed.isEmpty(), "a work order waits for the whole response: " + speaker.streamed);
+        order.complete(reply("On it."));
+    }
+
+    @Test
+    void aSmallTalkLineStreamsEarlyWhileAWorkOrderWaits() {
+        ScriptedStreamingGateway gateway = new ScriptedStreamingGateway();
+        CompletableFuture<LlmResponse> talk = new CompletableFuture<>();
+        gateway.answers.add(talk);
+        gateway.answers.add(CompletableFuture.completedFuture(reply("On it.")));
+        RecordingSpeaker speaker = new RecordingSpeaker();
+        CompanionBrain brain = brain(gateway, new FakeToolExecutor().offers("queue_add"), speaker);
+
+        // Small talk: no action verb, no world topic, no question — it cannot launch a tool, so it streams early.
+        brain.post(said("that was really funny"));
+        assertTrue(gateway.deltas.size() >= 1, "the turn started a streaming request");
+        gateway.deltas.getFirst().accept(new StreamDelta.Text("Glad you liked it."));
+        boolean earlySpoke = !speaker.streamed.isEmpty();
+        talk.complete(reply("Glad you liked it."));
+        assertTrue(earlySpoke, "ordinary small talk speaks before the provider finishes");
+    }
+
+    @Test
     void anActionTurnReleasesNoEarlyFrameBeforeAdmission() {
         StreamingGateway gateway = new StreamingGateway();
         gateway.steps.add(new Step(

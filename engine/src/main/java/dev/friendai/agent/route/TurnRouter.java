@@ -56,6 +56,11 @@ public final class TurnRouter {
         return vocabulary.marksCorrection(playerText);
     }
 
+    /** True for a line that cannot launch any tool, so a reply to it may be spoken as it streams. */
+    public boolean isSafelyConversational(String playerText) {
+        return vocabulary.isSafelyConversational(playerText);
+    }
+
     /** True when the line is an unambiguous approval of the plan the owner was just shown. */
     public boolean isPlanApproval(String playerText) {
         return vocabulary.isPlanApproval(playerText);

@@ -1190,14 +1190,14 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 559 (verify recent runtime wiring before implementation), 507, 519; coordinate with 576.
 
-- [ ] **578. Deliver normal dialogue promptly.**
-  **Progress (2026-12-21):** early streamed speech is still gated to `TurnMode.CHAT`. Widening it needs routing that
-  separates an ordinary question (chat, no tools) from a question that needs world lookup — the current `TurnRouter`
-  keeps "where is the nearest village?" on ACTION because it needs `find_structure`, and a plain-question-to-CHAT rule
-  broke that pinned case. A read-only-offer gate on ACTION is unreachable in practice (ACTION always offers the player
-  floor, including `queue_add`), so it was not shipped. Remaining work: a `TurnRouter`/`IntentVocabulary` signal for
-  "question that names no action family and needs no world lookup", or a per-tool mutability classification used to gate
-  early speech, with `CompanionBrainStreamTest` covering chat, a lookup question and a work order.
+- [x] **578. Deliver normal dialogue promptly.**
+  **Resolved (2026-12-21):** early streamed speech now covers an ACTION turn whose input cannot launch any tool —
+  no action verb, no world topic, no question (`TurnRouter.isSafelyConversational`, `IntentVocabulary`). Routing is
+  unchanged, so the pinned "where is the nearest village?" stays on ACTION; the release guard in `releaseEarly` accepts
+  the same signal, so a work order (a verb or topic, or a question) still waits for the whole response while ordinary
+  small talk speaks as it streams. Tests: `TurnRouterTest.smallTalkIsSafelyConversational…`,
+  `CompanionBrainStreamTest.aSmallTalkLineStreamsEarly…` and `…aWorkOrderDoesNotStreamEarly…`; the gate is
+  mutation-verified.
 
   **Priority:** P1. **Depends on:** 576.
 

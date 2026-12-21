@@ -57,6 +57,16 @@ class TurnRouterTest {
     }
 
     @Test
+    void smallTalkIsSafelyConversationalWhileWorkAndQuestionsAreNot() {
+        assertTrue(router.isSafelyConversational("that was really funny"), "plain small talk cannot act");
+        assertTrue(router.isSafelyConversational("you are doing great"), "praise cannot act");
+        assertFalse(router.isSafelyConversational("mine three stone"), "a work verb can act");
+        assertFalse(router.isSafelyConversational("where is the nearest village?"), "a lookup question can act");
+        assertFalse(router.isSafelyConversational("what can you do"), "a question can act");
+        assertFalse(router.isSafelyConversational(""), "an empty line is not talk");
+    }
+
+    @Test
     void aClearWorkOrderUnlocksItsFamiliesWithoutARequestToolsRoundTrip() {
         // The catalog here is the small defaults one, whose floor is larger than the production floor, so the exact
         // families that fit depend on its size. What must hold is the contract: the named families are offered when

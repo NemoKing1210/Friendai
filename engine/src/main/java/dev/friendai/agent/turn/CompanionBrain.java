@@ -855,6 +855,8 @@ public final class CompanionBrain {
     private boolean streamInFlight;
     /** Read by transport-thread delta callbacks: only a CHAT streaming request may schedule early speech work. */
     private volatile boolean earlySpeechAllowed;
+    /** True when the current turn's input cannot act, so an ACTION turn may still speak as it streams. */
+    private volatile boolean earlySpeechConversational;
     /** Identity of the stream allowed to schedule early release; 0 when no early speech is active. */
     private volatile long earlyStream;
 
@@ -2236,7 +2238,16 @@ public final class CompanionBrain {
                 streamInFlight = true;
                 speechStream = NEXT_SPEECH_STREAM.incrementAndGet();
                 long stream = speechStream;
-                earlySpeechAllowed = decision.mode() == TurnMode.CHAT && canSpeakThisTurn();
+                // A plain conversation always speaks early. An action turn also may when its input cannot launch any
+                // tool (no action verb, world topic or question), so ordinary small talk is voiced as it streams while
+                // a work order, a lookup question or an ambiguous line waits for the whole response.
+                boolean conversationalInput = turnKind == TurnKind.PLAYER
+                        && !turnPlayerTexts.isEmpty()
+                        && router.isSafelyConversational(String.join(" ", turnPlayerTexts));
+                earlySpeechConversational = conversationalInput;
+                earlySpeechAllowed = canSpeakThisTurn()
+                        && (decision.mode() == TurnMode.CHAT
+                                || decision.mode() == TurnMode.ACTION && conversationalInput);
                 earlyStream = earlySpeechAllowed ? stream : 0L;
                 earlyReleasePending.set(false);
                 earlyScanFrom.set(0);
@@ -2409,7 +2420,8 @@ public final class CompanionBrain {
                 || !thinking
                 || !canSpeakThisTurn()
                 || hasPendingFailure()
-                || decision.mode() != TurnMode.CHAT
+                || (decision.mode() != TurnMode.CHAT
+                        && !(decision.mode() == TurnMode.ACTION && earlySpeechConversational))
                 || speechPolicy == null
                 || !streamedTurn
                 || turnCaller == null) {

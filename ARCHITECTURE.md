@@ -180,7 +180,9 @@ ordered server bootstrap is `server/agent/tools/FriendaiTools`.
   - A reply that arrives beside tool calls is held until the whole batch settles: every call admitted means the text
     describes work that really started, and one refused call drops that text so the next response, which has the real
     tool result, answers instead — a start claim is never spoken ahead of admission, and early streamed sentences are
-    released only on a `CHAT` route.
+    released only on a `CHAT` route or an `ACTION` turn whose input cannot launch any tool (no action verb, world topic
+    or question; `TurnRouter.isSafelyConversational`), so ordinary small talk speaks as it streams while a work order
+    or a lookup question waits for the whole reply.
   - A final answer that delivered nothing early is spoken from the guarded text the owner reads rather than from the
     raw stream (`StreamSpeechPolicy.finish` with that text), so a reply the guard had to rewrite — a namespace or a
     coordinate it strips — still reaches speech once inside the same stream and cannot be silenced by a raw prefix the

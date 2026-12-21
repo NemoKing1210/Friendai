@@ -184,6 +184,26 @@ public final class IntentVocabulary {
         return words;
     }
 
+    /**
+     * True when the line cannot launch any tool: it names no action verb and no topic family, and it is not a question
+     * that may need a world lookup. Such a line is ordinary conversation, so it may take the lighter read-only turn and
+     * speak in sentences as they stream, while any line with an action verb, a world topic, a question marker or a
+     * trailing question mark stays on the acting turn. Conservative on purpose: only lines that provably cannot act are
+     * promoted, so an ambiguous or work-shaped line keeps the guarded path.
+     */
+    public boolean isSafelyConversational(String text) {
+        if (text == null || text.isBlank()) return false;
+        String lower = (text.length() > TurnRouter.MAX_TEXT ? text.substring(0, TurnRouter.MAX_TEXT) : text)
+                .toLowerCase(java.util.Locale.ROOT);
+        List<String> tokens = words(lower);
+        if (tokens.isEmpty()) return false;
+        if (lower.strip().endsWith("?") || startsWithQuestionMarker(lower, tokens) || isAdviceQuestion(lower)) {
+            return false;
+        }
+        if (hasComplexMarker(lower) || negatedAnywhere(lower)) return false;
+        return verbGroupsPerWord(tokens).isEmpty() && topicGroupsIn(tokens).isEmpty();
+    }
+
     public Set<ToolGroup> topicGroupsIn(List<String> tokens) {
         Set<ToolGroup> groups = EnumSet.noneOf(ToolGroup.class);
         match(topicWords, tokens).values().forEach(groups::addAll);

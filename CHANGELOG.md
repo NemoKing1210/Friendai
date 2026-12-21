@@ -176,6 +176,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - The Russian capability map loads again, and all READMEs show the current configuration schema versions.
 
 ### Changed
+- The companion now starts speaking ordinary small talk while its answer is still arriving, instead of waiting for the whole reply; work orders and questions still wait so nothing is spoken before it is confirmed.
 
 - Idle servers no longer copy debug viewer lists, scan siblings for block claims, or parse the build site file every tick when no menu or board is active.
 - Debug logs and task histories are released when an owner leaves, and an idle own debug view is no longer kept forever.
