@@ -47,6 +47,9 @@ class SleepTogetherPolicyTest {
                         .orElseThrow());
         assertTrue(SleepTogetherPolicy.bedAllowedDimension("minecraft:overworld"));
         assertFalse(SleepTogetherPolicy.bedAllowedDimension("minecraft:the_nether"));
+        assertFalse(
+                SleepTogetherPolicy.bedAllowedDimension("minecraft:the_end"),
+                "a bed explodes in the End, so it is not a place to sleep or to place one");
     }
 
     @Test

@@ -154,4 +154,35 @@ class OrderIntentTest {
         assertEquals(4, need(intent, "minecraft:oak_log").ownerCount());
         assertEquals(0, need(intent, "minecraft:oak_log").companionCount());
     }
+
+    @Test
+    void aBuildAtWorldOriginIsARealSite() {
+        // A build step whose coordinates are literally 0 0 0 is a place like any other, not "no site".
+        com.google.gson.JsonObject args = com.google.gson.JsonParser.parseString("{\"x\":0,\"y\":0,\"z\":0}")
+                .getAsJsonObject();
+        OrderIntent.BuildNeed atOrigin = OrderIntent.siteOf("house", args);
+        assertTrue(atOrigin.hasSite(), "0 0 0 names a place");
+        assertTrue(atOrigin.x() == 0 && atOrigin.y() == 0 && atOrigin.z() == 0);
+
+        OrderIntent order = OrderIntent.parse("build a house");
+        OrderIntent bound = order.withBuildSites(java.util.List.of(atOrigin));
+        assertTrue(bound.builds().getFirst().hasSite(), "the origin site binds to the build");
+        assertEquals(0, bound.builds().getFirst().x());
+
+        // A step with no coordinates stays site-less.
+        OrderIntent.BuildNeed none = OrderIntent.siteOf("house", new com.google.gson.JsonObject());
+        assertFalse(none.hasSite());
+    }
+
+    @Test
+    void aSavedOriginSiteRoundTrips() {
+        var board = new dev.friendai.agent.goal.GoalBoard(3, 3);
+        long id = board.set("build", java.util.List.of(), false, 1).value().id();
+        board.linkPlan(id, 7, java.util.List.of(new OrderIntent.BuildNeed("house", java.util.Set.of(), 0, 0, 0)));
+        String saved = dev.friendai.agent.goal.GoalSave.encode(board);
+        var decoded = dev.friendai.agent.goal.GoalSave.decode(saved, 3, 3).orElseThrow();
+        assertTrue(
+                decoded.find(id).orElseThrow().sites().getFirst().hasSite(),
+                "a site at the origin survives a save and reload");
+    }
 }

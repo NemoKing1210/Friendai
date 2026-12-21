@@ -32,6 +32,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- A save that contains one corrupt goal or build site no longer drops every active goal on reload; only the damaged entry is skipped.
+- A build ordered at the world origin is now treated as a real place, so its completion is proved there like any other site.
+- A companion no longer tries to sleep or place a bed in the End, where a bed explodes.
+- Enabling a skill that its own server definition keeps disabled no longer silently records a permanent local disable.
+- A plan patch or planner repair computed before a plan's priority changed is now rejected as stale instead of overwriting the newer ordering.
 - A saved multi-step plan that used a non-draftable step (such as waiting in place) now resumes after a reload instead of being dropped.
 - One damaged saved retry record no longer discards a whole queue on reload; only that record is skipped while the rest loads.
 - Cooking raw food now survives a reload: a waiting batch resumes where it left off instead of asking you to decide or losing the batch.

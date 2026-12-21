@@ -83,4 +83,40 @@ class SkillActionsTest {
                     .ok());
         }
     }
+
+    /** An external skill its own draft keeps disabled cannot be enabled locally; the toggle leaves the set alone. */
+    @Test
+    void enablingAnExternallyDisabledSkillLeavesTheLocalSetUnchanged() {
+        try (var store = new SkillStore(dir, SkillLimits.defaults(), s -> s)) {
+            InstructionSkill external = new InstructionSkill(
+                    "builtin:quiet",
+                    "Quiet",
+                    "Disabled in its own draft.",
+                    "Never run.",
+                    false,
+                    InstructionSkill.Scope.COMPANION,
+                    InstructionSkill.Source.BUILTIN,
+                    null,
+                    0,
+                    0,
+                    1,
+                    InstructionSkill.Activation.ACTIVE,
+                    false,
+                    java.util.Set.of(),
+                    java.util.List.of(),
+                    java.util.List.of(),
+                    false);
+            var actions = new SkillActions(store, java.util.List.of(external), Clock.systemUTC());
+            var owner = actor(AccessLevel.OWNER);
+
+            var result = actions.apply(
+                    owner, new SkillAction(SkillAction.Operation.TOGGLE, external.id(), 1, null, false, "enable"));
+
+            assertTrue(result.status().ok(), "the click is acknowledged");
+            assertFalse(
+                    actions.disabled(owner.owner()).contains(external.id()),
+                    "an external draft-disabled skill is not added to the local disabled set");
+            assertFalse(actions.enabled(owner.owner(), external.id()), "it stays disabled, from its own draft");
+        }
+    }
 }

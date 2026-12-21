@@ -114,25 +114,34 @@ public final class OrderIntent {
      * build step will place it at. The site is the plan's own fact, not the owner's wording: the order says what to
      * build, the plan decides where, and completion is proved at that place.
      */
-    public record BuildNeed(String structure, Set<String> parts, int x, int y, int z, String dimension) {
+    public record BuildNeed(
+            String structure, Set<String> parts, int x, int y, int z, String dimension, boolean placed) {
         public BuildNeed {
             parts = Set.copyOf(parts == null ? Set.of() : parts);
             dimension = dimension == null ? "" : dimension.strip();
         }
 
         /** A site in the world the plan was measured in; the dimension is filled when one is known. */
+        public BuildNeed(String structure, Set<String> parts, int x, int y, int z, String dimension) {
+            this(structure, parts, x, y, z, dimension, true);
+        }
+
+        /** A site in the world the plan was measured in; the dimension is filled when one is known. */
         public BuildNeed(String structure, Set<String> parts, int x, int y, int z) {
-            this(structure, parts, x, y, z, "");
+            this(structure, parts, x, y, z, "", true);
         }
 
         /** A structure with no site yet, from the order text alone. */
         public BuildNeed(String structure, Set<String> parts) {
-            this(structure, parts, 0, 0, 0);
+            this(structure, parts, 0, 0, 0, "", false);
         }
 
-        /** Whether a plan step named the place this build is going to happen. */
+        /**
+         * Whether a plan step named the place this build is going to happen. The flag is explicit so a real build at
+         * the world origin ({@code 0 0 0}) is a site like any other rather than looking site-less.
+         */
         public boolean hasSite() {
-            return x != 0 || y != 0 || z != 0;
+            return placed;
         }
 
         /** The world the site is in; empty when the plan named none, as every document written before it did. */

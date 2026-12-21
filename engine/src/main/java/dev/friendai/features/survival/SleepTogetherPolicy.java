@@ -2,7 +2,6 @@ package dev.friendai.features.survival;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * Pure sleep-together policy: whether a nearby free companion may join an owner's night sleep once per owner sleep in a
@@ -114,9 +113,12 @@ public final class SleepTogetherPolicy {
         return new WakeResult(companionPlacedBed, companionPlacedBed ? 1 : 0, !companionPlacedBed);
     }
 
-    /** A bed-allowed dimension list helper for tests and adapters. */
+    /**
+     * Whether vanilla beds work in this dimension. Only the Overworld qualifies: in the Nether and the End a bed
+     * explodes on use, so it is no place to sleep and no place to place one for someone else either.
+     */
     public static boolean bedAllowedDimension(String dimensionId) {
         if (dimensionId == null) return false;
-        return Set.of("minecraft:overworld", "minecraft:the_end").contains(dimensionId.strip());
+        return "minecraft:overworld".equals(dimensionId.strip());
     }
 }

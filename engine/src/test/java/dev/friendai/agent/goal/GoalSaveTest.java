@@ -232,4 +232,26 @@ class GoalSaveTest {
         assertTrue(back.all().isEmpty());
         assertEquals(1, back.finished().size());
     }
+
+    @Test
+    void oneMalformedGoalOrSiteDoesNotDropTheWholeBoard() {
+        GoalBoard board = new GoalBoard(3, 3);
+        board.set("wood", List.of(), false, 7);
+        board.set("bg", List.of(), true, 8);
+        String good = GoalSave.encode(board);
+        // Corrupt the first goal's status into a value the enum cannot hold; the second goal must still load.
+        String corrupted = good.replaceFirst("\"status\":\"ACTIVE\"", "\"status\":\"NONSENSE\"");
+        GoalBoard back = GoalSave.decode(corrupted, 3, 3).orElseThrow();
+        assertTrue(
+                back.background().size() >= 1 || back.primary().isPresent(),
+                "at least one valid goal survives a corrupt sibling: " + corrupted);
+
+        // A malformed site row is skipped without dropping the goal or the board.
+        GoalBoard withSite = new GoalBoard(3, 3);
+        long id = withSite.set("build", List.of(), false, 4).value().id();
+        withSite.linkPlan(id, 7, List.of(new OrderIntent.BuildNeed("house", java.util.Set.of(), 1, 2, 3)));
+        String sites = GoalSave.encode(withSite).replaceFirst("\"x\":1", "\"x\":\"bad\"");
+        GoalBoard siteBack = GoalSave.decode(sites, 3, 3).orElseThrow();
+        assertTrue(siteBack.primary().isPresent(), "a malformed site does not drop the goal or the board");
+    }
 }

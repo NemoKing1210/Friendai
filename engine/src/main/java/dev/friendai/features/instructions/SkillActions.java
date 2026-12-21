@@ -101,6 +101,10 @@ public final class SkillActions {
                     if ((action.text().equals("enable") && currentEnabled)
                             || (action.text().equals("disable") && !currentEnabled)) return SkillActionResult.ok(old);
                     if (external) {
+                        // An externally defined skill that its own draft keeps disabled cannot be enabled locally: a
+                        // local override only masks an already-enabled definition, and mutating the local set here
+                        // would persist a disable the owner never asked for if the draft is enabled later.
+                        if (action.text().equals("enable") && !old.enabled()) return SkillActionResult.ok(old);
                         local.override(old.id(), local.disabledIds().contains(old.id()));
                         return SkillActionResult.ok(old);
                     }

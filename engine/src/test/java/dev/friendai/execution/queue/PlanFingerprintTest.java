@@ -2,6 +2,7 @@ package dev.friendai.execution.queue;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import java.util.List;
@@ -61,6 +62,36 @@ class PlanFingerprintTest {
                 fingerprint,
                 PlanFingerprint.of(queue, plan.planId()),
                 "a step that now runs sooner is a different plan");
+    }
+
+    @Test
+    void aPlanLevelPriorityChangeInvalidatesTheToken() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long planId = queue.addStructuredPlan(
+                "build",
+                new dev.friendai.execution.queue.PlanDefinition(
+                        java.util.List.of(new dev.friendai.execution.queue.PlanNode.Action(step("stay")))),
+                PlanOptions.DEFAULT);
+        String fingerprint = PlanFingerprint.of(queue, planId);
+
+        assertTrue(queue.setPlanPriority(planId, 7).ok());
+
+        assertNotEquals(
+                fingerprint,
+                PlanFingerprint.of(queue, planId),
+                "a plan-level priority change is a different plan ordering and must reject a stale patch");
+
+        long other = queue.addStructuredPlan(
+                "other",
+                new dev.friendai.execution.queue.PlanDefinition(
+                        java.util.List.of(new dev.friendai.execution.queue.PlanNode.Action(step("wait")))),
+                PlanOptions.DEFAULT);
+        String otherBefore = PlanFingerprint.of(queue, other);
+        queue.setPlanPriority(planId, 9);
+        assertEquals(
+                otherBefore,
+                PlanFingerprint.of(queue, other),
+                "changing one plan's priority does not invalidate another plan's token");
     }
 
     @Test

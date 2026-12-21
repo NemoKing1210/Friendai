@@ -24,6 +24,16 @@ public final class PlanFingerprint {
         var plan = queue.plan(planId).orElse(null);
         text.append(plan == null ? "missing" : plan.goal()).append('\n');
         if (plan != null) {
+            // Plan-level metadata is part of the fingerprint too: a `queue_edit action=priority plan=...` changes only
+            // the plan record, and a stale planner repair computed before it must be rejected.
+            text.append(plan.priority())
+                    .append('|')
+                    .append(plan.deadlineTick())
+                    .append('|')
+                    .append(plan.onFailure())
+                    .append('|')
+                    .append(plan.autoRepair())
+                    .append('\n');
             text.append(plan.definition()).append('\n').append(plan.cursor()).append('\n');
         }
         queue.jobs().stream()

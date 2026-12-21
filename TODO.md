@@ -2400,7 +2400,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A `BuildSiteBoardTests`/`QueueTests` case with another queued plan and the build active, parked or pending cancels only the build and its plan, schedules its cleanup as the chosen path requires, and leaves the unrelated plan queued; the existing board cancel/pause tests stay green.
 
-- [ ] **674. Include plan-level metadata in `PlanFingerprint`.**
+- [x] **674. Include plan-level metadata in `PlanFingerprint`.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2412,7 +2412,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `PlanFingerprintTest` shows changing a plan's priority changes its token while an unrelated plan or job edit does not, and existing fingerprint/stale-proposal tests stay green.
 
-- [ ] **675. Isolate malformed rows when decoding a saved goal board.**
+- [x] **675. Isolate malformed rows when decoding a saved goal board.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2436,7 +2436,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A two-goal test records an event for goal A at a position and shows goal B's `committed` criterion/stage does not advance, while goal A's does; a legacy caller without a goal id behaves as before or is documented.
 
-- [ ] **677. Allow beds only in dimensions where sleeping works in `SleepTogetherPolicy`.**
+- [x] **677. Allow beds only in dimensions where sleeping works in `SleepTogetherPolicy`.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2448,7 +2448,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `SleepTogetherPolicyTest` rejects the End as well as the Nether, the reflex still uses the live `bedsWork` check, and the sleep-together GameTest/task flows stay green.
 
-- [ ] **678. Represent a build site at world origin explicitly in `OrderIntent.BuildNeed`.**
+- [x] **678. Represent a build site at world origin explicitly in `OrderIntent.BuildNeed`.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2472,7 +2472,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `PlannerToolDigestTest` shows a relevant tool stays visible when the cap overflows, omitted names are reported, the digest stays under `MAX_CHARS`, and a prompt with a full tool set still validates/parses plans for a tool not in the compact tail via its declared schema.
 
-- [ ] **680. Keep an external skill's own disabled state intact on toggle.**
+- [x] **680. Keep an external skill's own disabled state intact on toggle.**
 
   **Priority:** P2. **Depends on:** none.
 

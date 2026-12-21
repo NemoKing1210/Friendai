@@ -50,6 +50,8 @@ public final class GoalSave {
                     o.addProperty("y", site.y());
                     o.addProperty("z", site.z());
                     if (site.bindsDimension()) o.addProperty("dimension", site.dimension());
+                    // Presence is saved explicitly: a site at 0 0 0 is a real place, not "no site".
+                    o.addProperty("placed", site.hasSite());
                     sites.add(o);
                 }
                 g.add("sites", sites);
@@ -86,25 +88,114 @@ public final class GoalSave {
         return root.toString();
     }
 
+    /** One goal from one row, or null when a required field is missing; a malformed row is isolated by the caller. */
+    private static Goal readGoal(JsonObject g) {
+        List<String> lessons = new ArrayList<>();
+        if (g.has("lessons") && g.get("lessons").isJsonArray()) {
+            for (JsonElement l : g.getAsJsonArray("lessons")) {
+                if (l.isJsonPrimitive()) lessons.add(l.getAsString());
+            }
+        }
+        List<Criterion> criteria = new ArrayList<>();
+        if (g.has("criteria") && g.get("criteria").isJsonArray()) {
+            for (JsonElement c : g.getAsJsonArray("criteria")) {
+                if (!c.isJsonObject()) continue;
+                JsonObject o = c.getAsJsonObject();
+                if (!o.has("text") || !o.get("text").isJsonPrimitive()) continue;
+                Optional<Guard> check = o.has("check") && o.get("check").isJsonObject()
+                        ? Guard.parse(o.getAsJsonObject("check"))
+                        : Optional.empty();
+                criteria.add(new Criterion(o.get("text").getAsString(), check));
+            }
+        }
+        if (!g.has("id")
+                || !g.get("id").isJsonPrimitive()
+                || !g.has("text")
+                || !g.get("text").isJsonPrimitive()
+                || !g.has("status")
+                || !g.get("status").isJsonPrimitive()) {
+            return null;
+        }
+        return new Goal(
+                g.get("id").getAsLong(),
+                g.get("text").getAsString(),
+                criteria,
+                GoalStatus.valueOf(g.get("status").getAsString()),
+                g.has("plan") && g.get("plan").isJsonPrimitive() ? g.get("plan").getAsLong() : 0L,
+                g.has("replans") && g.get("replans").isJsonPrimitive()
+                        ? g.get("replans").getAsInt()
+                        : 0,
+                lessons,
+                g.has("created") && g.get("created").isJsonPrimitive()
+                        ? g.get("created").getAsLong()
+                        : 0L,
+                g.has("background")
+                        && g.get("background").isJsonPrimitive()
+                        && g.get("background").getAsBoolean(),
+                // Files written before the deadline existed simply have no deadline.
+                g.has("deadline") && g.get("deadline").isJsonPrimitive()
+                        ? g.get("deadline").getAsLong()
+                        : 0L,
+                // Files written before the original order was kept are treated as having no contract.
+                g.has("order") && g.get("order").isJsonPrimitive()
+                        ? g.get("order").getAsString()
+                        : "",
+                // A goal saved before build places were recorded simply has none yet.
+                readSites(g),
+                // A goal saved before the owning companion was kept leaves the number to the acting body.
+                g.has("planOwner") && g.get("planOwner").isJsonPrimitive()
+                        ? CompanionId.parse(g.get("planOwner").getAsString()).orElse(null)
+                        : null,
+                // A goal saved before stages existed, or with a broken stage, simply carries no stage.
+                g.has("stage") && g.get("stage").isJsonObject()
+                        ? GoalStage.fromJson(g.getAsJsonObject("stage")).orElse(null)
+                        : null);
+    }
+
+    /** Whether the field is present and a primitive, so a malformed site is skipped without a raw cast. */
+    private static boolean primitive(JsonObject object, String name) {
+        return object.has(name) && object.get(name).isJsonPrimitive();
+    }
+
     private static List<OrderIntent.BuildNeed> readSites(JsonObject goal) {
         if (!goal.has("sites") || !goal.get("sites").isJsonArray()) return List.of();
         List<OrderIntent.BuildNeed> sites = new ArrayList<>();
         for (JsonElement element : goal.getAsJsonArray("sites")) {
+            // One malformed site is skipped; the goals around it still load.
+            if (!element.isJsonObject()) continue;
             JsonObject o = element.getAsJsonObject();
+            if (!primitive(o, "x") || !primitive(o, "y") || !primitive(o, "z")) continue;
             java.util.Set<String> parts = new java.util.LinkedHashSet<>();
             if (o.has("parts") && o.get("parts").isJsonArray()) {
-                for (JsonElement part : o.getAsJsonArray("parts")) parts.add(part.getAsString());
+                for (JsonElement part : o.getAsJsonArray("parts")) {
+                    if (part.isJsonPrimitive()) parts.add(part.getAsString());
+                }
             }
+            // A goal saved before sites carried their presence used the coordinates themselves: fall back to the old
+            // rule (any non-zero component) so an origin site in an old save is still read the way it was written.
+            int x;
+            int y;
+            int z;
+            try {
+                x = o.get("x").getAsInt();
+                y = o.get("y").getAsInt();
+                z = o.get("z").getAsInt();
+            } catch (RuntimeException notANumber) {
+                // A coordinate that is a non-numeric primitive (a corrupted or hand-edited file) drops this site only.
+                continue;
+            }
+            boolean placed = o.has("placed") ? o.get("placed").getAsBoolean() : (x != 0 || y != 0 || z != 0);
             sites.add(new OrderIntent.BuildNeed(
                     o.has("structure") ? o.get("structure").getAsString() : "",
                     parts,
-                    o.get("x").getAsInt(),
-                    o.get("y").getAsInt(),
-                    o.get("z").getAsInt(),
+                    x,
+                    y,
+                    z,
                     // A goal saved before sites carried their world simply has no dimension.
                     o.has("dimension") && o.get("dimension").isJsonPrimitive()
                             ? o.get("dimension").getAsString()
-                            : ""));
+                            : "",
+                    placed));
         }
         return sites;
     }
@@ -118,44 +209,15 @@ public final class GoalSave {
             JsonObject root = JsonParser.parseString(saved).getAsJsonObject();
             List<Goal> goals = new ArrayList<>();
             for (JsonElement element : root.getAsJsonArray("goals")) {
-                JsonObject g = element.getAsJsonObject();
-                List<String> lessons = new ArrayList<>();
-                for (JsonElement l : g.getAsJsonArray("lessons")) {
-                    lessons.add(l.getAsString());
+                // Each goal is read on its own: one corrupt field must drop only that goal, never every active goal
+                // and criterion at once.
+                try {
+                    if (!element.isJsonObject()) continue;
+                    Goal goal = readGoal(element.getAsJsonObject());
+                    if (goal != null) goals.add(goal);
+                } catch (RuntimeException malformedGoal) {
+                    // Skip this goal only.
                 }
-                List<Criterion> criteria = new ArrayList<>();
-                for (JsonElement c : g.getAsJsonArray("criteria")) {
-                    JsonObject o = c.getAsJsonObject();
-                    Optional<Guard> check = o.has("check") && o.get("check").isJsonObject()
-                            ? Guard.parse(o.getAsJsonObject("check"))
-                            : Optional.empty();
-                    criteria.add(new Criterion(o.get("text").getAsString(), check));
-                }
-                goals.add(new Goal(
-                        g.get("id").getAsLong(),
-                        g.get("text").getAsString(),
-                        criteria,
-                        GoalStatus.valueOf(g.get("status").getAsString()),
-                        g.get("plan").getAsLong(),
-                        g.get("replans").getAsInt(),
-                        lessons,
-                        g.get("created").getAsLong(),
-                        g.get("background").getAsBoolean(),
-                        // Files written before the deadline existed simply have no deadline.
-                        g.has("deadline") ? g.get("deadline").getAsLong() : 0L,
-                        // Files written before the original order was kept are treated as having no contract.
-                        g.has("order") ? g.get("order").getAsString() : "",
-                        // A goal saved before build places were recorded simply has none yet.
-                        readSites(g),
-                        // A goal saved before the owning companion was kept leaves the number to the acting body.
-                        g.has("planOwner")
-                                ? CompanionId.parse(g.get("planOwner").getAsString())
-                                        .orElse(null)
-                                : null,
-                        // A goal saved before stages existed, or with a broken stage, simply carries no stage.
-                        g.has("stage") && g.get("stage").isJsonObject()
-                                ? GoalStage.fromJson(g.getAsJsonObject("stage")).orElse(null)
-                                : null));
             }
             java.util.Map<Long, List<CommittedEvent>> events = new java.util.LinkedHashMap<>();
             if (root.has("committed") && root.get("committed").isJsonArray()) {
