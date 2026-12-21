@@ -708,6 +708,15 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return sessions.get(id).map(CompanionSession::brain);
     }
 
+    /** Every loaded companion's brain for one owner, in roster order, so a proposal can be found on any sibling. */
+    public java.util.List<CompanionBrain> brainsOf(UUID owner) {
+        java.util.List<CompanionBrain> brains = new java.util.ArrayList<>();
+        for (CompanionSession session : sessions.of(owner)) {
+            if (session.brain() != null) brains.add(session.brain());
+        }
+        return brains;
+    }
+
     /** The owner's primary session; empty when it has no brain attached. */
     public Optional<CompanionSession> find(UUID owner) {
         return primarySession(owner);

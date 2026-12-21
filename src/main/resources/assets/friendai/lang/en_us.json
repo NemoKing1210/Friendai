@@ -1287,6 +1287,8 @@
   "friendai.menu.transcript.unavailable": "Request %s is no longer available.",
   "friendai.plan.approved": "Plan #%s approved and started.",
   "friendai.plan.not_pending": "There is no plan proposal #%s waiting for your approval.",
+  "friendai.plan.expired": "The plan proposal #%s has expired; ask the companion to show it again.",
+  "friendai.plan.unavailable": "The plan proposal #%s could not be started.",
   "friendai.config.client_protected": "Client settings could not be read safely. friendai-client.json is kept read-only and defaults are used in memory. Check the file and folder permissions, then restart the game to retry.",
   "friendai.config.client_unsupported": "friendai-client.json has an unknown or newer format. Defaults are used in memory and the file is kept unchanged. Use a compatible mod version, or back it up and replace it to edit settings.",
   "friendai.menu.skills.rate_limited": "Too many skill actions at once. Try again in a moment.",

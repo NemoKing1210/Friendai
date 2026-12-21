@@ -1287,6 +1287,8 @@
   "friendai.menu.transcript.unavailable": "Request %s is no longer available.",
   "friendai.plan.approved": "Plan #%s approuvé et lancé.",
   "friendai.plan.not_pending": "Aucune proposition de plan #%s n'attend votre approbation.",
+  "friendai.plan.expired": "La proposition de plan #%s a expiré ; demandez à l’afficher à nouveau.",
+  "friendai.plan.unavailable": "La proposition de plan #%s n’a pas pu démarrer.",
   "friendai.config.client_protected": "Les paramètres du client n'ont pas pu être lus en toute sécurité. friendai-client.json reste en lecture seule et des valeurs par défaut sont utilisées en mémoire. Vérifiez le fichier et les droits du dossier, puis redémarrez le jeu.",
   "friendai.config.client_unsupported": "friendai-client.json a un format inconnu ou plus récent. Des valeurs par défaut sont utilisées en mémoire et le fichier reste inchangé. Utilisez une version compatible du mod ou sauvegardez-le et remplacez-le.",
   "friendai.menu.skills.rate_limited": "Trop d'actions de compétences à la fois. Réessayez dans un instant.",

@@ -866,15 +866,33 @@ public final class FriendaiCommands {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
         long id = LongArgumentType.getLong(ctx, "id");
         var runtime = ServerRuntimeRegistry.getOrCreate(ctx.getSource().getServer());
-        var brain = runtime.sessions().brainOf(player.getUUID()).orElse(null);
-        if (brain == null) {
+        var caller = new Caller(player.getUUID(), player.getName().getString(), AccessLevel.OWNER);
+        // A show-only proposal lives on the brain of the companion that was asked, which may be a sibling: find the
+        // proposal by its id across every loaded companion, so approving a sibling's proposal works and never
+        // approves the primary's proposal of the same number.
+        dev.friendai.agent.turn.CompanionBrain holder = null;
+        java.util.OptionalLong pendingId = java.util.OptionalLong.empty();
+        for (var brain : runtime.sessions().brainsOf(player.getUUID())) {
+            var pending = brain.pendingPlanId(player.getUUID());
+            if (pending.isPresent() && pending.getAsLong() == id) {
+                holder = brain;
+                pendingId = pending;
+                break;
+            }
+        }
+        if (holder == null) {
             ctx.getSource().sendFailure(Component.translatable("friendai.plan.not_pending", id));
             return 0;
         }
-        String result = brain.approvePendingPlan(
-                new Caller(player.getUUID(), player.getName().getString(), AccessLevel.OWNER), id);
+        String result = holder.approvePendingPlan(caller, id);
         if (!result.startsWith("The owner approved what you proposed")) {
-            ctx.getSource().sendFailure(Component.translatable("friendai.plan.not_pending", id));
+            // The proposal existed but could not be applied (expired between the check and the approval, or refused
+            // by admission). The reason is already a player-facing line; report the generic pending line only when it
+            // is the "nothing waiting" case, else the expiry/refusal key.
+            String key = result.contains("expired")
+                    ? "friendai.plan.expired"
+                    : result.contains("approved") ? "friendai.plan.approved" : "friendai.plan.unavailable";
+            ctx.getSource().sendFailure(Component.translatable(key, id));
             return 0;
         }
         ctx.getSource().sendSuccess(() -> Component.translatable("friendai.plan.approved", id), false);

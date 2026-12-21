@@ -1287,6 +1287,8 @@
   "friendai.menu.transcript.unavailable": "Request %s is no longer available.",
   "friendai.plan.approved": "План #%s схвалено й запущено.",
   "friendai.plan.not_pending": "Пропозиція плану #%s не очікує вашого схвалення.",
+  "friendai.plan.expired": "Пропозиція плану #%s застаріла; попросіть показати її знову.",
+  "friendai.plan.unavailable": "Пропозицію плану #%s не вдалося запустити.",
   "friendai.config.client_protected": "Налаштування клієнта не вдалося безпечно прочитати. friendai-client.json залишено лише для читання, а в пам'яті використовуються стандартні значення. Перевірте файл і права на папку, потім перезапустіть гру.",
   "friendai.config.client_unsupported": "Файл friendai-client.json має невідомий або новіший формат. У пам'яті використовуються стандартні значення, а файл не змінюється. Використайте сумісну версію моду або створіть резервну копію й замініть файл.",
   "friendai.menu.skills.rate_limited": "Забагато дій із навичками одразу. Спробуйте ще раз за мить.",

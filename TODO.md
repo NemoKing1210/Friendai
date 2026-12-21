@@ -2366,7 +2366,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `CobbleGenPlanTest` pins both ice and water cases; `ChoreRulesTest`/`ComposterTask` tests show the seventh layer without room is refused and no item/click is consumed, while a valid seventh layer still produces bone meal.
 
-- [ ] **671. Approve a show-only plan proposal for any owner companion with unique ids.**
+- [x] **671. Approve a show-only plan proposal for any owner companion with unique ids.**
 
   **Priority:** P1. **Depends on:** none.
 
