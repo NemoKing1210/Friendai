@@ -2363,3 +2363,123 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Make bucket/water accounting depend on `usedIce` (only the lava bucket returns empty for ice) and return `Optional.empty()`/typed refusal for the seventh layer without bag room, then remove the task's duplicate guard.
 
   **Done when.** `CobbleGenPlanTest` pins both ice and water cases; `ChoreRulesTest`/`ComposterTask` tests show the seventh layer without room is refused and no item/click is consumed, while a valid seventh layer still produces bone meal.
+
+- [ ] **671. Approve a show-only plan proposal for any owner companion with unique ids.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `/friendai plan approve <id>` resolves only the primary companion's brain (`brainOf(owner)`), while pending proposals live in each companion's brain and each brain numbers them from 1. An owner who asked a sibling companion for `request_plan show_only` sees a proposal and the instruction to approve it, but the command can never reach that brain; if the primary also holds proposal #1, the command approves the wrong plan. Any refusal (wrong id, expired, owner mismatch, apply failure) is collapsed to `friendai.plan.not_pending`, so an expired or unqueueable plan is reported as "no proposal waiting".
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/command/FriendaiCommands.java:854-870` (`brainOf(player.getUUID())`, prefix check on the result string, `friendai.plan.not_pending` for every failure); `src/main/java/dev/friendai/server/agent/CompanionSessions.java:701-709` (`brainOf(UUID)` is the primary, `brainOf(CompanionId)` is the named one); `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:301-305, 2047-2089` (`pendingPlans` per brain, `nextProposalId` per brain, `approvePendingPlan` refusal strings, unused `pendingPlanId`).
+
+  **Mini-plan.** Resolve a proposal by id across the owner's companions (or add an optional companion name/target to the command using `brainOf(CompanionId)`), make proposal ids unique per owner or include the companion in the reply and command, and return distinct localized messages for unknown, expired, replaced and unqueueable proposals. Wire or remove `pendingPlanId`.
+
+  **Done when.** A test/fixture with two companions under one owner can request and approve each companion's `show_only` proposal by id without ambiguity, expired/unknown ids report their own localized messages, and a single-companion flow still works; existing approval and pending-plan tests stay green.
+
+- [ ] **672. Include the donor's reserved stock in teammate item requests and same-owner sharing.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `requestTeamItem` passes `donorReserved = 0` into `TeamResourceRequest.Facts`, so `REFUSE_RESERVED` effectively checks only `held < count` and never protects stock reserved by the donor's active task or remaining queue; `shareBetween` also checks only the carried count. A donor's reserved materials or tools can therefore be handed to a teammate and break the donor's plan or material reserve.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:307-315` (`new TeamResourceRequest.Facts(held, 0, ...)`), `:336-395` (`shareBetween` without a reserve check); `engine/src/main/java/dev/friendai/agent/coordination/TeamResourceRequest.java:12, 48-53` (`donorReserved`, `REFUSE_RESERVED`); `TeamResourceRequestTest.java` covers the policy with a non-zero reserve value, but no caller supplies one.
+
+  **Mini-plan.** Expose the donor's reserved per-item counts from the execution coordinator's material reserve / running task `materialNeeds`, pass the real value into `TeamResourceRequest.decide`, and apply the same check in `shareBetween` (allow an explicit owner override only if the product wants one). Keep transfers on the normal physical handoff path.
+
+  **Done when.** A coordinator/coordination test with a donor whose active job or queued plan reserves the requested item refuses the teammate request and the same-owner share with the reserved reason (or the documented override), while unreserved surplus and the existing `TeamResourceRequestTest` cases still pass.
+
+- [ ] **673. Cancel only the matching build when cancelling from the build site board.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `BuildSiteBoardService.requestCancel` calls `stopWithoutCleanup`, whose implementation cancels every pending job of every plan, cancels every plan, stops all parked tasks, clears the whole queue, starts the default activity and runs no `cleanupAfterCancel`. Cancelling one build from its board therefore throws away unrelated queued owner work and skips the build's cleanup task. If the build is still queued or parked rather than the current active task, the board cancel only deletes its progress record and leaves the build job to run later.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/construction/BuildSiteBoardService.java:252-258` (`stopWithoutCleanup("cancelled from build site board")`, only when `current instanceof BuildTask`); `src/main/java/dev/friendai/server/execution/QueueMutationService.java:76-99` (`stopWithoutCleanupActive` clears the queue and plans); existing cleanup path `cleanupAfterCancel` in `BuildTask.java`.
+
+  **Mini-plan.** Find the build's own active/parked/pending job or plan (by `buildId`/task identity), cancel only that activation and its plan through the normal cancellation path that collects and starts `cleanupAfterCancel` (or an explicit skip-cleanup variant that still leaves the rest of the queue alone), and keep other plans/jobs untouched.
+
+  **Done when.** A `BuildSiteBoardTests`/`QueueTests` case with another queued plan and the build active, parked or pending cancels only the build and its plan, schedules its cleanup as the chosen path requires, and leaves the unrelated plan queued; the existing board cancel/pause tests stay green.
+
+- [ ] **674. Include plan-level metadata in `PlanFingerprint`.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** The fingerprint hashes the goal, definition, cursor and per-job fields, but not `PlanRecord.priority`, `deadlineTick`, `onFailure` or `autoRepair`. `queue_edit action=priority plan=…` changes only the plan-level priority, which is what orders structured plans; a stale planner repair or `plan_patch` computed before that change is still accepted.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/execution/queue/PlanFingerprint.java:21-49`; `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:755-771` (`setPlanPriority` updates only `PlanRecord`); `engine/src/test/java/dev/friendai/execution/queue/PlanFingerprintTest.java` (only job-level priority case).
+
+  **Mini-plan.** Append the plan-level priority, deadline, failure policy and auto-repair flag to the hashed text and add a `setPlanPriority` invalidation test alongside the existing job-priority test.
+
+  **Done when.** `PlanFingerprintTest` shows changing a plan's priority changes its token while an unrelated plan or job edit does not, and existing fingerprint/stale-proposal tests stay green.
+
+- [ ] **675. Isolate malformed rows when decoding a saved goal board.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `GoalSave.decode` reads per-goal lessons, criteria, text/status and `readSites` coordinates with unchecked `getAsString`/`getAsInt`; only committed-event rows have a per-row try/catch. Any `RuntimeException` reaches the outer catch and returns `Optional.empty()`, so one corrupt/edited site or field drops every active goal, criterion, stage and retained history at once.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/goal/GoalSave.java:89-112` (`readSites`), `:120-187` (`decode` per-goal reads and outer catch), committed-event loop already catches per row.
+
+  **Mini-plan.** Validate every field type and isolate each goal/site/lesson with a per-row try/catch; skip only the malformed goal/site with a bounded notice instead of rejecting the whole board. Add `GoalSaveTest` cases with a bad site coordinate, a non-string lesson and a broken criterion among valid goals.
+
+  **Done when.** `GoalSaveTest` decodes a board containing one malformed goal/site and still keeps the valid goals and events, while a completely unreadable or oversized document still returns empty.
+
+- [ ] **676. Scope committed-event proofs to the goal that owns the criterion or stage.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `GoalBoard.recordCommitted` stores events per active goal id, but `hasCommitted` scans `committed.values()` across all goals and matches only kind, dimension and coordinates. A committed event recorded for one active goal can satisfy another active/background goal's `committed` guard or stage `done_when` at the same coordinates, falsely advancing it.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/goal/GoalBoard.java:106-137` (`recordCommitted`, `hasCommitted`); `src/main/java/dev/friendai/task/queue/CompanionGuardFacts.java:65-76` (`committedEvent` passes no goal id); `GoalStage.liveCheckable` allows `Guard.Committed`.
+
+  **Mini-plan.** Thread the goal id whose criterion/stage is being evaluated into the committed lookup (an owner-goal overload on `GuardFacts`/stage facts), or restrict stage evaluation to that goal's own committed list; keep the existing board-wide fallback only where no goal id is known.
+
+  **Done when.** A two-goal test records an event for goal A at a position and shows goal B's `committed` criterion/stage does not advance, while goal A's does; a legacy caller without a goal id behaves as before or is documented.
+
+- [ ] **677. Allow beds only in dimensions where sleeping works in `SleepTogetherPolicy`.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `SleepTogetherPolicy.bedAllowedDimension` returns true for `minecraft:overworld` and `minecraft:the_end`, although vanilla beds do not work in the End and explode on use. `SleepTogetherReflex` currently masks the pure-policy bug with `SleepTask.bedsWork(level)`, and the test checks only overworld and nether.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/survival/SleepTogetherPolicy.java:118-121`; `engine/src/test/java/dev/friendai/features/survival/SleepTogetherPolicyTest.java:47-50`; `src/main/java/dev/friendai/features/survival/minecraft/SleepTogetherReflex.java:53-57`.
+
+  **Mini-plan.** Allow only dimensions where beds work (at minimum overworld only for the pure id helper, or let the adapter pass `bedWorks`), and add the End refusal assertion to `SleepTogetherPolicyTest`.
+
+  **Done when.** `SleepTogetherPolicyTest` rejects the End as well as the Nether, the reflex still uses the live `bedsWork` check, and the sleep-together GameTest/task flows stay green.
+
+- [ ] **678. Represent a build site at world origin explicitly in `OrderIntent.BuildNeed`.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `BuildNeed.hasSite()` is `x != 0 || y != 0 || z != 0`, with no separate presence flag. A real build step at coordinates `0 0 0` therefore looks like a build with no site: `withBuildSites` does not bind it to the goal and completion cannot prove a `block_at` criterion at that location.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/goal/OrderIntent.java:133-136` (`hasSite`), `:152-175` (`withBuildSites`), `:184-199` (`siteOf`); `GoalCoverage.sitesInWorld`/`checkProof` consumers; `GoalSave` persists sites.
+
+  **Mini-plan.** Make site presence explicit (an additional flag/optional coordinate or a sentinel outside the valid coordinate range, with backwards-compatible decode for existing saves) so `hasSite`, `siteOf`, `withBuildSites` and `GoalSave` agree; add an `OrderIntentTest`/`GoalCoverageTest` for `0 0 0`.
+
+  **Done when.** A build order whose build step names `0 0 0` binds its site and proves a matching `block_at` criterion, while a build step with no coordinates stays site-less and existing site tests/saves still decode.
+
+- [ ] **679. Prioritize and report omitted tools in the planner digest.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `PlannerToolDigest.build` iterates tools in registry order and skips any whole tool that no longer fits the 12,000-character cap, reporting only how many were omitted. `PlannerScope` keeps every plannable tool for owner orders (53+ `TaskToolDefinition` registrations), so tools late in registration order silently disappear from the planner prompt even though the parser accepts them and a plan may need them; the model is not told which tool names were omitted.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/plan/PlannerToolDigest.java:34-51` (`MAX_CHARS = 12_000`, skip-by-order, omission count only); `src/main/java/dev/friendai/server/agent/planner/PlannerInputFactory.java:284-290` (`described` in `visible` map order); `engine/src/main/java/dev/friendai/agent/plan/PlannerScope.java:83-85` (owner orders keep all plannable tools); `PlannerToolDigestTest`.
+
+  **Mini-plan.** Order tools by relevance to the current subject/repair groups/goal, keep a compact names-plus-brief-signature tier for tools that do not fit the full digest, and name the omitted tools (or point to a way to retrieve their schema) instead of only a count. Add an overflowing-tools unit test.
+
+  **Done when.** `PlannerToolDigestTest` shows a relevant tool stays visible when the cap overflows, omitted names are reported, the digest stays under `MAX_CHARS`, and a prompt with a full tool set still validates/parses plans for a tool not in the compact tail via its declared schema.
+
+- [ ] **680. Keep an external skill's own disabled state intact on toggle.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** For an external (builtin/server) skill whose own draft has `enabled = false`, a `TOGGLE enable` request passes the `currentEnabled` checks and calls `local.override(old.id(), local.disabledIds().contains(old.id()))`; when the local disabled set does not contain the id this calls `override(id, false)`, adding the skill to the local disabled set and reporting success instead of leaving it unchanged or refusing. The owner's click becomes a persistent local disable that keeps hiding the skill if the external definition is later enabled.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/instructions/SkillActions.java:98-106` (`TOGGLE`, `external`, `local.override(...)`); `SkillBook.override`; skill action tests.
+
+  **Mini-plan.** Check the external skill's own `enabled()` flag: if it is disabled by its draft, return a refusal or unchanged result with a clear message instead of mutating the local disabled set; flip the local set only for externally defined skills whose own draft is enabled.
+
+  **Done when.** A `SkillActionsTest` for an external draft-disabled skill shows `enable` does not add it to local `disabledIds` and reports the state honestly, while enabling/disabling a normal external and a local skill still works.
