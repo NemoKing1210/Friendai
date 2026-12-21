@@ -2663,3 +2663,15 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Use the companion-scoped stop (and scoped planning invalidation) in the per-companion tool executor; in `dismissNamed` stop only the target's shift after `dismissTarget` succeeds (or let the manager's dismissal path do it). Add two-companion tests for owner `stop`/`follow_player` tool orders and `/friendai dismiss <name>` success/refusal.
 
   **Done when.** With two companions, a stop/follow order to one companion and a successful/refused named dismiss leave sibling free-time shifts and pending planning untouched; the addressed companion's own shift ends as before and existing command/free-time tests stay green.
+
+- [ ] **696. Run cancel cleanup before dismissing a companion with active work.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `CompanionManager.dismissTarget` drops inventory and calls `companion.discard()`/`unregister()` without stopping the execution coordinator or running the active task's `cleanupAfterCancel`; `CompanionEntity.remove` only stops self-care and releases holds. Dismissing a companion mid-build/climb/fell leaves its scaffold/support/water/sort cleanup undone and leaves the runner queue/factories un-cleared.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/entity/CompanionManager.java:973-997`; `src/main/java/dev/friendai/entity/CompanionEntity.java:2219-2247`; `src/main/java/dev/friendai/server/execution/QueueMutationService.java:49-74,130-158`; `src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java:1979-1984`; no `cleanupAfterCancel` call on the dismissal path.
+
+  **Mini-plan.** Before discard, stop the body's coordinator using the existing stop/cleanup path (or a bounded extracted helper that invokes `cleanupAfterCancel`, clears the queue/factories and runs the cleanup task if the body can still tick), and share it with death/removal where appropriate. Add a GameTest dismissing a companion mid-scaffold or mid-tree-fell that verifies cleanup runs and the queue is empty.
+
+  **Done when.** Dismissing a companion during an active task runs that task's cancel cleanup (scaffold/support/water/sort leftovers are removed), clears the coordinator queue/factories, and drops inventory once; dismissing an idle companion behaves as before; existing dismissal/queue tests stay green.
