@@ -1706,7 +1706,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** An `ActiveTaskLifecycleTests`/`QueueTests` case parks two activations (same plan and different plans), expires one deadline, and asserts every parked activation of that plan is stopped and timed out with cleanup started, while the other plan's activation keeps running/parked; one parked job (`deadlineSettlesAFrozenJobOnce`) still passes.
 
-- [ ] **616. Give direct task history rows a retry identity separate from queue job ids.**
+- [x] **616. Give direct task history rows a retry identity separate from queue job ids.**
 
   **Priority:** P1. **Depends on:** none.
 

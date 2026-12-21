@@ -802,6 +802,35 @@ public final class QueueTests {
         h.succeed();
     }
 
+    /**
+     * A direct task's history id is its activation id, which can coincide with a live queue job id. Targeted Retry on the
+     * direct row must not requeue that unrelated queue job.
+     */
+    @GameTest(maxTicks = 300)
+    public void aDirectRowRetryDoesNotReplayACollidingQueueJob(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        ExecutionCoordinator coordinator = companion.executionCoordinator();
+        coordinator.resume();
+        // A queued job that fails and stays listed with a small id.
+        long queued = coordinator.enqueue(stayStep(owner.getUUID()), ctx -> new StayTask(200));
+        for (int i = 0; i < 3; i++) coordinator.tick();
+        coordinator.stop("test");
+        coordinator.tick();
+        // Reload the runnable queue so the stopped job is gone, then start a direct task whose activation id equals it.
+        coordinator.start(new StayTask(200), "stay");
+        coordinator.stop("test direct");
+        coordinator.tick();
+
+        // Retry the direct row by an id equal to the (now gone) queue job id: it must not requeue a queue job.
+        coordinator.retryLast((int) queued, "FAILED");
+        h.assertTrue(
+                coordinator.queue().job(queued).isEmpty(), "a direct-row retry did not requeue an unrelated queue id");
+        h.succeed();
+    }
+
     @GameTest(maxTicks = 300)
     public void aCancelledQueuedJobCanBeRetriedAndRunsToCompletion(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

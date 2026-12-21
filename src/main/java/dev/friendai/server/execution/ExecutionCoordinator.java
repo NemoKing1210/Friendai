@@ -950,8 +950,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     private RetryAnswer retryActive(long jobId, String expectedOutcome) {
         RetryPolicy.Request request = new RetryPolicy.Request(jobId, expectedOutcome);
         RetryPolicy.Last last = lastDirect;
-        Job listedJob = jobId > 0 ? queueDriver.queue().job(jobId).orElse(null) : null;
         Recall recalled = jobId > 0 ? directRecall.get(jobId) : null;
+        Job listedJob = jobId > 0 ? queueDriver.queue().job(jobId).orElse(null) : null;
+        // A direct task's history id is the activation id, an independent small counter that can equal a live queue
+        // job id. A queue job is this row's job only when it is not a remembered direct row, or it names the same tool
+        // the direct row ran; otherwise acting on it would requeue an unrelated job the owner never clicked.
+        if (!listedJobIsThisRow(listedJob, recalled)) listedJob = null;
         // A named row is remembered by its own id with its own ending, so it is judged even when a newer activation
         // has since started; an untargeted request keeps the newest one.
         RetryPolicy.Last judged = request.targeted() && recalled != null
@@ -1004,6 +1008,17 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
      * failed action belongs to a structured plan, and whether repeating it could apply a committed effect twice. The
      * one marker that forbids a repeat is the entry a crash on a committing tool leaves behind.
      */
+    /**
+     * Whether a listed queue job really is the row a targeted Retry named. A direct task's history id is its activation
+     * id, an independent counter that can equal a live queue job id; the job belongs to the row only when the row is not
+     * a remembered direct activation or the job names the same tool it ran.
+     */
+    static boolean listedJobIsThisRow(Job listedJob, Recall recalled) {
+        if (listedJob == null) return false;
+        if (recalled == null || recalled.started() == null) return true;
+        return listedJob.tool().equals(recalled.started().step().tool());
+    }
+
     private RetryPolicy.Listed listed(Job job) {
         boolean mayRepeat = retryCheckpoints
                 .peek(job.id())
