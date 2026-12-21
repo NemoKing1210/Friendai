@@ -6,7 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.380.0] - 2026-12-21
+## [0.381.0] - 2026-12-21
 
 ### Fixed
 - When your own search order would be quietly narrowed because you are standing close, the companion now tells you it can only cover a short distance and asks whether to widen it, instead of silently searching a small area and reporting nothing found.
