@@ -139,7 +139,7 @@ public class ToolCatalogTests {
         return tools.execute(new ToolCall("argument-contract", name, args, args.toString(), null), caller);
     }
 
-    @GameTest
+    @GameTest(environment = "friendai-gametest:config")
     public void every_registered_tool_has_a_catalog_entry(GameTestHelper h) {
         var runtime = GameTestSupport.runtime(h);
         var sessions = runtime.sessions();

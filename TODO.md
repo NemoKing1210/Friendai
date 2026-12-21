@@ -2973,7 +2973,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Skip `facts()` when activeJob; remove `requestByExecution` in `onJobFinished` (or bound it); stop `TerrainSampler` after `maxCells` visited columns or charge skipped columns; run `TranscriptStore.maintain` on a tick cadence or fast-path when no retention deadline is due; add unit/perf tests.
   **Done when.** No facts allocation on active job ticks; the map returns to zero after plan jobs finish; one sampler call does not exceed its cell budget when chunks are unloaded; transcript maintenance work is bounded to a cadence/when needed.
 
-- [ ] **726. Isolate GameTests that change shared server config with their own environment.**
+- [x] **726. Isolate GameTests that change shared server config with their own environment.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Four GameTests mutate shared `runtime.config()` (defaults/flags/quotas) without `environment`, so effects leak into parallel/sharded tests on the shared world.
   **Evidence and entry points.** `PauseWorkTests.java:271-303`; `ToolCatalogTests.java:145-217`; `RoutineTests.java:402-431`; `TeamBenchmarkTests.java:228-264`; `GameTestConfigEnvironment.java:27-37`.

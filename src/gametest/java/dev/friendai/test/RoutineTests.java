@@ -379,7 +379,7 @@ public final class RoutineTests {
         h.succeed();
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400, environment = "friendai-gametest:config")
     public void disabledAutonomyPausesDispatchOnce(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         MinecraftServer server = h.getLevel().getServer();
@@ -396,7 +396,8 @@ public final class RoutineTests {
         List<String> prompts = scriptOwner(h, owner, "The morning routine is paused while autonomy is off.");
 
         ServerConfig original = runtime.config();
-        ServerConfig disabled = ServerConfig.defaults();
+        ServerConfig disabled = new com.google.gson.Gson()
+                .fromJson(new com.google.gson.Gson().toJsonTree(original), ServerConfig.class);
         disabled.autonomy.enabled = false;
         try {
             runtime.applyConfig(disabled);

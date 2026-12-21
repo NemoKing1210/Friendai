@@ -230,7 +230,11 @@ public class TeamBenchmarkTests {
      * distinct and each with its own roster name, and the roster counts every slot. The shipped default is restored
      * before the test ends, so nothing outside this environment sees a lifted quota.
      */
-    @GameTest(structure = GameTestArenas.ARENA_64, maxTicks = 400, skyAccess = true)
+    @GameTest(
+            structure = GameTestArenas.ARENA_64,
+            maxTicks = 400,
+            skyAccess = true,
+            environment = "friendai-gametest:config")
     public void unlimitedModeAdmitsMoreBodiesThanTheDefaultQuota(GameTestHelper h) {
         GameTestSupport.platform(h, 56);
         var runtime = GameTestSupport.runtime(h);

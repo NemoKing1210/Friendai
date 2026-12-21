@@ -285,13 +285,13 @@ public class PauseWorkTests {
         h.succeed();
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200, environment = "friendai-gametest:config")
     public void ownerGuardedStepStillSuspendsWhenOfflineWorkIsDisabled(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         var ownerOnline = GameTestSupport.onlinePlayer(h, "presence-owner-off", 2, 2, 2, true);
         ServerPlayer owner = ownerOnline.player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
-        var config = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        var config = runtime.config();
         config.autonomy.whileOffline = false;
         runtime.applyConfig(config);
         CompanionEntity companion =
