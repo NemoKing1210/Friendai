@@ -203,12 +203,25 @@ public final class LevelCellView implements CellView {
                         || kind == Cell.Kind.WATER
                         || ((kind == Cell.Kind.LAVA || kind == Cell.Kind.HAZARD) && replaceableHazard))
                 && mayPlaceAt(pos);
-        return new Cell(
+        Cell cell = new Cell(
                 kind,
                 breakTicks(pos, state, kind),
                 state.getBlock() instanceof FallingBlock,
                 placeable,
                 topOf(kind, shape));
+        // Farmland and planted crops are what a player walks around: a normal route should not trample the owner's
+        // field. The flag is a cost preference, not a wall, so an enclosed plot is still traversable when nothing else
+        // routes there, and the dashboard/goal that is on the plot keeps its normal cost.
+        return cell.sensitive(isFarmSurface(state));
+    }
+
+    /** Farmland, a stem or a growing crop: a cell a normal route should prefer to avoid. */
+    static boolean isFarmSurface(BlockState state) {
+        return state.is(Blocks.FARMLAND)
+                || state.getBlock() instanceof net.minecraft.world.level.block.CropBlock
+                || state.getBlock() instanceof net.minecraft.world.level.block.StemBlock
+                || state.getBlock() instanceof net.minecraft.world.level.block.AttachedStemBlock
+                || state.is(Blocks.NETHER_WART);
     }
 
     /**

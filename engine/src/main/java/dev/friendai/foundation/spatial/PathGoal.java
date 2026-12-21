@@ -27,4 +27,12 @@ public interface PathGoal {
     default boolean protects(Pos p) {
         return false;
     }
+
+    /**
+     * Whether a normal route should prefer to avoid farmland and planted crops. True by default (a player walks around
+     * a garden); a farming goal or an order whose target is on the plot opts out so its own cells keep normal cost.
+     */
+    default boolean avoidsFarmland() {
+        return true;
+    }
 }

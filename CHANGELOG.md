@@ -9,6 +9,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [0.372.0] - 2026-12-21
 
 ### Changed
+- A companion walking, following or going about its own errands now steps around your planted fields and farmland instead of trampling crops and turning soil to dirt; it still walks onto the plot when the work itself is there.
 - The planner prompt now names the tools it had to leave out for length (with a reminder not to invent their arguments) instead of only counting them, so the planner can still target a tool whose full signature did not fit.
 - A failed step that cannot succeed on a second try — a protected place, an unreachable target, a missing tool — is no longer retried on a timer; a temporary failure backs off longer between attempts instead of repeating every few seconds.
 - The companion's per-tick work no longer rebuilds its task context and rescans the whole queue for repairs it cannot have, so a busy queue runs with less overhead.

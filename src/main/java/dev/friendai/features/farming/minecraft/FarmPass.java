@@ -463,7 +463,7 @@ public final class FarmPass {
             berryItem = found.get().kind() == Harvestable.Kind.GLOW_BERRIES ? Items.GLOW_BERRIES : Items.SWEET_BERRIES;
             berryMatcher = berryItem == Items.GLOW_BERRIES ? GLOW_BERRIES : BERRIES;
             berryPos = pos;
-            berryApproach = new Approach(pos);
+            berryApproach = new Approach(pos).onFarmland();
             return Step.BUSY;
         }
         BlockState state = c.level().getBlockState(pos);
@@ -480,7 +480,7 @@ public final class FarmPass {
             if (skippedHarvest.contains(pos)) {
                 return Step.IDLE;
             }
-            approach = new Approach(below);
+            approach = new Approach(below).onFarmland();
         }
         Approach.State state = approach.tick(c);
         if (state == Approach.State.MOVING) {
@@ -513,7 +513,7 @@ public final class FarmPass {
             if (failedTill.contains(pos)) {
                 return Step.IDLE;
             }
-            approach = new Approach(pos);
+            approach = new Approach(pos).onFarmland();
         }
         Approach.State state = approach.tick(c);
         if (state == Approach.State.MOVING) {
@@ -543,7 +543,7 @@ public final class FarmPass {
 
     private Step tillTick(TaskContext c, BlockPos pos) {
         if (approach == null) {
-            approach = new Approach(pos);
+            approach = new Approach(pos).onFarmland();
         }
         Approach.State state = approach.tick(c);
         if (state == Approach.State.MOVING) {
@@ -588,7 +588,7 @@ public final class FarmPass {
                 fail(pos);
                 return Step.IDLE;
             }
-            approach = new Approach(pos);
+            approach = new Approach(pos).onFarmland();
             meals = 0;
         }
         Approach.State state = approach.tick(c);

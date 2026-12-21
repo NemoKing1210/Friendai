@@ -1596,7 +1596,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `CreeperPolicyTest` covers `WALL` selection and every refusal (open sky, no roof, diagonal/blocked axis, no carried block, protected cell, owner/sibling behind or in the wall, water/ledge, an available escape step); a focused GameTest in a roofed tunnel verifies the companion places a real two-block wall between itself and a lit creeper using a carried block, survives the fuse (or blocks the blast), does not wall in the owner, and later breaks and collects its own blocks; an open-field GameTest keeps the existing shoot/retreat/shield/melee behavior unchanged. Existing `CombatTacticsTests`, `CombatDefenseTests`, `CombatTests` stay green; docs/changelog/site and `MANUAL_CHECKLIST.md` (visual tunnel check) updated.
 
-- [ ] **607. Keep normal routes off farmland and crops unless the work is on that farm.**
+- [x] **607. Keep normal routes off farmland and crops unless the work is on that farm.**
 
   **Priority:** P2. **Depends on:** none.
 

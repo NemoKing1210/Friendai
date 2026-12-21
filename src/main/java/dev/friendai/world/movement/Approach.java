@@ -68,6 +68,8 @@ public final class Approach {
     private List<String> additionalBreaks = List.of();
     /** Whether the planned route may dig at all; a caller whose work digs from its stance turns the route into travel. */
     private boolean routeDigging = true;
+    /** Whether the approach route avoids farmland and crops; a farming caller turns this off for its own plot. */
+    private boolean avoidsFarmland = true;
 
     private Navigator navigator;
     private FlightNavigator flightNavigator;
@@ -91,6 +93,12 @@ public final class Approach {
      * @param mayPlace whether reaching the block may pillar or bridge. A block out of reach can be reached that way,
      *     at the cost of the material in the companion's inventory.
      */
+    /** A route that may cross farmland because the caller's own work is on that plot (a farming pass). */
+    public Approach onFarmland() {
+        this.avoidsFarmland = false;
+        return this;
+    }
+
     public Approach(Collection<BlockPos> candidates, boolean mayPlace) {
         this(candidates, mayPlace, Set.of(), null, true);
     }
@@ -383,7 +391,7 @@ public final class Approach {
         List<Pos> targets = candidates.stream()
                 .map(pos -> new Pos(pos.getX(), pos.getY(), pos.getZ()))
                 .toList();
-        return new GoalReach(targets, REACH, companion.getEyeHeight(), requireSight);
+        return new GoalReach(targets, REACH, companion.getEyeHeight(), requireSight, avoidsFarmland);
     }
 
     /**

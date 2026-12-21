@@ -65,6 +65,9 @@ public final class GridCellView implements CellView {
             case 'D' -> new Cell(Cell.Kind.DOOR, 15, false, false);
             case '^' -> new Cell(Cell.Kind.HAZARD, -1, false, false);
             case '?' -> Cell.UNLOADED;
+            // A sensitive cell: solid ground a normal route should avoid (farmland with a crop), for path tests.
+            case 's' -> new Cell(Cell.Kind.SOLID, 30, false, false, 1.0, true);
+            case 'S' -> new Cell(Cell.Kind.PARTIAL, 30, false, false, 0.9375, true);
             default -> Cell.UNLOADED;
         };
     }

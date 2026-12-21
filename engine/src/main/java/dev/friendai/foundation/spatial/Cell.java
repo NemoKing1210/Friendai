@@ -9,7 +9,7 @@ package dev.friendai.foundation.spatial;
  * support leaves the feet lower than the node's level; the walker plans its climbs from that real height instead of
  * assuming every standable cell is a full block.
  */
-public record Cell(Kind kind, int breakTicks, boolean falls, boolean placeable, double top) {
+public record Cell(Kind kind, int breakTicks, boolean falls, boolean placeable, double top, boolean sensitive) {
 
     /** The top of a full block. */
     public static final double FULL_TOP = 1.0;
@@ -21,7 +21,19 @@ public record Cell(Kind kind, int breakTicks, boolean falls, boolean placeable, 
      * keeps pure fixtures and callers that only classify a cell readable.
      */
     public Cell(Kind kind, int breakTicks, boolean falls, boolean placeable) {
-        this(kind, breakTicks, falls, placeable, defaultTop(kind));
+        this(kind, breakTicks, falls, placeable, defaultTop(kind), false);
+    }
+
+    public Cell(Kind kind, int breakTicks, boolean falls, boolean placeable, double top) {
+        this(kind, breakTicks, falls, placeable, top, false);
+    }
+
+    /**
+     * The same cell marked as one a normal route should avoid: farmland or a planted crop, which a player walks around.
+     * The flag is a routing preference, never a wall — an enclosed plot is still traversable when nothing else works.
+     */
+    public Cell sensitive(boolean value) {
+        return value == sensitive ? this : new Cell(kind, breakTicks, falls, placeable, top, value);
     }
 
     private static double defaultTop(Kind kind) {

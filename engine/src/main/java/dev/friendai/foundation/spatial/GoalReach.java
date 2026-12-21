@@ -3,14 +3,24 @@ package dev.friendai.foundation.spatial;
 import java.util.List;
 
 /** A goal of getting close enough to act on one of several blocks: a log to mine, a chest to open. */
-public record GoalReach(List<Pos> targets, double reach, double eyeHeight, boolean requireSight) implements PathGoal {
+public record GoalReach(List<Pos> targets, double reach, double eyeHeight, boolean requireSight, boolean avoidsFarmland)
+        implements PathGoal {
 
     public GoalReach {
         targets = List.copyOf(targets);
     }
 
+    public GoalReach(List<Pos> targets, double reach, double eyeHeight, boolean requireSight) {
+        this(targets, reach, eyeHeight, requireSight, true);
+    }
+
     public GoalReach(List<Pos> targets, double reach, double eyeHeight) {
-        this(targets, reach, eyeHeight, true);
+        this(targets, reach, eyeHeight, true, true);
+    }
+
+    @Override
+    public boolean avoidsFarmland() {
+        return avoidsFarmland;
     }
 
     @Override

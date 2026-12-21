@@ -752,8 +752,27 @@ public final class MoveGenerator {
         if (penalty > 0.0 && Double.isFinite(penalty)) {
             cost += penalty;
         }
+        cost += farmCost(to);
         out.accept(new PathStep(from, to, move, breaks, places, cost, headUnderwater));
     }
+
+    /**
+     * A large but finite cost for stepping onto farmland or a planted crop a normal route should avoid. The cost, not
+     * a hard wall, keeps an enclosed plot traversable when no other route exists, while a short detour wins. A goal
+     * that does not avoid farmland (a farming task, or a target on the plot) pays nothing extra.
+     */
+    private double farmCost(Node to) {
+        if (!goal.avoidsFarmland()) return 0.0;
+        if (goal.isGoal(to, view)) return 0.0;
+        // The farmland is the support under the feet; a planted crop is the feet or head cell itself.
+        boolean onFarm = view.at(to.support()).sensitive()
+                || view.at(to.pos()).sensitive()
+                || view.at(to.head()).sensitive();
+        return onFarm ? FARM_PENALTY : 0.0;
+    }
+
+    /** Cost added per step onto a sensitive farm cell; large enough to win a short detour, finite so it never blocks. */
+    public static final double FARM_PENALTY = 40.0;
 
     /** Whether standing at {@code node} would put the companion beside lava, cactus or another hazard. */
     private boolean nextToDanger(Node node) {
