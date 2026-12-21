@@ -2675,3 +2675,27 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Before discard, stop the body's coordinator using the existing stop/cleanup path (or a bounded extracted helper that invokes `cleanupAfterCancel`, clears the queue/factories and runs the cleanup task if the body can still tick), and share it with death/removal where appropriate. Add a GameTest dismissing a companion mid-scaffold or mid-tree-fell that verifies cleanup runs and the queue is empty.
 
   **Done when.** Dismissing a companion during an active task runs that task's cancel cleanup (scaffold/support/water/sort leftovers are removed), clears the coordinator queue/factories, and drops inventory once; dismissing an idle companion behaves as before; existing dismissal/queue tests stay green.
+
+- [ ] **697. Scope the free-time menu toggle to the selected companion's state and stop.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `ControlRequest.FreeTimeToggle` starts free time on the selected companion but checks `freeTime().state(owner).on()` (owner-wide) and stops with owner-wide `freeTime().stop(owner, ...)`; with two companions, toggling off one ends every sibling shift, and a running sibling makes an idle selected companion's toggle show on and stop the sibling.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/net/CompanionRequestHandler.java:232-238`; `engine/src/main/java/dev/friendai/agent/autonomy/FreeTime.java:197-217`; `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:509-548`.
+
+  **Mini-plan.** Check the selected body's own state (`forCompanion(id)`/`shiftFor(id)`) and stop with the scoped `freeTime().stop(owner, id, "owner ended free time", ShiftStopWhen.OWNER_SPOKE)`. Add a two-companion test for toggle on/off while a sibling has a shift.
+
+  **Done when.** With two companions, toggling free time for the selected companion starts/stops only that companion's shift; sibling shifts and planning are untouched; single-companion behavior stays unchanged.
+
+- [ ] **698. Do not bind a build site board to a sibling when its own companion is unavailable.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `BuildSiteBoardService.companion` falls back to the primary sibling when `tracked.companion` is non-blank but its body is missing/unloaded, so pausing/resuming the board pauses the primary sibling (`setManualPause` is body-wide) and the board view uses the sibling's carried materials.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/construction/BuildSiteBoardService.java:469-484,209-223,336-348`; `src/main/java/dev/friendai/entity/CompanionManager.java:973-997` (dismissal leaves the in-progress record); contrast `CompanionRosterRequests.menuActionBody:128-133`.
+
+  **Mini-plan.** When `tracked.companion` is non-blank, resolve only that identity; treat an unloaded/missing body as unavailable (no sibling manual pause, no sibling material fallback). Keep primary fallback only for legacy records with no companion id. Add a test with a board for an unloaded companion and a loaded primary sibling.
+
+  **Done when.** Pausing/viewing a board whose companion is unavailable never pauses or reads materials from a sibling; legacy companion-less boards still resolve to the primary as before; existing board tests stay green.
