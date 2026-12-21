@@ -92,6 +92,15 @@ class TerminalPrerequisiteTest {
     }
 
     @Test
+    void actionGuardsReferenceTheirPlansAndGoals() {
+        PlanDefinition plan = new PlanDefinition(List.of(new PlanNode.Action(
+                guarded("wait", new Guard.AllOf(List.of(new Guard.PlanDone(7), new Guard.GoalMet(9)))))));
+
+        assertEquals(Set.of(7L), plan.referencedPlanIds());
+        assertEquals(Set.of(9L), plan.referencedGoalIds());
+    }
+
+    @Test
     void aPlanMayNotWaitForItsOwnCompletion() {
         JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
         IllegalArgumentException thrown = assertThrows(

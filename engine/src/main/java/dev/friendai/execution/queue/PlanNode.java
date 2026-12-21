@@ -20,6 +20,25 @@ public sealed interface PlanNode permits PlanNode.Action, PlanNode.Conditional, 
         public Action {
             if (step == null) throw new IllegalArgumentException("step");
         }
+
+        @Override
+        public Set<Long> referencedPlanIds() {
+            // A guard on an action can name a plan it waits for; retention and self-reference checks must see it.
+            Set<Long> ids = new HashSet<>();
+            for (Guard guard : step.guards()) {
+                ids.addAll(guard.referencedPlanIds());
+            }
+            return Set.copyOf(ids);
+        }
+
+        @Override
+        public Set<Long> referencedGoalIds() {
+            Set<Long> ids = new HashSet<>();
+            for (Guard guard : step.guards()) {
+                ids.addAll(guard.referencedGoalIds());
+            }
+            return Set.copyOf(ids);
+        }
     }
 
     record Conditional(Guard condition, List<PlanNode> thenNodes, List<PlanNode> elseNodes) implements PlanNode {

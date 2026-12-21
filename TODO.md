@@ -2875,7 +2875,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Add `cancel(UUID)`/release and call it on pending timeout and run stop; treat a head that was not re-asked on a new tick as withdrawn; add a test with A waiting then timing out/stopping and B admitted.
   **Done when.** A timed-out/stopped owner is removed from the rotation and the next owner is admitted on the next tick; an actively waiting owner keeps its place.
 
-- [ ] **712. Compute structured-plan progress from the path-aware interpreter and retain action-step guard references.** (follow-up to item 626)
+- [x] **712. Compute structured-plan progress from the path-aware interpreter and retain action-step guard references.** (follow-up to item 626)
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Live structured plans with any emitted job lose their synthetic progress row, so headers count materialized jobs; totals count both conditional arms and repeat body; UNKNOWN lower bounds inflate completed counts. Guards on `PlanNode.Action` are invisible to plan/goal retention and self-reference validation.
   **Evidence and entry points.** `QueueRows.java:92-120`; `PlanInterpreter.java:61-150`; `PlanNode.java:19-24`; `PlanDefinition.java:14-26`; `JobQueue.java:1382-1421`; `TerminalPrerequisiteTest.java:78-108`.

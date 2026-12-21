@@ -70,6 +70,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A goal that needs both a delivery and a retained stack can no longer be marked complete by an either/or criterion whose two arms prove one half each; a build from an inline blueprint binds its real site, so a block elsewhere cannot prove it; and a committed event only satisfies the goal that produced it.
 
+### Fixed
+- A structured plan keeps its progress header while its steps run, and the bar counts only the path it will actually take instead of every conditional arm and repeated body; a guard inside a step now keeps the plan or goal it names alive and is checked for self-reference.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

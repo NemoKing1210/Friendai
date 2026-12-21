@@ -277,6 +277,22 @@ class QueueRowsTest {
     }
 
     @Test
+    void aPlanWithMaterializedJobsStillShowsItsHeaderRow() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        PlanDefinition plan = new PlanDefinition(java.util.List.of(
+                new PlanNode.Action(step("a", java.util.List.of(), java.util.List.of())),
+                new PlanNode.Action(step("b", java.util.List.of(), java.util.List.of()))));
+        long planId = q.addStructuredPlan(plan, PlanOptions.DEFAULT);
+        q.addJob(planId, step("a", java.util.List.of(), java.util.List.of()));
+
+        List<QueueRow> rows = QueueRows.build(q, FACTS, null);
+
+        assertTrue(
+                rows.stream().anyMatch(row -> row.planId() == planId && "Conditional plan".equals(row.tool())),
+                "a live plan keeps its progress header while its job rows render below: " + rows);
+    }
+
+    @Test
     void aStructuredPlanRowCarriesItsRealCursorProgress() {
         JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
         // Five actions behind an owner_online condition the facts settle TRUE, so the first advance emits the first

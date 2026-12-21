@@ -5,6 +5,7 @@ import dev.friendai.execution.queue.HoldKey;
 import dev.friendai.execution.queue.Job;
 import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.execution.queue.JobState;
+import dev.friendai.execution.queue.PlanCursor;
 import dev.friendai.execution.queue.PlanInterpreter;
 import dev.friendai.execution.queue.PlanStatus;
 import dev.friendai.execution.queue.QueueHold;
@@ -91,7 +92,9 @@ public final class QueueRows {
         }
         for (var plan : queue.plans()) {
             if (rows.size() >= MAX_ROWS) break;
-            if (plan.cursor() == null || !queue.jobsOfPlan(plan.id()).isEmpty()) continue;
+            // The header is the plan's own progress and must stay visible while its materialized jobs render below
+            // it; hiding it once any job exists made the bar count jobs instead of the selected path.
+            if (plan.cursor() == null) continue;
             PlanStatus status = statuses.get(plan.id());
             QueueHold planHold = queue.hold(HoldKey.plan(plan.id())).orElse(null);
             String note = planHold == null ? "" : planHold.describe(queue.clock());
@@ -104,11 +107,12 @@ public final class QueueRows {
                                 .orElse(""));
             }
             String progress = QueueText.planProgress(plan);
-            // The header's bar needs real cursor progress, not the count of materialized rows: a plan waiting on its
-            // first conditional step has no job yet but is still part-way through its steps.
-            int total = plan.definition().executableActions().size();
+            // Both numbers come from the interpreter's selected path: the whole path from the start and what is still
+            // owed from the live cursor. Counting every conditional arm or each repeat body once inflated the total.
+            int total = PlanInterpreter.remaining(plan.definition(), PlanCursor.start(0, 0), facts)
+                    .actions();
             PlanInterpreter.Remaining remaining = PlanInterpreter.remaining(plan, 0, facts);
-            int done = Math.max(0, total - remaining.actions());
+            int done = Math.max(0, Math.min(total, total - remaining.actions()));
             QueueNote planNote = planHold == null
                     ? QueueNote.EMPTY
                     : QueueNote.of(
