@@ -2739,12 +2739,15 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Done when.** A two-companion unit/scripted or GameTest scenario where A needs wood with no tree in its radius while sibling B's own recent sight/surroundings holds a spruce tree (not in A's local scan) shows: A asks B, B's reply names the location from B's own evidence, and A's next turn/plan targets it (or A falls back to search when B has no evidence); the answer wakes a waiting asker or is carried into its next decision; the exchange grants no authority, order or transfer and existing conversation limits still close a runaway exchange. Existing teammate/coordination tests stay green; a changed crew prompt updates prompt goldens deliberately, and `MANUAL_CHECKLIST.md` gains a two-companion chat/voice row if the real-client path is not automated.
 
 - [ ] **702. Rework resource search into a vision-grounded, adaptive exploration and navigation system.**
-  **Progress (2026-12-21):** the diagonal-sampling slice shipped — `FrontierRing` (8 headings/ring, deduplicated) replaces
-  the 4-cardinal ring in `ResourceSearchDriver.frontiers()`, so a target visible on a diagonal is no longer skipped
-  between searched points (`FrontierRingTest`, 4 tests, mutation-verified). Still open: utility-based scoring over 8-16
-  headings, decoupling sight range from the 64-block observation cap (target-directed attention rays in
-  `ObservationScheduler`), canopy-as-approach evidence, travel budget from the real route + return reserve, adaptive
-  scope escalation, and the escort contract (no silent shrink to `ownerSightRadius=32`).
+  **Progress (2026-12-21):** three slices shipped — (1) `FrontierRing` (8 headings/ring, deduplicated) replaces the
+  4-cardinal ring in `ResourceSearchDriver.frontiers()`, so a diagonal target is no longer skipped (`FrontierRingTest`);
+  (2) the owner-escort cap now names the area actually searched and how to cover the rest on failure, instead of a bare
+  "not found" (`SearchResourceTask.escortCapNote`, tested); (3) the observation radius is decoupled from the 64-block
+  cap — configurable up to 128 (default stays 64) and `ResourceObserver.radius()` honours it within the shared per-tick
+  budget, plus a canopy-as-approach note when a wood search saw leaves but no trunk (`CanopyEvidence`, tested). Still
+  open: utility scoring over 8-16 headings, target-directed attention rays in `ObservationScheduler`, travel budget from
+  the real route + return reserve, adaptive scope escalation, and turning the escort cap into an explicit ask/hold
+  instead of a cap.
 
   **Priority:** P1. **Depends on:** none. **Related work and integration:** 601 (authorized cross-dimension expeditions), 701 (teammate information); completed search fixes 681-683 and 685-689 define the current baseline and their tests must stay green.
 

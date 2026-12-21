@@ -65,6 +65,11 @@ public final class SearchResourceTask implements Task {
 
     private UUID ownerId;
     private int radius;
+    /** The radius the order wanted before any owner-escort cap, so a capped failure can name what was actually searched. */
+    private int wantedRadius;
+    /** True when the owner-escort rule shrank the radius below what the order asked for. */
+    private boolean escortCapped;
+
     private boolean ownerWasNear;
     private boolean rememberedStructure;
     /** Effect supplies the departure counted; they stay reserved while the stage runs, and stop with it. */
@@ -247,11 +252,16 @@ public final class SearchResourceTask implements Task {
         Pos base = resumed == null ? null : session.snapshot().origin();
         boolean resumeReturn = resumed != null && session.snapshot().phase() == SearchSession.Phase.RETURN;
         radius = Math.min(radius, session.snapshot().limits().radius());
+        wantedRadius = radius;
         hint = context.searchHints().get(owner, now).orElse(null);
         escort = new EscortPolicy(policy.escort());
         // Apply the owner-escort cap before the first leg is chosen: otherwise a CAVE/MINE child is created at the
         // full local radius, and the per-tick clamp shrinks only the session, leaving the running leg unsynchronized.
-        if (!expedition) radius = initialEscortRadius(context, radius);
+        if (!expedition) {
+            int capped = initialEscortRadius(context, radius);
+            escortCapped = capped < radius;
+            radius = capped;
+        }
         driver = new ResourceSearchDriver(
                 session,
                 target,
@@ -375,6 +385,18 @@ public final class SearchResourceTask implements Task {
         if (status == TaskStatus.FAILED && !coverageNote.isEmpty()) {
             summary = summary + " (" + coverageNote + ")";
         }
+        if (status == TaskStatus.FAILED) {
+            String capped = escortCapNote(escortCapped, radius, wantedRadius);
+            if (!capped.isEmpty()) summary = summary + " (" + capped + ")";
+            // A wood search that saw leaves but no trunk: name the near tree as approach evidence, never as a find.
+            var seen = context.resources() == null
+                    ? java.util.Map.<net.minecraft.core.BlockPos, String>of()
+                    : context.resources().confirmedRecentBlockIds(context.companion(), radius);
+            dev.friendai.features.knowledge.search.CanopyEvidence.approachNote(target.coverageKey(), seen)
+                    .ifPresent(note -> {
+                        if (!summary.contains(note)) summary = summary + " (" + note + ")";
+                    });
+        }
         if (status == TaskStatus.SUCCESS && target instanceof TargetKind.Structure structure && !rememberedStructure) {
             rememberedStructure = true;
             remember(structure, context);
@@ -479,6 +501,18 @@ public final class SearchResourceTask implements Task {
 
     private void resume() {
         if (driver instanceof ResourceSearchDriver search) search.resumeAfterOwner();
+    }
+
+    /**
+     * The actionable suffix a failed search carries when the owner-escort rule shrank it below what the order asked
+     * for: the area actually covered and how to cover the rest, instead of a bare "not found". Empty when the search
+     * ran at the requested radius (nothing was withheld) or failed for another reason.
+     */
+    static String escortCapNote(boolean escortCapped, int searchedRadius, int requestedRadius) {
+        if (!escortCapped || searchedRadius >= requestedRadius || searchedRadius < 1) return "";
+        return "searched " + searchedRadius + " of the " + requestedRadius
+                + " blocks requested, because the owner stays in sight; widen the search or send it out alone to cover"
+                + " the rest";
     }
 
     private void clampRadius(int cap) {

@@ -259,8 +259,13 @@ public final class ResourceObserver {
         return queuedTargets.contains(pos.immutable());
     }
 
+    /**
+     * The configured sight range, bounded to what the per-tick ray/cell budget can afford (4 to 128 blocks). The
+     * distance a search may cover is decided by the search's own radius, so a wider sight is not silently cut back to
+     * the old 64-block cap; the shared {@code ObservationScheduler} budget still bounds the work done each tick.
+     */
     private double radius() {
-        return Math.max(4, Math.min(64, observationRadius.getAsInt()));
+        return Math.max(4, Math.min(128, observationRadius.getAsInt()));
     }
 
     public ObservationBatch tick(int rayBudget, int cellBudget, long deadlineNanos) {

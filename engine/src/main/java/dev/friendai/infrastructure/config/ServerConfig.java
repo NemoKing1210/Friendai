@@ -490,8 +490,12 @@ public class ServerConfig {
                 tasks.resources.expeditionTicks,
                 tasks.resources.localTicks,
                 48_000);
+        // The observation radius is bounded but not tied to the local search radius: an owner may widen a companion's
+        // sight up to 128 blocks (the default stays 64, so ordinary play is unchanged), and the shared per-tick
+        // ray/cell
+        // budget in ObservationScheduler still bounds the work each tick whatever the range.
         tasks.resources.observationRadius =
-                clamp(problems, "tasks.resources.observationRadius", tasks.resources.observationRadius, 4, 64);
+                clamp(problems, "tasks.resources.observationRadius", tasks.resources.observationRadius, 4, 128);
         tasks.resources.ownerSightRadius =
                 clamp(problems, "tasks.resources.ownerSightRadius", tasks.resources.ownerSightRadius, 8, 128);
         tasks.resources.ownerHoldDistance = clamp(

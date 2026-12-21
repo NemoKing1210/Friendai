@@ -101,7 +101,7 @@ class ServerConfigTest {
         assertEquals(16, c.tasks.resources.expeditionRadius);
         assertEquals(200, c.tasks.resources.localTicks);
         assertEquals(200, c.tasks.resources.expeditionTicks);
-        assertEquals(64, c.tasks.resources.observationRadius);
+        assertEquals(100, c.tasks.resources.observationRadius);
         assertEquals(128, c.tasks.resources.ownerSightRadius);
         assertTrue(c.tasks.resources.ownerHoldDistance > c.tasks.resources.ownerSightRadius);
         assertTrue(c.tasks.resources.ownerResumeDistance < c.tasks.resources.ownerHoldDistance);

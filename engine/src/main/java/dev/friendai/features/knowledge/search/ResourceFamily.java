@@ -119,7 +119,8 @@ public final class ResourceFamily {
         return SURFACE_VEGETATION_PATHS.contains(path) || path.endsWith("_tulip") || path.endsWith("_mushroom");
     }
 
-    private static boolean isWoodBlock(String blockId) {
+    /** Package-visible so {@link CanopyEvidence} can tell a seen trunk from a seen canopy. */
+    static boolean isWoodBlock(String blockId) {
         String path = path(blockId);
         return path.endsWith("_log") || path.endsWith("_wood") || path.endsWith("_stem") || path.endsWith("_hyphae");
     }

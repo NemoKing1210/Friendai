@@ -53,7 +53,7 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Resource | resource.localTicks | int | 2_400 |  | resources.local_seconds | yes |
 | Resource | resource.expeditionRadius | int | 512 |  | resources.expedition_radius | yes |
 | Resource | resource.expeditionTicks | int | 12_000 |  | resources.expedition_minutes | yes |
-| Resource | resource.observationRadius | int | 64 |  | resources.observation_radius | yes |
+| Resource | resource.observationRadius | int | 64 | 4..128 | resources.observation_radius | yes |
 | Resource | resource.waitForOwner | boolean | true |  | resources.wait_for_owner | no |
 | Resource | resource.ownerSightRadius | int | 32 |  | resources.owner_sight | yes |
 | Resource | resource.ownerHoldDistance | int | 48 |  | resources.owner_hold | yes |

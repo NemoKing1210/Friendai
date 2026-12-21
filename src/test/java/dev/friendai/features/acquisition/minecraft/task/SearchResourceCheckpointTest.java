@@ -55,4 +55,19 @@ class SearchResourceCheckpointTest {
                         OptionalInt.empty(),
                         Set.of(ResourceSearchProfile.Strategy.SURFACE)));
     }
+
+    @Test
+    void aCappedFailureNamesTheAreaActuallySearchedAndHowToCoverTheRest() {
+        String note = SearchResourceTask.escortCapNote(true, 32, 64);
+        assertTrue(note.contains("searched 32 of the 64 blocks"), note);
+        assertTrue(note.contains("owner stays in sight"), note);
+        assertTrue(note.contains("widen the search"), note);
+    }
+
+    @Test
+    void anUncappedOrFullRadiusFailureHasNoCapNote() {
+        assertEquals("", SearchResourceTask.escortCapNote(false, 32, 64), "no cap, no note");
+        assertEquals("", SearchResourceTask.escortCapNote(true, 64, 64), "searched the whole radius");
+        assertEquals("", SearchResourceTask.escortCapNote(true, 0, 64), "a degenerate radius says nothing wrong");
+    }
 }
