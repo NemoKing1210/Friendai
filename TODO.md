@@ -1204,7 +1204,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 475, 474, 502, 516, 517, 520, 521; coordinate with 594.
 
-- [ ] **579. Send relevant context and structured tool evidence.**
+- [x] **579. Send relevant context and structured tool evidence.**
 
   **Priority:** P1. **Depends on:** 570, 599.
 

@@ -25,12 +25,25 @@ public final class ToolResultText {
         }
         int head = MAX_CHARS / 2;
         int tail = MAX_CHARS - head;
-        int headEnd = safeBoundary(text, head, false);
-        int tailStart = safeBoundary(text, text.length() - tail, true);
+        int headEnd = lineBoundary(text, safeBoundary(text, head, false), false);
+        int tailStart = lineBoundary(text, safeBoundary(text, text.length() - tail, true), true);
         int omitted = tailStart - headEnd;
         return text.substring(0, headEnd)
                 + "\n...[" + omitted + " characters omitted from this tool result]...\n"
                 + text.substring(tailStart);
+    }
+
+    /**
+     * Moves a cut to the nearest line boundary inside the budget when the text is multi-line, so a long result — an
+     * inventory list or a queue dump — loses whole lines rather than one crucial row cut in half. Text without a
+     * newline in range keeps the plain character cut. Never overshoots the budget by more than one line.
+     */
+    private static int lineBoundary(String text, int index, boolean forward) {
+        if (index <= 0 || index >= text.length()) return index;
+        int newline = forward ? text.indexOf('\n', index) : text.lastIndexOf('\n', index);
+        if (newline < 0) return index;
+        // Keep the line that ends at the boundary whole: the head stops after its newline, the tail starts after one.
+        return forward ? newline + 1 : newline;
     }
 
     /**

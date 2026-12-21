@@ -9,6 +9,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [0.378.0] - 2026-12-21
 
 ### Fixed
+- A long tool result (an inventory or queue dump) is now shortened on whole lines instead of cutting a crucial row in half, so the companion no longer loses part of a list it was reading.
 - A resource search that had to stay close to you now says how much ground it actually covered and how to search further, instead of a bare "not found"; a wood search that saw leaves but no trunk now says the tree is near.
 - The companion's sight range can be widened up to 128 blocks in the server config (the default stays 64), so a search no longer silently cuts its view short.
 - A resource search now samples eight directions around each ring instead of four, so a tree or vein a player could plainly see on a diagonal is no longer skipped between the searched points.

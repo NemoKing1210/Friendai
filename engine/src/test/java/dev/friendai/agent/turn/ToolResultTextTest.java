@@ -48,4 +48,31 @@ class ToolResultTextTest {
             }
         }
     }
+
+    @Test
+    void aMultiLineResultCutsOnWholeLineBoundaries() {
+        // Many equal-length lines; the cut must fall between lines, never mid-row.
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 2_000; i++) text.append("row-").append(i).append(": some inventory item here\n");
+        String bounded = ToolResultText.of(text.toString());
+        String head = bounded.substring(0, bounded.indexOf("...["));
+        String tail = bounded.substring(bounded.indexOf("]...\n") + 5);
+        // The head ends at a newline (the original text's last kept line ends in one).
+        assertTrue(head.endsWith("\n"), "the head cut a line in half: ..." + head.substring(head.length() - 20));
+        // Every line in the kept part is whole: no line lacks its terminating newline except possibly the last tail
+        // line.
+        for (String line : head.split("\n")) {
+            assertTrue(line.startsWith("row-"), "a partial line leaked into the head: " + line);
+        }
+        assertTrue(
+                tail.startsWith("row-"), "the tail began mid-line: " + tail.substring(0, Math.min(20, tail.length())));
+    }
+
+    @Test
+    void singleLineTextStillUsesTheCharacterCut() {
+        String text = "x".repeat(20_000);
+        String bounded = ToolResultText.of(text);
+        assertTrue(bounded.contains("characters omitted"), bounded.length() + "");
+        assertTrue(bounded.length() < ToolResultText.MAX_CHARS + 120);
+    }
 }
