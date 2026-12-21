@@ -41,6 +41,17 @@ class TerrainSamplerTest {
     }
 
     @Test
+    void anUnloadedWindowIsBoundedByTheCellBudget() {
+        Source source = new Source();
+        TerrainSampler.Result result =
+                TerrainSampler.sample(new TerrainGrid(), source, TerrainSampler.Cursor.start(50), 0, 0, 50, 8, 1);
+
+        assertEquals(0, result.sampled());
+        assertEquals(8, result.skipped(), "eight columns are the whole tick, not the whole square");
+        assertEquals(new TerrainSampler.Cursor(-42, -50), result.next(), "the cursor advances by the budget");
+    }
+
+    @Test
     void anUnloadedColumnIsNeverObserved() {
         Source source = new Source();
         source.load(0, 0);

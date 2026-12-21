@@ -21,10 +21,14 @@ import java.util.function.Supplier;
  */
 public final class TranscriptStore implements AutoCloseable {
     public static final long FLUSH_INTERVAL_MS = OwnerFileStore.FLUSH_INTERVAL_MS;
+    /** How often retention is swept across the loaded books; expiry is coarse, so once a second is plenty. */
+    public static final long MAINTAIN_INTERVAL_MILLIS = 1_000L;
 
     private final OwnerFileStore<TranscriptBook> store;
     private final Supplier<TranscriptLimits> limits;
     private final LongSupplier clock;
+    /** The next wall-clock time the loaded set may be swept again. */
+    private long nextMaintainMillis = Long.MIN_VALUE;
 
     public TranscriptStore(Path dir, TranscriptLimits limits) {
         this(dir, () -> limits, System::currentTimeMillis);
@@ -88,6 +92,10 @@ public final class TranscriptStore implements AutoCloseable {
      * the file; an idle session therefore cannot keep expired lines alive without a write or a config reload.
      */
     public void maintain(long nowMillis) {
+        // Retention is measured in seconds and the bounds are coarse: scanning every loaded book once a second is
+        // enough, and an idle tick does not walk the whole loaded set.
+        if (nowMillis < nextMaintainMillis) return;
+        nextMaintainMillis = nowMillis + MAINTAIN_INTERVAL_MILLIS;
         store.forEachLoaded((owner, book) -> book.prune(nowMillis));
     }
 

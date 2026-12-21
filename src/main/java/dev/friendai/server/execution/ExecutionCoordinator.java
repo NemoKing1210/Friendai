@@ -2298,10 +2298,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     private void maybeNoticeBlocked() {
-        queueDriver.maybeNoticeBlocked(
-                facts(),
-                settingsSupplier.get().tasks().queueBlockedNoticeSec() * 20,
-                activeTask() != null && activeTask().jobId() > 0);
+        // A running job holds the body, so the queue cannot be blocked behind nothing: skip before building the
+        // guard facts, which cost a world scan on a busy tick.
+        if (activeTask() != null && activeTask().jobId() > 0) {
+            return;
+        }
+        queueDriver.maybeNoticeBlocked(facts(), settingsSupplier.get().tasks().queueBlockedNoticeSec() * 20, false);
     }
 
     void publishPlanBlocked(

@@ -45,7 +45,8 @@ public final class TerrainSampler {
 
     /**
      * Visits at most {@code maxCells} columns, starting at {@code cursor}, and records every loaded observation. A
-     * skipped column (unloaded or without an observation) still advances the cursor, so the scan is fair and bounded.
+     * skipped column (unloaded or without an observation) counts against the same budget, so a window full of unloaded
+     * chunks cannot turn one tick into a whole-square scan; the cursor advances either way.
      */
     public static Result sample(
             TerrainGrid grid,
@@ -67,7 +68,7 @@ public final class TerrainSampler {
         int sampled = 0;
         int skipped = 0;
         int visited = 0;
-        while (visited < cells && sampled < maxCells) {
+        while (visited < cells && visited < maxCells) {
             int worldX = centerX + x;
             int worldZ = centerZ + z;
             if (!source.loaded(worldX, worldZ)) {

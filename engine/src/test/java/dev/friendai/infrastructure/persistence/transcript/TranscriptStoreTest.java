@@ -238,6 +238,24 @@ class TranscriptStoreTest {
     }
 
     @Test
+    void maintenanceRunsAtMostOnceASecond() {
+        Path dir = temp.resolve("transcript");
+        UUID owner = UUID.randomUUID();
+        AtomicLong clock = new AtomicLong(7_000);
+        TranscriptLimits limits = new TranscriptLimits(10, 40, 5_000, 2L * 1024 * 1024);
+        try (TranscriptStore store = new TranscriptStore(dir, () -> limits, clock::get)) {
+            store.book(owner);
+            store.maintain(clock.get());
+            // A line already past the window, added after the sweep: the same second must not sweep again.
+            store.book(owner).add(owner, "Alex", Speaker.PLAYER, "stale", 1_000);
+            store.maintain(clock.get());
+            assertEquals(1, store.book(owner).snapshot().size(), "no second sweep inside the same second");
+            store.maintain(8_000);
+            assertTrue(store.book(owner).snapshot().isEmpty(), "the next second sweeps the expired line");
+        }
+    }
+
+    @Test
     void aFileWithOnlyExpiredEntriesIsRewrittenAfterLoad() throws IOException {
         Path dir = temp.resolve("transcript");
         UUID owner = UUID.randomUUID();

@@ -2966,7 +2966,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Resolve/validate the target before any stop/cancel/planning side effect and scope `CompanionSessions.cancel` by owner; use body-scoped free-time/lookahead invalidation; on transcript clear invalidate lookahead/free-time planning; mirror `activityOffers().answer` in voice; schedule extraction retry after `delayMs` on the tick/delayed scheduler with one timer per owner; add cross-owner teleport, scoped free-time/lookahead, voice-offer and delayed-failure tests.
   **Done when.** A request naming a foreign/retired companion has no side effects; ending one companion's free time/stop/clear leaves siblings and owner-wide plans intact; a transcript clear cannot revive a prepared plan; spoken and typed yes/no resolve offers identically; a failed extraction schedules one retry after the delay with no recursion/spin.
 
-- [ ] **725. Bound remaining server per-tick costs and state leaks.**
+- [x] **725. Bound remaining server per-tick costs and state leaks.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** Every active job tick builds guard facts then discards them; plan activations leak `requestByExecution` entries; `TerrainSampler` visits the whole square when cells are unloaded despite `maxCells`; transcript maintenance scans all loaded books every tick.
   **Evidence and entry points.** `ExecutionCoordinator.java:2284-2289` + `QueueDriver.java:590-593`; `CompanionSessions.java:2228,2301-2338,2480-2483`; `TerrainSampler.java:45-100` + `TerrainSamplerService.java:155-160`; `TranscriptStore.java:90` + `TranscriptBook.java:137-156` + `ServerTickPipeline.java:86`.

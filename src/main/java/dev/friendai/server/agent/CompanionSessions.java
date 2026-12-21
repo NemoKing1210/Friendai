@@ -2306,6 +2306,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     String summary,
                     long execution,
                     Optional<TaskWorkResult> workResult) {
+                // A plan job is recorded through onJobFinished only, so its start entry is dropped here even when
+                // the session is no longer current; otherwise the map grows with every plan activation.
+                if (planId != 0 && execution > 0L) requestByExecution.remove(execution);
                 // A crew order's jobs are ordinary direct jobs; the team report needs their verified receipts even
                 // when this body's conversation is no longer the current one.
                 boolean delegated = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
