@@ -1191,6 +1191,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Related work and integration.** 559 (verify recent runtime wiring before implementation), 507, 519; coordinate with 576.
 
 - [ ] **578. Deliver normal dialogue promptly.**
+  **Progress (2026-12-21):** early streamed speech is still gated to `TurnMode.CHAT`. Widening it needs routing that
+  separates an ordinary question (chat, no tools) from a question that needs world lookup — the current `TurnRouter`
+  keeps "where is the nearest village?" on ACTION because it needs `find_structure`, and a plain-question-to-CHAT rule
+  broke that pinned case. A read-only-offer gate on ACTION is unreachable in practice (ACTION always offers the player
+  floor, including `queue_add`), so it was not shipped. Remaining work: a `TurnRouter`/`IntentVocabulary` signal for
+  "question that names no action family and needs no world lookup", or a per-tool mutability classification used to gate
+  early speech, with `CompanionBrainStreamTest` covering chat, a lookup question and a work order.
 
   **Priority:** P1. **Depends on:** 576.
 
