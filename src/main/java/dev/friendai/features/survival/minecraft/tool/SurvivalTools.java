@@ -181,8 +181,10 @@ public final class SurvivalTools implements FeatureToolContributor {
             return ToolResult.ok("I have no owner, so none of my deaths is recorded.");
         }
         CompanionCarryData store = CompanionCarryData.get(companion.level().getServer());
-        Optional<DeathRecord> open = store.openDrops(owner);
-        String refusal = store.refusedRecovery(owner) ? " You told me not to go back, and I will not." : "";
+        // Per companion identity: a sibling must never read this companion's death record.
+        var key = companion.companionId().orElse(dev.friendai.foundation.companion.CompanionId.legacy(owner));
+        Optional<DeathRecord> open = store.openDrops(key);
+        String refusal = store.refusedRecovery(key) ? " You told me not to go back, and I will not." : "";
         if (open.isEmpty()) {
             return ToolResult.ok("I left nothing behind the last time I died." + refusal);
         }
@@ -204,8 +206,9 @@ public final class SurvivalTools implements FeatureToolContributor {
             return ToolResult.error("I have no owner to remember that for.");
         }
         CompanionCarryData store = CompanionCarryData.get(companion.level().getServer());
-        store.setRefuseRecovery(owner, true);
-        store.clearDrops(owner);
+        var key = companion.companionId().orElse(dev.friendai.foundation.companion.CompanionId.legacy(owner));
+        store.setRefuseRecovery(key, true);
+        store.clearDrops(key);
         return ToolResult.ok("Understood: I will leave that spot alone and stop planning to go back.");
     }
 

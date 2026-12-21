@@ -3,6 +3,7 @@ package dev.friendai.features.survival.minecraft.task;
 import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.survival.DeathRecord;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.places.PortalRoutePolicy;
 import dev.friendai.task.PortalTrips;
 import dev.friendai.task.Task;
@@ -56,6 +57,9 @@ public final class RecoverDropsTask implements Task {
 
     private @Nullable BlockPos target;
     private @Nullable UUID owner;
+    /** The acting companion's identity: its death record is per identity, not per owner. */
+    private @Nullable CompanionId companionId;
+
     private Set<UUID> recorded = Set.of();
     private int expectedStacks;
     private @Nullable DropCollector collector;
@@ -77,16 +81,17 @@ public final class RecoverDropsTask implements Task {
     public void start(TaskContext c) {
         CompanionEntity companion = c.companion();
         owner = companion.ownerUuid();
+        companionId = companion.companionId().orElse(null);
         if (owner == null) {
             fail("I have no owner to recover things for");
             return;
         }
         CompanionCarryData store = CompanionCarryData.get(c.level().getServer());
-        if (store.refusedRecovery(owner)) {
+        if (store.refusedRecovery(dropsKey(owner))) {
             abandon(c, "you told me not to go back for my things");
             return;
         }
-        Optional<DeathRecord> open = store.openDrops(owner);
+        Optional<DeathRecord> open = store.openDrops(dropsKey(owner));
         if (open.isEmpty()) {
             fail("I left nothing behind");
             return;
@@ -256,8 +261,16 @@ public final class RecoverDropsTask implements Task {
     /** Ends the attempt for good: the record is cleared so a finished trip is not retried. */
     private void finish(TaskContext c) {
         if (owner != null) {
-            CompanionCarryData.get(c.level().getServer()).clearDrops(owner);
+            CompanionCarryData.get(c.level().getServer()).clearDrops(dropsKey(owner));
         }
+    }
+
+    /**
+     * The identity the death record is keyed by: this companion's own id so a sibling never reads or clears another
+     * companion's drops; the owner key only as a legacy fallback before identities existed.
+     */
+    private CompanionId dropsKey(UUID fallbackOwner) {
+        return companionId != null ? companionId : CompanionId.legacy(fallbackOwner);
     }
 
     private static boolean tooLate(TaskContext c, DeathRecord death) {
@@ -273,16 +286,23 @@ public final class RecoverDropsTask implements Task {
     /** Whether the record still has drops this task can look for. */
     public static boolean anythingToFetch(TaskContext c, UUID owner) {
         return CompanionCarryData.get(c.level().getServer())
-                .openDrops(owner)
+                .openDrops(identityOf(c, owner))
                 .filter(death -> !death.drops().unrecoverable())
                 .filter(death -> !death.dimension().isEmpty())
                 .isPresent();
     }
 
+    /** The acting companion's own identity, or the owner's legacy key when the body has none. */
+    private static CompanionId identityOf(TaskContext c, UUID owner) {
+        return c.companion() == null
+                ? CompanionId.legacy(owner)
+                : c.companion().companionId().orElse(CompanionId.legacy(owner));
+    }
+
     /** The recorded entity ids, for a caller that wants to know what the trip is about without starting it. */
     public static List<UUID> recordedEntities(TaskContext c, UUID owner) {
         return CompanionCarryData.get(c.level().getServer())
-                .openDrops(owner)
+                .openDrops(identityOf(c, owner))
                 .map(death -> death.drops().entities())
                 .orElse(List.of());
     }

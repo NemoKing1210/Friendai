@@ -552,4 +552,27 @@ class GoalBoardTest {
                 board.hasCommitted(event.kind(), event.dimension(), event.x(), event.y(), event.z()),
                 "the board-wide lookup still finds it for a caller that knows no goal");
     }
+
+    @Test
+    void releasingAPlanOwnerFreesTheGoalForANewPlan() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("dig", List.of(), false, 1).value().id();
+        CompanionId owner = CompanionId.create();
+        board.linkPlan(id, 7, List.of(), owner);
+
+        assertEquals(1, board.releasePlanForOwner(owner));
+        assertEquals(0L, board.find(id).orElseThrow().planId(), "the retired identity's link is released");
+        assertEquals(0, board.releasePlanForOwner(owner), "a second release finds nothing");
+    }
+
+    @Test
+    void releasingOneOwnerLeavesAnotherCompanionsLink() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("dig", List.of(), false, 1).value().id();
+        CompanionId kept = CompanionId.create();
+        board.linkPlan(id, 7, List.of(), kept);
+
+        assertEquals(0, board.releasePlanForOwner(CompanionId.create()), "another identity releases nothing");
+        assertEquals(7L, board.find(id).orElseThrow().planId());
+    }
 }

@@ -430,6 +430,19 @@ public final class GoalBoard {
         }
     }
 
+    /** Releases every goal link owned by a retired companion identity; the goal may then take a new plan. */
+    public int releasePlanForOwner(CompanionId owner) {
+        if (owner == null) return 0;
+        int released = 0;
+        for (Goal goal : List.copyOf(goals)) {
+            if (goal.planOwner() != null && goal.planOwner().equals(owner) && goal.planId() != 0) {
+                replace(goal.withPlan(0));
+                released++;
+            }
+        }
+        return released;
+    }
+
     /**
      * Records the bounded stage the goal is working on. A live goal only: a finished or unknown goal is not touched.
      */

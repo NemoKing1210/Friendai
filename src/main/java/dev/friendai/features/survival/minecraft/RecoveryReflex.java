@@ -51,10 +51,12 @@ public final class RecoveryReflex {
             return;
         }
         CompanionCarryData store = CompanionCarryData.get(companion.level().getServer());
-        if (store.refusedRecovery(owner)) {
+        // The death record belongs to this companion's identity, so a sibling's reflex never recovers the wrong drops.
+        var key = companion.companionId().orElse(dev.friendai.foundation.companion.CompanionId.legacy(owner));
+        if (store.refusedRecovery(key)) {
             return;
         }
-        Optional<DeathRecord> open = store.openDrops(owner);
+        Optional<DeathRecord> open = store.openDrops(key);
         if (open.isEmpty()) {
             return;
         }

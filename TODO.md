@@ -2700,7 +2700,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Pausing/viewing a board whose companion is unavailable never pauses or reads materials from a sibling; legacy companion-less boards still resolve to the primary as before; existing board tests stay green.
 
-- [ ] **699. Release goal plan links and distinguish retired identities when a companion is dismissed.**
+- [x] **699. Release goal plan links and distinguish retired identities when a companion is dismissed.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2712,7 +2712,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** After dismissing the companion that owns an active goal's plan, the goal accepts a new plan (or is released according to the chosen contract) and the prompt no longer reports a parked plan for a gone companion; dismissing an idle sibling leaves sibling goal links untouched; existing goal/roster tests stay green.
 
-- [ ] **700. Recover death drops by the dead companion's identity, not the owner's primary legacy row.**
+- [x] **700. Recover death drops by the dead companion's identity, not the owner's primary legacy row.**
 
   **Priority:** P1. **Depends on:** none.
 

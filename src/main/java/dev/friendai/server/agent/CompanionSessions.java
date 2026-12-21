@@ -1111,6 +1111,12 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     /** One explicitly named companion went away; its siblings keep their sessions and work. */
     public void onCompanionRemoved(UUID owner, CompanionId id) {
         lookahead.invalidate(owner, id);
+        // A retired identity's goal links can never be driven again; releasing them lets the owner's goal take a new
+        // plan instead of waiting on a body that will never return.
+        if (id != null) {
+            goals.board(owner).releasePlanForOwner(id);
+            goals.save(owner);
+        }
         debug.forgetCompanion(id);
         sessions.get(id).ifPresent(session -> {
             if (session.owner().equals(owner)) {
@@ -1324,10 +1330,20 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         if (planOwner != null) {
             CompanionEntity holder =
                     CompanionManager.get(server).findById(planOwner).orElse(null);
-            // An unloaded owner body keeps the link: its plan is parked, not gone, and letting a sibling duplicate
-            // the same work is worse than waiting for the body to load.
-            return holder == null
-                    || holder.executionCoordinator().queue().plan(goal.planId()).isPresent();
+            if (holder != null)
+                return holder.executionCoordinator().queue().plan(goal.planId()).isPresent();
+            // No loaded body: parked only while the owner's roster still lists it as a live companion. A retired
+            // identity's plan is gone for good, so the goal must be free to take a new plan instead of waiting on
+            // a body that will never return.
+            boolean liveRosterEntry = CompanionManager.get(server)
+                    .roster()
+                    .roster()
+                    .entry(planOwner)
+                    .filter(entry -> entry.owner().equals(owner))
+                    .filter(entry ->
+                            CompanionManager.get(server).roster().roster().live(planOwner))
+                    .isPresent();
+            return liveRosterEntry;
         }
         if (acting.executionCoordinator().queue().plan(goal.planId()).isPresent()) {
             return true;
