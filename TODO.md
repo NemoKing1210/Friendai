@@ -2812,7 +2812,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   - Performance measurement before/after in the same scene (1 and 4 companions) shows observation ray/cell and search tick work bounded by `ObservationScheduler`/`PathSearch` budgets, no unbounded allocations or coverage/evidence growth, and existing tick-budget tests stay green.
   - All listed unit/GameTest groups pass; docs, localization, changelog, site data, manual checklist, GameTest registration/shard, version bump and refreshed/deployed test jar are updated per Definition of done.
 
-- [ ] **703. Keep unsupported-version goal, free-time and placed stores from crashing the server tick.**
+- [x] **703. Keep unsupported-version goal, free-time and placed stores from crashing the server tick.**
   **Priority:** P0. **Depends on:** none.
   **Problem and observable result.** A goal, free-time or placed file from a newer/unsupported version makes `OwnerFileStore.book` throw `UnsupportedStoreVersionException`, crashing the server tick or aborting tasks instead of reading an empty read-only book. `GoalStore`, `FreeTimeStore` and `PlacedStore` use the default `OwnerFilePolicy` (`emptyOnUnsupportedVersion=false`), unlike Memory/Routine/Transcript stores.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/infrastructure/persistence/OwnerFileStore.java:284,314`; `OwnerFilePolicy.java:13`; `GoalStore.java:27-32,84`; `FreeTimeStore.java:25-29,78`; `PlacedStore.java:34-38,48`; `AgentIdleTick.java:90,96,110`; `ServerTickPipeline.java:58`; `FriendaiMod.java` END_SERVER_TICK; `TaskContext.java:470`.

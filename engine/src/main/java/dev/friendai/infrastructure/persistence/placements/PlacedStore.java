@@ -5,6 +5,7 @@ import dev.friendai.features.placements.*;
 import dev.friendai.foundation.persistence.StoreCodec;
 import dev.friendai.foundation.persistence.StoreWriteStatus;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
+import dev.friendai.infrastructure.persistence.OwnerFilePolicy;
 import dev.friendai.infrastructure.persistence.OwnerFileStore;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.nio.file.Path;
@@ -23,7 +24,7 @@ public final class PlacedStore implements AutoCloseable {
     private final OwnerFileStore<PlacedBook> store;
 
     public PlacedStore(Path dir, PlacedLimits limits) {
-        this.store = OwnerFileStore.withWriterThread(dir, new PlacedCodec(limits));
+        this.store = OwnerFileStore.withWriterThread(dir, new PlacedCodec(limits), new Policy());
     }
 
     /** Production stores borrow the runtime writer; closing this store never closes it. */
@@ -32,7 +33,7 @@ public final class PlacedStore implements AutoCloseable {
     }
 
     public PlacedStore(Path dir, PlacedLimits limits, OwnerFileStore.Factory stores) {
-        this.store = stores.create(dir, new PlacedCodec(limits));
+        this.store = stores.create(dir, new PlacedCodec(limits), new Policy());
     }
 
     /** One status per loaded owner, for the runtime health view. */
@@ -74,6 +75,14 @@ public final class PlacedStore implements AutoCloseable {
     @Override
     public void close() {
         store.close();
+    }
+
+    /** A newer file stays untouched and read-only; the companion reads an empty ledger instead of throwing. */
+    private static final class Policy implements OwnerFilePolicy<PlacedBook> {
+        @Override
+        public boolean emptyOnUnsupportedVersion() {
+            return true;
+        }
     }
 
     private static final class PlacedCodec implements StoreCodec<PlacedBook> {

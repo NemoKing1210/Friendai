@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- A goal, free-time or placement file written by a newer version of the mod no longer crashes the server tick: the file is left untouched and the companion simply sees no saved goals, free time or placements.
 - When the companion cannot walk to a block it is mining, the stop is reported as an unreachable target instead of claiming the passage is unsafe to excavate.
 - The companion no longer stops at the rim of a two-block hole believing it can reach a drop that lies two blocks down; it steps down and picks it up.
 - Tool-call markup is no longer read aloud or shown in chat when a provider spells it with doubled fullwidth bars, and the companion's ordinary sentence beside it still comes through.

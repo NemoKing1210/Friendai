@@ -40,6 +40,27 @@ class GoalStoreTest {
     }
 
     @Test
+    void aFutureVersionFileStaysUntouchedAndReadsEmpty() throws Exception {
+        Files.createDirectories(dir);
+        Path original = dir.resolve(OWNER + ".json");
+        String future = "{\"formatVersion\":2,\"revision\":7,\"payload\":null}";
+        Files.writeString(original, future);
+
+        try (var writer = new OwnerStoreWriter();
+                var store = new GoalStore(dir, writer)) {
+            assertTrue(store.board(OWNER, 3, 2).all().isEmpty(), "a newer board reads empty");
+            assertEquals(StoreReadOnlyReason.UNSUPPORTED, store.status(OWNER).readOnlyReason());
+            assertEquals(future, Files.readString(original));
+            // A save through the empty board must not replace the newer file.
+            GoalBoard board = store.board(OWNER, 3, 2);
+            board.set("should not land", List.of(), false, 1);
+            store.save(OWNER, board);
+            store.flushAll();
+            assertEquals(future, Files.readString(original));
+        }
+    }
+
+    @Test
     void structurallyInvalidPayloadIsBackedUpAndCannotOverwriteOriginal() throws Exception {
         Files.createDirectories(dir);
         Path original = dir.resolve(OWNER + ".json");

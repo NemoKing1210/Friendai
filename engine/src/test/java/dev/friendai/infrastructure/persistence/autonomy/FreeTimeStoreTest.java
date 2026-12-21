@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeService;
+import dev.friendai.foundation.persistence.StoreReadOnlyReason;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +19,24 @@ class FreeTimeStoreTest {
 
     @TempDir
     Path dir;
+
+    @Test
+    void aFutureVersionFileStaysUntouchedAndReadsOff() throws Exception {
+        Files.createDirectories(dir);
+        Path original = dir.resolve(OWNER + ".json");
+        String future = "{\"formatVersion\":2,\"revision\":7,\"payload\":null}";
+        Files.writeString(original, future);
+
+        try (var writer = new OwnerStoreWriter();
+                var store = new FreeTimeStore(dir, writer)) {
+            assertEquals(FreeTime.OFF, store.state(OWNER), "a newer free-time file reads as off");
+            assertEquals(StoreReadOnlyReason.UNSUPPORTED, store.status(OWNER).readOnlyReason());
+            assertEquals(future, Files.readString(original));
+            new FreeTimeService(store).start(OWNER, FreeTime.Origin.IDLE, "should not land", 100);
+            store.flushAll();
+            assertEquals(future, Files.readString(original));
+        }
+    }
 
     @Test
     void missingRecordIsLazyAndSaveRoundTripsWithRevision() throws Exception {

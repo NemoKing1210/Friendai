@@ -11,8 +11,10 @@ import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.queue.PlanStatus;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.infrastructure.config.ServerConfig;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -41,6 +43,8 @@ final class AgentIdleTick {
     private final Function<UUID, List<String>> teamBlockers;
 
     private long lastAgentCheck;
+    /** Owners whose goal board already failed to load once, so the same warning is not repeated every second. */
+    private final Set<UUID> goalReadWarnings = new HashSet<>();
 
     AgentIdleTick(
             MinecraftServer server,
@@ -67,6 +71,20 @@ final class AgentIdleTick {
         this.teamBlockers = teamBlockers == null ? owner -> List.of() : teamBlockers;
     }
 
+    /** One unreadable goal board must not abort the whole idle tick; the owner is treated as having no goal. */
+    private dev.friendai.agent.goal.GoalBoard goalBoard(UUID owner) {
+        try {
+            var board = goals.board(owner);
+            goalReadWarnings.remove(owner);
+            return board;
+        } catch (RuntimeException e) {
+            if (goalReadWarnings.add(owner)) {
+                FriendaiMod.LOGGER.warn("Goal board unavailable for {}; continuing with an empty board", owner, e);
+            }
+            return new dev.friendai.agent.goal.GoalBoard(GoalService.MAX_BACKGROUND, 1);
+        }
+    }
+
     void tick() {
         long now = server.getTickCount() * 50L;
         if (now - lastAgentCheck < 1_000L) {
@@ -87,7 +105,7 @@ final class AgentIdleTick {
             if (owner == null || !freeTime.drives(owner, companion, wall)) {
                 continue;
             }
-            var primary = goals.board(owner).primary();
+            var primary = goalBoard(owner).primary();
             // Only the body actually carrying the active goal's live plan is held by owner work; a stale link or a
             // sibling's goal never silences another companion's free time.
             boolean ownerGoalActive = primary.isPresent() && ownerGoalRunsOn(primary.get(), companion);
@@ -107,7 +125,7 @@ final class AgentIdleTick {
             if (companion == null) {
                 continue;
             }
-            var board = goals.board(owner);
+            var board = goalBoard(owner);
             var primary = board.primary();
             boolean active = primary.isPresent() && primary.get().status() == dev.friendai.agent.goal.GoalStatus.ACTIVE;
             long linkedPlan = active ? primary.get().planId() : 0L;

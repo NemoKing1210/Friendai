@@ -8,6 +8,7 @@ import dev.friendai.agent.goal.GoalSave;
 import dev.friendai.foundation.persistence.StoreCodec;
 import dev.friendai.foundation.persistence.StoreWriteStatus;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
+import dev.friendai.infrastructure.persistence.OwnerFilePolicy;
 import dev.friendai.infrastructure.persistence.OwnerFileStore;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.nio.file.Path;
@@ -28,7 +29,7 @@ public final class GoalStore implements GoalRepository, AutoCloseable {
     }
 
     public GoalStore(OwnerFileStore.Factory stores, Path directory) {
-        store = stores.create(directory, new Codec());
+        store = stores.create(directory, new Codec(), new Policy());
     }
 
     @Override
@@ -64,6 +65,14 @@ public final class GoalStore implements GoalRepository, AutoCloseable {
     }
 
     private record File(int formatVersion, long revision, String payload) {}
+
+    /** A newer file stays untouched and read-only; the server tick reads an empty board instead of throwing. */
+    private static final class Policy implements OwnerFilePolicy<State> {
+        @Override
+        public boolean emptyOnUnsupportedVersion() {
+            return true;
+        }
+    }
 
     private static final class State {
         private long revision;

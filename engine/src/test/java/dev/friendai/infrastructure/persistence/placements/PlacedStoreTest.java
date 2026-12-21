@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.placements.*;
+import dev.friendai.foundation.persistence.StoreReadOnlyReason;
 import dev.friendai.foundation.spatial.Pos;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -33,6 +34,20 @@ class PlacedStoreTest {
             assertTrue(store.book(UUID.randomUUID()).all().isEmpty());
         }
         assertFalse(Files.exists(dir));
+    }
+
+    @Test
+    void aFutureVersionFileStaysUntouchedAndReadsEmpty() throws IOException {
+        Path dir = temp.resolve("placed");
+        Files.createDirectories(dir);
+        UUID owner = UUID.randomUUID();
+        String future = "{\"version\":2,\"entries\":[]}";
+        Files.writeString(dir.resolve(owner + ".json"), future);
+        try (PlacedStore store = new PlacedStore(dir, PlacedLimits.DEFAULTS)) {
+            assertTrue(store.book(owner).all().isEmpty(), "a newer ledger reads empty");
+            assertEquals(StoreReadOnlyReason.UNSUPPORTED, store.status(owner).readOnlyReason());
+            assertEquals(future, Files.readString(dir.resolve(owner + ".json")));
+        }
     }
 
     @Test
