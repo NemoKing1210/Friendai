@@ -6,7 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.373.0] - 2026-12-21
+## [0.374.0] - 2026-12-21
 
 ### Changed
 - A companion walking, following or going about its own errands now steps around your planted fields and farmland instead of trampling crops and turning soil to dirt; it still walks onto the plot when the work itself is there.
