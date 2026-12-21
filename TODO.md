@@ -2030,7 +2030,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `AwaySummaryTest` covers a long argument round-tripping without corruption, an oversized message being safely truncated/omitted, and malformed encoded data never leaking the raw prefix; existing away tests stay green.
 
-- [ ] **643. Refresh the lookahead goal snapshot after a plan boundary advances the stage.**
+- [x] **643. Refresh the lookahead goal snapshot after a plan boundary advances the stage.**
 
   **Priority:** P2. **Depends on:** none.
 

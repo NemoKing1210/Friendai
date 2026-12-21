@@ -565,10 +565,15 @@ final class LookaheadDriver {
         Goal live = board.find(prepared.subject().goalId()).orElse(null);
         LookaheadPolicy.Gate gate =
                 gate(owner, companion, brains.sessionFor(companion).orElse(null), config.get());
+        // The plan boundary advanced the goal's stage by exactly the work the just-finished plan proved; the prepared
+        // next-stage plan was drafted for that next stage, so a stage-only difference is not staleness. Any real change
+        // (criteria, order, owner, lessons, budget) still rejects it, and the snapshot is refreshed to the live goal so
+        // the admission below sees the current stage rather than the pre-boundary one.
+        boolean stageOnly = live != null && GoalRevision.sameIgnoringStage(live, prepared.goalSnapshot());
         if (live == null
                 || live.status() != GoalStatus.ACTIVE
                 || live.planId() != 0
-                || !GoalRevision.same(live, prepared.goalSnapshot())
+                || !(stageOnly || GoalRevision.same(live, prepared.goalSnapshot()))
                 || !answersStillAllowed(owner, companion, gate)
                 || !QueueEpoch.of(companion.executionCoordinator().queue(), planId)
                         .equals(prepared.queueEpoch())) {
@@ -588,7 +593,12 @@ final class LookaheadDriver {
             return false;
         }
         Optional<ToolResult> admitted = brains.admitPrepared(
-                owner, companion, prepared.actor(), subject, prepared.goalSnapshot(), prepared.proposal());
+                owner,
+                companion,
+                prepared.actor(),
+                subject,
+                live == null ? prepared.goalSnapshot() : live,
+                prepared.proposal());
         if (admitted.isEmpty()) {
             brains.logPlanner(owner, companion, new PlannerAttempt(subject, 1, "fallback", "stale", durationMs, 0L));
             companion.executionCoordinator().loopMetrics().preparedPlanStale();
