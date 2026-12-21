@@ -2484,7 +2484,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A `SkillActionsTest` for an external draft-disabled skill shows `enable` does not add it to local `disabledIds` and reports the state honestly, while enabling/disabling a normal external and a local skill still works.
 
-- [ ] **681. Prefer available wood species when planning planks instead of the first species tag.**
+- [x] **681. Prefer available wood species when planning planks instead of the first species tag.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2699,3 +2699,15 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** When `tracked.companion` is non-blank, resolve only that identity; treat an unloaded/missing body as unavailable (no sibling manual pause, no sibling material fallback). Keep primary fallback only for legacy records with no companion id. Add a test with a board for an unloaded companion and a loaded primary sibling.
 
   **Done when.** Pausing/viewing a board whose companion is unavailable never pauses or reads materials from a sibling; legacy companion-less boards still resolve to the primary as before; existing board tests stay green.
+
+- [ ] **699. Release goal plan links and distinguish retired identities when a companion is dismissed.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** Dismissing a companion retires its roster identity and discards its body without releasing goals whose `planOwner` is that identity; `goalPlanLive` treats any missing `planOwner` body as parked and returns true forever, so `goalForPlan` refuses new plans for the active goal and `goalSource` reports a plan parked with a gone companion. `releasePlan` runs only on `onPlanFinished`, which never fires for a discarded body.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/entity/CompanionManager.java:973-997`; `src/main/java/dev/friendai/server/agent/CompanionSessions.java:1099-1117,1295-1353,2053-2092`; `engine/src/main/java/dev/friendai/agent/goal/GoalBoard.java:383-398`.
+
+  **Mini-plan.** On roster retirement/dismissal, release goal links owned by the retired identity (and archive/cancel its plans); make `goalPlanLive`/`goalSource`/`goalPlanHolder` treat only a live roster identity as parked, not a retired/missing one. Add a two-companion test where the companion holding the active goal plan is dismissed and the goal can take a new plan, while a sibling dismissal leaves other links intact.
+
+  **Done when.** After dismissing the companion that owns an active goal's plan, the goal accepts a new plan (or is released according to the chosen contract) and the prompt no longer reports a parked plan for a gone companion; dismissing an idle sibling leaves sibling goal links untouched; existing goal/roster tests stay green.
