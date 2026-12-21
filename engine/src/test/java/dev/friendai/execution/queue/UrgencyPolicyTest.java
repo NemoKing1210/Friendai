@@ -61,4 +61,29 @@ class UrgencyPolicyTest {
                 UrgencyPolicy.mayPreempt(UrgencyPolicy.Band.URGENT, UrgencyPolicy.Band.URGENT, true),
                 "equal urgency does not preempt");
     }
+
+    @Test
+    void aLegacyRowWithNoQueuedTickIsNotTreatedAsMostUrgent() {
+        long now = 10_000;
+        // -1 is the legacy "unknown queue tick" marker; it must be neutral, not outrank a real older job.
+        long legacy = UrgencyPolicy.rank(new UrgencyPolicy.Facts(0, -1, -1, true), false, now);
+        long older = UrgencyPolicy.rank(new UrgencyPolicy.Facts(0, now - 100, -1, true), false, now);
+        assertTrue(older < legacy, "a genuinely older job ranks ahead of an unknown-tick row");
+    }
+
+    @Test
+    void agesBeyondTheBitBudgetStillOrderOlderFirst() {
+        long now = 100_000;
+        long veryOld = UrgencyPolicy.rank(new UrgencyPolicy.Facts(0, 0, -1, true), false, now);
+        long lessOld = UrgencyPolicy.rank(new UrgencyPolicy.Facts(0, now - 5_000, -1, true), false, now);
+        assertTrue(veryOld < lessOld, "both past 4095 ticks, the older still ranks first");
+    }
+
+    @Test
+    void anOlderJobWinsATieOnBandAndCost() {
+        long now = 10_000;
+        long older = UrgencyPolicy.rank(new UrgencyPolicy.Facts(0, 1_000, -1, true), false, now);
+        long younger = UrgencyPolicy.rank(new UrgencyPolicy.Facts(0, 9_000, -1, true), false, now);
+        assertTrue(older < younger, "the older queued job is the fairness winner within a tie");
+    }
 }

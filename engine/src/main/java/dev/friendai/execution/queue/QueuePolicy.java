@@ -107,7 +107,13 @@ public final class QueuePolicy {
     }
 
     public static Optional<Job> next(JobQueue queue, GuardFacts facts) {
-        return next(queue, facts, job -> 0L, 0L);
+        // The queue's own clock, and each job's plan deadline when it has one: the production selection path uses
+        // this overload, so urgency is real rather than a constant.
+        return next(
+                queue,
+                facts,
+                job -> queue.plan(job.planId()).map(PlanRecord::deadlineTick).orElse(0L),
+                queue.clock());
     }
 
     /**

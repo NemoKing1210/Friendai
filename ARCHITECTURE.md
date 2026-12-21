@@ -422,10 +422,12 @@ plan; there is no second scheduler.
   `PlanCursor`/`PlanInterpreter` (deterministic, persisted control flow), `PlanFingerprint` (the stale-read token a
   delayed planner repair is checked against: every job's execution order, priority, requester, tool, arguments,
   attempts, state and dependencies, so reordering work, changing its priority or moving it to another principal
-  invalidates an old proposal even when no argument changed), `QueuePolicy` picks the next job, breaking a same-priority tie by `UrgencyPolicy` — a job whose goal deadline is
-nearer, or whose remaining cost is smaller, goes first, while an explicit higher priority, a hold, a stop or a blocked
-job is never displaced; `UrgencyPolicy.mayPreempt` allows a more urgent resumable job to take a safe checkpoint but
-never an irreversible step; every progress guard
+  invalidates an old proposal even when no argument changed), `QueuePolicy` picks the next job through its production two-argument form, which reads the plan deadline and the
+queue clock, breaking a same-priority tie by `UrgencyPolicy` — a job whose plan deadline is nearer goes first, cost
+where a bounded estimate is known, and queue age as the fairness tie-breaker (an unknown legacy `queued = -1` is
+neutral, not most urgent), while an explicit higher priority, a hold, a stop or a blocked job is never displaced;
+`UrgencyPolicy.mayPreempt` allows a more urgent resumable job to take a safe checkpoint but never an irreversible
+step; every progress guard
   (`time_elapsed`, `distance_travelled`, a deferral hold) is measured in one per-work-item frame: the queue clock for
   a job since it was queued and for a plan since it was added or its cursor started, and the queue odometer saved with
   the queue for travel, so a fresh plan in an old world does not inherit the world's age, two plans keep independent

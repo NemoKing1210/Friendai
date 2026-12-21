@@ -106,4 +106,17 @@ class QueuePolicyTest {
                 .id();
         assertEquals(high, chosen, "an explicit higher priority is never displaced by a deadline");
     }
+
+    @Test
+    void theProductionSelectorUsesThePlanDeadline() {
+        // The two-argument next() is what the server's dispatch path calls; a plan with a short time limit must win a
+        // same-priority tie against an older plan with no deadline.
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        for (int i = 0; i < 100; i++) q.advanceClock();
+        q.addPlan("older", List.of(step("a")), new PlanOptions(0, FailurePolicy.ASK, 0));
+        q.addPlan("due", List.of(step("b")), new PlanOptions(0, FailurePolicy.ASK, 50));
+        // The deadline plan was created second but is due soon: the production selector must choose it.
+        var job = q.jobs().stream().filter(j -> j.planId() == 2).findFirst().orElseThrow();
+        assertEquals(job.id(), QueuePolicy.next(q, FACTS).orElseThrow().id());
+    }
 }

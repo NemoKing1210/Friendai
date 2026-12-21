@@ -1862,7 +1862,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** README and its localized copies no longer claim rejected plans are never resent, the `PlannerMode`/`PlanningPolicy` comments match the decision code, and `scripts/check-docs.sh` passes; docs-only, no version bump needed.
 
-- [ ] **629. Wire goal-deadline urgency into real queue selection and fix the rank math.**
+- [x] **629. Wire goal-deadline urgency into real queue selection and fix the rank math.**
 
   **Priority:** P1. **Depends on:** none.
 

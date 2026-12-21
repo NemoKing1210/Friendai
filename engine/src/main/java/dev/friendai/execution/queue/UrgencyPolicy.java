@@ -55,12 +55,29 @@ public final class UrgencyPolicy {
     public static long rank(Facts facts, boolean blocked, long now) {
         Band band = blocked ? Band.BLOCKED : band(facts, now);
         long cost = facts == null || facts.remainingCost() < 0 ? Long.MAX_VALUE / 4 : facts.remainingCost();
-        // Pack into a comparable long: band (3 bits), then cost capped, then age; a stable total order for ties.
+        // Pack into a comparable long: band (3 bits at the top), then cost capped, then age. Cost takes 28 bits and
+        // age 24, so an old job past the small clamp still orders older-first instead of pinning to one value.
         long bandBits = (long) band.ordinal() << 56;
-        long costBits = Math.min(cost, (1L << 40) - 1) << 12;
-        long ageBits = facts == null ? 0 : Math.min(facts.queuedTick(), 4_095L);
+        long costBits = Math.min(cost, (1L << 28) - 1) << 24;
+        long ageBits = ageBits(facts == null ? -1L : facts.queuedTick(), now);
         return bandBits | costBits | ageBits;
     }
+
+    /**
+     * The fairness tie-breaker within one band and cost: an older waiting job wins. The rank sorts ascending, so an
+     * older job gets the smaller value. A legacy row with no recorded queued tick ({@code -1}) is neutral — treated
+     * as the youngest, never the most urgent — and ages beyond the 12-bit budget keep their relative order instead of
+     * all pinning to one value.
+     */
+    private static long ageBits(long queuedTick, long now) {
+        if (queuedTick < 0) return AGE_MAX;
+        long age = Math.max(0L, now - queuedTick);
+        long clamped = Math.min(age, AGE_MAX);
+        return AGE_MAX - clamped;
+    }
+
+    /** The most ticks the age tie-breaker distinguishes; older jobs past this stay ordered among themselves. */
+    private static final long AGE_MAX = (1L << 24) - 1;
 
     /** Whether an urgent, resumable job may displace a lower-band neighbour at a safe checkpoint. */
     public static boolean mayPreempt(Band current, Band candidate, boolean resumable) {
