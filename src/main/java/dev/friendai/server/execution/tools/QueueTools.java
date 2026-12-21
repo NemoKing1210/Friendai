@@ -705,10 +705,23 @@ public final class QueueTools implements FeatureToolContributor {
                 + bound.worstCaseActions() + " worst-case actions");
     }
 
-    /** Dry-runs the plan's first step against the companion as it is now, as if the plan started this tick. */
+    /**
+     * Dry-runs the plan's first step against the companion as it is now, as if the plan started this tick. The clock
+     * and odometer are the queue's own — the same baseline {@code PlanCursor.start} records — so a {@code
+     * time_elapsed} or {@code distance_travelled} condition is judged against the frame the real plan will use.
+     */
     private static boolean finishesIdle(CompanionEntity companion, PlanDefinition plan) {
         CompanionGuardFacts facts = new CompanionGuardFacts(companion);
-        facts.refresh(companion.level().getGameTime(), 0);
+        var queue = companion.executionCoordinator().queue();
+        facts.refresh(queue.clock(), queue.travelledDistance());
+        return dev.friendai.execution.queue.PlanInterpreter.finishesIdle(plan, facts);
+    }
+
+    /**
+     * The same dry run against one supplied frame, so a test can pin that the queue clock and odometer — not the world
+     * clock and zero — decide a {@code time_elapsed}/{@code distance_travelled} condition.
+     */
+    static boolean finishesIdleAt(dev.friendai.execution.queue.GuardFacts facts, PlanDefinition plan) {
         return dev.friendai.execution.queue.PlanInterpreter.finishesIdle(plan, facts);
     }
 

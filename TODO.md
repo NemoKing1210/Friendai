@@ -2052,7 +2052,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A test with an unloaded worker and a saved routine plan shows the plan is cancelled when the body returns (or never runs) and the routine record is not silently dropped; a loaded-worker cancel still cancels immediately.
 
-- [ ] **645. Handle `obtain_items` food shifts in the free-time fallback gate.**
+- [x] **645. Handle `obtain_items` food shifts in the free-time fallback gate.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2136,7 +2136,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A view/control test with two plans shows Pause/Resume targets the running plan (and the chosen fallback order when none runs); single-plan behaviour is unchanged.
 
-- [ ] **652. Use the queue clock and odometer in the plan idle-finishing dry run.**
+- [x] **652. Use the queue clock and odometer in the plan idle-finishing dry run.**
 
   **Priority:** P2. **Depends on:** none.
 

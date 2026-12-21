@@ -31,6 +31,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- Queueing a conditional plan is now judged against the queue's own clock and distance, so a "time elapsed" or "distance travelled" branch is no longer refused or accepted for the wrong reason.
+- A hungry companion whose free-time meal was ordered as a batch is now offered the documented food fallback instead of being refused outright.
 - A malformed saved plan now loads without its broken plan while the rest of the queue resumes, instead of one bad cursor replayed-throwing every tick or discarding the whole queue.
 - A corrected planner reply is no longer sent back with a secret the model repeated, and a slow corrective send is now visible in the log before the deadline.
 - Stopping or dismissing one companion now ends only its own free-time activity; a sibling's keeps running instead of silently ending with it.

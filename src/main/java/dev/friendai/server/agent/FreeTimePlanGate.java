@@ -200,6 +200,12 @@ final class FreeTimePlanGate {
             if (fallBackToFood(companion, need, action, args, target, inventory, book, drops, facts, allowance)) {
                 return Outcome.allow(normalized);
             }
+            // A batch whose only unmet row was the food this fallback can answer is not a refusal: the plan is
+            // rewritten to obtain that food instead of failing on an alternate candidate that was never in the order.
+            if ("obtain_items".equals(action.get("tool").getAsString())
+                    && rewriteBatchFoodRow(companion, level, action, target)) {
+                return Outcome.allow(normalized);
+            }
             String reason = refusalReason(plan, target, facts, book, drops, !explore);
             return Outcome.refuse(codeFor(reason), reason);
         }
@@ -235,6 +241,49 @@ final class FreeTimePlanGate {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Rewrites one food row of an {@code obtain_items} batch to a food obtainable right here, keeping the row shape
+     * so a batch of food still runs as a batch. False when no safe food is immediately obtainable.
+     */
+    private static boolean rewriteBatchFoodRow(
+            CompanionEntity companion, ServerLevel level, JsonObject action, Target target) {
+        if (!isSafeFood(companion, target.item)) return false;
+        JsonObject args = args(action);
+        if (args == null || !args.has("items") || !args.get("items").isJsonArray()) {
+            // A single-item obtain_items is the ordinary item path; only the batch shape needs a row rewrite.
+            return false;
+        }
+        boolean stringArgs = action.has("args")
+                && action.get("args").isJsonPrimitive()
+                && action.get("args").getAsJsonPrimitive().isString();
+        WorldFacts facts = WorldScan.scan(new TaskContext(companion, level), FEASIBILITY_RADIUS, true, true);
+        Map<String, Integer> inventory = inventory(companion);
+        RecipeIndex book = RecipeIndex.of(level);
+        DropIndex drops = DropIndex.of(level);
+        WorkAllowance allowance = WorkAllowance.of(4_000, 8_000);
+        for (String candidate : FOOD_FALLBACKS) {
+            if (candidate.equals(target.item) || !isSafeFood(companion, candidate)) continue;
+            ObtainPlan plan =
+                    ObtainPlanner.plan(candidate, target.count, inventory, book, drops, facts, null, allowance);
+            if (!feasible(plan)) continue;
+            for (JsonElement element : args.getAsJsonArray("items")) {
+                if (!element.isJsonObject()) continue;
+                JsonObject entry = element.getAsJsonObject();
+                if (!target.item.equals(optionalString(entry, "item"))) continue;
+                entry.addProperty("item", candidate);
+                // The caller reads the tree, not this copy: write the rewritten arguments back onto the node.
+                writeArgs(action, args, stringArgs);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Both acquisition shapes may be rewritten to food; a batch food row is rewritten in place. */
+    static boolean eligibleForFoodFallback(String tool) {
+        return "obtain_item".equals(tool) || "obtain_items".equals(tool);
     }
 
     private static boolean feasible(ObtainPlan plan) {
@@ -393,7 +442,7 @@ final class FreeTimePlanGate {
             DropIndex drops,
             WorldFacts facts,
             WorkAllowance allowance) {
-        if (!"obtain_item".equals(action.get("tool").getAsString())) return false;
+        if (!eligibleForFoodFallback(action.get("tool").getAsString())) return false;
         if (need != null && need != NeedKind.FOOD && need != NeedKind.HUNGER) {
             return false;
         }
