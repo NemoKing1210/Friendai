@@ -302,6 +302,21 @@ public final class TaskRestoreRegistry {
         return TaskToolRuntime.create(def, context.companion(), caller, args);
     }
 
+    /**
+     * Whether a saved plan step's principal may still run that registered tool. Plannable is deliberately not
+     * checked: a template or reflex may legitimately queue a non-plannable tool such as {@code stay}, and a saved plan
+     * carrying one must still restore. Only an unknown tool or a revoked principal refuses.
+     */
+    boolean authorized(dev.friendai.entity.CompanionEntity companion, TaskToolDefinition def, UUID principal) {
+        return authorized(companion == null ? null : companion.ownerUuid(), def, principal);
+    }
+
+    /** The same check against an owner id alone, so the rule is testable without a live body. */
+    boolean authorized(UUID owner, TaskToolDefinition def, UUID principal) {
+        if (def == null || principal == null) return false;
+        return callers.apply(owner, principal).access().allows(def.minAccess());
+    }
+
     private Optional<Task> restorePlan(String saved, dev.friendai.entity.CompanionEntity companion, ServerLevel level) {
         Optional<PlanSave.Saved> decoded = PlanSave.decode(saved);
         if (decoded.isEmpty()) return Optional.empty();
@@ -314,12 +329,8 @@ public final class TaskRestoreRegistry {
         List<PlanEntry> entries = new ArrayList<>(data.steps().size());
         for (PlanSave.Step step : data.steps()) {
             TaskToolDefinition def = planTools.get(step.tool());
-            if (def == null
-                    || !def.plannable()
-                    || step.principal() == null
-                    || !callers.apply(companion.ownerUuid(), step.principal())
-                            .access()
-                            .allows(def.minAccess())) return Optional.empty();
+            if (def == null || step.principal() == null || !authorized(companion, def, step.principal()))
+                return Optional.empty();
             JsonObject args = step.args();
             UUID principal = step.principal();
             entries.add(new PlanEntry(step.tool(), args, principal, context -> {

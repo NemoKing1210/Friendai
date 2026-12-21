@@ -31,6 +31,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- A saved multi-step plan that used a non-draftable step (such as waiting in place) now resumes after a reload instead of being dropped.
 - One damaged saved retry record no longer discards a whole queue on reload; only that record is skipped while the rest loads.
 - Cooking raw food now survives a reload: a waiting batch resumes where it left off instead of asking you to decide or losing the batch.
 - A shared crew objective with a malformed or unknown branch dependency is refused cleanly instead of creating a branch that waits forever.

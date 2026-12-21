@@ -2256,7 +2256,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `SavedExecutionCodecTest` decodes a save with one bad retry row and still loads the queue/other retries, while valid retry rows round-trip; an unpredictable whole-document corruption still returns empty.
 
-- [ ] **662. Allow restoring a saved `run_plan` step with a non-plannable registered tool.**
+- [x] **662. Allow restoring a saved `run_plan` step with a non-plannable registered tool.**
 
   **Priority:** P2. **Depends on:** none.
 

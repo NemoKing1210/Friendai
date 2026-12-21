@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class TaskRestoreRegistryTest {
@@ -457,5 +458,27 @@ class TaskRestoreRegistryTest {
                 restorable,
                 false,
                 new ToolMeta(name, ToolGroup.CORE, false, "", List.of(), Cost.LOW));
+    }
+
+    /**
+     * A saved plan step is admitted on registration and authorization, not on plannability: `stay` is queued by a
+     * template and must restore, while an unknown tool refuses.
+     */
+    @Test
+    void aSavedStepIsAdmittedOnRegistrationAndAuthorityNotPlannability() {
+        TaskToolDefinition stay = task("stay", false, true);
+        TaskRestoreRegistry registry = new TaskRestoreRegistry(
+                Map.of(stay.name(), stay),
+                Map.of(stay.name(), stay),
+                Set.of(stay.name()),
+                () -> null,
+                (owner, principal) -> new dev.friendai.execution.tool.Caller(principal, "owner", AccessLevel.OWNER));
+
+        UUID owner = java.util.UUID.randomUUID();
+        assertTrue(
+                registry.authorized(owner, stay, java.util.UUID.randomUUID()),
+                "a non-plannable registered tool with an authorized principal restores");
+        assertFalse(registry.authorized(owner, task("stay", false, true), null), "an absent principal refuses");
+        assertFalse(registry.authorized(owner, null, java.util.UUID.randomUUID()), "an unknown tool refuses");
     }
 }
