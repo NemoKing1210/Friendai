@@ -1608,7 +1608,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Pure `MoveGenerator`/`PathSearch` tests show a follower or `go_to` takes a slightly longer path around a farmland strip and around planted crops instead of crossing them, never jumps/falls onto farmland, still reaches a destination inside the field when that is the target, still routes through an enclosed field when no alternative exists, and does not change costs for non-farm cells. A focused GameTest or `PathingTests` case walks past a planted plot with crops intact and farmland not turned to dirt, while `FarmTask`/`TendFarmTask` still work crop cells normally. Existing pathing/farming tests stay green; changelog/site updated if the route preference is player-visible.
 
-- [x] **608. Accept every implemented guard type when parsing plans.**
+- [ ] **608. Accept every implemented guard type when parsing plans.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2172,7 +2172,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `ru_ru` and the other locales render translated waiting/hold/plan notes in the Tasks tab, `LangFilesTest` passes, and `queue_show` output for the LLM is unchanged.
 
-- [x] **655. Generate the planner prompt's condition vocabulary from the guard definitions.**
+- [ ] **655. Generate the planner prompt's condition vocabulary from the guard definitions.**
 
   **Priority:** P2. **Depends on:** none.
 
