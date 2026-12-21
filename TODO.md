@@ -2615,3 +2615,27 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Extract one owner-aware/unique-holder helper and use it in `AgentIdleTick.holdsPlan`, `goalPlanHolder` and legacy `goalMatchesPlan` paths, or migrate a legacy link to its unique holder when resolved. Add a two-companion legacy-link test.
 
   **Done when.** With `planOwner == null` and two companions holding equal plan ids, only the unique holder (or none when ambiguous) drives the goal and appears in `goalSource`/`planQueued`; explicit `planOwner` behavior stays unchanged.
+
+- [ ] **692. Honor the owner's pause and suspension in every automatic system and reflex.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `ExecutionCoordinator.paused()` returns only `paused || held()`, while the owner's Menu Pause sets `manualPause` + `suspended` (`setManualPause`/`suspend`) and owner logout sets `suspended`. Consumers checking only `paused()` — `SleepTogetherReflex` via `freeForAutomaticErrand`, `CompanionEntity.tickAutomaticBedRest`/`fetchBackLeftStations`/`collectOwnerThrows`, `FireReflex`, `RecoveryReflex`, `RoomGuard` — and `HungerWatcher.tick` (no runner gate) still start/interrupt tasks while the owner paused or is away; the runner then refuses to tick them until resume, changing the task slot/work loop.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:431-438,484-514`; `src/main/java/dev/friendai/entity/CompanionEntity.java:655-661,796-829,1995-2002`; `src/main/java/dev/friendai/features/survival/minecraft/HungerWatcher.java:63-121`; `src/main/java/dev/friendai/features/fire/minecraft/FireReflex.java:58-62`; `src/main/java/dev/friendai/features/survival/minecraft/RecoveryReflex.java:48-52`; `src/main/java/dev/friendai/features/interaction/minecraft/RoomGuard.java:216-222`; `SelfCareReflex`/`AutoMealReflex`/`RescueReflex` already check both.
+
+  **Mini-plan.** Add one automatic-work gate that includes `manualPause`/`suspended` (or include them in `paused()` with tests) and apply it to all sites above and any other auto/reflex path found by grepping `.paused()`; keep hold/combat semantics intact. Add focused tests with `setManualPause(true)` and `suspend()` for fire, recovery, room, hunger, auto-sleep, sleep-together, bed rest, station fetch and owner-gift pickup.
+
+  **Done when.** With the owner paused or body suspended, none of those automatic/reflex paths starts or interrupts a task (and no hunger/sleep/fire/recovery/room/gift action fires); after resume the parked work is unchanged; existing pause/reflex tests stay green.
+
+- [ ] **693. Refuse a build ghost target when the selected companion is unloaded instead of falling back to the primary.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `BuildRequestHandler.resolveCompanion` resolves the selected roster id with `findById` and falls back to `manager.find(owner)` when the selected body is unloaded, so a build ghost started while an away sibling is selected is stored with the primary sibling's UUID and its confirmation starts `BuildTask` on that sibling.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/net/BuildRequestHandler.java:148-155`; `src/main/java/dev/friendai/server/net/SnapshotBuilder.java:55-67` (`menuTarget` accepts live roster ids even without loaded body); `src/main/java/dev/friendai/server/net/CompanionRosterRequests.java:108-133` (`menuActionBody` no-fallback rule); `src/main/java/dev/friendai/server/construction/BuildCatalogueService.java:164-180,296-318` (preview stores `companion.getUUID()`, confirm resolves and starts on it).
+
+  **Mini-plan.** Fall back to the primary only when there is no explicit selection (`viewedCompanion`/selectedCompanion empty). When an explicit selected companion has no loaded body, return a typed refusal (NO_COMPANION or away/unavailable) and create no session; keep the stored UUID validation at confirm. Add a root/protocol test with one loaded primary and one selected unloaded sibling.
+
+  **Done when.** With two companions and the selected sibling unloaded, GhostStart returns a refusal and no build preview/session exists; selecting the loaded sibling or having no selection behaves as before; existing build tests stay green.
