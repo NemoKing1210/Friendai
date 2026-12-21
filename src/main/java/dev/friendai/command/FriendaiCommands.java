@@ -309,13 +309,24 @@ public final class FriendaiCommands {
             ctx.getSource().sendFailure(Component.translatable("friendai.command.unknown_companion", name));
             return 0;
         }
-        ServerRuntimeRegistry.getOrCreate(server).sessions().freeTime().stop(player.getUUID(), "dismissed");
         Component shown = manager.roster()
                 .roster()
                 .entry(id.get())
                 .map(entry -> (Component) CompanionNames.styled(entry.name()))
                 .orElse(Component.literal(name));
         var result = manager.dismissTarget(player.getUUID(), id.get());
+        if (result instanceof CompanionControlResult.Ok) {
+            // End only the dismissed companion's free time, after a successful dismissal: a refused dismissal, or a
+            // sibling's shift, must not be stopped.
+            ServerRuntimeRegistry.getOrCreate(server)
+                    .sessions()
+                    .freeTime()
+                    .stop(
+                            player.getUUID(),
+                            id.get(),
+                            "dismissed",
+                            dev.friendai.agent.autonomy.ShiftStopWhen.OWNER_SPOKE);
+        }
         return switch (result) {
             case CompanionControlResult.Ok ok -> {
                 ctx.getSource().sendSuccess(() -> Component.translatable("friendai.command.dismissed", shown), false);

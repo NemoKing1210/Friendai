@@ -2652,7 +2652,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** With two companions, dismissing or teleporting the selected one leaves the sibling's free-time shift, pending planning and in-flight turn untouched; legacy no-selection dismiss/teleport behavior and existing roster tests stay green.
 
-- [ ] **695. Scope owner stop/follow tool orders and the named dismiss command to the addressed companion's free time.**
+- [x] **695. Scope owner stop/follow tool orders and the named dismiss command to the addressed companion's free time.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2676,7 +2676,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Dismissing a companion during an active task runs that task's cancel cleanup (scaffold/support/water/sort leftovers are removed), clears the coordinator queue/factories, and drops inventory once; dismissing an idle companion behaves as before; existing dismissal/queue tests stay green.
 
-- [ ] **697. Scope the free-time menu toggle to the selected companion's state and stop.**
+- [x] **697. Scope the free-time menu toggle to the selected companion's state and stop.**
 
   **Priority:** P1. **Depends on:** none.
 

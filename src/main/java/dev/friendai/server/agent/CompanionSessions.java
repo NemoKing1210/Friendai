@@ -1625,8 +1625,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 boolean ownerOrder = ownerCall && ownerOrdered;
                 boolean stop = "stop".equals(call.name());
                 if (ownerOrder && (stop || "follow_player".equals(call.name()))) {
-                    // End free time first, so its plan is released, not recorded as a failed shift.
-                    freeTime.stop(owner, "owner asked to " + call.name().replace('_', ' '));
+                    // End this companion's own free time, so its plan is released, not recorded as a failed shift;
+                    // a sibling's shift is not the one the owner addressed.
+                    freeTime.stop(
+                            owner,
+                            companion.companionId().orElse(null),
+                            "owner asked to " + call.name().replace('_', ' '),
+                            dev.friendai.agent.autonomy.ShiftStopWhen.OWNER_SPOKE);
                 }
                 ToolResult result = inner.execute(call, caller);
                 if (stop && ownerCall && !ownerOrder && freeTime.state(owner).on()) {

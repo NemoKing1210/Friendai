@@ -231,8 +231,18 @@ public final class CompanionRequestHandler {
             player.sendSystemMessage(Component.translatable(on ? "friendai.outline.on" : "friendai.outline.off"), true);
         } else if (request instanceof ControlRequest.FreeTimeToggle) {
             if (shown.isEmpty() || brains.freeTime().disabled()) return;
-            if (brains.freeTime().state(owner).on()) {
-                brains.freeTime().stop(owner, "owner ended free time");
+            // The toggle is about the selected companion, not the owner's newest shift: another companion's running
+            // free time must neither turn this one's toggle "on" nor be ended by toggling this one off.
+            var shownId = shown.get().companionId().orElse(null);
+            var state = brains.freeTime().state(owner);
+            boolean selectedHasShift = shownId != null && state.shiftFor(shownId) != null;
+            if (selectedHasShift) {
+                brains.freeTime()
+                        .stop(
+                                owner,
+                                shownId,
+                                "owner ended free time",
+                                dev.friendai.agent.autonomy.ShiftStopWhen.OWNER_SPOKE);
             } else {
                 brains.freeTime().start(shown.get(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
             }
