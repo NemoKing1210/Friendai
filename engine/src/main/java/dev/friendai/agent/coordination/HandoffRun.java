@@ -32,6 +32,7 @@ public final class HandoffRun {
 
     private State state = State.PENDING;
     private String reason = "";
+    private long progressTick = -1;
     private int thrown;
     private double originX;
     private double originY;
@@ -76,6 +77,16 @@ public final class HandoffRun {
         this.originZ = originZ;
         this.state = State.THROWN;
         return true;
+    }
+
+    /** The giving body moved closer: the receiver may keep waiting instead of expiring its fixed window. */
+    public void noteProgress(long gameTime) {
+        if (state == State.PENDING) progressTick = gameTime;
+    }
+
+    /** The last game time the giving body reported progress, or -1 before it started walking. */
+    public long progressTick() {
+        return progressTick;
     }
 
     /** Stops the exchange before the throw, with the one line the receiver and the owners can quote. */

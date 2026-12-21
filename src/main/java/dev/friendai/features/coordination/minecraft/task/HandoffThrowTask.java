@@ -1,5 +1,6 @@
 package dev.friendai.features.coordination.minecraft.task;
 
+import dev.friendai.agent.coordination.HandoffPace;
 import dev.friendai.agent.coordination.HandoffRun;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.coordination.minecraft.HandoffText;
@@ -33,8 +34,6 @@ import org.jetbrains.annotations.Nullable;
 public final class HandoffThrowTask implements Task {
     /** How close to the receiver the giving body must stand before it can place the drops. */
     public static final double THROW_REACH = 2.5;
-    /** How long the giving body may spend walking over, in ticks. */
-    private static final int MAX_TICKS = 400;
     /** Vanilla's ordinary pickup delay for a thrown stack, in ticks. */
     private static final int PICKUP_DELAY_TICKS = 10;
     /** The toss speed toward the receiver; its direction carries the drops onto their side. */
@@ -42,6 +41,7 @@ public final class HandoffThrowTask implements Task {
 
     private final HandoffRun run;
     private final BiPredicate<ServerLevel, ItemEntity> spawner;
+    private final HandoffPace pace = new HandoffPace();
     private ItemMatcher matcher;
     private MoveHelper mover;
     private int ticks;
@@ -83,8 +83,16 @@ public final class HandoffThrowTask implements Task {
             summary = run.reason().isEmpty() ? "the handoff stopped before the throw" : run.reason();
             return TaskStatus.FAILED;
         }
-        if (++ticks > MAX_TICKS) return abandon("the giving companion could not reach the meeting point in time");
         CompanionEntity target = HandoffText.body(c, run.targetId());
+        if (target != null) {
+            // A long approach that keeps closing the distance is progress, not a timeout; only a body that stops
+            // making headway is released after the same interval.
+            if (pace.observed(source.distanceTo(target), ticks))
+                run.noteProgress(c.level().getGameTime());
+            if (pace.stalled(ticks)) {
+                return abandon("the giving companion stopped closing the distance to the meeting point");
+            }
+        }
         if (!run.sourceId().equals(source.getUUID()) || !run.fromOwner().equals(source.ownerUuid())) {
             return abandon("the giving companion changed");
         }

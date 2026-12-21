@@ -25,12 +25,16 @@ public final class HandoffReceiveTask implements Task {
     private static final int COLLECT_BUDGET_TICKS = 240;
     /** How long the receiver waits for the giving companion to place the drops, in ticks. */
     private static final int WAIT_FOR_THROW_TICKS = 600;
+    /** A hard ceiling even while the giver keeps reporting progress, so a lost body cannot hold the receiver. */
+    private static final int MAX_WAIT_FOR_THROW_TICKS = 2_400;
     /** The furthest the receiver searches for the recorded drops, in blocks around the throw and its own feet. */
     private static final int MAX_SEARCH_RADIUS = 12;
 
     private final HandoffRun run;
     private DropCollector collector;
     private int ticks;
+    private long lastProgress = -1;
+    private int sinceProgress;
     private String summary = "";
 
     public HandoffReceiveTask(HandoffRun run) {
@@ -62,7 +66,16 @@ public final class HandoffReceiveTask implements Task {
             return TaskStatus.FAILED;
         }
         if (run.pending()) {
-            if (ticks > WAIT_FOR_THROW_TICKS) {
+            // The giver's walk is bounded by lack of progress, so this wait is too: every reported step closer
+            // restarts the interval instead of expiring while the item is still on its way.
+            long progress = run.progressTick();
+            if (progress != lastProgress) {
+                lastProgress = progress;
+                sinceProgress = 0;
+            } else {
+                sinceProgress++;
+            }
+            if (sinceProgress > WAIT_FOR_THROW_TICKS || ticks > MAX_WAIT_FOR_THROW_TICKS) {
                 summary = "the other companion never placed the items";
                 run.abandon(summary);
                 return TaskStatus.FAILED;
