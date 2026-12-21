@@ -33,6 +33,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- A planner repair that replaces an unstarted plan is now re-checked against current access and tools, so a proposal drafted before a revoked permission or a removed tool can no longer be installed.
 - Clicking Retry on a failed direct task in the Tasks tab no longer risks requeueing an unrelated queued job that happens to share its number.
 - Two simultaneous crew orders can no longer be promised the same stock: a full reservation book now refuses a new claim instead of erasing live ones, re-planning a branch no longer doubles its claim, and a long-running shared order keeps its claim alive.
 - A job whose plan is due sooner now really runs before an older same-priority job, and queue fairness no longer treats an unknown-tick legacy row as the most urgent.

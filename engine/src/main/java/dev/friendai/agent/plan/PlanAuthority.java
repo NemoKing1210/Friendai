@@ -36,6 +36,24 @@ public final class PlanAuthority {
         return subject instanceof PlanSubject.TroubledPlan ? principal(jobs, owner) : turnCaller;
     }
 
+    /**
+     * True when the caller may still run every action a plan's tree names. Used for an unstarted structured plan, whose
+     * jobs are materialized lazily: a replacement tree drafted before access or tools changed must be admitted here,
+     * not accepted vacuously because there are no jobs yet.
+     */
+    public static boolean holdsTree(
+            dev.friendai.execution.queue.PlanDefinition definition,
+            Caller caller,
+            Function<String, AccessLevel> required) {
+        if (definition == null) return false;
+        if (caller == null) return false;
+        for (var step : definition.executableActions()) {
+            AccessLevel min = required.apply(step.tool());
+            if (min == null || !caller.access().allows(min)) return false;
+        }
+        return true;
+    }
+
     /** True when the caller may still run every step of the plan; a step whose requirement is unknown is not held. */
     public static boolean holds(List<Job> jobs, Caller caller, Function<String, AccessLevel> required) {
         if (caller == null) return false;

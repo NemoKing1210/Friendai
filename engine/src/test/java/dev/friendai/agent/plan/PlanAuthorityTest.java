@@ -92,4 +92,43 @@ class PlanAuthorityTest {
         List<Job> jobs = List.of(job(1, "no_such_tool", JobState.PENDING, OWNER));
         assertFalse(PlanAuthority.holds(jobs, new Caller(OWNER, "Steve", AccessLevel.OWNER), tool -> null));
     }
+
+    @Test
+    void anUnstartedTreeIsCheckedAgainstTheCallerNotTreatedAsEmpty() {
+        var definition = new dev.friendai.execution.queue.PlanDefinition(java.util.List.of(
+                new dev.friendai.execution.queue.PlanNode.Action(new dev.friendai.execution.queue.QueuedStep(
+                        "build_structure",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of()))));
+        var required = (java.util.function.Function<String, AccessLevel>)
+                tool -> Map.of("build_structure", AccessLevel.OWNER).get(tool);
+        assertTrue(
+                PlanAuthority.holdsTree(definition, new Caller(GUEST, "Guest", AccessLevel.TRUSTED), required) == false,
+                "a guest cannot hold a tree whose step needs owner access");
+        assertTrue(
+                PlanAuthority.holdsTree(definition, new Caller(OWNER, "Owner", AccessLevel.OWNER), required),
+                "the owner holds it");
+    }
+
+    @Test
+    void anUnstartedTreeWithAnUnknownToolIsNotHeld() {
+        var definition = new dev.friendai.execution.queue.PlanDefinition(java.util.List.of(
+                new dev.friendai.execution.queue.PlanNode.Action(new dev.friendai.execution.queue.QueuedStep(
+                        "unknown_tool",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of()))));
+        assertTrue(
+                !PlanAuthority.holdsTree(definition, new Caller(OWNER, "Owner", AccessLevel.OWNER), tool -> null),
+                "a tree naming an unknown tool is not held, so a stale repair cannot install it");
+    }
 }

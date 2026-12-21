@@ -1982,7 +1982,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A test with a stage `done_when` of `committed` advances on the task that committed the event and still does not advance on a non-committing failure; ordering of event facts in the completion line stays correct.
 
-- [ ] **639. Re-run plan admission when applying a repair to an unstarted structured plan.**
+- [x] **639. Re-run plan admission when applying a repair to an unstarted structured plan.**
 
   **Priority:** P1. **Depends on:** none.
 

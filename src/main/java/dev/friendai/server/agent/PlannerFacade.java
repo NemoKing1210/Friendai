@@ -293,10 +293,18 @@ final class PlannerFacade {
         @Override
         public boolean ownsPlan(long planId) {
             var queue = companion.executionCoordinator().queue();
-            if (queue.plan(planId).isEmpty()) return false;
+            var plan = queue.plan(planId);
+            if (plan.isEmpty()) return false;
             List<dev.friendai.execution.queue.Job> jobs = queue.jobsOfPlan(planId);
             UUID principal = dev.friendai.agent.plan.PlanAuthority.principal(jobs, owner);
             Caller resolved = callerFor.apply(companion, principal);
+            if (jobs.isEmpty()) {
+                // A structured plan materializes its jobs lazily, so an empty job list is not proof of access: check
+                // the tree's own action tools against the principal, or the vacuous pass accepts a revoked repair.
+                return plan.get().definition() != null
+                        && dev.friendai.agent.plan.PlanAuthority.holdsTree(
+                                plan.get().definition(), resolved, this::requiredAccess);
+            }
             return dev.friendai.agent.plan.PlanAuthority.holds(jobs, resolved, this::requiredAccess);
         }
 
@@ -533,6 +541,19 @@ final class PlannerFacade {
                                 .queue()
                                 .jobsOfPlan(planId)
                                 .isEmpty()) {
+                    // The replacement tree is admitted exactly as a new plan would be: every step's principal must hold
+                    // its tool's access and any unknown/denied tool is refused before the tree is installed, so a
+                    // proposal drafted before a revocation cannot sneak an unauthorized tree in.
+                    String denied = proposal.plan().executableActions().stream()
+                            .map(dev.friendai.execution.queue.QueuedStep::tool)
+                            .filter(tool -> !planTools.containsKey(tool) && !taskTools.containsKey(tool))
+                            .findFirst()
+                            .orElse(null);
+                    if (denied != null) return ToolResult.error("plan step names an unavailable tool: " + denied);
+                    if (!dev.friendai.agent.plan.PlanAuthority.holdsTree(
+                            proposal.plan(), actor, this::requiredAccess)) {
+                        return ToolResult.error("access was revoked after the proposal");
+                    }
                     var patch = dev.friendai.execution.queue.PlanPatch.apply(
                             companion.executionCoordinator().queue(),
                             planId,
