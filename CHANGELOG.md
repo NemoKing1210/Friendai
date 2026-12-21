@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- On a server with many players, a live conversation is no longer detached from its saved transcript when the owner-book cache fills: new lines keep reaching the file and the menu instead of disappearing.
 - An order to fell a tree at exact coordinates now works when the tree is really there even if the companion has not seen it yet; it still answers at once when the named tree is genuinely gone.
 - In a long conversation the companion keeps earlier decisions, commitments and open questions even after those lines scroll out of the recent window, and silent or automatic turns no longer return as things you said.
 - When a long conversation no longer fits the model's context, the earlier-conversation summary now stays while the oldest live exchanges are dropped, instead of being discarded first.

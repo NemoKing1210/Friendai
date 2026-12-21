@@ -86,6 +86,16 @@ public final class TranscriptStore implements AutoCloseable {
         return clock.getAsLong();
     }
 
+    /** Keeps one owner's loaded transcript resident while a live session's observer holds it. */
+    public void pinOwner(UUID owner) {
+        store.pin(owner);
+    }
+
+    /** Releases the resident pin when the last session of the owner goes away. */
+    public void unpinOwner(UUID owner) {
+        store.unpin(owner);
+    }
+
     /**
      * Expires aged-out lines in every book this store already loaded, bounded by the loaded set and each book's
      * head entry. A real removal bumps the book revision, so an open panel refreshes and the next flush rewrites

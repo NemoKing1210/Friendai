@@ -2819,7 +2819,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Give each store a policy with `emptyOnUnsupportedVersion() = true`; guard idle-tick store reads with one logged catch so one store cannot abort the tick; test a future-version file reads empty, stays untouched and reports `UNSUPPORTED`.
   **Done when.** Loading a future/malformed-version goal, free-time or placed file leaves the file untouched, serves an empty state, and the server tick and a task read proceed without exception; existing store tests stay green.
 
-- [ ] **704. Pin transcript books held by live sessions across owner-store cache eviction.**
+- [x] **704. Pin transcript books held by live sessions across owner-store cache eviction.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** After 64 owner books load, eviction detaches a live session's `TranscriptBook` while its `TranscriptObserver` keeps writing to the orphan; new conversation lines are lost from disk/prompt/menu.
   **Evidence and entry points.** `OwnerFileStore.java:463-495`; `TranscriptObserver.java:19,43,85`; `CompanionSessions.java:2069-2078`; `TranscriptStore.java:61-64` (no pin); `MemoryStore.java:56-64` (only pin user); `CompanionSessions.java:924-927`.

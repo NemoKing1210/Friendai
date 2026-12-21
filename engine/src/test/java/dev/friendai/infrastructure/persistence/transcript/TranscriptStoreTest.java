@@ -238,6 +238,31 @@ class TranscriptStoreTest {
     }
 
     @Test
+    void aPinnedBookIsNotDetachedByOwnerStoreEviction() {
+        Path dir = temp.resolve("transcript");
+        UUID pinnedOwner = UUID.randomUUID();
+        try (TranscriptStore store = new TranscriptStore(dir, TranscriptLimits.DEFAULTS)) {
+            TranscriptBook pinned = store.book(pinnedOwner);
+            store.pinOwner(pinnedOwner);
+            // Push the cache past its resident bound with other owners' books.
+            for (int i = 0; i < 70; i++) {
+                store.book(UUID.randomUUID());
+            }
+
+            pinned.add(pinnedOwner, "Alex", Speaker.PLAYER, "a line after the cache filled", 1_000L);
+
+            assertSame(pinned, store.book(pinnedOwner), "the live book stays the resident one");
+            assertEquals(
+                    List.of("a line after the cache filled"),
+                    store.book(pinnedOwner).query(pinnedOwner, Long.MIN_VALUE, 0, 10, false, null).stream()
+                            .map(TranscriptEntry::text)
+                            .toList(),
+                    "a write through the pinned observer is visible through the store");
+            store.unpinOwner(pinnedOwner);
+        }
+    }
+
+    @Test
     void maintenanceRunsAtMostOnceASecond() {
         Path dir = temp.resolve("transcript");
         UUID owner = UUID.randomUUID();

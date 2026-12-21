@@ -924,6 +924,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return sessions.getOrCreate(id, key -> {
             // A live session keeps a direct reference to this book; pin it so cache eviction cannot detach it.
             memory.pinOwner(owner);
+            transcripts.pinOwner(owner);
             CompanionSession created = new CompanionSession(key, owner, memory.book(owner));
             dev.friendai.agent.plan.Planner override = plannerOverrides.get(owner);
             if (override != null) created.plannerOverride(override);
@@ -971,7 +972,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             forgetCorrelation(owner, session);
             session.invalidateBrain();
             sessions.remove(id);
-            if (previousOwner != null && sessions.of(previousOwner).isEmpty()) memory.unpinOwner(previousOwner);
+            if (previousOwner != null && sessions.of(previousOwner).isEmpty()) {
+                memory.unpinOwner(previousOwner);
+                transcripts.unpinOwner(previousOwner);
+            }
             session = session(id, owner);
         }
         if (session.brain() == null || session.companion() != companion) {
@@ -1557,7 +1561,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         stopAcceptingWork();
         conversationExtraction.close();
         for (CompanionSession session : sessions.snapshot()) {
-            if (session.owner() != null) memory.unpinOwner(session.owner());
+            if (session.owner() != null) {
+                memory.unpinOwner(session.owner());
+                transcripts.unpinOwner(session.owner());
+            }
         }
         sessions.clear();
         plannerOverrides.clear();
