@@ -6,7 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.381.0] - 2026-12-21
+## [0.382.0] - 2026-12-21
 
 ### Fixed
 - After a reload, stopping the companion now settles any saved job that was still waiting to resume, so the queue no longer shows phantom active work and a later reload cannot silently start work you stopped.
