@@ -1316,6 +1316,9 @@ public final class JobQueue {
         for (PlanRecord plan : plans.values()) {
             if (plan.definition() != null) ids.addAll(plan.definition().referencedGoalIds());
         }
+        // A deferral's until guard is a live question about a goal too: `defer ... until goal_met(...)` must keep the
+        // goal record alive while the held work waits, exactly as a guard on a job or plan does.
+        for (QueueHold hold : holds.values()) ids.addAll(hold.referencedGoalIds());
         return ids;
     }
 

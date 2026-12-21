@@ -1728,7 +1728,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Resolution (with item 640).** `WishPlans.plan` was removed: `FreeTimeDriver.wishPlan` always returned empty (`src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:1272`), so the template path was unreachable and the `OBTAIN`-means-gear branch could never run. The premise that a named-item free-time wish is answered by a gear `obtain_item` held only for dead code. A free-time wish now ends with the honest `WishPlans.refusal` line, and a named item is obtained through an ordinary owner order (the planner/brain path), which `OrderIntent` already parses. See item 640.
 
-- [ ] **618. Request only the missing shortfall in idle prerequisite repair.**
+- [x] **618. Request only the missing shortfall in idle prerequisite repair.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2016,7 +2016,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `ReflexPlansTest`/`WishPlansTest` cover beetroot-only seed stock (plans beetroot, not wheat), mixed plank families under 80 per family (no one-family shelter), and a single family reaching the threshold.
 
-- [ ] **642. Bound translated away messages before storing them.**
+- [x] **642. Bound translated away messages before storing them.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2088,7 +2088,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Tests in `QueueToolsTest`/`QueueTests` show unknown and already-finished cancel ids return an error, a structured-plan job cancel reports the plan-wide cancellation, and a valid cancel still stops and reports the job/plan.
 
-- [ ] **648. Compute remaining steps correctly for flat plans in blocked notices.**
+- [x] **648. Compute remaining steps correctly for flat plans in blocked notices.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2100,7 +2100,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A `QueueTests`/`PlanTests` case with one finished and one pending job in a flat plan reports remaining = 1 in the blocked event, while a started structured plan still uses the interpreter cursor.
 
-- [ ] **649. Pin goals referenced by a hold's `until` guard.**
+- [x] **649. Pin goals referenced by a hold's `until` guard.**
 
   **Priority:** P2. **Depends on:** none.
 

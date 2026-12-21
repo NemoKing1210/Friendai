@@ -24,6 +24,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A blocked step that is nine items short of ten now asks the companion to gather one, not ten, so a repeated automatic repair no longer gathers far more than the step needs.
+- A free-time job deferred until a goal is met keeps that goal's record available, so the wait no longer gets stuck once old goals are trimmed.
+- A blocked plan's remaining-step count now shows the pending work for an ordinary plan instead of counting steps it already finished.
+- A long away report keeps its translated line instead of storing a cut-off fragment that could show raw markup to the owner.
 - A companion carrying only beetroot seeds no longer starts a wheat farm it cannot sow: the farm pass asks for the seed actually in its bag.
 - A companion no longer starts a shelter it cannot finish from a mixed bag of plank types: only a single plank family reaching the full amount counts, and the gather step covers what that family is short.
 - A companion that carries a water bucket but cannot use it on the ground below now drinks a slow-falling potion instead of taking the full fall damage.

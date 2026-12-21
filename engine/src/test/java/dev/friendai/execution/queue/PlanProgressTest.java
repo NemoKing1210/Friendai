@@ -57,6 +57,36 @@ class PlanProgressTest {
     }
 
     @Test
+    void aStoredFlatPlanWithADefinitionButNoCursorCountsPendingJobs() {
+        // JobQueue.addPlan stores a definition with a null cursor; walking the interpreter from a fresh start would
+        // count the already-DONE first step again.
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long planId = queue.addPlan("flat", List.of(step("mine"), step("craft")), PlanOptions.DEFAULT)
+                .planId();
+        PlanRecord flat = queue.plan(planId).orElseThrow();
+        assertTrue(flat.definition() != null, "a flat plan does store its definition");
+        assertTrue(flat.cursor() == null, "and leaves the cursor null");
+
+        assertEquals(
+                new PlanInterpreter.Remaining(1, true),
+                PlanInterpreter.remaining(flat, 1, FACTS),
+                "the one pending job is the whole truth for a flat plan");
+    }
+
+    @Test
+    void aStructuredPlanUsesItsCursorNotThePendingCount() {
+        PlanDefinition plan = actions(3);
+        PlanCursor first = PlanInterpreter.advance(
+                        plan, PlanCursor.start(1, 0), FACTS, new PlanInterpreter.ActionResult.None())
+                .cursor();
+        PlanRecord structured = new PlanRecord(1, "structured", 0, 1, 0, null, plan, first);
+        assertEquals(
+                new PlanInterpreter.Remaining(3, true),
+                PlanInterpreter.remaining(structured, 1, FACTS),
+                "the committed path is counted, not the materialized jobs");
+    }
+
+    @Test
     void aStructuredPlanCountsTheCommittedPath() {
         PlanDefinition plan = actions(3);
         PlanCursor first = PlanInterpreter.advance(

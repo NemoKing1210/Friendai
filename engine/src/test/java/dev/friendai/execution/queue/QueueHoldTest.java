@@ -255,6 +255,23 @@ class QueueHoldTest {
     }
 
     @Test
+    void aDeferralUntilAGoalPinsThatGoalUntilTheHoldSettles() {
+        JobQueue queue = queueWithTwoIndependentJobs();
+        long jobId = queue.jobsOfPlan(queue.plans().getFirst().id()).get(0).id();
+        assertFalse(queue.referencedGoalIds().contains(9L), "nothing asks about the goal yet");
+
+        queue.setHold(
+                HoldKey.job(jobId), QueueHold.defer("wait for the goal", queue.clock() + 100, new Guard.GoalMet(9)));
+        assertTrue(
+                queue.referencedGoalIds().contains(9L),
+                "a deferral until goal_met must keep the goal record alive while it waits: "
+                        + queue.referencedGoalIds());
+
+        queue.release(HoldKey.job(jobId));
+        assertFalse(queue.referencedGoalIds().contains(9L), "releasing the hold releases the goal too");
+    }
+
+    @Test
     void aJobHoldDoesNotHoldItsOwnPlanOrAnotherJob() {
         JobQueue queue = queueWithTwoIndependentJobs();
         long planId = queue.plans().getFirst().id();

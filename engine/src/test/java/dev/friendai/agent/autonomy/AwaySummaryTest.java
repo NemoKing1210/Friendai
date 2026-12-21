@@ -73,4 +73,34 @@ class AwaySummaryTest {
                 message,
                 AwaySummary.translationMessage(restored.away().getFirst()).orElseThrow());
     }
+
+    @Test
+    void aLongArgumentKeepsATranslatedLineInsteadOfCorruptingIt() {
+        String longArg = "x".repeat(400);
+        FreeTime state =
+                AwaySummary.addMessage(FreeTime.OFF, UserMessage.of("friendai.freetime.no_plan.wish", longArg));
+
+        String line = state.away().getFirst();
+        assertTrue(line.length() <= 256, "the stored line stays in its budget: " + line.length());
+        UserMessage decoded = AwaySummary.translationMessage(line).orElseThrow();
+        assertEquals("friendai.freetime.no_plan.wish", decoded.key(), "the line still translates");
+        assertTrue(decoded.args().isEmpty(), "the oversized argument is dropped, not corrupted");
+        assertTrue(
+                FreeTimeText.awayFact(line).isEmpty()
+                        || !FreeTimeText.awayFact(line).orElseThrow().contains("\u0001"),
+                "no raw control-prefixed fragment reaches the owner");
+    }
+
+    @Test
+    void malformedEncodedDataNeverLeaksTheRawPrefix() {
+        String corrupted = "\u0001friendai-message:v2.!!!not-base64";
+        assertTrue(AwaySummary.translationMessage(corrupted).isEmpty(), "unreadable data decodes to nothing");
+    }
+
+    @Test
+    void aPlainLongLineIsStillCutToTheBudget() {
+        FreeTime state = AwaySummary.add(FreeTime.OFF, "y".repeat(400));
+        assertEquals(256, state.away().getFirst().length());
+        assertTrue(state.away().getFirst().chars().allMatch(c -> c == 'y'));
+    }
 }

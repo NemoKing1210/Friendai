@@ -74,6 +74,14 @@ public record QueueHold(Kind kind, String reason, long wakeTick, Guard until) {
         return until == null ? Set.of() : until.referencedPlanIds();
     }
 
+    /**
+     * Goal ids this hold's condition asks about, so the record that answers {@code goal_met} is not trimmed away
+     * while the deferred work waits; a hold without a condition references nothing.
+     */
+    public Set<Long> referencedGoalIds() {
+        return until == null ? Set.of() : until.referencedGoalIds();
+    }
+
     /** One bounded line for the queue text and the menu. */
     public String describe(long clock) {
         StringBuilder text = new StringBuilder(kind == Kind.PAUSE ? "paused" : "deferred");

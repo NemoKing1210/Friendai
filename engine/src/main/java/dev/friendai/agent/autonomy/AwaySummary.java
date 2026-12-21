@@ -33,8 +33,7 @@ public final class AwaySummary {
         }
         List<String> away = new ArrayList<>(state.away());
         boolean omitted = away.remove(OMITTED_LINE);
-        String bounded = line.strip();
-        away.add(bounded.length() > MAX_LINE_CHARS ? bounded.substring(0, MAX_LINE_CHARS) : bounded);
+        away.add(bound(line.strip()));
         omitted |= away.size() > FreeTime.MAX_AWAY;
         if (omitted) {
             while (away.size() > FreeTime.MAX_AWAY - 1) {
@@ -62,7 +61,17 @@ public final class AwaySummary {
                 throw new IllegalArgumentException("Away translation arguments must be strings or numbers.");
             }
         }
-        return add(state, MESSAGE_PREFIX + String.join(".", encoded));
+        String line = MESSAGE_PREFIX + String.join(".", encoded);
+        if (line.length() > MAX_LINE_CHARS) {
+            // The detail is optional; the translated line is not. A huge argument must not corrupt the record, so it
+            // keeps the key alone and the owner still reads the sentence in their own language.
+            line = MESSAGE_PREFIX + "v2." + encoded.get(1);
+        }
+        if (line.length() > MAX_LINE_CHARS) {
+            // Even the key does not fit: omit rather than store an unreadable fragment.
+            return state;
+        }
+        return add(state, line);
     }
 
     /** The translation key encoded by {@link #addMessage}, or empty for an older literal away line. */
@@ -100,6 +109,24 @@ public final class AwaySummary {
         } catch (IllegalArgumentException malformed) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Keeps a stored line inside the per-line budget without ever cutting an encoded translation mid-way, which would
+     * leave unreadable Base64 behind: a translation over the budget keeps its key and drops its arguments, and a
+     * plain line is simply cut.
+     */
+    private static String bound(String line) {
+        if (line.length() <= MAX_LINE_CHARS) {
+            return line;
+        }
+        if (!line.startsWith(MESSAGE_PREFIX)) {
+            return line.substring(0, MAX_LINE_CHARS);
+        }
+        return translationMessage(line)
+                .map(message -> MESSAGE_PREFIX + message.key())
+                .filter(keyOnly -> keyOnly.length() <= MAX_LINE_CHARS)
+                .orElse("");
     }
 
     private static String encode(String value) {

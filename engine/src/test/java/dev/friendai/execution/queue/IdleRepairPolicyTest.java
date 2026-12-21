@@ -45,6 +45,39 @@ class IdleRepairPolicyTest {
     }
 
     @Test
+    void aPartiallyCarriedGuardAsksOnlyForTheShortfall() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        q.addPlan(
+                "place planks",
+                List.of(step("place_block", new Guard.HasItem("minecraft:oak_planks", 10))),
+                PlanOptions.DEFAULT);
+        GuardFacts nineOfTen =
+                new FakeGuardFacts(Map.of("minecraft:oak_planks", 9), 0, 1f, 0, Map.of(), "minecraft:overworld");
+
+        var repair = IdleRepairPolicy.select(q, nineOfTen, Set.of("obtain_item"), consent(q))
+                .orElseThrow();
+
+        assertEquals(
+                "1 minecraft:oak_planks",
+                repair.prerequisite().describe(),
+                "nine carried of ten must not queue ten more");
+    }
+
+    @Test
+    void nothingCarriedAsksForTheWholeGuardCount() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        q.addPlan(
+                "place planks",
+                List.of(step("place_block", new Guard.HasItem("minecraft:oak_planks", 10))),
+                PlanOptions.DEFAULT);
+
+        var repair = IdleRepairPolicy.select(q, FACTS, Set.of("obtain_item"), consent(q))
+                .orElseThrow();
+
+        assertEquals("10 minecraft:oak_planks", repair.prerequisite().describe());
+    }
+
+    @Test
     void aToolGuardSelectsTheMappedPickaxe() {
         JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
         q.addPlan(

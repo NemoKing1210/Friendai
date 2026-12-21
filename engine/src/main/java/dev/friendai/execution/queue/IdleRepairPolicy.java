@@ -80,11 +80,12 @@ public final class IdleRepairPolicy {
                     && item.evaluate(facts) == Guard.Truth.FALSE
                     && currentBlocker(job, guard, facts, startTick, startDistance)
                     && !alreadyRepairing(jobs, item.item())) {
+                int shortfall = Math.max(1, item.count() - facts.countItems(item.item()));
                 return new Repair(
                         job,
-                        new PlanRepair.Item(item.item(), item.count(), REMEDY_TOOL),
+                        new PlanRepair.Item(item.item(), shortfall, REMEDY_TOOL),
                         REMEDY_TOOL,
-                        "job #" + job.id() + " needs " + item.count() + " " + item.item());
+                        "job #" + job.id() + " is short " + shortfall + " " + item.item());
             }
             if (guard instanceof Guard.ToolAtLeast tool
                     && tool.evaluate(facts) == Guard.Truth.FALSE
@@ -128,7 +129,7 @@ public final class IdleRepairPolicy {
         return jobs.stream()
                 .filter(job -> !JobQueue.terminal(job))
                 .anyMatch(job -> job.tool().equals(REMEDY_TOOL)
-                        && job.args().has("item")
-                        && item.equals(job.args().get("item").getAsString()));
+                        && job.argsView().has("item")
+                        && item.equals(job.argsView().get("item").getAsString()));
     }
 }

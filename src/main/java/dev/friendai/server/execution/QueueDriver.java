@@ -539,16 +539,14 @@ public final class QueueDriver {
         PlanRecord plan = queue.plan(planId).orElse(null);
         String goal = plan == null ? "" : plan.goal();
         // A structured plan emits its jobs one step at a time, so the pending count is not the work left; the
-        // interpreter's committed path is. A flat plan has no path to count and keeps its pending jobs.
-        PlanInterpreter.Remaining remaining;
-        if (plan == null || plan.definition() == null) {
-            long pending = queue.jobsOfPlan(planId).stream()
-                    .filter(candidate -> candidate.state() == JobState.PENDING)
-                    .count();
-            remaining = PlanInterpreter.remaining((int) Math.min(Integer.MAX_VALUE, pending));
-        } else {
-            remaining = PlanInterpreter.remaining(plan.definition(), plan.cursor(), coordinator.planFacts(plan));
-        }
+        // interpreter's committed path is. A flat plan stores a definition with a null cursor, so the distinguishing
+        // fact is the cursor, not the definition: walking the interpreter from a fresh start would count finished
+        // steps again.
+        long pending = queue.jobsOfPlan(planId).stream()
+                .filter(candidate -> candidate.state() == JobState.PENDING)
+                .count();
+        PlanInterpreter.Remaining remaining = PlanInterpreter.remaining(
+                plan, (int) Math.min(Integer.MAX_VALUE, pending), plan == null ? null : coordinator.planFacts(plan));
         String bounded = QueueText.truncate(reason, QueueText.MAX_BLOCKED_REASON);
         blockedPlans.put(planId, bounded);
         coordinator.publishPlanBlocked(

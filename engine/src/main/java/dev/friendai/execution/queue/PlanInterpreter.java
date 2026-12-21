@@ -54,6 +54,16 @@ public final class PlanInterpreter {
     }
 
     /**
+     * How many actions a stored plan still has, keyed on the right shape. A flat plan stores a definition but no
+     * cursor, so its pending jobs are the whole truth; a structured plan has a cursor and counts its committed path
+     * from it. The definition alone cannot tell the two apart.
+     */
+    public static Remaining remaining(PlanRecord plan, int pendingJobs, GuardFacts facts) {
+        if (plan == null || plan.definition() == null || plan.cursor() == null) return remaining(pendingJobs);
+        return remaining(plan.definition(), plan.cursor(), facts);
+    }
+
+    /**
      * Counts the actions the plan would emit from {@code cursor} if every step succeeded, by driving the same
      * {@link #advance} the queue uses. The input cursor is never mutated. Without facts no guard can be settled, so
      * only the leading unconditional actions are counted and the answer is a lower bound.
