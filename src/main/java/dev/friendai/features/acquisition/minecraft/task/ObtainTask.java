@@ -563,7 +563,13 @@ public final class ObtainTask implements Task {
         ServerLevel level = c.level();
         long scanStart = System.nanoTime();
         WorldFacts facts = WorldScan.scan(
-                        level, companion, WorldScan.BLOCK_RADIUS, useContainers, explore, Set.of(), excludedSiteIds)
+                        level,
+                        companion,
+                        WorldScan.BLOCK_RADIUS,
+                        useContainers,
+                        explore,
+                        verifiedPresentSites,
+                        excludedSiteIds)
                 .withAttemptedSources(attempts.sourceFailures());
         lastScanNanos = System.nanoTime() - scanStart;
         Map<String, Integer> bag = Map.copyOf(AcquiredItems.inventoryMap(companion));

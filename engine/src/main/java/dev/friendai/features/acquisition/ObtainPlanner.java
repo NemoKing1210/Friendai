@@ -613,6 +613,9 @@ public final class ObtainPlanner {
                             .filter(candidate -> !candidate.visibleNow()
                                     && candidate.blockId().equals(mine.block()))
                             .filter(candidate -> !world.excludedSiteIds().contains(candidate.siteId()))
+                            // A site this acquisition already verified present must not be visited again; the next
+                            // plan mines the block it proved or explores elsewhere.
+                            .filter(candidate -> !world.verifiedSiteIds().contains(candidate.siteId()))
                             .sorted(ResourceCandidateRanker.comparator())
                             .forEach(candidate -> providers.add(new VisitProvider(item, mine, candidate)));
                 }
@@ -620,7 +623,8 @@ public final class ObtainPlanner {
                     boolean hasRememberedSite = world.resourceCandidates().stream()
                             .anyMatch(candidate -> !candidate.visibleNow()
                                     && candidate.blockId().equals(mine.block())
-                                    && !world.excludedSiteIds().contains(candidate.siteId()));
+                                    && !world.excludedSiteIds().contains(candidate.siteId())
+                                    && !world.verifiedSiteIds().contains(candidate.siteId()));
                     if (!hasRememberedSite) providers.add(new MineProvider(item, mine, true, failures, allowExplore));
                 }
             }
