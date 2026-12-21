@@ -1103,12 +1103,14 @@ public final class QueueTools implements FeatureToolContributor {
         for (int i = 0; i < nodes.size(); i++) {
             String path = parent.isEmpty() ? "step " + (i + 1) : parent + " #" + (i + 1);
             PlanNode node = nodes.get(i);
-            if (node instanceof PlanNode.Action action)
+            if (node instanceof PlanNode.Action action) {
+                String stepProblem = validateStepArguments(action.step());
+                if (stepProblem != null) return path + ": " + stepProblem;
                 for (Guard guard : action.step().guards()) {
                     String problem = validateGuard(guard);
                     if (problem != null) return path + ": " + problem;
                 }
-            else if (node instanceof PlanNode.Conditional conditional) {
+            } else if (node instanceof PlanNode.Conditional conditional) {
                 String problem = validateGuard(conditional.condition());
                 if (problem != null) return path + " → if: " + problem;
                 problem = validatePlanGuards(conditional.thenNodes(), path + " → then");
@@ -1124,6 +1126,58 @@ public final class QueueTools implements FeatureToolContributor {
             }
         }
         return null;
+    }
+
+    /**
+     * A step's item/block arguments must name something the registry knows. The shape check accepts any string, so a
+     * plan naming {@code minecraft:raw_rabbit} (a mob, not an item) validated, queued and only blocked at activation;
+     * refusing it here gives the model an actionable admission error instead of a repair turn.
+     */
+    private static String validateStepArguments(QueuedStep step) {
+        var args = step.argsView();
+        String item = stringArg(args, "item");
+        if (item != null && !item.isBlank() && unknownItem(item)) return "unknown item '" + item + "'";
+        if (args.has("items") && args.get("items").isJsonArray()) {
+            for (var entry : args.getAsJsonArray("items")) {
+                if (!entry.isJsonObject()) continue;
+                String rowItem = stringArg(entry.getAsJsonObject(), "item");
+                if (rowItem != null && !rowItem.isBlank() && unknownItem(rowItem)) {
+                    return "unknown item '" + rowItem + "'";
+                }
+            }
+        }
+        String block = stringArg(args, "block");
+        if (block != null && !block.isBlank() && unknownBlock(block)) return "unknown block '" + block + "'";
+        return null;
+    }
+
+    /**
+     * Whether the id is a well-formed item id the registry does not know. A registry that is not loaded (a pure unit
+     * test, or an early boot) cannot answer, so the check degrades to "not provably unknown" rather than throwing.
+     */
+    private static boolean unknownItem(String id) {
+        try {
+            return ItemMatcher.parse(id).isEmpty();
+        } catch (RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
+    private static boolean unknownBlock(String id) {
+        try {
+            return BlockMatcher.parse(id).isEmpty();
+        } catch (RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
+    private static String stringArg(com.google.gson.JsonObject args, String name) {
+        if (!args.has(name)
+                || !args.get(name).isJsonPrimitive()
+                || !args.get(name).getAsJsonPrimitive().isString()) {
+            return null;
+        }
+        return args.get(name).getAsString();
     }
 
     private static String validateGuard(Guard guard) {

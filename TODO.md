@@ -2546,7 +2546,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A two-companion unit/GameTest: A fells a tree, B's `find_trees` no longer lists it; B's `fell_tree` on the gone tree fails within a small bounded tick count with a stale/gone reason; a normal tree search still waits and succeeds.
 
-- [ ] **686. Reject unknown item ids in plan step arguments at admission and planner validation.**
+- [x] **686. Reject unknown item ids in plan step arguments at admission and planner validation.**
 
   **Priority:** P2. **Depends on:** none.
 

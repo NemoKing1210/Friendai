@@ -361,6 +361,36 @@ public final class QueueTests {
         return tools.execute(new ToolCall("queue-test", name, args, json, null), caller);
     }
 
+    /** A step naming a non-existent item id is refused at queue_add, so it never queues and blocks later. */
+    @GameTest(maxTicks = 120)
+    public void queueAddRefusesAnUnknownItemIdInAStepArgument(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        Caller ownerCaller = new Caller(owner, "queue-test", AccessLevel.OWNER);
+        ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        companion.executionCoordinator().suspend();
+
+        ToolResult unknown = run(
+                tools,
+                "queue_add",
+                "{\"steps\":[{\"tool\":\"obtain_item\",\"args\":\"{\\\"item\\\":\\\"minecraft:raw_rabbit\\\",\\\"count\\\":1}\"}]}",
+                ownerCaller);
+        h.assertTrue(unknown.error(), "an unknown item id is refused: " + unknown.content());
+        h.assertTrue(unknown.content().contains("unknown item"), unknown.content());
+        h.assertValueEqual(
+                companion.executionCoordinator().queue().planCount(), 0, "no plan is queued for an unknown item");
+
+        ToolResult valid = run(
+                tools,
+                "queue_add",
+                "{\"steps\":[{\"tool\":\"obtain_item\",\"args\":\"{\\\"item\\\":\\\"minecraft:rabbit\\\",\\\"count\\\":1}\"}]}",
+                ownerCaller);
+        h.assertTrue(!valid.error(), "a real item id queues: " + valid.content());
+        h.succeed();
+    }
+
     @GameTest(maxTicks = 200)
     public void optimizedJobsExecuteTheMergedArgumentsAsTheOriginalPrincipal(GameTestHelper h) {
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

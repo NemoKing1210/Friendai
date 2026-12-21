@@ -222,4 +222,16 @@ class QueueToolValidationTest {
                 .getAsJsonObject();
         assertFalse(ArgValidator.validate(schema, missing).isEmpty(), "a patch without its fingerprint is refused");
     }
+
+    @Test
+    void itemArgumentValidationDegradesWhenTheRegistryIsUnavailable() {
+        // A plain unit test has no bootstrapped item registry; the check must not throw and must not fabricate an
+        // "unknown item" refusal. The real positive/negative case lives in the GameTest where the registry exists.
+        var result = QueueTools.validatePlan(
+                steps("[{\"tool\":\"go_to\",\"args\":{\"item\":\"minecraft:raw_rabbit\"}}]"),
+                new Caller(null, "tester", AccessLevel.TRUSTED),
+                taskDefinitions(),
+                64);
+        assertFalse(result.content().contains("unknown item"), result.content());
+    }
 }
