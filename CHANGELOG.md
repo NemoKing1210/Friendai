@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- With two companions, the Feeling tab shows the selected one's own mood, each Memory sidebar group opens its own group, a Slim choice made before picking an image sticks, and clearing a companion's skin no longer brings back the old owner skin.
 - When you pause the companion or leave the server, its automatic bed rest, station pick-up, hunger errand, trader visit and look-ahead planning now stay stopped instead of starting work the runner then refuses to tick.
 - A corrupted goal or free-time row now drops only itself instead of clearing the whole saved board; a board that holds only finished goals still saves them, and a changed replan limit applies without a restart.
 - A companion sealing a creeper off with carried blocks no longer loses a block to a refused placement, cleans up even a partial wall, leaves a block a player put in the same spot untouched, and picks its own blocks back up.

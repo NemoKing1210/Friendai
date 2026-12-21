@@ -135,6 +135,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Open the companion menu and the Feeling tab: mood and the bond line render in both UI languages, and the goal with its criteria appears once a goal is set.
 - [ ] Finish a job the goal required: the criteria line changes from "not proven" to met without reopening the menu.
 - [ ] Join as a guest: the tab shows the mood only, never the bond, the reasons or the goal.
+- [ ] With two companions of one owner loaded, select the second in the roster strip: the Feeling tab shows that sibling's own mood (not the first companion's), each Memory sidebar group row opens its own group, and choosing Slim before picking an image stays selected between frames and after the next upload. Reset a sibling's skin and confirm the owner's old legacy skin does not reappear on it or on the owner's own companion.
 
 ## Companion display
 

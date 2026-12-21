@@ -96,28 +96,32 @@ public final class SkinStore {
      */
     public synchronized Optional<Stored> load(UUID key, UUID legacyOwner) {
         Optional<Stored> stored = load(key);
-        return stored.isPresent() || key.equals(legacyOwner) ? stored : load(legacyOwner);
+        if (stored.isPresent() || key.equals(legacyOwner)) {
+            return stored;
+        }
+        // A companion that was cleared owns a reset marker: it must not inherit the owner's old skin again.
+        if (Files.exists(revision(key))) {
+            return stored;
+        }
+        return load(legacyOwner);
     }
 
     public synchronized void clear(UUID key) {
         Path revision = revision(key);
         Path legacyPng = dir.resolve(key + ".png");
         try {
-            if (Files.notExists(legacyPng)) {
-                Files.deleteIfExists(revision);
-                removeLegacyMetadata(key);
-                return;
+            if (Files.exists(legacyPng)) {
+                try {
+                    Files.deleteIfExists(legacyPng);
+                } catch (IOException failure) {
+                    LOGGER.warn("Could not remove old companion skin file for {}", key, failure);
+                }
             }
-            // A reset marker hides the legacy PNG even if deleting it after publication fails.
+            // The reset marker is the durable "this companion has no look" state: deleting the revision would let
+            // the legacy owner-keyed PNG resurrect on the next load.
             publish(
                     revision,
                     ByteBuffer.allocate(PREFIX_SIZE).putInt(MAGIC).put(RESET).array());
-            try {
-                Files.deleteIfExists(legacyPng);
-                Files.deleteIfExists(revision);
-            } catch (IOException failure) {
-                LOGGER.warn("Could not remove old companion skin files for {}", key, failure);
-            }
             removeLegacyMetadata(key);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);

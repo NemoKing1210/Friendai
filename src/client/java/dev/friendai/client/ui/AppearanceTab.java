@@ -56,6 +56,9 @@ final class AppearanceTab extends StatefulMenuTab {
     private boolean slim;
     private byte[] lastPng;
     private CompanionId lastPngTarget;
+    /** A slim/wide choice made before any image was picked, kept until the picked image carries it. */
+    private boolean slimChoicePending;
+
     private ShapeEdit pendingShape;
     private Component status = Component.empty();
     private int statusColor = Ui.DIM;
@@ -262,9 +265,11 @@ final class AppearanceTab extends StatefulMenuTab {
         }
         String hash = body == null || body.getSkinHash() == null ? "" : body.getSkinHash();
         if (hash.isEmpty()) {
-            // No custom image yet: this chooses the model shape used by the next picked image.
+            // No custom image yet: this chooses the model shape used by the next picked image, and it must survive
+            // the per-tick sync until that image exists.
             pendingShape = null;
             slim = value;
+            slimChoicePending = true;
             return;
         }
         if (body.isSlimSkin() == value) {
@@ -408,7 +413,8 @@ final class AppearanceTab extends StatefulMenuTab {
             String hash = body.getSkinHash();
             if (hash != null && !hash.isEmpty()) {
                 slim = body.isSlimSkin();
-            } else if (lastPng == null) {
+                slimChoicePending = false;
+            } else if (lastPng == null && !slimChoicePending) {
                 slim = false;
             }
         }

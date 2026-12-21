@@ -52,9 +52,23 @@ class SkinStoreTest {
         store.clear(owner);
 
         assertTrue(store.load(owner).isEmpty());
-        try (var files = Files.list(dir)) {
-            assertEquals(0, files.count());
-        }
+        assertTrue(
+                Files.exists(dir.resolve(owner + ".skin")), "a reset marker keeps the cleared state across a reload");
+        assertTrue(new SkinStore(dir).load(owner).isEmpty());
+    }
+
+    @Test
+    void aClearedCompanionDoesNotInheritTheLegacyOwnerSkin() throws IOException {
+        UUID owner = UUID.randomUUID();
+        UUID sibling = UUID.randomUUID();
+        Files.write(dir.resolve(owner + ".png"), PNG_A);
+        SkinStore store = new SkinStore(dir);
+        store.save(sibling, PNG_B, true);
+
+        store.clear(sibling);
+
+        assertTrue(store.load(sibling, owner).isEmpty(), "the reset marker beats the legacy fallback");
+        assertTrue(store.load(owner, owner).isPresent(), "the owner's own legacy look is untouched");
     }
 
     @Test

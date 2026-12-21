@@ -914,7 +914,8 @@ final class MemoryTab extends StatefulMenuTab {
     private void ensureRows() {
         List<MemoryView.Group> groups = model.view().map(MemoryView::groups).orElse(List.of());
         while (sideRows.size() < 2 + groups.size()) {
-            int index = sideRows.size() - 2;
+            // The new row's own index is the current size; the first two rows are the description and transcript.
+            int index = sideRows.size();
             sideRows.add(host.add(new FocusRow(Component.empty(), () -> selectGroup(index)).withRingWidth(sideWidth)));
         }
         while (factRows.size() < rows.size()) {

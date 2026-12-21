@@ -2,6 +2,7 @@ package dev.friendai.client.ui;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.social.Mood;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import java.util.ArrayList;
 import java.util.List;
@@ -107,15 +108,20 @@ final class FeelingTab extends StatefulMenuTab {
         return lines;
     }
 
-    /** The owner's own companion while it is in tracking range, or null when the client cannot see it. */
-    private static Mood moodOf() {
+    /** The selected companion's mood while it is in tracking range, or null when the client cannot see it. */
+    private Mood moodOf() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) {
             return null;
         }
+        CompanionId selected =
+                CompanionRequests.rosterSupported() ? state.rosterTabModel().selectedId() : null;
         String owner = minecraft.player.getUUID().toString();
         for (var entity : minecraft.level.entitiesForRendering()) {
             if (entity instanceof CompanionEntity companion && owner.equals(companion.syncedOwner())) {
+                if (selected != null && !selected.equals(companion.syncedCompanionId())) {
+                    continue;
+                }
                 return companion.syncedMood();
             }
         }

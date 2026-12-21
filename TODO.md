@@ -2889,7 +2889,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Keep structured note and untranslated suffix as separate fields/components (render both), supply structured parameters/keys for running holds, undecided reasons and guard descriptions instead of English prose in args, fix the plan fallback; add UI/row tests for backoff row, plan hold + undecided, running hold, and a non-English locale.
   **Done when.** Every wait/failure/progress line in a row stays visible and fully translated in supported locales; fallback for an old client still matches the English note; existing queue tests stay green.
 
-- [ ] **714. Fix selected-companion state in the Memory, Appearance and Feeling tabs and companion skin clearing.**
+- [x] **714. Fix selected-companion state in the Memory, Appearance and Feeling tabs and companion skin clearing.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Memory sidebar group rows run the wrong action; Appearance slim choice is reset every tick when no custom hash exists; Feeling shows the first owned companion's mood instead of the selected sibling; clearing a companion skin can resurrect the legacy owner skin.
   **Evidence and entry points.** `MemoryTab.java:216-218,916-918,955-975`; `AppearanceTab.java:254-275,359-415,423-427`; `FeelingTab.java:110-123`; `SkinStore.java:97-126`; `SkinHandler.java:166-172,218-220`.
