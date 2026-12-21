@@ -321,7 +321,7 @@ final class VoiceSettingsCategory {
         // The row describes the pending selection, while readiness comes from the same runtime decision a
         // recording makes. A missing model is reported with the runtime's own message so the row and a
         // failed recording say the same words.
-        LabelOption status = recognitionStatus(model.pendingValue());
+        LabelOption status = recognitionStatus(stt, model.pendingValue());
         ButtonOption download = ButtonOption.createBuilder()
                 .name(tr("friendai.config.voice.download"))
                 .action((screen, button) -> {
@@ -374,9 +374,10 @@ final class VoiceSettingsCategory {
     }
 
     /** The selected catalog row: the runtime's refusal, or the model's size, languages, mode and licence. */
-    private static LabelOption recognitionStatus(String modelId) {
-        String effective = modelId == null ? FriendaiClient.clientConfig().voice.stt.local.model : modelId;
-        VoiceRuntime.SttStatus status = VoiceRuntime.sttStatus(FriendaiClient.clientConfig().voice.stt, effective);
+    private static LabelOption recognitionStatus(ClientConfig.SttSection draft, String modelId) {
+        String effective = modelId == null ? draft.local.model : modelId;
+        // Readiness comes from the draft the screen is editing, so an unsaved language or model change is reflected.
+        VoiceRuntime.SttStatus status = VoiceRuntime.sttStatus(draft, effective);
         if (status.problem() != null) {
             return LabelOption.create(Components.of(status.problem()));
         }

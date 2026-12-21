@@ -43,6 +43,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Changed
 - The Tasks tab, a distant build ghost and the companion outline do their per-frame work only when the snapshot, the view or the player position actually changes, so a busy menu and a far preview cost far less each frame.
 
+### Fixed
+- Settings import now keeps your logging choices, a profile action clears the name field, a missing social section no longer breaks the screen, a refused skill change says so instead of "sent", an unreadable skin file is named as a file rather than a network error, and a late microphone failure no longer stops a newer listening session.
+- Trader rows and the local voice model row follow the selected language, and an unsaved voice model choice updates its readiness line.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

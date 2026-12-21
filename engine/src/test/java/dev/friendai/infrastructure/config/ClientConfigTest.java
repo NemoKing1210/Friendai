@@ -18,6 +18,17 @@ class ClientConfigTest {
     Path dir;
 
     @Test
+    void aMissingSocialSectionIsFilledByValidation() {
+        ClientConfig config = ClientConfig.defaults();
+        config.social = null;
+
+        config.validate();
+
+        assertTrue(config.social != null, "rendering and the settings screen read the social section");
+        assertTrue(config.social.moodMark, "the defaults come back with it");
+    }
+
+    @Test
     void defaultsMatchSpec() {
         ClientConfig c = ClientConfig.defaults();
         assertTrue(c.voice.stt.enabled);

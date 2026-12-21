@@ -263,8 +263,8 @@ final class SkillEditorScreen extends Screen {
                     bw,
                     () -> minecraft.keyboardHandler.setClipboard(body.getValue()));
             button("friendai.menu.skills.import", left + 2 * (bw + 4), height - 24, bw, () -> {
-                model.awaitResponse(CompanionRequests.skills("import", body.getValue()));
-                statusKey = "friendai.menu.skills.sent";
+                long sent = CompanionRequests.skills("import", body.getValue());
+                statusKey = sent > 0 ? "friendai.menu.skills.sent" : "friendai.menu.skills.invalid";
             });
             button("friendai.menu.skills.back", left + 3 * (bw + 4), height - 24, bw, this::onClose);
         }
@@ -300,13 +300,14 @@ final class SkillEditorScreen extends Screen {
     private void save() {
         try {
             JsonObject o;
+            long sent;
             if (mode == Mode.DESCRIPTION) {
                 o = new JsonObject();
                 o.addProperty("summary", name.getValue());
                 o.addProperty("details", body.getValue());
                 o.addProperty("language", language.getValue());
                 o.addProperty("address", address.getValue());
-                model.awaitResponse(CompanionRequests.skills("description", o.toString()));
+                sent = CompanionRequests.skills("description", o.toString());
             } else {
                 SkillDraft d = SkillText.validate(draft(), s -> s);
                 model.edit(d);
@@ -315,8 +316,14 @@ final class SkillEditorScreen extends Screen {
                     o.addProperty("id", current.id());
                     o.addProperty("expectedVersion", current.version());
                 }
-                model.awaitResponse(CompanionRequests.skills(current == null ? "create" : "edit", o.toString()));
+                sent = CompanionRequests.skills(current == null ? "create" : "edit", o.toString());
             }
+            if (sent <= 0) {
+                // A request that was refused before it left the client is not "sent".
+                statusKey = "friendai.menu.skills.invalid";
+                return;
+            }
+            model.awaitResponse(sent);
             awaitingSave = true;
             statusKey = "friendai.menu.skills.sent";
         } catch (RuntimeException e) {
@@ -334,8 +341,14 @@ final class SkillEditorScreen extends Screen {
         o.addProperty("id", current.id());
         o.addProperty("expectedVersion", current.version());
         String requested = operation.equals("toggle") ? (current.enabled() ? "disable" : "enable") : operation;
+        long sent = CompanionRequests.skills(requested, o.toString());
+        if (sent <= 0) {
+            statusKey = "friendai.menu.skills.invalid";
+            deleteArmed = false;
+            return;
+        }
         awaitingAction = requested;
-        model.awaitResponse(CompanionRequests.skills(requested, o.toString()));
+        model.awaitResponse(sent);
         deleteArmed = false;
     }
 

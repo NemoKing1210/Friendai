@@ -101,6 +101,8 @@ public final class FriendaiConfigScreen {
 
     /** Name typed in the navigation tab; create, duplicate, rename and delete all read this field. */
     private static String profileName = "";
+    /** Set by a profile action so the rebuild does not restore the name it just consumed. */
+    private static boolean clearProfileNameAfterApply;
 
     /** Import/export target; relative paths resolve against the config directory. Kept across openings. */
     private static String transferPath = DEFAULT_TRANSFER_FILE;
@@ -137,6 +139,11 @@ public final class FriendaiConfigScreen {
         SettingsSession current = draft.session();
         if (current == null || !current.isOpen()) return parent;
         draft.applyPending();
+        if (clearProfileNameAfterApply) {
+            // A rebuild restores the field's pending text; a profile action cleared the name on purpose.
+            profileName = "";
+            clearProfileNameAfterApply = false;
+        }
         draft.nextRevision();
         pendingRebuild = null;
         providerKeyRevealed = revealKey;
@@ -509,6 +516,7 @@ public final class FriendaiConfigScreen {
         server.profiles.put(name, new ServerConfig.ProfileConfig());
         server.activeProfile = name;
         profileName = "";
+        clearProfileNameAfterApply = true;
         toast(Component.translatable("friendai.config.nav.profile_created", name));
         reopen.run();
     }
@@ -529,6 +537,7 @@ public final class FriendaiConfigScreen {
         server.profiles.put(name, GSON.fromJson(GSON.toJson(existing), ServerConfig.ProfileConfig.class));
         server.activeProfile = name;
         profileName = "";
+        clearProfileNameAfterApply = true;
         toast(Component.translatable("friendai.config.nav.profile_duplicated", name));
         reopen.run();
     }
@@ -560,6 +569,7 @@ public final class FriendaiConfigScreen {
         server.activeProfile = name;
         if (from.equals(server.agent.planner)) server.agent.planner = name;
         profileName = "";
+        clearProfileNameAfterApply = true;
         toast(Component.translatable("friendai.config.nav.profile_renamed", name));
         reopen.run();
     }
@@ -586,6 +596,7 @@ public final class FriendaiConfigScreen {
         // The planner must not point at a profile that no longer exists.
         if (name.equals(server.agent.planner)) server.agent.planner = null;
         profileName = "";
+        clearProfileNameAfterApply = true;
         toast(Component.translatable("friendai.config.nav.profile_deleted", name));
         reopen.run();
     }
@@ -714,6 +725,7 @@ public final class FriendaiConfigScreen {
         restoreCloudKeys(importedClient, client);
         client.voice = importedClient.voice;
         if (importedClient.social != null) client.social = importedClient.social;
+        if (importedClient.logging != null) client.logging = importedClient.logging;
         List<String> problems = new ArrayList<>();
         client.validate();
         if (importedServer != null) {
@@ -836,6 +848,7 @@ public final class FriendaiConfigScreen {
         if (imported.agent != null) draft.agent = imported.agent;
         if (imported.autonomy != null) draft.autonomy = imported.autonomy;
         if (imported.skills != null) draft.skills = imported.skills;
+        if (imported.logging != null) draft.logging = imported.logging;
     }
 
     private static String message(Throwable error) {

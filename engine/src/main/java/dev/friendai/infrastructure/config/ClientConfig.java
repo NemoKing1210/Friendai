@@ -147,6 +147,10 @@ public class ClientConfig {
         if (voice.wake == null) {
             voice.wake = new WakeSection();
         }
+        if (social == null) {
+            // A hand-edited or truncated file can omit the section; rendering and the settings screen read it.
+            social = new SocialSection();
+        }
         validateStt(voice.stt);
         validateTts(voice.tts);
         validateWake(voice.wake);

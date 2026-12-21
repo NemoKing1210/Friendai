@@ -277,12 +277,15 @@ final class TradersTab extends StatefulMenuTab {
         for (TraderRecord trader : view.traders()) {
             String label = trader.label().isBlank() ? trader.profession() : trader.label();
             long traderAge = Math.max(0, now - trader.lastSeen());
+            Component status = Component.translatable(statusKey(trader.status()));
             Ui.text(
                     g,
                     font,
-                    Component.literal(label + "  " + trader.dimension() + " " + trader.x() + ", "
-                            + trader.y() + ", " + trader.z() + "  L" + trader.level() + "  " + trader.status()
-                            + "  seen " + traderAge + "t ago"),
+                    Component.literal(label + "  " + trader.dimension() + " " + trader.x() + ", " + trader.y() + ", "
+                                    + trader.z() + "  L" + trader.level() + "  ")
+                            .append(status)
+                            .append(Component.literal("  "))
+                            .append(Component.translatable("friendai.menu.traders.seen", traderAge)),
                     left + 10,
                     y,
                     trader.id().equals(selectedTrader) ? Ui.ACCENT : Ui.TEXT);
@@ -298,7 +301,11 @@ final class TradersTab extends StatefulMenuTab {
                         + offer.output().itemId()
                         + "  " + offer.uses() + "/" + offer.maxUses()
                         + "  "
-                        + (Math.max(0, now - offer.observedTick()) <= view.quoteFreshTicks() ? "current" : "stale")
+                        + (Math.max(0, now - offer.observedTick()) <= view.quoteFreshTicks()
+                                ? Component.translatable("friendai.menu.traders.current")
+                                        .getString()
+                                : Component.translatable("friendai.menu.traders.stale")
+                                        .getString())
                         + (offer.output().componentsJson().equals("{}")
                                 ? ""
                                 : "  " + offer.output().componentsJson());
@@ -315,5 +322,18 @@ final class TradersTab extends StatefulMenuTab {
         int labelX =
                 splitPageRow ? left + width - PAD - font.width(pageLabel) : pageLabelCenter - font.width(pageLabel) / 2;
         Ui.text(g, font, Component.literal(pageLabel), labelX, labelY, Ui.DIM);
+    }
+
+    /** The translation key of one trader status; spelled out so no key is assembled from a bare prefix. */
+    private static String statusKey(TraderRecord.Status status) {
+        return switch (status) {
+            case SEEN -> "friendai.trader.status.seen";
+            case VERIFIED -> "friendai.trader.status.verified";
+            case BUSY -> "friendai.trader.status.busy";
+            case NOT_FOUND -> "friendai.trader.status.not_found";
+            case UNREACHABLE -> "friendai.trader.status.unreachable";
+            case DEAD_CONFIRMED -> "friendai.trader.status.dead_confirmed";
+            case EXPIRED -> "friendai.trader.status.expired";
+        };
     }
 }

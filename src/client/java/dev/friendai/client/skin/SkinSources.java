@@ -39,10 +39,17 @@ public final class SkinSources {
             if (path == null) {
                 return null;
             }
-            if (Files.size(path) > SkinImage.MAX_INPUT) {
-                return failed(SkinFetcher.TOO_LARGE);
+            byte[] bytes;
+            try {
+                if (Files.size(path) > SkinImage.MAX_INPUT) {
+                    return failed(SkinFetcher.TOO_LARGE);
+                }
+                bytes = Files.readAllBytes(path);
+            } catch (IOException unreadable) {
+                // A local file that cannot be read is not a network problem; say so.
+                return failed("friendai.skin.error.file");
             }
-            return check(Files.readAllBytes(path), null);
+            return check(bytes, null);
         });
     }
 

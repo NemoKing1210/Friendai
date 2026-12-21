@@ -14,6 +14,7 @@ import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ClientConfig;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
@@ -365,10 +366,16 @@ public final class WakeWordHandler {
             reportedProblem = false;
         }
         VoiceState.set(VoiceState.Kind.LISTENING, null);
-        // The device opens off this tick; a refusal stands listening down once, without blocking the game.
+        // The device opens off this tick; a refusal stands this session down once, without blocking the game. A late
+        // failure from an earlier session must not suspend the one that replaced it.
+        ClientSessionId openedFor = sessionId;
         starting.whenComplete((opened, error) -> {
             if (error != null) {
-                host.execute(() -> microphoneUnavailable(host.nowMillis()));
+                host.execute(() -> {
+                    if (Objects.equals(listeningSession, openedFor)) {
+                        microphoneUnavailable(host.nowMillis());
+                    }
+                });
             }
         });
         return true;
