@@ -1944,7 +1944,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A sibling test with equal plan ids shows only the owning companion's plan can advance/close its goal and receives its own planner input; a direct-task success no longer closes a goal linked to another companion's live plan; item 613's `FailureHandler` test uses the same rule.
 
-- [ ] **636. Let a more urgent safety reflex interrupt an active safety shift.**
+- [x] **636. Let a more urgent safety reflex interrupt an active safety shift.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -1956,7 +1956,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `ShiftPolicyTest` covers HUNGER shift yielding to SURVIVE, SHELTER shift yielding to a more urgent safety need, equal/less urgent needs not interrupting, and a non-safety shift keeping its current preemption rules.
 
-- [ ] **637. Prove composite criteria recursively in goal coverage.**
+- [x] **637. Prove composite criteria recursively in goal coverage.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -1968,7 +1968,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `GoalCoverageTest`/`GoalCompletionTest` cover a composite delivery criterion and a composite build criterion that prove complete, a composite with one missing leaf that does not, `AnyOf` with one valid arm, and a nested `Not`/unknown leaf that never auto-closes.
 
-- [ ] **638. Record committed events before advancing a goal stage.**
+- [x] **638. Record committed events before advancing a goal stage.**
 
   **Priority:** P2. **Depends on:** none.
 

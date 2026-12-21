@@ -459,4 +459,72 @@ class GoalBoardTest {
         assertEquals(1, board.find(id).orElseThrow().lessons().size(), "the same reason is recorded once");
         assertFalse(board.block(999, "unknown"));
     }
+
+    /** Facts that answer committed events from the board's own record, as the server adapter does. */
+    private static GuardFacts committed(GoalBoard board) {
+        return new GuardFacts() {
+            @Override
+            public int countItems(String id) {
+                return 0;
+            }
+
+            @Override
+            public int emptySlots() {
+                return 10;
+            }
+
+            @Override
+            public float healthFraction() {
+                return 1f;
+            }
+
+            @Override
+            public int ownerDistance() {
+                return 0;
+            }
+
+            @Override
+            public int countBlocks(String id, int radius) {
+                return 0;
+            }
+
+            @Override
+            public String dimension() {
+                return "minecraft:overworld";
+            }
+
+            @Override
+            public boolean committedEvent(String kind, String dimension, int x, int y, int z) {
+                return board.committedEvents().values().stream()
+                        .flatMap(List::stream)
+                        .anyMatch(event -> event.matches(
+                                dev.friendai.execution.queue.CommittedEvent.Kind.valueOf(kind), dimension, x, y, z));
+            }
+        };
+    }
+
+    @Test
+    void aStageProvedByACommittedEventAdvancesOnlyAfterThatEventIsRecorded() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set("open a portal", List.of(), false, 1).value().id();
+        var event = new dev.friendai.execution.queue.CommittedEvent(
+                dev.friendai.execution.queue.CommittedEvent.Kind.PORTAL_ACTIVATED,
+                "minecraft:overworld",
+                10,
+                64,
+                -3,
+                0L);
+        GoalStage stage = new GoalStage(
+                "activate the portal",
+                new Guard.Committed(event.kind(), event.dimension(), event.x(), event.y(), event.z()));
+        assertTrue(board.setStage(id, stage));
+
+        assertFalse(board.advanceStage(id, committed(board)), "an unrecorded event leaves the stage in place");
+
+        assertTrue(board.recordCommitted(id, event), "the boundary records the event for the goal");
+        assertTrue(
+                board.advanceStage(id, committed(board)),
+                "once recorded before the stage check, the very task's event proves it");
+        assertNull(board.find(id).orElseThrow().stage());
+    }
 }

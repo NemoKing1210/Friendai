@@ -107,6 +107,20 @@ final class SessionEvents {
         this.retirement = retirement == null ? () -> {} : retirement;
     }
 
+    /** Records a task's committed irreversible events for the owning goal before any stage check reads them. */
+    private void recordCommittedEvents(
+            Optional<TaskWorkResult> workResult, long owningGoal, dev.friendai.agent.goal.GoalBoard board) {
+        if (workResult.isEmpty() || workResult.get().committedEvents().isEmpty()) return;
+        long committedGoal = owningGoal > 0
+                ? owningGoal
+                : board.primary().map(dev.friendai.agent.goal.Goal::id).orElse(0L);
+        if (committedGoal <= 0) return;
+        for (dev.friendai.execution.queue.CommittedEvent event :
+                workResult.get().committedEvents()) {
+            board.recordCommitted(committedGoal, event);
+        }
+    }
+
     /**
      * Closes the primary goal whose criteria the world already proves, right after a successful task. The close is
      * the same validated finish the model would ask for, recorded through the goal outcome path; a free-form
@@ -233,20 +247,12 @@ final class SessionEvents {
             // live inventory when the planner asks.
             long now = companion.level().getGameTime();
             long owningGoal = owning == null ? 0L : owning.id();
+            // Committed events belong to this boundary's facts before the stage is advanced: a stage whose done_when
+            // is a committed event must be able to advance on the very task that produced it.
+            recordCommittedEvents(workResult, owningGoal, board);
             for (VerifiedEvidence receipt :
                     VerifiedEvidence.fromWorkResult(workResult.orElse(null), owningGoal, planId, now)) {
                 session.noteVerified(receipt);
-            }
-            if (workResult.isPresent() && !workResult.get().committedEvents().isEmpty()) {
-                long committedGoal = owningGoal > 0
-                        ? owningGoal
-                        : board.primary().map(dev.friendai.agent.goal.Goal::id).orElse(0L);
-                if (committedGoal > 0) {
-                    for (dev.friendai.execution.queue.CommittedEvent event :
-                            workResult.get().committedEvents()) {
-                        board.recordCommitted(committedGoal, event);
-                    }
-                }
             }
             if (owning != null) {
                 // Only the goal that owns this plan inherited this task, so only it may cite these facts.

@@ -1,7 +1,9 @@
 package dev.friendai.agent.autonomy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.agent.turn.AgentSettings.Autonomy;
 import java.util.List;
@@ -396,5 +398,34 @@ class ShiftPolicyTest {
         assertEquals(true, ShiftPolicy.cancelsRunningShift(NeedKind.SURVIVE));
         assertEquals(true, ShiftPolicy.cancelsRunningShift(NeedKind.SHELTER));
         assertEquals(false, ShiftPolicy.cancelsRunningShift(NeedKind.UNLOAD));
+    }
+
+    @Test
+    void criticalSurvivalInterruptsAnActiveHungerOrShelterShift() {
+        assertTrue(ShiftPolicy.interrupts(NeedKind.HUNGER, NeedKind.SURVIVE));
+        assertTrue(ShiftPolicy.interrupts(NeedKind.SHELTER, NeedKind.SURVIVE));
+        assertTrue(ShiftPolicy.interrupts(NeedKind.STOCK, NeedKind.SURVIVE));
+    }
+
+    @Test
+    void equalOrLessUrgentNeedsDoNotInterrupt() {
+        assertFalse(ShiftPolicy.interrupts(NeedKind.HUNGER, NeedKind.HUNGER));
+        assertFalse(ShiftPolicy.interrupts(NeedKind.SHELTER, NeedKind.HUNGER), "shelter does not outrank hunger");
+        assertFalse(ShiftPolicy.interrupts(NeedKind.HUNGER, NeedKind.SHELTER));
+        assertFalse(ShiftPolicy.interrupts(NeedKind.SURVIVE, NeedKind.HUNGER), "hunger cannot pre-empt survival");
+        assertTrue(
+                ShiftPolicy.interrupts(NeedKind.FOOD, NeedKind.HUNGER),
+                "a safety need still interrupts an ordinary shift");
+        assertFalse(ShiftPolicy.interrupts(NeedKind.HUNGER, NeedKind.FOOD), "a non-safety need never interrupts");
+    }
+
+    @Test
+    void aCriticalSurvivalNeedInterruptsAnActiveEatingShift() {
+        // Vital survival need while the companion is already in a hunger shift: the shift must yield.
+        var d = decide(in(withShift(false, NeedKind.HUNGER), Facts.base().health(2)));
+        assertEquals(
+                NeedKind.SURVIVE,
+                assertInstanceOf(ShiftPolicy.Reflex.class, d).need().kind(),
+                "critical health interrupts an ongoing eat shift");
     }
 }

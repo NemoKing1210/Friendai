@@ -112,12 +112,11 @@ public final class ShiftPolicy {
         }
         List<Need> needs = NeedsAssessor.assess(f, state, s);
         if (shift != null) {
-            if (!cancelsRunningShift(shift.need())) {
-                for (Need need : needs) {
-                    if (need.executor() == Executor.REFLEX && cancelsRunningShift(need.kind())) {
-                        return new Reflex(need);
-                    }
-                }
+            // A more urgent safety need interrupts even an active safety shift: a critical SURVIVE must not wait for
+            // an ongoing eat or shelter job to finish. Equal or less urgent needs never interrupt.
+            for (Need need : needs) {
+                if (need.executor() != Executor.REFLEX) continue;
+                if (interrupts(shift.need(), need.kind())) return new Reflex(need);
             }
             return new None(WaitReason.ACTIVE_SHIFT);
         }
@@ -163,6 +162,26 @@ public final class ShiftPolicy {
     /** Safety needs interrupt whatever free time is doing; nothing else does. */
     public static boolean cancelsRunningShift(NeedKind need) {
         return need == NeedKind.SURVIVE || need == NeedKind.SHELTER || need == NeedKind.HUNGER;
+    }
+
+    /**
+     * Whether {@code candidate} is urgent enough to interrupt a running shift of {@code active}. A safety need
+     * interrupts any non-safety shift, and within safety a strictly higher rank interrupts a lower one: critical
+     * survival outranks hunger or shelter, but two equally urgent needs do not pre-empt each other forever.
+     */
+    public static boolean interrupts(NeedKind active, NeedKind candidate) {
+        if (!cancelsRunningShift(candidate)) return false;
+        if (!cancelsRunningShift(active)) return true;
+        return safetyRank(candidate) > safetyRank(active);
+    }
+
+    /** A safety need's urgency; a non-safety need ranks below every safety need. */
+    private static int safetyRank(NeedKind kind) {
+        return switch (kind) {
+            case SURVIVE -> 3;
+            case HUNGER, SHELTER -> 2;
+            default -> 0;
+        };
     }
 
     /** Food acquired after a failed search makes the existing eat reflex eligible again. */

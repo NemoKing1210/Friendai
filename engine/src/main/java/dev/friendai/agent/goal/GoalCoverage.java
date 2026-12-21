@@ -165,6 +165,82 @@ public final class GoalCoverage {
         }
     }
 
+    /** Owner and companion counts one criterion proves for {@code need}, recursing through composite guards. */
+    private static int[] inheritedProof(Guard guard, OrderIntent.ItemNeed need, OrderIntent intent) {
+        return switch (guard) {
+            case Guard.HandedOver handover when handover.item().equals(need.item()) -> new int[] {handover.count(), 0};
+            case Guard.PickedUp pickup when pickup.item().equals(need.item()) -> new int[] {pickup.count(), 0};
+            case Guard.Possesses possession
+            when intent.possession() && possession.item().equals(need.item()) -> new int[] {possession.count(), 0};
+            case Guard.HasItem held when held.item().equals(need.item()) -> new int[] {0, held.count()};
+            case Guard.AllOf all -> allOfProof(all.conditions(), need, intent);
+            case Guard.AnyOf any -> anyOfProof(any.conditions(), need, intent);
+            // A negation cannot prove a positive count: not handing over is not a delivery.
+            default -> new int[] {0, 0};
+        };
+    }
+
+    private static int[] allOfProof(List<Guard> conditions, OrderIntent.ItemNeed need, OrderIntent intent) {
+        // An all_of proves the item through the arms that measure it: a delivery or count leaf, possibly nested. An
+        // arm that names no item at all — a live fact such as the dimension — neither proves nor disproves the count;
+        // it is settled at completion. An arm that names the item but proves too little makes the whole group short.
+        int owner = 0;
+        int companion = 0;
+        boolean measuresOwner = false;
+        boolean measuresCompanion = false;
+        for (Guard child : conditions) {
+            if (!measuresItem(child, need.item())) continue;
+            int[] counts = inheritedProof(child, need, intent);
+            if (need.ownerCount() > 0) {
+                measuresOwner = true;
+                if (counts[0] <= 0) return new int[] {0, 0};
+                owner = Math.max(owner, counts[0]);
+            }
+            if (counts[1] > 0) {
+                measuresCompanion = true;
+                companion = Math.max(companion, counts[1]);
+            }
+        }
+        if (need.ownerCount() > 0 && !measuresOwner) return new int[] {0, 0};
+        if (need.companionCount() > 0 && !measuresCompanion) return new int[] {owner, 0};
+        return new int[] {owner, companion};
+    }
+
+    /** Whether a guard's own tree names {@code item} in a count-bearing leaf. */
+    private static boolean measuresItem(Guard guard, String item) {
+        return switch (guard) {
+            case Guard.HandedOver handover -> handover.item().equals(item);
+            case Guard.PickedUp pickup -> pickup.item().equals(item);
+            case Guard.Possesses possession -> possession.item().equals(item);
+            case Guard.HasItem held -> held.item().equals(item);
+            case Guard.AllOf all -> all.conditions().stream().anyMatch(child -> measuresItem(child, item));
+            case Guard.AnyOf any -> any.conditions().stream().anyMatch(child -> measuresItem(child, item));
+            default -> false;
+        };
+    }
+
+    private static int[] anyOfProof(List<Guard> conditions, OrderIntent.ItemNeed need, OrderIntent intent) {
+        int bestOwner = 0;
+        int bestCompanion = 0;
+        for (Guard child : conditions) {
+            int[] counts = inheritedProof(child, need, intent);
+            // Any arm that fully proves is enough; take the strongest arm for each side.
+            bestOwner = Math.max(bestOwner, counts[0]);
+            bestCompanion = Math.max(bestCompanion, counts[1]);
+        }
+        return new int[] {bestOwner, bestCompanion};
+    }
+
+    /** Every {@code BlockAt} leaf under a guard, so a structure proof may sit inside a composite criterion. */
+    private static java.util.stream.Stream<Guard.BlockAt> leafBlocks(Guard guard) {
+        return switch (guard) {
+            case Guard.BlockAt block -> java.util.stream.Stream.of(block);
+            case Guard.AllOf all -> all.conditions().stream().flatMap(GoalCoverage::leafBlocks);
+            case Guard.AnyOf any -> any.conditions().stream().flatMap(GoalCoverage::leafBlocks);
+            default -> java.util.stream.Stream.empty();
+        };
+    }
+
     private static void requireStageDelivery(PlanDefinition plan, String item, int count, List<Missing> missing) {
         PlanPathWalk.Reading reading =
                 plan == null ? PlanPathWalk.Reading.NONE : PlanPathWalk.read(plan.nodes(), item, PRODUCERS);
@@ -217,21 +293,13 @@ public final class GoalCoverage {
             int provenCompanion = 0;
             for (Criterion criterion : safeCriteria) {
                 Guard guard = criterion.check().orElse(null);
-                // Only a recorded hand-over or pickup proves a new delivery. Existing stock and a possession check
-                // answer a different question and cannot complete an order to bring something.
-                if (guard instanceof Guard.HandedOver handover
-                        && handover.item().equals(need.item())) {
-                    provenOwner = Math.max(provenOwner, handover.count());
-                } else if (guard instanceof Guard.PickedUp pickup
-                        && pickup.item().equals(need.item())) {
-                    provenOwner = Math.max(provenOwner, pickup.count());
-                } else if (guard instanceof Guard.Possesses possession
-                        && intent.possession()
-                        && possession.item().equals(need.item())) {
-                    provenOwner = Math.max(provenOwner, possession.count());
-                } else if (guard instanceof Guard.HasItem held && held.item().equals(need.item())) {
-                    provenCompanion = Math.max(provenCompanion, held.count());
-                }
+                if (guard == null) continue;
+                // A composite criterion is proved through its own leaves: a delivery wrapped in all_of must not hide
+                // the proof, and an any_of proves only when one arm does. Existing stock and a possession check answer
+                // a different question and cannot complete an order to bring something.
+                int[] counts = inheritedProof(guard, need, intent);
+                provenOwner = Math.max(provenOwner, counts[0]);
+                provenCompanion = Math.max(provenCompanion, counts[1]);
             }
             if (provenOwner < need.ownerCount()) {
                 missing.add(new Missing(
@@ -251,8 +319,7 @@ public final class GoalCoverage {
             var blockChecks = safeCriteria.stream()
                     .map(Criterion::check)
                     .flatMap(Optional::stream)
-                    .filter(guard -> guard instanceof Guard.BlockAt)
-                    .map(guard -> (Guard.BlockAt) guard)
+                    .flatMap(GoalCoverage::leafBlocks)
                     .toList();
             String reason = null;
             if (blockChecks.isEmpty()) {

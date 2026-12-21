@@ -31,6 +31,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- A more urgent safety need now interrupts an ongoing eat or shelter activity, and a stage whose proof is a composite condition now verifies and closes a goal as it should.
+- A stage proved by an irreversible event now advances on the task that committed it instead of staying stuck until the plan ends.
 - With two companions under one owner, a failure of one companion's plan is now charged to that companion's own goal, and its planner gets its own goal and its own free-time activity instead of a sibling's.
 - Queueing a conditional plan is now judged against the queue's own clock and distance, so a "time elapsed" or "distance travelled" branch is no longer refused or accepted for the wrong reason.
 - A hungry companion whose free-time meal was ordered as a batch is now offered the documented food fallback instead of being refused outright.

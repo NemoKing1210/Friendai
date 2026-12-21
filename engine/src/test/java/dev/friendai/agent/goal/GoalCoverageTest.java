@@ -809,4 +809,64 @@ class GoalCoverageTest {
         var gatheringOnly = plan(step("mine_blocks", "{\"block\":\"minecraft:stone\",\"count\":4}"));
         assertFalse(GoalCoverage.checkPlan(order, gatheringOnly).covered(), "the bread is still owed");
     }
+
+    @Test
+    void aCompositeDeliveryCriterionProvesItsItem() {
+        OrderIntent intent = OrderIntent.parse("give me 8 bread");
+        Criterion composite = criterion(
+                "all of the delivery",
+                new Guard.AllOf(List.of(
+                        new Guard.HandedOver("minecraft:bread", 8, 0), new Guard.InDimension("minecraft:overworld"))));
+
+        var result = GoalCoverage.checkProof(intent, List.of(composite));
+
+        assertTrue(result.covered(), result.describeMissing());
+    }
+
+    @Test
+    void aCompositeWithOneMissingLeafDoesNotProve() {
+        OrderIntent intent = OrderIntent.parse("give me 8 bread");
+        Criterion composite = criterion(
+                "only two delivered",
+                new Guard.AllOf(List.of(
+                        new Guard.HandedOver("minecraft:iron_ingot", 2, 0),
+                        new Guard.InDimension("minecraft:overworld"))));
+
+        assertFalse(GoalCoverage.checkProof(intent, List.of(composite)).covered());
+    }
+
+    @Test
+    void anAnyOfProvesWhenOneArmDoes() {
+        OrderIntent intent = OrderIntent.parse("give me 8 bread");
+        Criterion composite = criterion(
+                "either a handover or a pickup",
+                new Guard.AnyOf(List.of(
+                        new Guard.HandedOver("minecraft:bread", 8, 0), new Guard.PickedUp("minecraft:bread", 8, 0))));
+
+        assertTrue(GoalCoverage.checkProof(intent, List.of(composite)).covered());
+    }
+
+    @Test
+    void aNestedNotNeverProvesADelivery() {
+        OrderIntent intent = OrderIntent.parse("give me 8 bread");
+        Criterion negated =
+                criterion("not an empty hand", new Guard.Not(new Guard.HandedOver("minecraft:bread", 8, 0)));
+
+        assertFalse(
+                GoalCoverage.checkProof(intent, List.of(negated)).covered(),
+                "a negation cannot prove a positive delivery");
+    }
+
+    @Test
+    void aCompositeBuildCriterionProvesTheStructureAtItsSite() {
+        OrderIntent order = OrderIntent.parse("build a house")
+                .withBuildSites(List.of(new OrderIntent.BuildNeed("house", java.util.Set.of(), 10, 64, -3)));
+        Criterion composite = criterion(
+                "walls in the right world",
+                new Guard.AllOf(List.of(
+                        new Guard.BlockAt("minecraft:oak_planks", 10, 64, -3),
+                        new Guard.InDimension("minecraft:overworld"))));
+
+        assertTrue(GoalCoverage.checkProof(order, List.of(composite)).covered());
+    }
 }
